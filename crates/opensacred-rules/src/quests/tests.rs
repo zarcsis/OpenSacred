@@ -1167,10 +1167,10 @@ fn a_stash_takes_a_place_from_its_pool_and_a_search_takes_it_away() {
     stashes.lay(&mut pools, ("t", "Versteck_1", "f"), 5, &mut Last);
     assert_eq!(stashes.0.len(), 3);
     assert_eq!(
-        stashes.search((2, 2)).map(|stash| stash.function),
+        stashes.search((2, 2), 0).map(|stash| stash.function),
         Some("VERSTECK".into())
     );
-    assert_eq!(stashes.search((2, 2)), None);
+    assert_eq!(stashes.search((2, 2), 0), None);
 }
 
 #[test]
@@ -1210,13 +1210,42 @@ fn a_mouse_events_uses_run_out_unless_endless_and_its_flags_choose_its_look() {
     assert_eq!(events.0[1].text, "GRABSTEIN");
     // The well gives once; the gravestone each time.
     assert_eq!(
-        events.search((5, 6)).map(|event| event.function),
+        events.search((5, 6), 0).map(|event| event.function),
         Some("BRUNNEN".into())
     );
-    assert_eq!(events.search((5, 6)), None);
+    assert_eq!(events.search((5, 6), 0), None);
     for _ in 0..3 {
-        assert_eq!(events.search((7, 8)).map(|event| event.uses), Some(ENDLESS));
+        assert_eq!(
+            events.search((7, 8), 0).map(|event| event.uses),
+            Some(ENDLESS)
+        );
     }
+}
+
+#[test]
+fn stashes_search_matches_both_cell_and_floor() {
+    let mut events = Stashes::default();
+    events.mouse_event(
+        (10, 20, 0),
+        ("fn_ground", "GROUND"),
+        (Some(1), true, [0; 4]),
+    );
+    events.mouse_event((10, 20, 1), ("fn_upper", "UPPER"), (Some(1), true, [0; 4]));
+    assert_eq!(events.0.len(), 2);
+    // Floor 2 holds nothing on (10, 20).
+    assert_eq!(events.search((10, 20), 2), None);
+    // Searching floor 1 removes only floor 1 and leaves floor 0 intact.
+    assert_eq!(
+        events.search((10, 20), 1).map(|event| event.function),
+        Some("fn_upper".into())
+    );
+    assert_eq!(events.search((10, 20), 1), None);
+    assert_eq!(events.0.len(), 1);
+    assert_eq!(
+        events.search((10, 20), 0).map(|event| event.function),
+        Some("fn_ground".into())
+    );
+    assert!(events.0.is_empty());
 }
 
 #[test]

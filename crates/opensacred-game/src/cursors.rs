@@ -483,7 +483,7 @@ fn choose(
         Query<(), With<Door>>,
         Query<(), With<crate::stargates::Gate>>,
         Query<&crate::containers::Container>,
-        Query<&crate::stashes::Stash>,
+        Query<(Entity, &crate::stashes::Stash)>,
         Query<(&crate::npcs::Corpse, Option<&Talk>)>,
     ),
     (heights, buildings, data, dungeons, ways, ridden): (
@@ -523,6 +523,7 @@ fn choose(
         .zip(cameras.single().ok())
         .and_then(|(cursor, (camera, view))| camera.viewport_to_world(view, cursor).ok());
     let mut item = None;
+    let mut stash_text_only = false;
     let mut foe_under = None;
     let mut container_under = None;
     let mut described_horse = None;
@@ -623,19 +624,30 @@ fn choose(
                 })
                 // An event of a box picked: the hand and its text (`0x612909`, #1586); with nothing
                 // picked, the event without one of the cell under the cursor at the height 0 on
-                // the hero's floor (#1518, #3089).
+                // the hero's layer (`0x634C50`, `stashes::find_unboxed`, #1518, #3089). A text-only
+                // event (`!has_function`) keeps `Look::Arrow` while showing its text (`0x612A6F`).
                 .or_else(|| {
                     let stash = match picked {
-                        Some(entity) => stashes.get(entity).ok(),
+                        Some(entity) => stashes.get(entity).ok().map(|(_, stash)| stash),
                         None => {
                             let cell = crate::stashes::cell_at_zero(ray)?;
                             let (_, _, body, ..) = hero?;
-                            let floor = crate::stashes::floor_of(heights.as_deref()?, body.level());
-                            stashes.iter().find(|stash| stash.found(cell, floor))
+                            crate::stashes::find_unboxed(
+                                heights.as_deref()?,
+                                body.level(),
+                                cell,
+                                stashes.iter(),
+                            )
+                            .map(|(_, stash)| stash)
                         }
                     }?;
                     item = Some((None, Some(stash.text.clone())));
-                    Some(Look::Hand)
+                    if stash.has_function {
+                        Some(Look::Hand)
+                    } else {
+                        stash_text_only = true;
+                        Some(Look::Arrow)
+                    }
                 })
                 .or_else(|| {
                     let (heights, buildings) = (heights.as_deref()?, buildings.as_deref()?);
@@ -661,7 +673,10 @@ fn choose(
         None => look,
     };
     shown.set_if_neq(Shown(look));
-    named.set_if_neq(Named(item.filter(|_| look == Look::Hand)));
+    let map_override = matches!(look, Look::Pushpin | Look::Edge(_));
+    named.set_if_neq(Named(
+        item.filter(|_| look == Look::Hand || (stash_text_only && !map_override)),
+    ));
     foe_shown.set_if_neq(Foe(foe_under));
     highlit.set_if_neq(Highlit(foe_under.or(container_under)));
     described.set_if_neq(Described(described_horse));
@@ -1409,5 +1424,85 @@ mod tests {
             .set(AppState::Menu);
         app.update();
         assert_eq!(app.world().resource::<Described>().0, None);
+    }
+
+    #[test]
+    fn text_only_stash_shows_arrow_and_keeps_named_text() {
+        // `0x612909`, `0x612A6F` (#6793): a text-only `MouseEvent` (`has_function = false`) keeps
+        // `Look::Arrow` while setting `Named` to its text, whereas a functional event shows
+        // `Look::Hand` with its text.
+        use bevy::camera::CameraProjection as _;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .insert_resource(Heights::row(&[0x40; 16]))
+            .init_resource::<Shown>()
+            .init_resource::<Named>()
+            .init_resource::<Foe>()
+            .init_resource::<Highlit>()
+            .init_resource::<Glow>()
+            .init_resource::<Described>()
+            .init_resource::<crate::making::Selected>()
+            .init_resource::<crate::riding::Owned>()
+            .init_resource::<crate::talk::Atmospheres>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::under_cursor::UnderCursor>()
+            .insert_resource(Pointer(Some(Vec2::new(400.0, 300.0))))
+            .add_systems(Update, choose);
+
+        let world = app.world_mut();
+        let target = crate::paths::centre((5, 0));
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(800.0, 600.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(800, 600),
+            scale_factor: 1.0,
+        });
+        world.spawn((
+            camera,
+            GlobalTransform::from(
+                Transform::from_xyz(target.x, 1_000.0, target.y)
+                    .looking_at(Vec3::new(target.x, 0.0, target.y), Vec3::Z),
+            ),
+        ));
+        world.spawn((
+            Transform::from_xyz(target.x, 0.0, target.y),
+            Body::standing(),
+        ));
+        let stash = world
+            .spawn(crate::stashes::Stash {
+                cell: (5, 0),
+                floor: 0,
+                has_function: false,
+                text: "SIGN".into(),
+                look: opensacred_rules::quests::Look::Hidden,
+                boxed: None,
+            })
+            .id();
+
+        app.update();
+        assert_eq!(app.world().resource::<Shown>().0, Look::Arrow);
+        assert_eq!(
+            app.world().resource::<Named>().0,
+            Some((None, Some("SIGN".into())))
+        );
+
+        app.world_mut()
+            .entity_mut(stash)
+            .get_mut::<crate::stashes::Stash>()
+            .expect("stash")
+            .has_function = true;
+        app.update();
+        assert_eq!(app.world().resource::<Shown>().0, Look::Hand);
+        assert_eq!(
+            app.world().resource::<Named>().0,
+            Some((None, Some("SIGN".into())))
+        );
     }
 }

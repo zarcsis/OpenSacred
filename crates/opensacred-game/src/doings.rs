@@ -520,13 +520,15 @@ pub fn brought_back(
     })
 }
 
-/// A name's place in a save's order: the placements, then the creatures made in play.
-fn order(id: Id) -> (u8, u32) {
+/// A name's place in a save's order: the hero, placements, creatures made in play, drops, and
+/// stashes.
+fn order(id: Id) -> (u8, u32, i32, i32, i32) {
     match id {
-        Id::Hero => (0, 0),
-        Id::Placed(index) => (1, index),
-        Id::Born(serial) => (2, serial),
-        Id::Drop(index) => (3, index),
+        Id::Hero => (0, 0, 0, 0, 0),
+        Id::Placed(index) => (1, index, 0, 0, 0),
+        Id::Born(serial) => (2, serial, 0, 0, 0),
+        Id::Drop(index) => (3, index, 0, 0, 0),
+        Id::Stash((x, y), floor) => (4, 0, x, y, floor),
     }
 }
 

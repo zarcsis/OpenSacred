@@ -695,8 +695,8 @@ impl Heights {
     }
 
     /// Whether global cell `cell` at `level` is loaded (in a loaded sector on ground, or within
-    /// the loaded inside layer's grid).
-    fn holds_at(&self, cell: (i32, i32), level: Level) -> bool {
+    /// the loaded inside layer's grid; `0x634C50`).
+    pub(crate) fn holds_at(&self, cell: (i32, i32), level: Level) -> bool {
         match level {
             None => self.holds(cell),
             Some(key) => self
@@ -704,6 +704,18 @@ impl Heights {
                 .get(&key)
                 .and_then(|layer| layer.spot(cell))
                 .is_some(),
+        }
+    }
+
+    /// Whether global `cell` lies within the loaded floor-`floor` grid of the building at `cell`
+    /// (`0x6354D0`, `0x634C50`), or in a loaded ground sector when `floor == 0`.
+    pub(crate) fn has_floor_at(&self, cell: (i32, i32), floor: i32) -> bool {
+        match usize::try_from(floor) {
+            Ok(0) => self.holds(cell),
+            Ok(floor) => self
+                .on_floor(cell, floor)
+                .is_some_and(|key| self.holds_at(cell, Some(key))),
+            Err(_) => false,
         }
     }
 

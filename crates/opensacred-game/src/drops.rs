@@ -1189,6 +1189,12 @@ impl Flying {
     pub(crate) fn level(&self) -> Level {
         self.level
     }
+
+    /// Whether the drop carries `+0xB0` bit `0x8000000` (a container throw's reachability mark).
+    #[cfg(test)]
+    pub(crate) fn is_marked(&self) -> bool {
+        self.marked
+    }
 }
 
 /// World units of the height of `height` units of the models' height (`terrain`).
@@ -1273,6 +1279,19 @@ pub(crate) fn throw_to(
 ) {
     let flight = Flight::to_point([from.x, from.z], [to.x, to.z]);
     lay(commands, (assets, tables), (flight, level, true), dropped);
+}
+
+/// Lays `dropped` at rest at `at` on `level` with no flight ([`Flight::laid`]) and unmarked
+/// (`marked = false`), as a script's `CreateObj` lays a random item at `CPOS:HERO` (`0x4863D4`,
+/// `0x45FF80`).
+pub(crate) fn lay_at(
+    commands: &mut Commands,
+    (assets, tables): (&AssetServer, &Tables),
+    (at, level): (Vec2, Level),
+    dropped: Dropped,
+) {
+    let flight = Flight::laid([at.x, at.y]);
+    lay(commands, (assets, tables), (flight, level, false), dropped);
 }
 
 /// Makes the item of a container's contents, `item` at `level` by the item maker's key `key`
@@ -2266,7 +2285,7 @@ fn piles_from_hits(
 /// hero's point (`0x44F4D0`: `0x5FC8B0`, then `0x5FCCB0` with the hero's place), so that the hero
 /// can pick it up; the original's network game leaves it where another player within 2,000 on its
 /// level reaches it.
-fn fly(
+pub(crate) fn fly(
     mut commands: Commands,
     time: Res<Time>,
     (heights, buildings): (

@@ -1550,7 +1550,8 @@ fn the_stashes_take_their_places_from_the_pools_and_make_random_items() {
             .all(|stash| stash.function == "VERSTECK" && stash.text == "VERSTECKMOUSEOVER")
     );
     let cell = stashes[0].cell;
-    assert!(live.search_stash(cell).is_some());
+    let floor = stashes[0].floor;
+    assert!(live.search_stash(cell, floor).is_some());
     assert_eq!(live.stashes().len(), 1);
     let effects = live.run_named("VERSTECK");
     assert_eq!(effects.random_items, 1);
@@ -1588,10 +1589,10 @@ fn the_mouse_events_lay_the_well_and_the_gravestones() {
         ]
     );
     assert_eq!(live.stashes()[0].text, "BRUNNENMOUSEOVER");
-    assert!(live.search_stash((3252, 2524)).is_some());
-    assert!(live.search_stash((3252, 2524)).is_none());
-    assert!(live.search_stash((3217, 2593)).is_some());
-    assert!(live.search_stash((3217, 2593)).is_some());
+    assert!(live.search_stash((3252, 2524), 0).is_some());
+    assert!(live.search_stash((3252, 2524), 0).is_none());
+    assert!(live.search_stash((3217, 2593), 0).is_some());
+    assert!(live.search_stash((3217, 2593), 0).is_some());
 }
 
 #[test]
@@ -2300,6 +2301,13 @@ fn live(runtime: Runtime) -> Live {
         ran: Vec::new(),
     };
     Live::new(runtime, started)
+}
+
+impl Live {
+    /// Builds a test [`Live`] from inline Luau `sources` (name, source).
+    pub(crate) fn for_test(sources: &[(&str, &str)]) -> Self {
+        live(runtime(sources))
+    }
 }
 
 #[test]

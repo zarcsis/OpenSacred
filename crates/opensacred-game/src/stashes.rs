@@ -104,9 +104,6 @@ fn reaches(hero: Vec2, point: Vec2, walkable: impl Fn(crate::paths::Cell) -> boo
             <= 1
 }
 
-/// How far about the hero a random item lands, along each axis (as a container's, `R(20, 50)`).
-const LANDS_FROM: u32 = 20;
-const LANDS_TO: u32 = 50;
 /// The blink (`0x40A230`): its texture (the glitter's grey one, `0x401030`'s `+0xC0`), its period
 /// and its length in milliseconds (paused with the game: docs/decisions/drawing.md, "Stash blinks
 /// and event sparks pause with the game"), its square's largest half side in the
@@ -127,12 +124,15 @@ const BLINK_GREY: [f32; 4] = [187.0 / 255.0, 187.0 / 255.0, 187.0 / 255.0, 1.0];
 const BLINK_TOWARD: f32 = 49.0;
 
 /// A hidden stash or a mouse event in the world: its cell, the name of the text the cursor shows
-/// over it, and how it shows.
+/// over it, whether it carries a function, and how it shows.
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct Stash {
     pub cell: (i32, i32),
     /// Its floor, 0 the ground's, from which alone it is found (`opensacred_rules::quests::Stash`).
     pub floor: i32,
+    /// Whether the event carries a function (`+0x18` non-empty; `0x62CF12`, `0x612A6F`): text-only
+    /// events neither blink, spark, nor turn the cursor to the hand.
+    pub has_function: bool,
     pub text: String,
     pub look: Look,
     /// Its box, by which alone it is reached (`opensacred_rules::quests::Stash::boxed`).
@@ -211,8 +211,27 @@ pub(crate) fn floor_of(heights: &Heights, level: crate::terrain::Level) -> i32 {
     i32::try_from(heights.floor_number(level)).unwrap_or(0)
 }
 
+/// Finds the unboxed event at `cell` on the hero's layer `level`, requiring `cell` to lie inside
+/// `level`'s loaded grid (`0x634C50`, [`Heights::holds_at`]) before matching `(cell, floor)`
+/// (`0x612909`, `0x617A5B`).
+pub(crate) fn find_unboxed<'a>(
+    heights: &Heights,
+    level: crate::terrain::Level,
+    cell: (i32, i32),
+    stashes: impl IntoIterator<Item = (Entity, &'a Stash)>,
+) -> Option<(Entity, &'a Stash)> {
+    if !heights.holds_at(cell, level) {
+        return None;
+    }
+    let floor = floor_of(heights, level);
+    stashes
+        .into_iter()
+        .find(|(_, stash)| stash.found(cell, floor))
+}
+
 /// The stashes and the events in the world kept in step with the scripts' (`MachVersteck`,
-/// `MouseEvent`, their uses): one made for each new event at its cell's centre on the ground,
+/// `MouseEvent`, their uses): one made for each new event at its cell's centre on the ground
+/// (floor-`n` events only where that building floor holds the cell, `0x6354D0`, `0x634C50`),
 /// one taken away for each gone.
 fn place(
     mut commands: Commands,
@@ -240,6 +259,9 @@ fn place(
         if standing.contains(&(listed.cell, listed.floor)) {
             continue;
         }
+        if listed.floor != 0 && !heights.has_floor_at(listed.cell, listed.floor) {
+            continue;
+        }
         let point = crate::paths::centre(listed.cell);
         let Some(ground) = heights.at(point.x, point.y) else {
             continue;
@@ -249,10 +271,12 @@ fn place(
             Stash {
                 cell: listed.cell,
                 floor: listed.floor,
+                has_function: !listed.function.is_empty(),
                 text: listed.text.clone(),
                 look: listed.look,
                 boxed: listed.boxed,
             },
+            crate::names::Named(crate::names::Id::Stash(listed.cell, listed.floor)),
             Transform::from_xyz(point.x, ground, point.y),
             Visibility::Hidden,
             DespawnOnExit(AppState::InGame),
@@ -305,11 +329,7 @@ fn pick(
     let unboxed = || {
         let cell = cell_at_zero(ray)?;
         let (_, _, body) = heroes.iter().next()?;
-        let floor = floor_of(&heights, body.level());
-        stashes
-            .iter()
-            .find(|(_, stash)| stash.found(cell, floor))
-            .map(|(entity, _)| entity)
+        find_unboxed(&heights, body.level(), cell, stashes.iter()).map(|(entity, _)| entity)
     };
     let Some((stash, event)) = boxed
         .or_else(|| under.0.is_none().then(unboxed).flatten())
@@ -366,6 +386,18 @@ fn search(
         };
         let cell = stash.cell;
         let level = body.level();
+        let floor = floor_of(&heights, level);
+        if stash.floor != floor {
+            info!(
+                "stashes: the hero on floor {floor} cannot search the stash at {cell:?} on floor {}",
+                stash.floor
+            );
+            continue;
+        }
+        if stash.boxed.is_none() && !heights.holds_at(cell, level) {
+            info!("stashes: the hero's layer does not hold the stash at {cell:?}");
+            continue;
+        }
         let reached = reaches(
             transform.translation.xz(),
             event_point(cell, stash.boxed),
@@ -379,7 +411,7 @@ fn search(
             let anywhere = world.get_non_send::<Live>().is_some_and(|live| {
                 live.stashes()
                     .iter()
-                    .find(|stash| stash.cell == cell)
+                    .find(|stash| stash.cell == cell && stash.floor == floor)
                     .is_some_and(|stash| stash.function.eq_ignore_ascii_case(ANYWHERE))
             });
             if !reached && !anywhere {
@@ -390,7 +422,7 @@ fn search(
             }
             let function = world
                 .get_non_send_mut::<Live>()
-                .and_then(|mut live| live.search_stash(cell))
+                .and_then(|mut live| live.search_stash(cell, floor))
                 .map(|stash| stash.function);
             let Some(function) = function else {
                 return;
@@ -409,7 +441,12 @@ fn search(
 }
 
 /// Each random item of a `CreateObj` (`0x4863D4`): a potion, or a type chosen as the rule asks
-/// (a weapon's once more where none fits), made and thrown to the hero's feet.
+/// (a weapon's once more where none fits), made and laid at `CPOS:HERO` (`0x45FF80`,
+/// `paths::about_hero`) with no flight ([`opensacred_rules::drops::Flight::laid`]) and unmarked.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources, params, and queries as grouped arguments"
+)]
 fn give(
     mut commands: Commands,
     mut made: MessageReader<RandomItem>,
@@ -418,11 +455,9 @@ fn give(
         ResMut<crate::drops::Dice>,
         Res<AssetServer>,
     ),
-    (experience, npcs): (
+    (experience, npcs, difficulty, arts): (
         Res<crate::fight::Experience>,
         Option<Res<crate::npcs::Npcs>>,
-    ),
-    (difficulty, arts): (
         Option<Res<crate::game::Difficulty>>,
         Option<Res<crate::arts::HeroArts>>,
     ),
@@ -431,11 +466,16 @@ fn give(
         Option<Res<crate::town_stash::Chest>>,
         Option<Res<crate::sets::WeaponSets>>,
     ),
-    heroes: Query<(&Transform, &crate::fight::Base, &Body)>,
+    (heights, crowd, passes): (
+        Option<Res<Heights>>,
+        Option<Res<crate::crowd::Crowd>>,
+        crate::hero::HeroPasses,
+    ),
+    heroes: Query<(Entity, &Transform, &crate::fight::Base, &Body)>,
 ) {
     let (pack, chest, sets) = carrying;
     let count = made.read().count();
-    let (Some(tables), Some(npcs), Some((at, base, body))) =
+    let (Some(tables), Some(npcs), Some((hero_entity, at, base, body))) =
         (tables.as_deref(), npcs.as_deref(), heroes.iter().next())
     else {
         return;
@@ -486,17 +526,30 @@ fn give(
         else {
             continue;
         };
-        let mut aside = || {
-            let along = dice.0.below(LANDS_TO - LANDS_FROM + 1) + LANDS_FROM;
-            let along = f32::from(u16::try_from(along).unwrap_or(0));
-            if dice.0.below(2) == 0 { along } else { -along }
+        let (point, item_level) = match heights.as_deref() {
+            Some(heights) => {
+                let (cell, floor) = crate::paths::about_hero(
+                    (passes.of(hero_entity), at.translation, body.level()),
+                    (heights, crowd.as_deref()),
+                    true,
+                );
+                let level = if floor == 0 {
+                    None
+                } else {
+                    usize::try_from(floor)
+                        .ok()
+                        .and_then(|floor| heights.on_floor(cell, floor))
+                        .or_else(|| body.level())
+                };
+                (crate::paths::centre(cell), level)
+            }
+            None => (at.translation.xz(), body.level()),
         };
-        let to = at.translation + Vec3::new(aside(), 0.0, aside());
         info!("stashes: a random item {item} chosen at {made_at}, made at {level}");
-        crate::drops::throw_to(
+        crate::drops::lay_at(
             &mut commands,
             (&assets, tables),
-            (at.translation, to, body.level()),
+            (point, item_level),
             dropped,
         );
     }
@@ -666,11 +719,10 @@ fn blink(
     let mut quads = Quads::default();
     if let Some((half, angle)) = blink_at(time.elapsed().as_millis()) {
         let whole = (Vec2::ZERO, 1.0);
-        // An event on a floor blinks not (`0x62CF4C`, the floor 0's lookup).
-        for (_, at) in stashes
-            .iter()
-            .filter(|(stash, _)| stash.look == Look::Blink && stash.floor == 0)
-        {
+        // An event on a floor or without a function blinks not (`0x62CF12`, `0x62CF4C`).
+        for (_, at) in stashes.iter().filter(|(stash, _)| {
+            stash.has_function && stash.look == Look::Blink && stash.floor == 0
+        }) {
             let centre = drawn_at(at);
             let mut own = Quads::default();
             own.push(centre, half * BLINK_SPACE, angle, whole, BLINK_TINT);
@@ -695,7 +747,10 @@ impl Plugin for StashesPlugin {
             .add_systems(
                 Update,
                 (
-                    place.run_if(in_state(AppState::InGame)),
+                    place
+                        .after(crate::saves::restore)
+                        .before(crate::saves::resume)
+                        .run_if(in_state(AppState::InGame)),
                     give.run_if(in_state(AppState::InGame)),
                 ),
             )
@@ -755,6 +810,7 @@ mod tests {
         let stash = Stash {
             cell,
             floor: 2,
+            has_function: true,
             text: String::new(),
             look: Look::Blink,
             boxed: None,
@@ -884,5 +940,393 @@ mod tests {
         // Farther than 129, cramped as it may be: not reached.
         assert!(!reaches(hero, point, |cell| cell
             == crate::paths::cell_of(hero.x, hero.y)));
+    }
+
+    #[test]
+    fn give_lays_random_item_at_cpos_hero_without_marked_arc() {
+        // `0x4863D4`, `0x45FF80` (#6791): `VERSTECK` random items lay unmarked at `CPOS:HERO`
+        // (`Flight::laid`), resting on the first short frame rather than flying on `0x5C9BA0`'s
+        // 0.9 s marked arc.
+        use opensacred_data::tables::Item;
+        use opensacred_rules::fight::Base;
+
+        // Find a seed that yields a potion from `script_item`, then populate `Tables` with it.
+        let (seed, potion_id) = (0_usize..1000)
+            .find_map(|s| {
+                match opensacred_rules::drops::script_item(
+                    1,
+                    1,
+                    opensacred_rules::drops::Difficulty::Bronze,
+                    &mut opensacred_rules::spawning::Rng::of(0, 0, s),
+                ) {
+                    ScriptItem::Potion(id) => Some((s, id)),
+                    ScriptItem::Wanted(_) => None,
+                }
+            })
+            .expect("seed yielding a potion");
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_millis(16),
+            ))
+            .add_message::<RandomItem>()
+            .insert_resource(Heights::row(&[0x40; 16]))
+            .insert_resource(
+                crate::drops::Tables::of_items(&[(potion_id, 13, 0)]).with_catalogue(&[Item {
+                    slot: potion_id,
+                    kind: 0,
+                    class: 13,
+                    subclass: 0,
+                    name: String::new(),
+                    texture: 0,
+                    sprite: 0,
+                    byte_03: 0,
+                    words_08: [0; 2],
+                    words_14: [0; 8],
+                    bytes_34: [0; 3],
+                    byte_57: 0,
+                    words_58: [0; 10],
+                }]),
+            )
+            .insert_resource(crate::fight::Experience(
+                opensacred_rules::fight::Experience::default(),
+            ))
+            .insert_resource(crate::npcs::Npcs::bare(&[]))
+            .insert_resource(crate::drops::Dice(opensacred_rules::spawning::Rng::of(
+                0, 0, seed,
+            )))
+            .init_resource::<crate::pickup::Pack>()
+            .init_resource::<crate::buildings::Buildings>()
+            .add_systems(Update, give);
+
+        let hero_pos = crate::iso::ground(5.5, 0.5);
+        let hero_entity = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(hero_pos),
+                crate::fight::Base(Base::default()),
+                Body::standing(),
+            ))
+            .id();
+        app.world_mut().write_message(RandomItem);
+        // Frame 1: `give` alone spawns the unmarked `Flight::laid` drop.
+        app.update();
+
+        let expected_cell = crate::paths::about_hero(
+            (crate::hero::HeroPass::on_foot(hero_entity), hero_pos, None),
+            (app.world().resource::<Heights>(), None),
+            true,
+        )
+        .0;
+        let expected_xz = crate::paths::centre(expected_cell);
+
+        let mut flying = app
+            .world_mut()
+            .query::<(&crate::drops::Flying, &crate::drops::Lying)>();
+        let items: Vec<_> = flying.iter(app.world()).collect();
+        assert_eq!(items.len(), 1);
+        assert!(!items[0].0.is_marked());
+        assert_eq!(items[0].1.dropped.item, potion_id);
+
+        // Frame 2 (`dt = 16 ms < 0.9 s`): `drops::fly` immediately rests `Flight::laid` at
+        // `CPOS:HERO` with no `Flying` component left (a 0.9 s `throw_to` arc would still fly).
+        app.add_systems(Update, crate::drops::fly);
+        app.update();
+        let mut lying = app
+            .world_mut()
+            .query::<(Entity, &crate::drops::Lying, &Transform)>();
+        let rested: Vec<_> = lying.iter(app.world()).collect();
+        assert_eq!(rested.len(), 1);
+        let (entity, item, at) = rested[0];
+        assert!(item.resting);
+        assert!(app.world().get::<crate::drops::Flying>(entity).is_none());
+        assert!((at.translation.xz() - expected_xz).length() < 1e-3);
+    }
+
+    #[test]
+    fn text_only_stashes_do_not_blink() {
+        // `0x62CF12` (#6793): a floor-0 `Look::Blink` event with `has_function = false` emits only
+        // `Quads::into_mesh`'s 4-vertex zero placeholder, while a functional stash emits 2 quads.
+        use bevy::mesh::VertexAttributeValues;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_resource::<crate::models::Anchors>()
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_millis(200),
+            ))
+            .add_systems(Update, blink);
+
+        let handle = app.world_mut().resource_mut::<Assets<Mesh>>().add(empty());
+        app.insert_resource(BlinkMesh(handle.clone()));
+        let point = Vec3::new(100.0, 0.0, 100.0);
+        app.world_mut().spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(point - iso::forward() * iso::DISTANCE),
+        ));
+        app.world_mut().spawn((
+            Stash {
+                cell: (2, 2),
+                floor: 0,
+                has_function: false,
+                text: "SIGN".into(),
+                look: Look::Blink,
+                boxed: None,
+            },
+            Transform::from_xyz(point.x, 0.0, point.z),
+        ));
+        // Advance to 400 ms (inside `(0, 1024)` ms where `blink_at` is non-zero).
+        app.update();
+        app.update();
+        app.update();
+
+        let positions = |world: &World| match world
+            .resource::<Assets<Mesh>>()
+            .get(&handle)
+            .and_then(|mesh| mesh.attribute(Mesh::ATTRIBUTE_POSITION))
+        {
+            Some(VertexAttributeValues::Float32x3(pts)) => pts.clone(),
+            _ => Vec::new(),
+        };
+        assert_eq!(positions(app.world()), vec![[0.0; 3]; 4]);
+
+        app.world_mut().spawn((
+            Stash {
+                cell: (3, 3),
+                floor: 0,
+                has_function: true,
+                text: "STASH".into(),
+                look: Look::Blink,
+                boxed: None,
+            },
+            Transform::from_xyz(point.x, 0.0, point.z),
+        ));
+        // 600 ms is still inside `(0, 1024)` ms.
+        app.update();
+        assert_eq!(positions(app.world()).len(), 8);
+    }
+
+    #[test]
+    fn unboxed_floor_lookup_and_placement_require_matching_building_layer() {
+        // `0x634C50`, `0x6354D0` (#6795): two buildings A and B each on floor 1 do not cross-match
+        // unboxed events, and `place` skips floor-1 events outside any loaded floor-1 grid.
+        use opensacred_data::world::{Building, Cell, Layer, LayerCell, SIDE, Sector};
+
+        let mut cells = vec![
+            Cell {
+                tile: 0,
+                overlays: Vec::new(),
+                heights: [0; 4],
+                light: [255; 4],
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: 0x40,
+            };
+            SIDE * SIDE
+        ];
+        for (ax, ay) in [(4_i8, 4_i8), (12_i8, 4_i8)] {
+            for dx in 0..4_i8 {
+                for dy in 0..4_i8 {
+                    let (x, y) = (ax + dx, ay + dy);
+                    let idx =
+                        usize::try_from(y).unwrap_or(0) * SIDE + usize::try_from(x).unwrap_or(0);
+                    cells[idx].flags = 0x1;
+                    cells[idx].offsets = [-dx, -dy];
+                }
+            }
+        }
+        let layer_cells = vec![
+            LayerCell {
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: 0xD0,
+            };
+            16
+        ];
+        let sector = Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: vec![
+                Layer {
+                    x: 4,
+                    y: 4,
+                    width: 4,
+                    height: 4,
+                    cells: layer_cells.clone(),
+                },
+                Layer {
+                    x: 12,
+                    y: 4,
+                    width: 4,
+                    height: 4,
+                    cells: layer_cells,
+                },
+            ],
+            buildings: vec![
+                Building {
+                    cell: u16::try_from(4 * SIDE + 4).unwrap_or_default(),
+                    floors: vec![1],
+                    heights: vec![0],
+                    open: false,
+                },
+                Building {
+                    cell: u16::try_from(4 * SIDE + 12).unwrap_or_default(),
+                    floors: vec![2],
+                    heights: vec![0],
+                    open: false,
+                },
+            ],
+        };
+        let mut heights = Heights::default();
+        heights.add(&sector);
+        let level_a = heights.on_floor((5, 5), 1);
+        let level_b = heights.on_floor((13, 5), 1);
+        assert!(level_a.is_some() && level_b.is_some() && level_a != level_b);
+
+        let stash_b = Stash {
+            cell: (13, 5),
+            floor: 1,
+            has_function: true,
+            text: "B".into(),
+            look: Look::Hidden,
+            boxed: None,
+        };
+        let fake = Entity::from_raw_u32(1).expect("entity");
+        assert!(find_unboxed(&heights, level_a, (13, 5), [(fake, &stash_b)]).is_none());
+        assert_eq!(
+            find_unboxed(&heights, level_b, (13, 5), [(fake, &stash_b)]).map(|(e, _)| e),
+            Some(fake)
+        );
+        assert!(heights.has_floor_at((13, 5), 1));
+        assert!(!heights.has_floor_at((20, 20), 1));
+    }
+
+    #[test]
+    fn search_ignores_stash_when_hero_arrives_on_different_floor() {
+        // `0x53BA29` (#6794): a hero arriving on floor 1 with `Searches` pointing at a floor-0
+        // boxed event must not consume or trigger the floor-0 event.
+        let mut live = Live::for_test(&[(
+            "functions/events.luau",
+            "local F = {}\n\
+             F[\"lay\"] = function()\n\
+             mouse_event { _04 = { 5, 5, 0 }, _0C = { -10, -10, 0 }, _0D = { 10, 10, 0 }, _10 = true, _1E = \"WELL\", _41 = \"USE_WELL\", _66 = true }\n\
+             return true\n\
+             end\n\
+             F[\"USE_WELL\"] = function()\n\
+             return true\n\
+             end\n\
+             return F",
+        )]);
+        live.run_named("lay");
+        assert_eq!(live.stashes().len(), 1);
+
+        let heights = Heights::built_house();
+        let floor1 = heights.on_floor((5, 5), 1).expect("floor 1");
+        let mut app = App::new();
+        app.insert_resource(heights)
+            .insert_non_send(live)
+            .add_systems(Update, (place, search).chain());
+        app.update();
+
+        let stash_entity = app
+            .world_mut()
+            .query_filtered::<Entity, With<Stash>>()
+            .single(app.world())
+            .expect("placed floor-0 stash");
+        let body = Body::standing_on(Some(floor1));
+        let hero_pos = crate::iso::ground(5.5, 5.5);
+        app.world_mut().spawn((
+            Transform::from_translation(hero_pos),
+            body,
+            Searches(stash_entity),
+        ));
+        app.update();
+
+        // Floor-0 stash stays untouched because the hero arrived on floor 1.
+        assert_eq!(app.world().non_send::<Live>().stashes().len(), 1);
+    }
+
+    #[test]
+    fn saved_searches_round_trips_through_place_and_names() {
+        // #6796: `stashes::place` names each placed stash `Id::Stash(cell, floor)`, so
+        // `SavedSearches` survives a save/load round-trip when `place` runs before `resume`.
+        use crate::doings::Saves as _;
+        use crate::names::{Loading, Names, NamesPlugin, Refs, Saving, mapped};
+
+        let make_live = || {
+            let mut live = Live::for_test(&[(
+                "functions/events.luau",
+                "local F = {}\n\
+                 F[\"lay\"] = function()\n\
+                 mouse_event { _04 = { 5, 0, 0 }, _10 = true, _1E = \"WELL\", _41 = \"USE\", _66 = true }\n\
+                 return true\n\
+                 end\n\
+                 return F",
+            )]);
+            live.run_named("lay");
+            live
+        };
+
+        let mut saved_app = App::new();
+        saved_app
+            .add_plugins(NamesPlugin)
+            .insert_resource(Heights::row(&[0x40; 16]))
+            .insert_non_send(make_live())
+            .add_systems(Update, place);
+        saved_app.update();
+
+        let original_stash = saved_app
+            .world_mut()
+            .query_filtered::<Entity, With<Stash>>()
+            .single(saved_app.world())
+            .expect("original stash");
+        let moment = crate::doings::Moment::default();
+        let saved = Searches(original_stash)
+            .saved(&moment)
+            .expect("saved searches");
+        let mut refs = Refs::default();
+        let saved = {
+            let mut saving = Saving {
+                world: saved_app.world(),
+                refs: &mut refs,
+            };
+            mapped(saved, &mut saving)
+        };
+
+        // Load into a fresh world with extra filler entities so entity indices differ.
+        let mut loaded_app = App::new();
+        loaded_app
+            .add_plugins(NamesPlugin)
+            .insert_resource(Heights::row(&[0x40; 16]))
+            .insert_non_send(make_live())
+            .add_systems(Update, place);
+        loaded_app.world_mut().spawn_batch((0..10).map(|_| ()));
+        loaded_app.update();
+
+        let loaded_stash = loaded_app
+            .world_mut()
+            .query_filtered::<Entity, With<Stash>>()
+            .single(loaded_app.world())
+            .expect("loaded stash");
+        assert_ne!(original_stash, loaded_stash);
+
+        let names = loaded_app.world().resource::<Names>();
+        let mut loading = Loading {
+            refs: &refs,
+            names,
+            lost: 0,
+        };
+        let restored = Searches::again(mapped(saved, &mut loading), &moment);
+        assert_eq!(loading.lost, 0);
+        assert_eq!(restored.map(|s| s.0), Some(loaded_stash));
     }
 }
