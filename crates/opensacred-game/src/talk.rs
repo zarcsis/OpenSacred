@@ -349,6 +349,15 @@ pub struct Shown {
     labels: Vec<String>,
 }
 
+impl Shown {
+    /// Whether this dialogue window has at least one clickable button (`0x6E7870`, `0x17EA2E4`:
+    /// blocks `M` from opening the world map, while buttonless tooltips do not; docs/re/maps.md,
+    /// "The window").
+    pub(crate) fn has_buttons(&self) -> bool {
+        !self.functions.is_empty()
+    }
+}
+
 #[cfg(test)]
 impl Shown {
     /// A window of no buttons and no text with the creature `creature`, for the tests of what
@@ -361,6 +370,15 @@ impl Shown {
             functions: Vec::new(),
             text: String::new(),
             labels: Vec::new(),
+        }
+    }
+
+    /// A window with one button and the creature `creature`, for tests of buttoned-dialogue
+    /// guards such as `M` on the world map.
+    pub(crate) fn with_buttons(creature: Entity) -> Self {
+        Shown {
+            functions: vec![String::from("Button")],
+            ..Self::of(creature)
         }
     }
 }

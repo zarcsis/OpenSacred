@@ -1529,6 +1529,14 @@ fn kept(at: Vec2, size: Vec2) -> Vec2 {
 #[derive(Component)]
 pub(crate) struct Tip(Vec2);
 
+#[cfg(test)]
+impl Tip {
+    /// Its anchor centre on the original's screen, for unit tests.
+    pub(crate) fn centre(&self) -> Vec2 {
+        self.0
+    }
+}
+
 /// A control's tooltip anchored by its top right corner on the original's screen (the horse's
 /// button's own text, `0x6D7AB4`), kept 16 pixels within it (#2301).
 #[derive(Component)]

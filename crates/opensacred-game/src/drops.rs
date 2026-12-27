@@ -197,6 +197,15 @@ impl Tables {
         }
     }
 
+    /// Sets each `(item, model)`'s model look, for tests that exercise [`Self::look`].
+    #[cfg(test)]
+    pub(crate) fn with_looks(mut self, looks: &[(u32, &str)]) -> Self {
+        for &(item, model) in looks {
+            self.looks.insert(item, (model.to_owned(), None));
+        }
+        self
+    }
+
     /// Replaces the catalogue from `items`, for tests that exercise `catalogue()` directly.
     #[cfg(test)]
     pub(crate) fn with_catalogue(mut self, items: &[opensacred_data::tables::Item]) -> Self {

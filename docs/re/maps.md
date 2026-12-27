@@ -3,7 +3,7 @@
 Status: **confirmed** by code in GOG `Sacred.exe` 2.28 unless marked otherwise.
 "Measured" means compared pixel by pixel against frames of the running original at 1024 × 768.
 All places are pixels of the 1024 × 768 screen; "image N" is the entry N of the interface's images' table at `0x9ECEB0` (docs/02 §11, docs/re/interface.md); a "map pixel" is the map's own (0 to 2,047 across, 0 to 2,815 down) before its scroll is taken off.
-Implemented in `opensacred-data` (`tables`), `opensacred-game` (`explored`, `lens_creatures`, `minimap`, `overview`, `place_names`, `regions`, `world_map`) and `opensacred-rules` (`explored`, `fight/items`, `quests`, `regions`, `set_bonuses`) (generated from the code's citations of this note).
+Implemented in `opensacred-data` (`tables`), `opensacred-game` (`art_slots`, `explored`, `held`, `inventory`, `lens_creatures`, `minimap`, `overview`, `place_names`, `regions`, `talk`, `world_map`) and `opensacred-rules` (`explored`, `fight/items`, `quests`, `regions`, `set_bonuses`) (generated from the code's citations of this note).
 
 ## The window
 

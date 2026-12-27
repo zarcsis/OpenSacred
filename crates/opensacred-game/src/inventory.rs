@@ -170,12 +170,18 @@ pub(crate) struct Modals<'w, 's> {
 }
 
 impl Modals<'_, '_> {
-    /// Whether a pause or covering modal currently holds input over game UI windows.
-    pub(crate) fn blocks(&self) -> bool {
+    /// Whether a window drawn above the world map currently holds input (`0x757840`,
+    /// `0x75893C`–`0x758A9D`; docs/re/maps.md, "The window").
+    pub(crate) fn covering_map(&self) -> bool {
         !self.esc_menu.is_empty()
             || self.saves.is_some()
             || self.options.is_some()
             || self.busy.as_deref().is_some_and(|busy| busy.0)
+    }
+
+    /// Whether a pause or covering modal currently holds input over game UI windows.
+    pub(crate) fn blocks(&self) -> bool {
+        self.covering_map()
             || self
                 .exporting
                 .as_deref()

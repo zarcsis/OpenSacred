@@ -342,17 +342,29 @@ pub fn world(point: Vec2) -> Vec2 {
     )
 }
 
-/// The sectors whose pictures the lens about the iso plane's point `point` draws, and each
-/// picture's top left corner on the screen.
-pub fn ground(point: Vec2) -> Vec<((i32, i32), Vec2)> {
+/// The sector `(x, y)` containing the iso plane's point `point` (`0x6CCBD0`).
+fn centre_sector(point: Vec2) -> (i32, i32) {
     let at = world(point);
-    let point = point / SCALE;
     let side = SECTOR_CELLS * CELL;
     #[expect(
         clippy::cast_possible_truncation,
         reason = "a world point's sector, within the world's 128"
     )]
-    let (x, y) = ((at.x / side).floor() as i32, (at.y / side).floor() as i32);
+    ((at.x / side).floor() as i32, (at.y / side).floor() as i32)
+}
+
+/// Whether `sector` lies in the 25-sector diamond (`|dx| + |dy| <= 3`) about the iso plane's
+/// `point` (`0x6CCBD0`, `0x6CEAB9`, `0x6CF4E9`).
+pub(crate) fn in_diamond(sector: (i32, i32), point: Vec2) -> bool {
+    let (x, y) = centre_sector(point);
+    (sector.0 - x).abs() + (sector.1 - y).abs() <= REACH
+}
+
+/// The sectors whose pictures the lens about the iso plane's point `point` draws, and each
+/// picture's top left corner on the screen.
+pub fn ground(point: Vec2) -> Vec<((i32, i32), Vec2)> {
+    let (x, y) = centre_sector(point);
+    let point = point / SCALE;
     let mut sectors = Vec::new();
     for dx in -REACH..=REACH {
         for dy in -REACH..=REACH {

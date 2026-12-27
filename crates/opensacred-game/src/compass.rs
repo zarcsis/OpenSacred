@@ -259,6 +259,15 @@ impl Seek<'_, '_> {
         Some(self.aim_at(Some(live), (hero, target), Some(quest)))
     }
 
+    /// Whether `sector` is a hidden dungeon sector according to the loaded
+    /// [`crate::daynight::Dungeons`]
+    /// (`0x6238C0`).
+    pub(crate) fn hides(&self, sector: (i32, i32)) -> bool {
+        self.dungeons
+            .as_deref()
+            .is_some_and(|dungeons| dungeons.hides(sector))
+    }
+
     /// Where the world map's icons and the quest book's picture show the quest `quest`'s target
     /// `compass`: its place, or in a hidden sector the centre of the way into it, the entry's
     /// cell that they read (`scripts::Live::shown_at`; docs/decisions/interface.md, "Every quest
