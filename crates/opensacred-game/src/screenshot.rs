@@ -410,11 +410,14 @@ pub fn record(
     );
 }
 
-/// The screenshot of `--screenshot` and the recordings, in a game, when asked for.
+/// The screenshot of `--screenshot` and the recordings, in a game, when asked for
+/// (docs/re/window.md).
 pub struct ScreenshotPlugin;
 
 impl Plugin for ScreenshotPlugin {
     fn build(&self, app: &mut App) {
+        // Not followed (#6997): interactive screenshot hotkeys (PrintScreen in menus, 0x648660;
+        // Control+B in game, 0x618090, 0x6487D0).
         app.init_resource::<Saving>().add_systems(
             Update,
             (

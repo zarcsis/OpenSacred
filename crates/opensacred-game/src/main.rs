@@ -482,6 +482,8 @@ fn default_assets() -> PathBuf {
 }
 
 fn run(cli: Cli) -> Result<AppExit> {
+    // No single-instance mutex (docs/re/window.md; docs/decisions/interface.md, "Multiple
+    // instances allowed").
     let unpaced = unpaced(&cli);
     let given = cli.assets.clone().unwrap_or_else(default_assets);
     let assets = std::path::absolute(&given)
@@ -565,6 +567,15 @@ fn run(cli: Cli) -> Result<AppExit> {
                 ..default()
             })
             .set(WindowPlugin {
+                // Borderless fullscreen or physical-pixel window (docs/re/window.md;
+                // docs/decisions/interface.md, "Borderless fullscreen and resizable physical-pixel
+                // window").
+                // Not followed (#6996): pausing world time, rendering and sound on
+                // WindowFocused(false) for interactive windows (WM_ACTIVATEAPP flag 0x20000,
+                // 0x812BF0, 0x60E350, 0x757060).
+                // Not followed (#6998): confining the pointer to the fullscreen window via
+                // CursorGrabMode::Confined when active (ClipCursor, docs/re/window.md, "The window
+                // procedure and the focus").
                 primary_window: Some(Window {
                     title: "OpenSacred".into(),
                     // The size in physical pixels, whatever the desktop's scaling.
@@ -579,7 +590,9 @@ fn run(cli: Cli) -> Result<AppExit> {
                     } else {
                         PresentMode::AutoVsync
                     },
-                    // Driven from afar, it leaves the focus to whoever works on the desktop.
+                    // Driven from afar, it leaves the focus to whoever works on the desktop; lets
+                    // the OS manage focus without spinning (docs/decisions/interface.md, "No
+                    // foreground-stealing spin loop at start").
                     focused: cli.remote.is_none(),
                     // Hidden, it renders all the same, on a locked desktop too; the game hangs when a
                     // hidden window is shown again (Bevy 0.20, #556), so it stays hidden.

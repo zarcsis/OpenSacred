@@ -33,7 +33,8 @@ const RISE: f32 = 4.0;
 /// The buttons' middles, their ends outside them: `76 × 37` on row `424` (`y + h − 24` in
 /// `0x7208F0`; docs/re/menus.md, "The busy dialog (`DEFAULT_BUSYDLG`)"; seen:
 /// docs/re/evidence/window.md, "The busy dialog's buttons by its mode"): OK and Cancel side by
-/// side in mode 3, and OK alone centred in modes 1, 2 and 7.
+/// side in mode 3, and OK alone centred in modes 1 and 7 (mode 2 centres Cancel alone at the
+/// same box).
 pub(crate) const OK_BESIDE: Rect =
     Rect::from_corners(Vec2::new(384.0, 424.0), Vec2::new(460.0, 461.0));
 pub(crate) const CANCEL: Rect =

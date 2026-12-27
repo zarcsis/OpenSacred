@@ -23,7 +23,8 @@ const FILE: &str = "settings.toml";
 /// The game's directory in the user's configuration directory.
 const DIRECTORY: &str = "OpenSacred";
 
-/// How the game shows on the screen.
+/// How the game shows on the screen (docs/re/window.md; docs/decisions/interface.md, "Borderless
+/// fullscreen and resizable physical-pixel window").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
@@ -508,7 +509,8 @@ fn toggle(
 }
 
 /// Puts the display's settings on the window when they change: the mode, and for a window its
-/// size, centred on its monitor.
+/// size, centred on its monitor (docs/decisions/interface.md, "Borderless fullscreen and resizable
+/// physical-pixel window").
 fn display(settings: Res<Settings>, mut window: Single<&mut Window, With<PrimaryWindow>>) {
     if !settings.is_changed() {
         return;
