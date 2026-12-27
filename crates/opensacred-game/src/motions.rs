@@ -236,6 +236,8 @@ pub fn own_idle(kind: u32, class: u8) -> Option<OwnIdle> {
 /// The fight stance's slot of the hero of the type `kind` holding `class` by its own cases
 /// (#3892): the Vampiress by day (6) bare-handed the slot 15, `VMPD_FIDLE_1H`, not 14.
 pub fn own_stance(kind: u32, class: u8) -> Option<u16> {
+    // Not followed (#6768): 0x5467A0 redirects Wood Elf (type 5) holding crossbow (class 12) from
+    // stance (action 3) to standing (action 0).
     (kind == 6 && class == 0).then_some(15)
 }
 

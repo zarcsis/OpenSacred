@@ -307,7 +307,8 @@ pub fn gather(
 /// places about the hero (`0xAD3CE0`, filled by `0x547070`, docs/re/motions.md, "The fight
 /// stance"; docs/re/fight.md, "Melee: the AI's state 4"): looked for every 0.3 s of the world's
 /// ticks (`minds::Look`, #617) among the creatures of the 3 × 3 sectors about the hero within
-/// [`minds::RANGE`], at most 55, nearest first.
+/// [`minds::RANGE`] (docs/decisions/fight.md, "The hero's look reaches a fixed 2,625"), at most
+/// 55, nearest first.
 /// The distance to the nearest is kept as it was while none is found, 0 before any is, as the
 /// client's is when the process starts; rebuilt after a load (docs/decisions/saves.md, "Hero's
 /// nearby hostiles list rebuilt at a load").

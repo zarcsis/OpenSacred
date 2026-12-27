@@ -1248,6 +1248,8 @@ pub fn stance(
             } else {
                 BLEND
             };
+            // Outgoing clip keeps its own speed during the fade (docs/decisions/motions.md,
+            // "Outgoing clip keeps its speed during a blend").
             transitions
                 .play(&mut player, wanted, blend)
                 .repeat()

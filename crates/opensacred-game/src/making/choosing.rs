@@ -74,6 +74,8 @@ pub fn clips(
     .filter_map(|style| {
         let action = arts::action(kind, style, class)?;
         // The slot's clip, else the one it falls back to (the Dwarf's).
+        // Not followed (#6766): 0x4118B0 substitutes 89/84/79 (timed by record 0) for lacking
+        // slots 79..=153, and 0x593320 falls back from lacking 174 to 173.
         let clip = match action.clip {
             ArtClip::Slot(slot) => Some(
                 slots?

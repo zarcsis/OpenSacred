@@ -500,6 +500,8 @@ pub const KNOCKBACK_STEP: f32 = 0.3;
 /// the blend over the rate, at most 0.2 s, on the clock of the clips (`0x593320`; docs/re/motions.md,
 /// "The player"); 0.0375 s for the Gladiator's 1003 at 0.15 and the rate 4.
 pub fn clip_blend(blend: f32, rate: f32) -> f32 {
+    // Not followed (#6767): 0x593320 divides blend by rate * +0x2C9 (npc.time) before capping at
+    // 0.2 s; callers omit npc.time.
     (blend / rate.max(f32::EPSILON)).min(LONGEST_BLEND)
 }
 

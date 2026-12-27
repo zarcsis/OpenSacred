@@ -886,6 +886,8 @@ pub(super) fn slot_clip(
     if let Some(scripted) = graph.scripted.get(&slot) {
         return Some(scripted.clone());
     }
+    // Not followed (#6766): 0x4118B0 substitutes 89/84/79 (timed by record 0) for lacking slots
+    // 79..=153, and 0x593320 falls back from lacking 174 to 173.
     let name = data.slots.get(model.as_str())?.slot(slot)?;
     let handle = gltfs.get(&*gltf)?.named_animations.get(name)?.clone();
     let mut graph_asset = graphs.get_mut(&graph.graph)?;
