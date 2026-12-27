@@ -174,6 +174,27 @@ impl Arms {
         }
     }
 
+    /// [`Self::for_test`] with per-item [`fight::ItemValues`] attached to each held and worn item.
+    #[cfg(test)]
+    pub(crate) fn for_test_valued(
+        base: opensacred_rules::fight::Base,
+        held: &[(u32, u8, Option<u8>, Option<fight::ItemValues>)],
+        worn: &[(u32, u8, Option<fight::ItemValues>)],
+    ) -> Self {
+        let slots = InHand::of(held.iter().map(|&(item, cat, kind, _)| (item, cat, kind)));
+        Self {
+            base: fight::Base(base),
+            plain: false,
+            model: String::new(),
+            holding: slots
+                .into_iter()
+                .zip(held.iter().map(|&(_, _, _, values)| values))
+                .collect(),
+            worn: worn.to_vec(),
+            mounted: false,
+        }
+    }
+
     /// The arms of a creature that holds a one-handed weapon of the type `item` and the values
     /// `values` in its right hand and wears nothing, for the tests of other modules.
     #[cfg(test)]
@@ -263,7 +284,7 @@ impl Arms {
     /// What it holds as its values take it: unarmed when what it holds is of class 0 and its
     /// right hand empty (`0x546F80`), its items' values, the class of what it holds and whether it
     /// strikes with two weapons ([`two_weapons_of`]).
-    pub(super) fn holds(&self) -> fight::Holds {
+    pub(crate) fn holds(&self) -> fight::Holds {
         let in_hands: Vec<InHand> = self.holding.iter().map(|&(held, _)| held).collect();
         let class = class_of(&in_hands);
         let holds = |hand, shield: Option<bool>| {

@@ -44,6 +44,10 @@ pub struct Combat {
     /// Its attributes `a0` to `a5` with its items' bonuses (the stats' words `+0x10`…), by which
     /// some arts' values grow ([`Rules::glance_factor`]).
     pub attributes: [f32; 6],
+    /// Attribute blue highlight bitmask (the stats' byte `+0x22`, `0x5796A0`): bit `1 << k` is set
+    /// whenever the clamped sum of worn or held item effects `815`–`820` for attribute `k` is
+    /// non-zero (`0x571710` set bonuses do not set it).
+    pub attribute_blue: u8,
     /// `A`'s multiplier and `D`'s (the stats' floats `+0xE6`, `+0xEA`), by which [`Self::attack`]
     /// and [`Self::defence`] were multiplied, which a strike's slots against a class raise
     /// ([`AgainstClass`], #3417).
@@ -57,6 +61,11 @@ pub struct Combat {
 }
 
 impl Combat {
+    /// Whether attribute `index` (`0..6`) carries its `+0x22` blue highlight bit (`0x5796A0`).
+    pub fn attribute_is_blue(&self, index: usize) -> bool {
+        index < 6 && (self.attribute_blue & (1_u8 << index)) != 0
+    }
+
     /// These values as the attacker's record against its struck one takes the slots `add` of its
     /// items against that one's class ([`against_class`], `0x56B965`, #3417) and the purple
     /// potions' part ([`AgainstClass::with_potions`], #3483): each kind's ends raised before its
@@ -614,6 +623,14 @@ pub fn combat_with(
     // set order, so set 24's `StrengthPart` (`0x574B61`) and sets 33–38's `Festive` (`0x575CA3`,
     // `0x575F32`) see `pre_item` plus lower-numbered sets' attributes only.
     let pre_item = a;
+    // The `+0x22` blue bits (`0x5796A0`): set for any creature whose clamped `815`–`820` item sum
+    // for attribute `i` is non-zero; `0x571710` set bonuses do not set `+0x22`.
+    let mut attribute_blue = 0_u8;
+    for i in 0..6 {
+        if g[i].max(-(pre_item[i] + sets.attributes[i])) != 0.0 {
+            attribute_blue |= 1_u8 << i;
+        }
+    }
     // The items' attributes, held at 0 and above, and the attributes' resistances by them.
     let a: [f32; 6] = std::array::from_fn(|i| (a[i] + attribute_bonuses[i]).max(0.0));
     // The sets' specials, of the wearer's values (`0x575CA3`, `0x575F32`, `0x565D70`): the sets 33
@@ -942,6 +959,7 @@ pub fn combat_with(
         spells,
         cast: bounded(cast - slows, base.id, (faster, false)),
         attributes: a,
+        attribute_blue,
         attack_factor: attack_times,
         defence_factor: defence_times,
         attack_base: attack,

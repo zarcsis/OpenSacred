@@ -88,6 +88,8 @@ const FONT_SIZE: f32 = 20.0;
 const WHITE: u32 = 0xFFFF_FFFF;
 const NAME: u32 = 0xFF00_EF00;
 const HEADER_TEXT: u32 = 0xFFFF_FF80;
+/// The header bar text's colour under the mouse (`0x6A9F20`).
+const HEADER_HOVER: u32 = 0xFFFF_FF10;
 const RAISED: u32 = 0xFF41_A4FF;
 const AT_LEVEL: u32 = 0xFFFF_6347;
 const TO_LEARN: u32 = 0xFFFF_FF00;
@@ -1095,10 +1097,11 @@ struct Sheet {
     resistance_shares: [u32; 4],
     gold: u32,
     texts: Vec<String>,
-    /// What the mouse is over, the last foe's panel, each kind's raised damage and resistance,
-    /// and the four more lines: the damage's and the
-    /// resistances' bonuses, the pace, the attack speed and the survival bonus.
+    /// What the mouse is over, whether the header bar text is hovered (`0x6A9F20`), the last
+    /// foe's panel, each kind's raised damage and resistance, and the four more lines: the
+    /// damage's and the resistances' bonuses, the pace, the attack speed and the survival bonus.
     hover: Hover,
+    header_hovered: bool,
     foe_panel: FoePanel,
     kinds: [(i64, i64); 4],
     resistances: [i64; 4],
@@ -1467,8 +1470,10 @@ fn sheet(
             opensacred_rules::fight::hero_skills(base, level, holds),
         )
     } else {
-        let listed = opensacred_rules::fight::listed_skills(base, level);
-        (listed.clone(), listed)
+        (
+            opensacred_rules::fight::listed_skills(base, level),
+            opensacred_rules::fight::listed_skills_held(base, level, holds),
+        )
     };
     let skills: Vec<(String, u32, u32)> = held
         .iter()
@@ -1482,15 +1487,15 @@ fn sheet(
         (skills.len(), candidates.len()),
         (attributes, learning),
     );
-    // An attribute that the items raise above its own (`+0x22`): above the base grown by the level
-    // with the points spent on it.
+    // An attribute carrying its `+0x22` blue highlight bit (`0x5796A0`, `0x6A8DF0`).
     let attribute_rows = (0..6)
         .map(|k| {
-            let own = u32::from(base.attributes[k]);
-            let grown = own + own * level.saturating_sub(1) / 10 + u32::from(base.extras[k]);
             let value = whole(combat.attributes[k]);
-            // A creature that is no hero holds none of the bits (`+0x22`, 0 from `0x586C00`).
-            (text(&(1090 + k).to_string()), value, hero && value > grown)
+            (
+                text(&(1090 + k).to_string()),
+                value,
+                combat.attribute_is_blue(k),
+            )
         })
         .collect();
     let sb = survival_share(minutes, holds.sets.survival, longevity_combat);
@@ -1556,6 +1561,7 @@ fn sheet(
             .map(|name| text(name))
             .collect(),
         hover: Hover::None,
+        header_hovered: false,
         foe_panel,
         kinds,
         // Per-kind resistances after their factors (docs/decisions/interface.md, "Resistances'
@@ -1629,15 +1635,32 @@ fn pluses_of(
     pluses
 }
 
-/// Whether a click on the "+" of the row `row` is taken (`0x6AC310`, `0x6A9EFE`): every "+" while
-/// points wait or the learning mode is on, else the first empty slot's of the skills while skills
-/// wait to be learnt.
+/// Whether a click on the "+" of the row `row` is taken (`0x6AC310`, `0x6A9E22`, `0x6A9EFE`):
+/// every "+" while the learning mode is on or on the attributes panel with points waiting; on the
+/// skills panel with points waiting, held slots alone while no skills wait to be learnt
+/// (`0x6A9E22` hides every empty slot) or all rows while skills wait (`0x6A9EFE`); with no points
+/// waiting, the first empty slot's alone while skills wait to be learnt.
 fn takes_click(
     (points, learning, attributes): (bool, bool, bool),
     to_learn: u32,
     (row, first_empty): (usize, Option<usize>),
 ) -> bool {
-    points || learning || (!attributes && to_learn > 0 && first_empty == Some(row))
+    if learning {
+        return true;
+    }
+    if attributes {
+        return points;
+    }
+    if points && to_learn == 0 {
+        return first_empty.is_none_or(|empty| row < empty);
+    }
+    points || (to_learn > 0 && first_empty == Some(row))
+}
+
+/// The header bar text's colour (`0x6A9F20`): [`HEADER_HOVER`] while the cursor hovers
+/// [`HEADER`], else [`HEADER_TEXT`].
+fn header_text_colour(hovered: bool) -> u32 {
+    if hovered { HEADER_HOVER } else { HEADER_TEXT }
 }
 
 /// The text of `sheet` of the name `name` among those it keeps.
@@ -1702,6 +1725,9 @@ fn show(
                 &Health,
                 &crate::ai::Mind,
                 Option<&crate::fight::Points>,
+                Option<&crate::npcs::ScriptName>,
+                Option<&crate::npcs::Called>,
+                Option<&crate::npcs::Arms>,
             ),
             Without<Body>,
         >,
@@ -1723,36 +1749,43 @@ fn show(
     let portrait = bar::column_point(&pointer, &ui_scale, &screens)
         .and_then(|at| bar::entry_under(at, entries.len() + 1));
     let last_foe = kills.last_foe();
-    // A follower's: its own values, the player's last foe and none of the hero's own (#1546).
+    // A follower's: its own values, the player's last foe and none of the hero's own (`0x75B340`).
     let follower = portrait
         .and_then(|k| entries.get(k.checked_sub(1)?))
         .and_then(|&entity| followers.get(entity).ok())
-        .zip(texts.as_deref().zip(data.as_deref()))
+        .zip(texts.as_deref())
         .filter(|_| on)
-        .and_then(|((combat, health, mind, points), (texts, data))| {
-            let record = crate::game::record(&data.0.tables, mind.creature).ok()?;
-            let base = Base::of(&record);
-            let level = health.level;
-            let experience = opensacred_rules::fight::Experience::of_creature(
-                points.map_or_else(|| opensacred_rules::fight::level_start(level), |p| p.0),
-                level,
-            );
-            let name = texts.named(&mind.creature.to_string()).unwrap_or_default();
-            // No survival bonus raises its damages, which the fight raises for the hero alone
-            // (docs/decisions/interface.md, "A follower's damage unraised"), and it has no art.
-            let mut sheet = sheet(
-                texts,
-                name,
-                (&experience, rules.offered()),
-                (&base, combat, health),
-                (&pack, &opensacred_rules::fight::Holds::default()),
-                (last_foe, 0, rules.longevity_combat()),
-                (attributes.0, false, false),
-            );
-            sheet.art = art_values([[0.0; 2]; 4], 0.0);
-            sheet.portrait = Some(false);
-            Some(sheet)
-        });
+        .and_then(
+            |((combat, health, mind, points, script, called, arms), texts)| {
+                let base = arms.map(|arms| Base(*arms.base())).or_else(|| {
+                    let record =
+                        crate::game::record(&data.as_deref()?.0.tables, mind.creature).ok()?;
+                    Some(Base::of(&record))
+                })?;
+                let holds = arms.map(crate::npcs::Arms::holds).unwrap_or_default();
+                let level = health.level;
+                let experience = opensacred_rules::fight::Experience::of_creature(
+                    points.map_or_else(|| opensacred_rules::fight::level_start(level), |p| p.0),
+                    level,
+                );
+                let name = crate::npcs::name_of_creature(texts, (script, called), mind.creature)
+                    .unwrap_or_default();
+                // No survival bonus raises its damages, which the fight raises for the hero alone
+                // (docs/decisions/interface.md, "A follower's damage unraised"), and it has no art.
+                let mut sheet = sheet(
+                    texts,
+                    name,
+                    (&experience, rules.offered()),
+                    (&base, combat, health),
+                    (&pack, &holds),
+                    (last_foe, 0, rules.longevity_combat()),
+                    (attributes.0, false, false),
+                );
+                sheet.art = art_values([[0.0; 2]; 4], 0.0);
+                sheet.portrait = Some(false);
+                Some(sheet)
+            },
+        );
     let current = follower
         .or_else(|| {
             texts
@@ -1825,6 +1858,8 @@ fn show(
             }
             if let Some(at) = at {
                 sheet.hover = hover_at(at, &sheet);
+                sheet.header_hovered =
+                    !sheet.learning && sheet.portrait.is_none() && HEADER.contains(at);
             }
             // The other list under C or a portrait, out of the learning mode, its "+" by the
             // shown creature's points (`0x6AAA1C`, `0x6AC310`, #1546).
@@ -2095,9 +2130,12 @@ fn show(
     };
     if !panel && !learning {
         write(header, Vec2::new(28.0, 49.0), 180.0, (0xA000_0000, centre));
-        // Not followed (#6827): header bar text colour changes from 0xFFFFFF80 to 0xFFFFFF10 under
-        // the mouse (0x6A9F20).
-        write(header, Vec2::new(26.0, 47.0), 180.0, (HEADER_TEXT, centre));
+        write(
+            header,
+            Vec2::new(26.0, 47.0),
+            180.0,
+            (header_text_colour(sheet.header_hovered), centre),
+        );
         write(
             &points.to_string(),
             Vec2::new(8.0, 48.0),
@@ -3998,5 +4036,382 @@ mod tests {
             (false, false, true),
         );
         assert_eq!(built.survival, 108);
+    }
+
+    #[test]
+    fn empty_skill_slot_clicks_while_points_wait_do_not_clear_taskbar_glow() {
+        // On skills panel with points waiting and `to_learn == 0`, only held slots take clicks
+        // (`0x6A9E22`); empty slots `>= first_empty` are ignored.
+        assert!(takes_click((true, false, false), 0, (0, Some(2))));
+        assert!(takes_click((true, false, false), 0, (1, Some(2))));
+        assert!(!takes_click((true, false, false), 0, (2, Some(2))));
+        assert!(!takes_click((true, false, false), 0, (5, Some(2))));
+        // All 8 slots full (`first_empty == None`) still take clicks.
+        assert!(takes_click((true, false, false), 0, (7, None)));
+        // Attributes panel and learning mode still accept clicks while points/learning hold.
+        assert!(takes_click((true, false, true), 0, (2, Some(2))));
+        assert!(takes_click((false, true, false), 0, (2, Some(2))));
+
+        // End-to-end `spend`: clicking row 2's `+` at level 2 (`to_learn == 0`, `points == true`)
+        // leaves `plus.glowing == true` and skill points untouched.
+        let mut experience = opensacred_rules::fight::Experience::default();
+        experience.level = 2;
+        experience.skill_points = 1;
+        let mut skills = [0; opensacred_rules::fight::SLOTS];
+        skills[0] = 12;
+        skills[1] = 25;
+        let base = opensacred_rules::fight::Base {
+            skills,
+            ..opensacred_rules::fight::Base::default()
+        };
+        let rules = opensacred_rules::fight::Rules::default();
+        let combat = opensacred_rules::fight::combat(&base, 2, Default::default(), &[], &rules);
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<UiScale>()
+            .insert_resource(Shown(true))
+            .insert_resource(Experience(experience))
+            .insert_resource(Attributes(false))
+            .init_resource::<Learning>()
+            .init_resource::<Rules>()
+            .init_resource::<Scroll>()
+            .insert_resource(crate::points::Plus {
+                shown: true,
+                glowing: true,
+            })
+            .add_systems(Update, spend);
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+        app.world_mut().spawn((
+            Body::standing(),
+            Base(base),
+            Combat(combat),
+            Regenerates(opensacred_rules::fight::Regenerates::new(0.0)),
+            Health {
+                current: 100,
+                most: 100,
+                level: 2,
+            },
+        ));
+        let empty_row_plus = WINDOW.min + plus_at(2) + Vec2::splat(4.0);
+        app.insert_resource(Pointer(Some(empty_row_plus)));
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert!(app.world().resource::<crate::points::Plus>().glowing);
+        assert_eq!(app.world().resource::<Experience>().skill_points, 1);
+    }
+
+    #[test]
+    fn header_bar_text_changes_colour_to_hover_under_mouse() {
+        use opensacred_data::text::message;
+
+        assert_eq!(header_text_colour(false), HEADER_TEXT);
+        assert_eq!(header_text_colour(true), HEADER_HOVER);
+
+        let ftl = format!(
+            "{} = Hero\n{} = Skills\n{} = Attributes\n",
+            message("1"),
+            message("1096"),
+            message("1145"),
+        );
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_resource::<UiImages>()
+            .init_resource::<UiScale>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .insert_resource(Shown(true))
+            .insert_resource(Texts::of(&ftl))
+            .init_resource::<Experience>()
+            .init_resource::<Pack>()
+            .init_resource::<Kills>()
+            .init_resource::<crate::drops::Survival>()
+            .insert_resource(Attributes(false))
+            .init_resource::<Learning>()
+            .init_resource::<crate::talk::Portraits>()
+            .init_resource::<Rules>()
+            .init_resource::<crate::making::Selected>()
+            .init_resource::<Scroll>()
+            .add_systems(Update, show);
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+        let base = opensacred_rules::fight::Base::default();
+        let rules = opensacred_rules::fight::Rules::default();
+        let combat = opensacred_rules::fight::combat(&base, 1, Default::default(), &[], &rules);
+        app.world_mut().spawn((
+            Body::standing(),
+            Base(base),
+            Combat(combat),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ));
+        let header_colours = |app: &mut App| -> Vec<Color> {
+            app.world_mut()
+                .query::<(&Text, &TextColor)>()
+                .iter(app.world())
+                .filter(|(text, _)| text.0 == "Skills")
+                .map(|(_, colour)| colour.0)
+                .collect()
+        };
+
+        // Outside HEADER: foreground text uses HEADER_TEXT (0xFFFFFF80).
+        app.insert_resource(Pointer(Some(Vec2::new(100.0, 100.0))));
+        app.update();
+        let away = header_colours(&mut app);
+        assert!(away.contains(&argb(HEADER_TEXT)), "away: {away:?}");
+        assert!(!away.contains(&argb(HEADER_HOVER)), "away: {away:?}");
+
+        // Inside HEADER: foreground text switches to HEADER_HOVER (0xFFFFFF10).
+        app.insert_resource(Pointer(Some(WINDOW.min + HEADER.center())));
+        app.update();
+        let over = header_colours(&mut app);
+        assert!(over.contains(&argb(HEADER_HOVER)), "over: {over:?}");
+        assert!(!over.contains(&argb(HEADER_TEXT)), "over: {over:?}");
+    }
+
+    #[test]
+    fn hovered_follower_shows_refkey_dual_wield_halving_skill_bonuses_and_blue_attributes() {
+        use opensacred_data::text::{message, sacred_hash};
+        use opensacred_rules::fight::{Bonus, Hardened, ItemValues, SLOTS};
+
+        let ftl = format!(
+            "{} = GenericMerc\n{} = NamedMerc\n{} = CalledMerc\n{} = TwoWeapons\n{} = MagicLore\n",
+            message("76"),
+            message("NAMED_MERC"),
+            message("CALLED_MERC"),
+            message("9405"),
+            message("9413"),
+        );
+        let texts = Texts::of(&ftl);
+        let rules = opensacred_rules::fight::Rules::default();
+        let mut skills = [0; SLOTS];
+        skills[0] = 6;
+        skills[1] = 14;
+        // Include Niobium `b3` hardening (must NOT falsely highlight a3 without items) and a
+        // SetCV-raised `attributes[0]` (must NOT falsely highlight a0 without items).
+        let base = opensacred_rules::fight::Base {
+            attributes: [25, 20, 20, 20, 20, 20],
+            skills,
+            hardened: Hardened::Niobium,
+            ..opensacred_rules::fight::Base::default()
+        };
+        let mut weapon = ItemValues::default();
+        weapon.damage[0] = [40.0, 60.0];
+        let mut ring = ItemValues::default();
+        // Effect 613 -> skill 14 (+4 on unraised slot 1); effect 815 -> a0 (+5 blue).
+        ring.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 613,
+            value: 4,
+        };
+        ring.bonuses[1] = Bonus {
+            condition: 0,
+            effect: 815,
+            value: 5,
+        };
+        // Two one-handed weapons (`WEAPON = 5`, kind 1) -> `Holds::two == true` (`share() == 0.5`).
+        let arms = crate::npcs::Arms::for_test_valued(
+            base,
+            &[
+                (10, crate::npcs::WEAPON, Some(1), Some(weapon)),
+                (11, crate::npcs::WEAPON, Some(1), Some(weapon)),
+            ],
+            &[(20, 8, Some(ring))],
+        );
+        let holds = arms.holds();
+        assert_eq!(holds.share(), 0.5);
+        let level = 6;
+        let follower_combat = opensacred_rules::fight::combat(
+            arms.base(),
+            level,
+            holds.clone(),
+            &arms.skills(level),
+            &rules,
+        );
+        let single_combat = opensacred_rules::fight::combat(
+            &base,
+            level,
+            opensacred_rules::fight::Holds {
+                two: false,
+                ..holds.clone()
+            },
+            &arms.skills(level),
+            &rules,
+        );
+        let exp = opensacred_rules::fight::Experience::of_creature(0, level);
+        let health = Health {
+            current: 200,
+            most: 200,
+            level,
+        };
+
+        // `sheet` halves weapon damage with two weapons, adds item skill bonuses, and reads
+        // `combat.attribute_is_blue` without false blue on hardened `a3`.
+        let dual_sheet = sheet(
+            &texts,
+            "NamedMerc",
+            (&exp, 0),
+            (&Base(base), &Combat(follower_combat), &health),
+            (&Pack::default(), &holds),
+            (None, 0, rules.longevity_combat()),
+            (false, false, false),
+        );
+        let single_sheet = sheet(
+            &texts,
+            "NamedMerc",
+            (&exp, 0),
+            (&Base(base), &Combat(single_combat), &health),
+            (
+                &Pack::default(),
+                &opensacred_rules::fight::Holds {
+                    two: false,
+                    ..holds.clone()
+                },
+            ),
+            (None, 0, rules.longevity_combat()),
+            (false, false, false),
+        );
+        assert!(dual_sheet.weapon.0 < single_sheet.weapon.0);
+        assert_eq!(dual_sheet.weapon.0, (single_sheet.weapon.0) / 2);
+        assert_eq!(
+            dual_sheet.skills,
+            vec![
+                ("TwoWeapons".to_owned(), 2, 2),
+                ("MagicLore".to_owned(), 4, 0),
+            ]
+        );
+        assert!(dual_sheet.attribute_rows[0].2);
+        assert!(!dual_sheet.attribute_rows[1].2);
+        assert!(!dual_sheet.attribute_rows[3].2);
+
+        // No items on hardened / SetCV base -> zero blue attributes.
+        let bare_combat =
+            opensacred_rules::fight::combat(&base, level, Default::default(), &[], &rules);
+        let bare_sheet = sheet(
+            &texts,
+            "GenericMerc",
+            (&exp, 0),
+            (&Base(base), &Combat(bare_combat), &health),
+            (&Pack::default(), &Default::default()),
+            (None, 0, rules.longevity_combat()),
+            (false, false, false),
+        );
+        assert!(bare_sheet.attribute_rows.iter().all(|row| !row.2));
+
+        // Level 0 escort with `+1` `815` item shows blue a0 (`grown_by(25, 0) == 23`, `+1 -> 24`).
+        let mut small_ring = ItemValues::default();
+        small_ring.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 815,
+            value: 1,
+        };
+        let escort_holds = opensacred_rules::fight::Holds {
+            items: vec![small_ring],
+            ..Default::default()
+        };
+        let escort_combat =
+            opensacred_rules::fight::combat(&base, 0, escort_holds.clone(), &[], &rules);
+        let escort_sheet = sheet(
+            &texts,
+            "Escort",
+            (&opensacred_rules::fight::Experience::of_creature(0, 0), 0),
+            (&Base(base), &Combat(escort_combat), &health),
+            (&Pack::default(), &escort_holds),
+            (None, 0, rules.longevity_combat()),
+            (false, false, false),
+        );
+        assert!(escort_sheet.attribute_rows[0].2);
+        assert!(!escort_sheet.attribute_rows[1].2);
+
+        // End-to-end `show`: hovering follower portrait resolves `ScriptName` before `Called`
+        // before creature type, halves dual-wield damage, shows skill bonus `4` in `RAISED` blue,
+        // and draws `a0` in `RAISED` blue.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_resource::<UiImages>()
+            .init_resource::<UiScale>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .insert_resource(Shown(true))
+            .insert_resource(texts)
+            .init_resource::<Experience>()
+            .init_resource::<Pack>()
+            .init_resource::<Kills>()
+            .init_resource::<crate::drops::Survival>()
+            .insert_resource(Attributes(true))
+            .init_resource::<Learning>()
+            .init_resource::<crate::talk::Portraits>()
+            .init_resource::<Rules>()
+            .init_resource::<crate::making::Selected>()
+            .init_resource::<Scroll>()
+            .add_systems(Update, show);
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+        let follower = app
+            .world_mut()
+            .spawn((
+                Combat(follower_combat),
+                health,
+                crate::ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [100.0, 200.0], (76, 1)),
+                crate::npcs::ScriptName("res:NAMED_MERC".to_owned()),
+                crate::npcs::Called(sacred_hash(b"CALLED_MERC")),
+                arms,
+            ))
+            .id();
+        app.insert_resource(bar::Entries(vec![follower]));
+        // Hover portrait slot 1 (first follower below hero portrait 0 in right column).
+        let follower_portrait = bar::PORTRAIT_AT + Vec2::new(20.0, bar::ENTRY_STEP + 20.0);
+        app.insert_resource(Pointer(Some(follower_portrait)));
+        app.update();
+
+        let rendered: Vec<(String, Color)> = app
+            .world_mut()
+            .query::<(&Text, &TextColor)>()
+            .iter(app.world())
+            .map(|(t, c)| (t.0.clone(), c.0))
+            .collect();
+        assert!(
+            rendered.iter().any(|(t, _)| t == "NamedMerc"),
+            "rendered: {rendered:?}"
+        );
+        assert!(
+            rendered.iter().any(|(t, c)| t == "4" && *c == argb(RAISED)),
+            "expected raised skill bonus 4 in blue: {rendered:?}"
+        );
+        let halved_line = format!("{}-{}", dual_sheet.weapon.0, dual_sheet.weapon.1);
+        assert!(
+            rendered.iter().any(|(t, _)| t == &halved_line),
+            "expected halved dual-wield weapon line {halved_line}: {rendered:?}"
+        );
+
+        // Flip `Attributes(false)` so portrait hover shows the attributes list (`other == true`),
+        // verifying `a0` renders in `RAISED` blue.
+        app.world_mut().resource_mut::<Attributes>().0 = false;
+        app.update();
+        let attr_rendered: Vec<(String, Color)> = app
+            .world_mut()
+            .query::<(&Text, &TextColor)>()
+            .iter(app.world())
+            .map(|(t, c)| (t.0.clone(), c.0))
+            .collect();
+        let raised_a0 = dual_sheet.attribute_rows[0].1.to_string();
+        assert!(
+            attr_rendered
+                .iter()
+                .any(|(t, c)| t == &raised_a0 && *c == argb(RAISED)),
+            "expected follower a0 ({raised_a0}) in RAISED blue: {attr_rendered:?}"
+        );
     }
 }

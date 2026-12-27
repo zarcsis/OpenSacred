@@ -20,6 +20,7 @@ fn striking_with_and_struck_with_keep_fractional_at_unity_and_use_pre_multiplier
         spells: [1.0; KINDS],
         cast: CAST_SPEED,
         attributes: [0.0; 6],
+        attribute_blue: 0,
         attack_factor: 1.0,
         defence_factor: 1.0,
     };
