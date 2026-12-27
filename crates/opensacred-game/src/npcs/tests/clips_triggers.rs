@@ -116,6 +116,7 @@ fn script_clips_defending_cutoff_slot_172_rate_unblended_carried_and_50ms_stand_
             spells: [1.0; 4],
             cast: opensacred_rules::fight::CAST_SPEED,
             attributes: [0.0; 6],
+            attribute_blue: 0,
             attack_factor: 1.0,
             defence_factor: 1.0,
             attack_base: 10.0,

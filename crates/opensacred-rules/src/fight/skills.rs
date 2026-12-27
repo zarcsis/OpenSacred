@@ -57,6 +57,23 @@ pub fn listed_skills(base: &Base, level: u32) -> Vec<(u8, u32)> {
         .collect()
 }
 
+/// [`listed_skills`] of a creature that is no hero at level `level` wearing and holding `holds`
+/// (`0x6A9790`, `0x582450`): each non-empty skill slot at `min(255, base + bonus)` where `bonus`
+/// is its slot's [`skill_bonuses`] byte (`+0x34 + slot`).
+pub fn listed_skills_held(base: &Base, level: u32, holds: &Holds) -> Vec<(u8, u32)> {
+    let bonuses = skill_bonuses(base, level, holds);
+    let raised = npc_slots(level);
+    base.skills
+        .iter()
+        .enumerate()
+        .filter(|&(_, &skill)| skill != 0)
+        .map(|(slot, &skill)| {
+            let at = if slot < raised { level / 3 } else { 0 };
+            (skill, (at + u32::from(bonuses[slot])).min(255))
+        })
+        .collect()
+}
+
 /// An attribute of base `b` grown by the level `level`, `b + (L − 1)·b/10` (`0x564D60`), the
 /// division truncated toward 0 as the original's integers divide it: at the level 0 that a sector
 /// without levels holds a creature at, `b` less a tenth of it, truncated (#2870).
@@ -903,5 +920,142 @@ mod tests {
             );
             assert_eq!(concentration(&base, 1, &holds), vec![u16::from(bonus)]);
         }
+    }
+
+    #[test]
+    fn listed_skills_held_adds_item_bonuses_and_caps_at_255() {
+        let mut skills = [0; SLOTS];
+        skills[0] = 6;
+        skills[1] = 14;
+        let base = Base {
+            skills,
+            ..Base::default()
+        };
+        let mut item = ItemValues::default();
+        // Effect 613 -> skill 14 (+4 on unraised slot 1), effect 849 -> all slots (+3).
+        item.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 613,
+            value: 4,
+        };
+        item.bonuses[1] = Bonus {
+            condition: 0,
+            effect: 849,
+            value: 3,
+        };
+        let holds = Holds {
+            items: vec![item],
+            ..Holds::default()
+        };
+        // Level 6 raises slot 0 alone to `6 / 3 = 2`; slot 1 stays 0 base, +7 bonus -> 7.
+        assert_eq!(listed_skills(&base, 6), [(6, 2), (14, 0)]);
+        assert_eq!(listed_skills_held(&base, 6, &holds), [(6, 5), (14, 7)]);
+
+        // Total caps at 255 even when base + bonus exceeds 255.
+        let mut huge = ItemValues::default();
+        huge.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 849,
+            value: 250,
+        };
+        let holds = Holds {
+            items: vec![huge],
+            ..Holds::default()
+        };
+        assert_eq!(listed_skills_held(&base, 30, &holds), [(6, 255), (14, 255)]);
+    }
+
+    #[test]
+    fn attribute_blue_tracks_non_zero_clamped_item_bonuses_without_sets() {
+        let rules = Rules::default();
+        // Pre-item: a0 = 20, a1 = 0, a2 = 0, a3 = 20 (40 on Niobium), a4 = 10, a5 = 20.
+        let mut base = Base {
+            attributes: [20, 0, 0, 20, 10, 20],
+            hardened: Hardened::Niobium,
+            ..Base::default()
+        };
+        // No items and only set attributes + Niobium hardening -> zero blue bits.
+        let mut set_only = Holds::default();
+        set_only.sets.attributes = [10.0, 0.0, 10.0, 10.0, 0.0, 0.0];
+        let plain = combat(&base, 1, set_only.clone(), &[], &rules);
+        assert_eq!(plain.attribute_blue, 0);
+        for i in 0..7 {
+            assert!(!plain.attribute_is_blue(i));
+        }
+
+        // Items:
+        // - a0 (815): +5 -> blue (bit 0)
+        // - a1 (816): -5 against pre_item 0 + set 0 -> clamped to 0 -> NOT blue (bit 1)
+        // - a2 (817): -5 against pre_item 0 + set 10 -> clamped to -5 != 0 -> blue (bit 2)
+        // - a3 (818): no item, set +10, Niobium -> NOT blue (bit 3)
+        // - a4 (819): +5 and -5 cancelling to 0 -> NOT blue (bit 4)
+        // - a5 (820): -3 against pre_item 20 -> clamped to -3 != 0 -> blue (bit 5)
+        let mut item = ItemValues::default();
+        item.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 815,
+            value: 5,
+        };
+        item.bonuses[1] = Bonus {
+            condition: 0,
+            effect: 816,
+            value: -5,
+        };
+        item.bonuses[2] = Bonus {
+            condition: 0,
+            effect: 817,
+            value: -5,
+        };
+        item.bonuses[3] = Bonus {
+            condition: 0,
+            effect: 819,
+            value: 5,
+        };
+        item.bonuses[4] = Bonus {
+            condition: 0,
+            effect: 819,
+            value: -5,
+        };
+        item.bonuses[5] = Bonus {
+            condition: 0,
+            effect: 820,
+            value: -3,
+        };
+        let mut holds = set_only;
+        holds.items.push(item);
+        let with_items = combat(&base, 1, holds, &[], &rules);
+        let expected = (1_u8 << 0) | (1_u8 << 2) | (1_u8 << 5);
+        assert_eq!(with_items.attribute_blue, expected);
+        assert!(with_items.attribute_is_blue(0));
+        assert!(!with_items.attribute_is_blue(1));
+        assert!(with_items.attribute_is_blue(2));
+        assert!(!with_items.attribute_is_blue(3));
+        assert!(!with_items.attribute_is_blue(4));
+        assert!(with_items.attribute_is_blue(5));
+        assert!(!with_items.attribute_is_blue(6));
+        let mut all_bits = with_items;
+        all_bits.attribute_blue = u8::MAX;
+        assert!(!all_bits.attribute_is_blue(6));
+
+        // Level 0 escort (`grown_by(20, 0) == 18`) with +1 item (`815`) sets bit 0 cleanly.
+        base.hardened = Hardened::No;
+        let mut escort_item = ItemValues::default();
+        escort_item.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 815,
+            value: 1,
+        };
+        let escort = combat(
+            &base,
+            0,
+            Holds {
+                items: vec![escort_item],
+                ..Holds::default()
+            },
+            &[],
+            &rules,
+        );
+        assert!(escort.attribute_is_blue(0));
+        assert!(!escort.attribute_is_blue(1));
     }
 }

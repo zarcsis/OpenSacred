@@ -3023,6 +3023,7 @@ mod tests {
                     spells: [1.0; 4],
                     cast: opensacred_rules::fight::CAST_SPEED,
                     attributes: [0.0; 6],
+                    attribute_blue: 0,
                     attack_factor: 1.0,
                     defence_factor: 1.0,
                     attack_base: 10.0,
