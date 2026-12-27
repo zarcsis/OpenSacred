@@ -141,3 +141,23 @@ The claims it bears: docs/re/window.md, "The window procedure and the focus" and
 - Screenshots and log: a single capture wrote `shotNNNN.jpg` beside `shotNNNN.tga`; with GOG settings `DEBUG.LOG` stayed empty except for `log closed`, while `logPrintf` emitted about 330 records from start to the main menu, including the display modes of the two Direct3D devices.
 
 The claims it bears: docs/re/window.md, "The start", "The wait for the foreground", "The window procedure and the focus", "Two window procedures", "The input", "The program's screen", "The menus that the driver clicks", "The frame and the screenshot" and "The game's log".
+
+## H, Escape, I and P under UI_WND_PURCHASE and UI_WND_HORSE
+
+**Seen** 2026-12-27 for #7000 under the driver (docs/03 §3.8, `--mute`).
+
+- Setup: new Bronze game as a level 1 Seraphim (`god on`, `gold 50000`), tracing `0x7572c0` (`cUI_Manager::handleEsc`, `fastcall`, `ptr -> uint`), `0x75b4d0` (`thiscall`, `ptr,int`), and probing `0x75878c` (`hex@esi+0x8`, manager flags before `XOR 0x200`).
+- Under `UI_WND_PURCHASE` (`+0xB4`, opened over `UI_WND_MERCHANT` and `UI_WND_INVENTORY` at merchant 992 in 50,40 `3255,2573` floor 1):
+  - Opening `UI_WND_PURCHASE` called `0x75b4d0(mgr, 0)` (setting bit `0x100`; frame 4261).
+  - Pressing `Escape` with help off called `0x7572c0` (frame 4291) yet left `UI_WND_PURCHASE`, `UI_WND_MERCHANT`, and `UI_WND_INVENTORY` open, did not open `UI_WND_ESCMENU`, and kept state `game` (unpaused); pressing `I` also left all three windows open.
+  - Pressing `H` hit `0x75878c` with flags `0x14c` (toggling to `0x34c`, frame 4367); `ui` listed the five mode-5 help tooltips as shown, yet the screenshot showed no help boxes drawn over `UI_WND_PURCHASE`.
+  - Pressing `Escape` while help bit `0x200` was set called `0x7572c0` (frame 4422), leaving `UI_WND_PURCHASE`, `UI_WND_MERCHANT`, and `UI_WND_INVENTORY` open and state `game`, and cleared bit `0x200` back to `0x14c` (confirmed by the next `H` reading `0x14c` at frame 4458 and a second `H` reading `0x34c` at frame 4479).
+  - Toggling `H` on (`0x14c -> 0x34c`, frame 5408) and clicking No on `UI_WND_PURCHASE` called `0x75b4d0(mgr, 1)` (frame 5431), and the five mode-5 merchant help boxes appeared immediately on screen.
+- Under `UI_WND_HORSE` (`+0xC4`, opened by clicking horse trader 64 at `3180,2788` from `3183,2788` floor 0):
+  - Pressing `H` hit `0x75878c` with flags `0x4c` (toggling to `0x24c`, frame 9480), and the three mode-1 world help boxes drew on screen directly over `UI_WND_HORSE`.
+  - Pressing `Escape` with help on called `0x7572c0` (frame 9547), clearing help while leaving `UI_WND_HORSE` open and state `game`.
+  - Pressing `I` did not open `UI_WND_INVENTORY`.
+  - Pressing `P` paused the game under `DEFAULT_BUSYDLG` (`+0x144`) over `UI_WND_HORSE`, and pressing `P` again resumed state `game`.
+  - Pressing `Escape` with help off called `0x7572c0` (frame 9699), called `0x75b4d0(mgr, 0)` (from `cUI_EscMenu::onShow`), paused the game, and drew `UI_WND_ESCMENU` (`+0xB0`) on top of the still-open `UI_WND_HORSE`.
+
+The claims it bears: docs/re/window.md, "A press's way through the windows"; docs/re/interface.md, "The help screen (`cUI_Manager_showHelp`, `0x75B4F0`)" and "Its toggle and its end".
