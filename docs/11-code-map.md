@@ -607,6 +607,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/drops/names.rs`: The names that the item maker gives the items it makes
 - `crates/opensacred-rules/src/drops/quality.rs`: The item maker's quality pass
 - `crates/opensacred-rules/src/drops/sockets.rs`: The sockets that the item maker's quality pass rolls for an item it makes
+- `crates/opensacred-rules/src/drops/tables.rs`: Engine-free item tables
 - `crates/opensacred-rules/src/equipment.rs`: The equipment window's slots and who may use an item
 - `crates/opensacred-rules/src/exchange.rs`: The combat master's exchange of runes
 - `crates/opensacred-rules/src/explored.rs`: The land explored

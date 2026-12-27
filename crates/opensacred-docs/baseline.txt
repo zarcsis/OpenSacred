@@ -29,7 +29,7 @@ address crates/opensacred-game/src/creature_casts/balls.rs 1
 address crates/opensacred-game/src/creature_casts/hero_spells.rs 2
 address crates/opensacred-game/src/creature_casts/pseudo.rs 2
 address crates/opensacred-game/src/dragon_fires.rs 1
-address crates/opensacred-game/src/drops.rs 4
+address crates/opensacred-game/src/drops.rs 2
 address crates/opensacred-game/src/dwarf_armours.rs 2
 address crates/opensacred-game/src/dwarf_burrows.rs 3
 address crates/opensacred-game/src/dwarf_greeds.rs 1

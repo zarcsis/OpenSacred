@@ -27,9 +27,11 @@ use crate::spawning::Dice;
 mod names;
 pub mod quality;
 mod sockets;
+mod tables;
 pub use names::name;
 pub(crate) use names::{norm, norms};
 pub use sockets::Sockets;
+pub use tables::{DEFAULT_PRICE, ItemRecord, ItemTables, ItemTablesInput, PLAIN_KEY};
 
 /// The dagger 1712, which a pass drops where it finds no type of its kind.
 pub const DAGGER: u32 = 1712;
@@ -656,6 +658,15 @@ impl Rules {
     /// The rules of the sockets that the item maker rolls.
     pub fn sockets(&self) -> &Sockets {
         &self.sockets
+    }
+
+    /// Whether no boss drop entry exists for `creature` (for unit tests).
+    #[cfg(test)]
+    pub(crate) fn bosses_empty_for_test(&self, creature: u32) -> bool {
+        !self
+            .bosses
+            .iter()
+            .any(|boss| boss.types.contains(&creature))
     }
 
     /// A rune's chance per mille in a pass of a creature of level `level`, a boss or a
@@ -3332,7 +3343,9 @@ fn single(value: f64) -> f32 {
 
 /// The potions' and the runes' categories (`items.pak +0x2E`, `0x426220`).
 const POTION_CATEGORY: u8 = 9;
-const RUNE_CATEGORY: u8 = 28;
+/// The runes' category (`items.pak +0x2E`), whose items the hero carries weigh against a rune's
+/// drop (`0x5598B0`).
+pub const RUNE_CATEGORY: u8 = 28;
 
 /// Whether the collecting takes the item of type `item`, category `category`, and `element_stone`
 /// (`0x428680`, [`Catalogue::is_element_stone`]), its quality and its sockets' kinds
