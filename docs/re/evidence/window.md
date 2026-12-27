@@ -72,3 +72,72 @@ The claims it bears: docs/re/window.md, "The windows' own controls".
 - `SHOWPOTIONS : 1`: the frame drew the belt; at the click `AL` read 1 and `0x612FA0` was reached.
 
 The claims it bears: docs/re/window.md, "The windows' own controls"; docs/re/interface.md, "Input (`0x6E1BC0`, `0x6DFD60`)".
+
+## Unactivated offscreen window drawing while unfocused
+
+A window that is never activated never receives the inactive message, and the flag stays clear (observed: the driver's window, opened without activation and to the right of every monitor, drew 47 frames a second for a minute while another program had the foreground).
+
+The claims it bears: docs/re/window.md, "The window procedure and the focus" and "The frame and the screenshot".
+
+## Keypad zoom, pause, pages and options hotkeys
+
+**Seen** 2026-11-01: `-` held for half a second came to 2; P showed the pause's window `DEFAULT_BUSYDLG` (#1687); F and C the inventory's windows on their combat arts' and combos' pages, again closing them; O the options' window.
+
+The claims it bears: docs/re/window.md, "The input".
+
+## Daemon first tooltip window links
+
+Seen on the Daemon's first window (2026-10-28): its OK runs `Tutorial_Trigger` and its Skip Tutorial `btn_Deamonstart`, which then runs `TT_KEINEMEHR`.
+
+The claims it bears: docs/re/window.md, "The interface's controls".
+
+## Locked desktop under system D3D7
+
+A locked desktop stops the frames (observed 2026-10-22 through the system's D3D7, #546): the surfaces are lost at the lock, the flip is not reached and the frames counted stand until the lock ends.
+About 15 s after the unlock the scene's begin and end restore the surfaces (the log's `dxDriver7::BeginScene() surface restored`, then `EndScene()`'s complaint that the surface is gone), and the frames go on; the day's clock, which follows the wall clock, has moved on by the lock's length.
+
+The claims it bears: docs/re/window.md, "The frame and the screenshot".
+
+## Granny teardown heap corruption after creature deaths
+
+**The end that breaks after deaths** (**seen** 2026-11-22, the driver's runs of #3378, each a new game of the Seraphim with eight ogres 39 and four trolls 49 made about her, then their deaths, then the driver's `quit`).
+
+- Where the end breaks: inside Granny's teardown, after `cGranny::~cGranny()` is logged.
+  In a run that hung, the main thread stayed busy there, running and not waiting, in ntdll's heap code under granny.dll's call of msvcrt's `free`, until the host ended it 15 s on; in others an access violation in ntdll's heap code, reading a garbage address, was taken inside it, the end went on through `Terminate MSS` to `WinMain`'s return, and the process crashed past `ExitProcess` (`0xC0000005`), or, in two runs, hung there.
+  At the hang the sound's mutex was free (a wait of 0 from another thread took it), so the hang is not the sound's, as #3378 first read it, but Granny's, whose next line, `Terminate MSS`, never came.
+  Every heap of the process was valid (`HeapValidate`) at each line of the end's log up to `cGranny::~cGranny()` in a run whose end then hung: the heap breaks within Granny's own teardown.
+- What leads to it: the creatures' deaths in the game, however they come.
+  The ends broke after the driver's `kill` in 28 runs of 53, whether its strikes were made in the frame's function or right after the world's tick, through the hero's own strike function (`0x4EA3F0`) or the driver's event, one victim a frame or all at once, with the drops left out, under the kernel's lock or with the game's time standing, the quit at once or 30 s on, the game's volumes 0 or 64 (`--mute`), and with eight goblin warriors 76 killed (2 of 3), eight ogres (1 of 3) or four trolls (0 of 3) in place of the twelve; after deaths that the creatures' own update made from a health of 0, with no killer, in 3 of 3; and after the game's own strikes, the Seraphim's own spin attack (1069) killing three to five of them, in 3 of 5.
+  They never broke where nobody died: the driver's strikes that killed none in 3 runs, the spin attack that killed none in 2, and quits made before the creatures set to a health of 0 had begun their dying actions (but for two in one run) in 3; nor after the hero's own strikes by clicks, three ogres killed one by one and the quit at once in 2 runs, eight creatures killed over a minute in 1.
+
+The claims it bears: docs/re/window.md, "The game's end".
+
+## Clean exit with Granny teardown skipped
+
+With the call of step 3 made to do nothing, the same runs ended cleanly in 14 of 14, the twelve deaths by the driver's `kill` (in 12, two of them with `--mute`, one with the drops and the experience traced) and those of the spin attack (in 2) alike: the sound's and the display's ends ran as ever, and the process exited with 0, in 4 of them some 3 s after `WinMain`'s return rather than at once (**hypothesis**: Granny's own cleanup as its library is unloaded).
+
+The claims it bears: docs/re/window.md, "The game's end".
+
+## Fullscreen activation, cursor confinement and scaled window under dgVoodoo2
+
+**Seen** 2026-10-22 for #551 under dgVoodoo2 and the driver (docs/03 §3.8):
+
+- Full screen, each `WM_ACTIVATEAPP`, active or not, logged `- restoreSurfaces`, `SetDisplayMode` 1024 × 768, `- flushTextures` with `cResourceMgr::disposeAll()` and `- flushModels` with `cGrannyModelManager::flushCache()`; a run that turned each deactivation into an activation ended by itself after the second such round.
+- Full screen, the process called `ClipCursor(0,0,1024,768)` on activation (and `ClipCursor(NULL)` intermittently while inactive, caller not read) and moved the cursor with `SetCursorPos` in its own pixels.
+- Full screen, DirectDraw took cooperative level `0xC11` (`DDSCL_FULLSCREEN`, `DDSCL_EXCLUSIVE`, `DDSCL_MULTITHREADED`, `DDSCL_FPUSETUP`) and set display mode 1024 × 768.
+- Windowed under dgVoodoo2 stretched to 3840 × 2160, `dxDriver7::flip` passed `0,0,3840,2160` as both source and destination rectangles to `Blt`, failing every copy with `DDERR_INVALIDRECT` and leaving the window black.
+
+The claims it bears: docs/re/window.md, "The window procedure and the focus" and "The frame and the screenshot".
+
+## Startup, foreground wait, input messages, menus and log
+
+**Seen** 2026-10-21 for #448, #449 and #450 under the driver (docs/03 §3.8):
+
+- Command line and startup: `0x813A90` logged command-line words as `cmd: <word>`; with `tabblocker`, the `WH_KEYBOARD_LL` install call (`0x810C70`) fired before window creation (refused by the driver); with `FULLSCREEN : 0`, the window stood 1024 × 768 at (0, 0) and `dxDriver7::init` logged `windowed`.
+- Foreground wait (`sdk_FORCE_FG_WAIT`): while the driver returned wrong focus answers, the process hung as "Not Responding", consuming 30 s of CPU in 40 s.
+- Window messages and exit: `WM_DESTROY` logged `message: WM_DESTROY`; `WinMain` exited with 0 after `WM_CLOSE`; every message of a game, including clicks of the menu over it, reached `0x811A20`.
+- Input messages: with `WM_KEYDOWN` and `WM_KEYUP` alone, Escape opened nothing in a game; with its `WM_CHAR` (character 27), it opened the menu over the game.
+- Screen state and menus (1024 × 768, via `new-game`, `save` and `load`): the timer's first byte (`0xCD7A4C`) stood set while the menu over a game, the saves' list or a tutorial window waited, and remained clear on a new game's first window; the first window's buttons stood 573 pixels down for the Dwarf, 624 for the Seraphim and 497 for the Daemon, and the tutorial's first tip buttons stood 462 pixels down.
+- Screenshots and log: a single capture wrote `shotNNNN.jpg` beside `shotNNNN.tga`; with GOG settings `DEBUG.LOG` stayed empty except for `log closed`, while `logPrintf` emitted about 330 records from start to the main menu, including the display modes of the two Direct3D devices.
+
+The claims it bears: docs/re/window.md, "The start", "The wait for the foreground", "The window procedure and the focus", "Two window procedures", "The input", "The program's screen", "The menus that the driver clicks", "The frame and the screenshot" and "The game's log".
