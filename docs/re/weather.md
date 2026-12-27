@@ -20,7 +20,7 @@ The weather lives in the renderer (docs/re/daynight.md), a singleton of `0x12E6C
 - The lightning: its timer `+0x428` and its flash's frames `+0x430`.
 - The snow: 3,000 flakes at `+0x4B4` (a position and a size of 2 to 10 each), their count now `+0x9154` and wanted `+0x9158`.
 - The quake `+0x9DB8` and the jolt `+0x9DBC`, and the offsets of the screen they make, `+0x9DC0` and `+0x9DC4`.
-- `+0x9E0C`: the hero in a dungeon; `0x625290` sets it at each frame that the hero's sector is a dungeon (docs/re/daynight.md), and `0x418FB0` writes it too (**hypothesis**: it clears it at each frame).
+- `+0x9E0C`: the view in a dungeon; `0x625290` (`0x625FED`–`0x626005`, called by `cWorldView0_render` at `0x632391`) sets it to 1 each frame that the view's sector is a dungeon (`0x63D180`; docs/re/daynight.md), and `0x418FB0` (`0x41901F`, called at frame end by `cEngine_renderThreadRun` at `0x60EA3D`) clears it back to 0 each frame after swapping the light table.
 - The wind, `+0x68` … `+0x70` and its length `+0x74` (**confirmed** by code): at each frame the update (`0x41A4F0`) writes `+0x68 = cos θ`, `+0x6C = sin θ` and `+0x74 = 2·|m/1439 − 0.5| + 0.2`, `θ = 0.0043641417·m`, `m` the calendar's minutes of the day (its hour times 60 plus its minute).
   `+0x70` keeps the set-up's 0 (`0x417F00`, which sets (1, 0, 0) and 0.2), with no other code storing into the four.
   So `k = +0x74` is 1.2 at midnight and 0.2 at noon, and the vector turns once a day in the ground's plane of the models' frame: (1.2, 0, 0) at midnight, (0, 0.7, 0) at 6:00, (−0.2, 0, 0) at noon, (0, −0.7, 0) at 18:00.
@@ -47,7 +47,8 @@ They count real milliseconds, by the performance counter (`0x6413E0`), not the g
 - A time is `shortest + (longest − shortest) / b`, with the constants 1.0 and 1000.0 (`0x89066C`, `0x890B54`), so nearly always the shortest; the table's byte 0 makes it infinite, so that its kind stays as it is for the rest of the run (**hypothesis**: a slip for a share of the span).
 - The snow is taken for on by the rain's flag (`0x625459` tests `& 1`), so that in a sector of snow the snow starts again, at an intensity rolled anew, at each time off's end and never stops (**hypothesis**: a slip for the snow's `0x10`).
 
-At each change of the view's sector (`0x6252F1`, the sector last seen at `0x95F930`) an event of kind 1 sets every wanted level to 0, so that the weather fades; it comes back only as its timer next passes.
+At each change of the view's sector (`0x6252F1`, the sector last seen at `0x95F930`) an event of kind 1 sets the wanted levels of rain, fog, snow and the unused effect and the quake's amplitude to 0 (`0x419ADC`–`0x419AF7`), so that those weather kinds fade and come back only as their timers next pass.
+It leaves `+0x10` (including the storm flag `0x4`), the storm timer `+0x428`, an active flash (`0x100`, `+0x430`) and an active jolt (`0x200`, `+0x9DBC`) untouched.
 
 ### The sectors' entries
 
@@ -78,8 +79,12 @@ The levels move by steps of about three a second (an accumulator `0xAA4548` grow
   **Seen**: rain 60 draws about 1,800 drops fading in from their tops, leaning left about a fifth of their height under the interface, two pixels wide on four rows in ten (docs/re/evidence/weather.md, "Rain 60, fog 40 and snow 60 in the running original").
   Its sound is a loop of the profile 101, the sample 205 `SOUND_FX_RAIN01`, at the volume of the drops' count over 3,000, stopped when the count reaches 0.
   It plays in a dungeon and at `DETAILLEVEL` 0 too, where no drop is drawn: the weather's update starts it and sets its volume as the count moves (`0x41A6EB` to `0x41A782`) and tests neither, where the draw (`0x4191AE`) leaves a dungeon out and the rain at `DETAILLEVEL` 0 (**confirmed** by code).
-- **The storm**: a rain above 75 arms a timer of 20 to 40 s, at whose every end an event of kind 9 flashes the screen white, a quad added over it for 3 to 8 frames, and plays one of the thunders, the samples 200 to 204 (`THUNDER01` to `05`), but not in a dungeon (`0x63D260`).
+- **The storm**: a rain above 75 sets flag `0x4` and arms `+0x428` to 20 to 40 s (`0x419B3E`–`0x419B72`).
+  Whenever `+0x428` runs out, `0x41A4F0` (`0x41A989`–`0x41AA1E`, testing flag `0x4` alone without flag `0x1` or the drop count) re-arms it to 20 to 40 s and sends an event of kind 9 value 1.
+  Kind 9 value 1 flashes the screen white, a quad added over it for 3 to 8 frames (`0x419C21`–`0x419C3A`, `+0x430`, drawn by `0x4190D0` at `0x4195AC`–`0x419686` outdoors without testing `DETAILLEVEL`), and plays one of the thunders, the samples 200 to 204 (`THUNDER01` to `05`), unless the active hero is in a dungeon (`0x63D260`).
   The quad (`+0x3A8`) is of the grey `0xCC` (`0xFFCCCCCC`) and blended `ONE`, `ONE`, so that it adds 0.8 to each value of the frame, which is white wherever it was 0.2 or more.
+  Only a rain event of value 75 or less (`0x419B09`–`0x419B14`, clearing flags `0x4` and `0x100` and zeroing `+0x428`) or the uncalled kind 0 (`0x419AD4`) clears flag `0x4`.
+  Neither kind 1 nor rain reaching 0 drops (`0x41A801`–`0x41A827`, clearing only flag `0x1`) disarms it, so after a rain above 75 and a sector change into a non-rain sector the storm keeps firing in clear skies.
   No entry reaches 75, so a storm comes only from the console (**hypothesis** for the play).
 - **The fog**: `WEATHER_FOG01.TGA` in two layers over the screen, their texture coordinates moved with the camera and drifting by (0.045, 0.028) and (0.079, 0.061) a second, at the fog's alpha, at most twice its intensity; white by day, and with the night's flag `0x20` of the colour `255 − 0.508 · N` in red and green and `255 − 0.273 · N` in blue (the constants at `0x890940`).
   It is filtered linearly and blended by its alpha.
@@ -100,8 +105,8 @@ It is made in place or by `0x51CB60`, which Ghidra names as an effect's construc
 | Kind | What it does | Who sends it |
 |---|---|---|
 | 0 | every flag off at once | none found |
-| 1 | every wanted level to 0: the weather fades | the choice above, at each change of sector |
-| 2 | the rain, 30 · value drops | the choice; the console's `setrain`; the network's restore |
+| 1 | wanted rain, fog, snow, unused `+0x210` and quake `+0x9DB8` to 0: those fade, leaving flags `+0x10` (including storm `0x4`), `+0x428`, flash and jolt untouched (`0x419ADC`–`0x419AF7`) | the choice above, at each change of sector |
+| 2 | the rain, 30 · value drops; value above 75 arms storm `0x4` and `+0x428`, value 75 or less clears `0x4` and `0x100` and zeroes `+0x428` (`0x419AFC`–`0x419B78`) | the choice; the console's `setrain`; the network's restore |
 | 3 | the fog, its alpha 2 · value | the choice; `setfog`; the restore |
 | 5 | the snow, 30 · value flakes, up to 3,000 | the choice; `setsnow`; the restore; the item set 39 |
 | 7 | a quake of the screen | the combat arts and the effects; `setquake`; the restore |
@@ -133,7 +138,8 @@ It is made in place or by `0x51CB60`, which Ghidra names as an effect's construc
   - The byte is the sector's `sectors.keyx +0x1D8` (read at `0x626017`, docs/02 §5.1; **confirmed**: `0x40` in 50,39, `0x10` in 51,51).
   - In a sector whose byte is not 0, a timer of the game's clock `m_SimSec` (`0xCD7A60`), stored as a float at `0xAD77BC` (`0x626067`, `0x626081`, `0x626109`), is first armed `b % 161 + 20` seconds on by the weather's rolls (`0x95FA84`, whose index `0xAD77C0` the weather's timers share) (**confirmed** by code).
     Once it passes, the byte's flier is sent and the timer armed anew the same way; another byte sends none but runs the timer.
-  - It is sent but by night (`0x41BAB0`, 22:21 to 03:19, `t < 200` or `t > 1340`; docs/re/daynight.md, "The phases"), while `0x637060` finds a free place among its eight (`+0x828C`, `0x34` bytes each), and while a value of the world view (`0x6413E0`'s `+8`) is under 10 (not read).
+  - It is sent except by night (`0x41BAB0`, 22:21 to 03:19, `t < 200` or `t > 1340`; docs/re/daynight.md, "The phases"), while `cTimer`'s smoothed frame rate (`0x6413E0` at `0xCD7A4C`, `+0x8`; docs/re/arts.md, "The Gladiator's") is at least 10 FPS (`0x637064`–`0x637077`, float `10.0` at `0x89076C`).
+    `0x637060` then scans its pool of eight (`+0x828C`, `0x34` bytes each) for a free place (`[slot + 0x1C] == 0` in `0x41F170`).
   - It lives 20 s (`0x41F180`).
     As it is made (`0x41F400`), it takes its type's model and the clip of the motion slot 179 (`CROW_FLY_LOOP`, `BATX_FLY_LOOP`).
     It starts at even odds 1,124 world units behind the camera's point or 1,024 ahead of it along the world's x, at `rand() % 1536 − 768` along y, for a point as far on the other side and its own `rand() % 1536 − 768`, both turned into the models' space, 240 of its units up; it faces its way and flies straight along it at 115 of those units a second (`0x41F1B0`).
@@ -149,7 +155,8 @@ It is made in place or by `0x51CB60`, which Ghidra names as an effect's construc
   `0x41BBA0` writes and reads `cWeather`'s renderer state as part `0x92` of a save: `cEngine::save` (`0x619BF0`, logging `Weather`) saves it and `cEngine::load` (`0x61B6F0`, logging `* Weather`) loads it (**confirmed** by code; docs/re/saves.md, "The file").
   `0x625290`'s static sector-choice and flier timers (`0xAD77AC`–`0xAD77C0`, `0x95F930`) are held by no part (docs/re/saves.md, "The clocks").
   In a network game `0x41C0F0` restores the weather state from the game's state `+0x37D4` and `+0x37D8`, called by `cEngine_ctor` and the client's message dispatcher `0x7DC260`.
-- The console's commands (`0x614230`): `setrain N`, `setfog N`, `setsnow N` and `setquake N` send their kinds, staying on this machine, at most 100; `setdungeon N` sets the dungeon's byte to `N == 1`.
+- The console's commands (`0x614230`, single-player only while `0x182EBEC` is 0, under `SYS`): `setrain N`, `setfog N`, `setsnow N` and `setquake N` send their kinds, staying on this machine, at most 100.
+  `setdungeon N` (`0x614E96`–`0x614EA1`) writes `N == 1` directly to `+0x9E0C`, which `0x418FB0` clears to 0 at frame end and `0x625290` sets back to 1 on the next frame in a dungeon, so it does not persist across frames.
 - `Settings.cfg` has no key of the weather's own; `DETAILLEVEL` and `SCREEN_QUAKE` only hold its drawing and its shakes back.
 - `sim_talk_weather.tga` is icon `0x43` (doing 32), one of the townsfolk's seven talk-topic activity icons shown under Alt (the gamble, the war, the money, the politics, the weather, the music, the romance; `0x4090D0`; docs/re/interface.md, "The doings' icons"), not of the weather.
 
