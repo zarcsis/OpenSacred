@@ -76,7 +76,6 @@ address crates/opensacred-game/src/overview.rs 1
 address crates/opensacred-game/src/paths.rs 2
 address crates/opensacred-game/src/pickup.rs 2
 address crates/opensacred-game/src/plant_healings.rs 1
-address crates/opensacred-game/src/purchase.rs 2
 address crates/opensacred-game/src/quest_book.rs 2
 address crates/opensacred-game/src/rank_symbols.rs 3
 address crates/opensacred-game/src/remarks.rs 4
@@ -100,7 +99,6 @@ address crates/opensacred-game/src/statistics.rs 11
 address crates/opensacred-game/src/tables.rs 1
 address crates/opensacred-game/src/talk.rs 1
 address crates/opensacred-game/src/town_stash.rs 1
-address crates/opensacred-game/src/trade_frame.rs 1
 address crates/opensacred-game/src/trample.rs 1
 address crates/opensacred-game/src/twisters.rs 1
 address crates/opensacred-game/src/undead.rs 2
@@ -166,7 +164,6 @@ address crates/opensacred-rules/src/spells.rs 2
 address crates/opensacred-rules/src/spells/dwarf.rs 3
 address crates/opensacred-rules/src/spells/mage.rs 1
 address crates/opensacred-rules/src/spells/wood_elf.rs 5
-address crates/opensacred-rules/src/trade/stock.rs 10
 address crates/opensacred-rules/src/trade/worth.rs 5
 address crates/opensacred-rules/src/undead.rs 6
 phrasing crates/opensacred-convert/src/build.rs 5
@@ -214,7 +211,6 @@ phrasing crates/opensacred-rules/src/trade.rs 1
 phrasing crates/opensacred-scripts/src/record.rs 1
 phrasing docs/decisions/fight.md 1
 phrasing docs/re/arts.md 1
-phrasing docs/re/trade.md 11
 header crates/opensacred-convert/src/build.rs 1
 header crates/opensacred-convert/src/ktx.rs 1
 header crates/opensacred-convert/src/luau.rs 1
@@ -322,7 +318,7 @@ header crates/opensacred-rules/src/quests.rs 1
 header crates/opensacred-rules/src/script_traps.rs 1
 header crates/opensacred-scripts/src/lib.rs 1
 line docs/re/ai.md 138
-line docs/re/arts.md 320
+line docs/re/arts.md 319
 line docs/re/effects.md 334
 line docs/re/fight.md 202
 line docs/re/horses.md 9
@@ -330,7 +326,6 @@ line docs/re/items.md 37
 line docs/re/menus.md 22
 line docs/re/questbook.md 7
 line docs/re/sets.md 14
-line docs/re/trade.md 8
 size crates/opensacred-rules/src/minds.rs 1
 size crates/opensacred-rules/src/minds/tests.rs 1
 size crates/opensacred-rules/src/particles/tests.rs 1
@@ -343,4 +338,3 @@ seen docs/re/menus.md 21
 seen docs/re/movement.md 4
 seen docs/re/questbook.md 5
 seen docs/re/sound.md 5
-seen docs/re/trade.md 10

@@ -174,7 +174,7 @@ The window's controls (**confirmed** by code, the layout `0x6C6490`, the tab she
 
 - The cell is the one under the cursor less the held item's offset (§6); a click outside the grid does nothing.
 - The left button with the cursor empty: the cell's item leaves the grid (`0x5DA3D0`) onto the cursor, with no sound.
-- The left button with something other than an item on the cursor (an art, a spell): `(9, 2)`, `UI_INV_PUTFAILED01`.
+- The left button without Shift with something other than an item on the cursor (kinds 2 to 5: spell, art, combo or smith upgrade): `(9, 2)`, `UI_INV_PUTFAILED01` (7004).
 - The left button with an item: where it fits, its top left goes to the cell, the cursor is emptied and `(9, 1, its category)` plays `UI_INV_PUT*`; else, over exactly one item, that item leaves the grid, the held one is placed and the other goes onto the cursor (a swap); else nothing, with no sound.
 - The right button: an item whose name begins with `Use:` runs that function of the scripts (`0x4A71F0`, `0x46BF40`), as `Take:` does as it is picked up; else the page sends `UI_WND_EQUIPMENT` the UI event `0x2C` of the sub-kind 1 (equip it, §4); a type for which `0x43F710` holds shows or hides `UI_WND_CUBE` (below).
   The name is the script manager's entry of the item's id with prefix `Use:`, added by `CreateObj`'s tag `0x83` (`0x486263`, docs/re/netscript.md); the function runs with the item as its object, the click counts as taken (the cube test `0x43F710` still runs), and the item leaves the grid (`0x5DA630`) with no sparkle and no sound.
@@ -186,7 +186,8 @@ The window's controls (**confirmed** by code, the layout `0x6C6490`, the tab she
   An unreferenced function beside them (`0x6E8AF0`) reads three items' magic records, counts them and answers 0 (**hypothesis**: the start of a combining that the release left out), leaving the cube an unfinished window unreachable in play.
 - Where neither took it: a bridle (29) goes onto slot 0 of the hero's horse, returning the old bridle to the cell; weapons (5) and shields (13) go to the taskbar as message 5 (into the selected weapon set, §5).
   Any other category sends the hero object event `0x10` with the item (its use; **hypothesis** that the item's handler removes it); an item taken by equip, set or script leaves the grid.
-- Shift and the left button with a shop open: to the merchant (`0x75A9B0`), the item leaves the grid, the merchant receives UI event `0x2E` 7, and its price (`0x5DEE60`) is added to gold (`0x57FD80`).
+- Shift and the left button runs before `0x6C0150` inspects the cursor (`0x655550`), so it acts regardless of cursor kind (0 to 5) and never plays `UI_INV_PUTFAILED01` (7004).
+  With a shop open to the merchant (`0x75A9B0`), the item leaves the grid, the merchant receives UI event `0x2E` 7, and its price (`0x5DEE60`) is added to gold (`0x57FD80`).
   With the town stash shown (`0x75AA10`: manager's `+0xC0`, `UI_WND_CHEST`) it moves to store reference `0x11` where it fits (`0x5DEBC0`, `0x5DECC0`), and with players' trade shown (`0x75AA30`: `+0xD8`, `UI_WND_TRADE`) while its `+0xBB4` is 0 (`0x6EBC40`; **hypothesis**: not yet accepted), to trade reference `0x1A`.
 - Shift and the left button with none of those windows: where the hero answers its query `0x51`, the item is destroyed for its value in gold; else the engine's event `0x14` is sent with the item and the hero, and the engine drops the item at the hero's place (`cEngine_receiveEvent`, `0x618090`: `cEngine::dropItem`, `0x611620`, with the hero's `+0x18`).
   The query `0x51` (`cCreature`'s `0x55D260`) answers 1 for a player's hero (`0x426650`) whose count of `+0x4F8` at 53 passes 6: seven pieces of the set 53 worn (the counts by set, docs/re/sets.md §1 and M19).

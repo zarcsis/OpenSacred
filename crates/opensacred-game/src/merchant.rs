@@ -596,8 +596,9 @@ impl Trading<'_, '_> {
     }
 }
 
-/// Buys the item `key` of the page `page` at `price` (`0x6D9840`): off the page, its price off
-/// the gold, into the backpack at its first fit; whether it went.
+/// Buys the item `key` of the page `page` at `price` (`0x6D9840`; docs/decisions/items.md,
+/// "Unbought merchant items need no magic-record bit 0x200000"): off the page, its price off the
+/// gold, into the backpack at its first fit; whether it went.
 fn buy(wares: &mut Wares, pack: &mut Pack, (page, key, price): (Page, u32, i64)) -> bool {
     let shelf = wares.0.shelf(page);
     let Some(placed) = shelf.grid.items.iter().find(|p| p.key == key).copied() else {

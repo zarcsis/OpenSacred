@@ -25,7 +25,7 @@ use crate::tooltip::{PANEL, WHITE, argb};
 const LIT: u32 = 0xFFFF_FF00;
 
 /// The window's centre along the screen, its top, its height, and the room about its text
-/// (`0x6DD0F8`).
+/// (`0x6DCED0`).
 const CENTRE: f32 = 320.0;
 const TOP: f32 = 114.0;
 const HEIGHT: f32 = 92.0;
