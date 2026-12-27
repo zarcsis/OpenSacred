@@ -8,11 +8,13 @@
 //! asset source, and the game's own reads of tables, sectors and atlases through [`read`],
 //! [`read_to_string`], [`open`], [`exists`] and [`read_dir`], which fall back on the file system
 //! for a path outside the assets or before [`init`]. [`loads`] counts the asset server's loads.
+//! [`partial_path`] and [`write_atomic`] write player files durably via unique sibling temporary
+//! files synced to disk before rename.
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
 use std::sync::OnceLock;
@@ -328,6 +330,41 @@ fn archived(path: &Path) -> Option<Vec<u8>> {
     layers()?.archived(&name_of(path)?)?.ok()
 }
 
+/// Counter ensuring sibling temporary paths are unique within one process alongside the PID.
+static PARTIAL: AtomicU64 = AtomicU64::new(0);
+
+/// A unique sibling temporary path beside `path` (`<path>.partial.<pid>.<n>`), so concurrent
+/// writes or multiple game instances never collide on a shared temp filename.
+pub(crate) fn partial_path(path: &Path) -> PathBuf {
+    let n = PARTIAL.fetch_add(1, Ordering::Relaxed);
+    let mut partial = path.as_os_str().to_owned();
+    partial.push(format!(".partial.{}.{n}", std::process::id()));
+    PathBuf::from(partial)
+}
+
+/// Writes `bytes` to `path` durably and atomically: creates missing parent directories, writes
+/// into a unique sibling temporary file ([`partial_path`]), syncs it to disk (`sync_all`), closes
+/// it, and renames it over `path`, removing the temporary file on any error.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(dir) = path.parent()
+        && !dir.as_os_str().is_empty()
+    {
+        fs::create_dir_all(dir)?;
+    }
+    let partial = partial_path(path);
+    let written = (|| -> io::Result<()> {
+        let mut file = File::create(&partial)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&partial, path)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    written
+}
+
 /// The asset server's loads under way: each from the reader that [`AssetFiles`] gives it to that
 /// reader's drop, as the load ends.
 static LOADS: AtomicUsize = AtomicUsize::new(0);
@@ -567,6 +604,50 @@ mod tests {
                 PathBuf::from("textures/ui/loose_only.png"),
             ]
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn partial_paths_are_unique_siblings_and_write_atomic_replaces_or_cleans_up() {
+        let root = scratch("atomic");
+        let target = root.join("nested").join("save.ron");
+
+        // Successive sibling paths carry the PID and a strictly increasing counter.
+        let first = partial_path(&target);
+        let second = partial_path(&target);
+        assert_ne!(first, second);
+        assert_eq!(first.parent(), target.parent());
+        assert_eq!(second.parent(), target.parent());
+        let pid = std::process::id().to_string();
+        let first_name = first.file_name().unwrap().to_string_lossy();
+        assert!(
+            first_name.starts_with(&format!("save.ron.partial.{pid}.")),
+            "{first_name}"
+        );
+
+        // Creates parent dirs, writes content, replaces existing content, and leaves no sibling
+        // partial files behind.
+        write_atomic(&target, b"first").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"first");
+        write_atomic(&target, b"second").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"second");
+        let entries: Vec<String> = fs::read_dir(target.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, ["save.ron"]);
+
+        // On rename failure (target is a directory), the error surfaces and no partial file leaks.
+        let dir_target = root.join("as_dir");
+        fs::create_dir_all(&dir_target).unwrap();
+        assert!(write_atomic(&dir_target, b"fail").is_err());
+        let left: Vec<String> = fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".partial."))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+
         fs::remove_dir_all(root).unwrap();
     }
 }

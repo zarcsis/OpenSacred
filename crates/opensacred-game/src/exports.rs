@@ -134,21 +134,13 @@ pub fn export(world: &mut bevy::prelude::World, slot: u8) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Writes `character` at `path` as a save's `character.ron` is: into a file beside it first,
-/// renamed over it once whole, so that a write that fails leaves what `path` held as it was.
+/// Writes `character` at `path` as a save's `character.ron` is: into a unique sibling file
+/// synced to disk and renamed over `path` ([`crate::files::write_atomic`]), so that a write that
+/// fails or crashes leaves what `path` held as it was.
 fn write(path: &Path, character: &Character) -> Result<()> {
     let text = saves::text_of(character).context("writing the character")?;
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
-    }
-    let mut partial = path.as_os_str().to_owned();
-    partial.push(".partial");
-    let partial = PathBuf::from(partial);
-    let written = fs::write(&partial, text).and_then(|()| fs::rename(&partial, path));
-    if written.is_err() {
-        fs::remove_file(&partial).ok();
-    }
-    written.with_context(|| format!("writing {}", path.display()))
+    crate::files::write_atomic(path, text.as_bytes())
+        .with_context(|| format!("writing {}", path.display()))
 }
 
 /// The hero at `path`, refused where it does not read, the error naming the file and RON's place
