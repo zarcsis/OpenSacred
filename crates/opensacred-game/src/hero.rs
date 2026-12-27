@@ -21,8 +21,8 @@ use crate::{iso, models, paths, shadows};
 
 /// How close to its target the hero stops.
 pub(crate) const ARRIVED: f32 = 4.0;
-/// The blend between the idle and the run clips (docs/decisions/motions.md, "Gaits' and
-/// stances' clips blended over 0.15 s").
+/// The blend between standing, stance, walk, run, halted stops and the Daemon's form clips
+/// (docs/decisions/motions.md, "Gaits' and stances' clips blended over 0.15 s").
 const BLEND: Duration = Duration::from_millis(150);
 
 /// How the hero moves when it moves.
@@ -121,8 +121,8 @@ pub struct Hero {
     pub run: String,
     /// The model's fight stance for what it holds, if it has one (`motions::Slots::stance`).
     pub stance: Option<String>,
-    /// The model's attack clips for what it holds (`motions::Slots::attacks`) and the fractions
-    /// of each at which it hits (`attack`).
+    /// The model's attack clips for what it holds (`motions::Slots::hero_attacks`) and the
+    /// fractions of each at which it hits (`attack`).
     pub attacks: Vec<(String, [f32; 2])>,
     /// The model's shots of the bolts, the railgun's and the BFG's, and their hits' fractions
     /// (`forms::Clips::bolts`, #1371).
@@ -785,6 +785,8 @@ impl Clips {
         if let Some(scripted) = self.scripted.get(&slot) {
             return Some(scripted.clone());
         }
+        // Not followed (#6766): 0x4118B0 substitutes 89/84/79 (timed by record 0) for lacking
+        // slots 79..=153, and 0x593320 falls back from lacking 174 to 173.
         let name = data.slot_name(model, slot)?;
         let handle = gltfs.get(gltf)?.named_animations.get(name)?.clone();
         let mut graph_asset = graphs.get_mut(&self.graph)?;
@@ -2645,6 +2647,8 @@ fn play_looped(
         RepeatAnimation::Forever
     };
     if !playing {
+        // Outgoing clip keeps its own speed during the fade (docs/decisions/motions.md, "Outgoing
+        // clip keeps its speed during a blend").
         transitions
             .play(player, node, BLEND)
             .set_repeat(loops)

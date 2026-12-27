@@ -309,7 +309,7 @@ pub(super) enum RightBone {
     Forced,
 }
 
-/// How a holder of the creature type `creature` (none for a hero) holds in its right hand the
+/// How a holder of the creature type `creature` (none when unknown) holds in its right hand the
 /// item of the type `item`, of the category `category` (none for an instrument, of the
 /// category [`HELD`]), its type's name holding `_OGRE` or not (`ogre`): a weapon by its own
 /// socket but an ogres' weapon by the hand, an instrument by the hand, the princes' guards'

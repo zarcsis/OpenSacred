@@ -351,8 +351,8 @@ pub struct SearchesWay;
 /// `opensacred_rules::minds::search_paces`; docs/re/motions.md, "The rate of the clip in play",
 /// #3562): until its next clip starts, as the ice druid's stance loops in 0.5046 s after some of
 /// its shots, or any non-standing factored clip already in play past its blend. Before the
-/// blend's end the clip blending out takes the rate, which shows nothing, and the clip coming in
-/// plays on at its own rate.
+/// blend's end the outgoing clip keeps its speed (docs/decisions/motions.md, "Outgoing clip keeps
+/// its speed during a blend").
 pub(super) fn paced(
     mut commands: Commands,
     searching: Query<(Entity, &Npc), With<SearchesWay>>,
@@ -633,7 +633,11 @@ pub(super) fn strike(
             } else {
                 opensacred_rules::minds::strike_blend(strikes.opens)
             };
+            // Not followed (#6767): 0x593320 divides blend by rate * +0x2C9 (npc.time) before
+            // capping at 0.2 s; callers omit npc.time.
             let blend = opensacred_rules::arts::clip_blend(wanted, rate);
+            // Outgoing clip keeps its own speed during the fade (docs/decisions/motions.md,
+            // "Outgoing clip keeps its speed during a blend").
             transitions
                 .play(&mut player, node, Duration::from_secs_f32(blend))
                 .set_speed(speed.0 * rate * factor);

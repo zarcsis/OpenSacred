@@ -281,6 +281,8 @@ fn pushed(
         {
             let standing = clips.standing(nearest, holding, (seat.is_some(), effects));
             if transitions.get_main_animation() != Some(standing) {
+                // Unblended knock-stop exception (docs/decisions/motions.md, "Gaits' and stances'
+                // clips blended over 0.15 s").
                 transitions
                     .play(&mut player, standing, std::time::Duration::ZERO)
                     .repeat()
