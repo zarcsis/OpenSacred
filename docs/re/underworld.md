@@ -22,12 +22,15 @@ Implemented in `opensacred-convert` (`heroes`), `opensacred-data` (`heroes`) and
   Slot 0 therefore stands where the Ancaria campaign's Gladiator does, and slots 6 and 7 stand where its Dark Elf and Vampiress do (**seen**, docs/re/evidence/underworld.md, "Export, delete and Underworld choice on pedestals").
 - Its figure wears the items of its summary's equipment (docs/02 §9), and its class's default in slot 0 or 2 where that is empty (`0x6F4E60`, `0x426580`) (**confirmed**).
   It stands dark until the cursor is in its table entry's window or it is chosen, as the Ancaria campaign's figures do (**seen**, docs/re/evidence/underworld.md, "Export, delete and Underworld choice on pedestals").
-- A free pedestal's word (`0x6F15A0`) is centred in its window's middle, white, and `0xFFFFFF80` while the cursor is in the window or the pedestal is chosen (**confirmed**; **seen**: a deleted hero's pedestal stays chosen and yellow, docs/re/evidence/underworld.md, "Export, delete and Underworld choice on pedestals").
+- A free pedestal's word (`UI_SAVE_EMPTY`, `0x6F15A0` at `0x6F1691`–`0x6F16C8`) draws in font 3 (`AntiquaSSK 16`, 27 px glyph cell) with `flags = 1` (horizontally centred, top-aligned without bit `0x80` in `0x64E9C0`) into `(window_x, window_y + window_h / 2, window_w, window_h)`.
+  That puts its glyph cell's top at the window's vertical middle and its visible midline about 17 pixels below it (**confirmed**; **seen**, docs/re/evidence/underworld.md, "Underworld choice free labels and erase tooltip").
+  It draws white, and `0xFFFFFF80` while the cursor is in the window or the pedestal is chosen (**confirmed**; **seen**: a deleted hero's pedestal stays chosen and yellow, docs/re/evidence/underworld.md, "Export, delete and Underworld choice on pedestals").
 - A saved hero's label (`0x6F15A0`) is a box as wide as its window, from two lines above the window's foot to 5 pixels below it, black at alpha `0x9F`, or `0x7F000068` (dark blue) while the hero is chosen (**confirmed**).
   Inside it, in font 2 (Carolingia 12) at 19 pixels per line (the font's height of `A`), the first line centres the hero's name, and the second centres `"%s: %d "` of `1070`'s word ("Level") and the level followed by an inline image (`\gFFFFFFFF%08x`) for the highest difficulty won.
   The medal uses interface images 414 to 418 of `GUI_main_icons.TGA` (bronze through niobium, 16 × 16 at (137, 18) and 17 apart), taking bronze's for a hero that won nothing and none past niobium's.
   Both lines draw in the class's colour (`0x43C250`: Dwarf `0x00FFFF`, Daemon `0xFF6C00`, Seraphim `0x87CEFA`).
-  A third line, `UI_DIFFICULTY_HARDCORE` in red, follows for a hardcore hero (the summary's byte `0xF3`) where the screen's `+0x53D` is set; in a network game the level line has no medal.
+  A third line, `UI_DIFFICULTY_HARDCORE` in red, follows for a hardcore hero (the summary's byte `0xF3`) whenever the pedestal's own `cUI_NetGranny +0x53D` is non-zero (`0x6F15A0`); in a network game the level line has no medal.
+  `cUI_NetGranny`'s constructor (`0x6F0A30`) clears `+0x53D`, and `cUI_Character`'s layout (`0x710270` at `0x7114D6`–`0x711530`) unconditionally sets it to 1 on all eight pedestals (**confirmed**).
 
 ### When the original writes one
 
@@ -39,7 +42,12 @@ Implemented in `opensacred-convert` (`heroes`), `opensacred-data` (`heroes`) and
 - Export (`0x70EC50` in mode 5) on a free pedestal runs action 6 (`0x70E502`): it formats `Save\Hero%.2d.pax` (`0x95E4D4`) with the slot, writes the hero there (`0x61CD00`) and shows mode 5 again with the new hero on its pedestal (**confirmed**; **seen**, docs/re/evidence/underworld.md, "Export, delete and Underworld choice on pedestals").
   The file holds the shipped heroes' eight sections (`0xC7`, `0xCA`, `0xCB`, `0xC8`, `0xC3`, `0xC4`, `0xCD` of 822,824 bytes, `0xCE`) (**confirmed**).
   Its filename is written in mixed case (`Hero00.pax`), where the shipped files are lowercase (`hero06.pax`) (**seen**, docs/re/evidence/underworld.md, "Export, delete and Underworld choice on pedestals").
-  `0x604690` refuses to export (returning 0) while `+0x14` bit `0x10` or `+0x200` bit `0x10` (`query(0x26, 0)`) is set (`0x6047A8`, `0x6047EE`) (**confirmed**).
+  `0x604690` returns 0 without serializing the hero while `+0x14` bit `0x10` is set (`0x6047A2`–`0x6047DF`, check at `0x6047A8`) or while `query(0x26, 0)` (`cCreature +0x200` bit `0x10`, `0x55D260`) is non-zero (`0x6047E4`–`0x604806`, check at `0x6047EE`) (**confirmed**).
+  Neither `cUI_EscMenu` (`0x6BB6C0`), `cUI_Character::show` (`0x70E8A0`), nor `cUI_Character` action 6 (`0x70D6E0`) tests `+0x200` bit `0x10` (**confirmed**).
+  Hiding `cUI_EscMenu` calls `cTimer::setPause(0)` (`0x6BBA3A`) while `0x70E8A0` only disables 3D world rendering via engine event `0x18` (`0x619798`, `0x642F60`) (**confirmed**).
+  The world therefore runs unpaused behind mode 5, so an ongoing mount clip or combat art keeps bit `0x10` set into Export (**confirmed**; **seen**, docs/re/evidence/underworld.md, "Single-player Export while mounting refuses silently").
+  When `0x604690` returns 0, `0x61CD00` skips opening or creating the file (`0x65B270`) and returns 0, leaving an empty slot absent and a taken slot untouched on disk even after `UI_MSG_OVERWRITE_CHAR` is confirmed (**confirmed**; **seen**, docs/re/evidence/underworld.md, "Single-player Export while mounting refuses silently").
+  `0x70E502` ignores `0x61CD00`'s return value and immediately calls `0x70CD50(5)` to reload the pedestals in mode 5, showing no dialog or message (**confirmed**; **seen**, docs/re/evidence/underworld.md, "Single-player Export while mounting refuses silently").
   It never reads `cMouse` (`0x655550`), so any item held on `cMouse +0x68` is omitted from the file and stays on the cursor in the running game (**confirmed**).
   It writes a Vampiress in night form verbatim (type 7 and night stats) without reverting her (**confirmed**).
 - On a taken pedestal action 9 (`0x70D71E`) sets mode 6, the question `UI_MSG_OVERWRITE_CHAR` with OK and Cancel; OK (answer 2, `0x70EE60`) runs action 6, and Cancel returns to the previous mode (`+0x394`), writing nothing (**confirmed**; **seen**, docs/re/evidence/underworld.md, "Export, delete and Underworld choice on pedestals").
@@ -61,7 +69,10 @@ Implemented in `opensacred-convert` (`heroes`), `opensacred-data` (`heroes`) and
 - **Delete**: the erase button (`+0x3B4`, interface image 129, a 16 × 16 red cross at the name field's right end) shows in modes 4 and 7 while a pedestal is chosen (`0x70CA30`) (**confirmed**).
   Clicking it asks `UI_CHAR_ERASE_CONFIRM` with OK and Cancel (`0x70EE60`), and OK (`0x720FDC`) calls `0x7F0CB0` with slot + 1 to format `Save\Hero%02d.pax`, clear its attributes to normal, delete the file, and post the profile event that refills the pedestals (**confirmed**).
   In a network game with a server, the server is asked instead (**confirmed**).
-- The erase button stands at (680, 578), 168 right of the middle of the panel's framed box (320, 583, 384 × 128) and 5 above its top (`0x710270`, its size the image's), and its tooltip is `UI_CHAR_ERASE_TOOLTIP` (**confirmed**).
+- The erase button (`+0x3B4`) stands at (680, 578), 16 × 16, 168 right of the middle of the panel's framed box (320, 583, 384 × 128) and 5 above its top (`0x710270` at `0x711170`–`0x7111D1`), with tooltip key `UI_CHAR_ERASE_TOOLTIP` stored at `+0x20` by `0x7327A0` (`0x7111AB`) (**confirmed**).
+  While the erase button is visible (`flags & 1`), `cUI_Control2::render` (`0x731F60`) timestamps hover start at `+0x74`, and `0x7327B0` fires once the pointer has rested over it strictly longer than `1/3` s (`0x9E52AC`, `0x3EAAAAAB`) (**confirmed**).
+  `cUI_Character::draw` (`0x70F760` at `0x70FD95`–`0x70FDE2`) then calls `cUI_Manager::showTooltipByKey` (`0x75B430`) at `(712, 546)` (`button.x + 32, button.y - 32`) with style `0x0B` (bordered panel, top-left anchored, clamped 16 px inside `1024 × 768`) and `raise = 1` (**confirmed**; **seen**, docs/re/evidence/underworld.md, "Underworld choice free labels and erase tooltip").
+  The hardcore (`+0x3B0`) and rename (`+0x3C0`) buttons use the same `+32, -32` offset and style `0x0B` (`0x70FD04`–`0x70FD90`) (**confirmed**).
 - After a deletion the pedestal shows itself free, but the panel keeps the deleted hero's name, its difficulty, and Start Game lit until another pedestal is chosen (**seen**, docs/re/evidence/underworld.md, "Export, delete and Underworld choice on pedestals").
 
 ## Start Game in the Underworld campaign
@@ -117,7 +128,15 @@ The loader `0x6058A0` reads every section onto the hero that `initGame` created 
   It also holds the hero's unlocked quick-travel portal bitmask (`cCreature + 0x578`, byte 943 of `0xC7`), written by `ItemDataMgr::saveHero` (`0x604690`, logging `portals[%x]`) (**confirmed**).
   `0x6058A0` (`loadHero`, logging `portals[%x]` via `query(0x41)`) loads it without clearing, so exported heroes carry unlocked portals across imports, campaigns, and difficulties (**seen**, docs/re/evidence/saves.md, "Portal bitmask through full save and hero export").
   Where the loaded hero's type (`+0x10`) is 7 (a Vampiress exported in night form), `0x6058A0` (`0x605B04`–`0x605B12`) calls `query(0x15, 0)` (`0x55D260` → `0x557040(0, 1)`) (**confirmed**).
-  That reverts her to day form (type 6), reloads type 6's day base attributes (`0x43AD80`), strips effect 22, resets art slots to the day bank (`0x5D9240(0)` at `0x60618E`), and recomputes stats (`0x5796A0`).
+  `0x557040`'s second argument (`1`, pushed by all three callers `0x55D608`, `0x53079C`, `0x5307AA`) is unused; its day-revert branch (`arg1 == 0`, `0x5575A4`–`0x55795F`) reverts her to day form (type 6), reloads type 6's base attributes (`0x43AD80`), strips effect 22, resets art slots to the day bank (`0x5D9240(0)` at `0x60618E`), and recomputes stats (`0x5796A0`) (**confirmed**).
+  That branch also unconditionally sets remaining regeneration (`+0x12`) of all eight day arts (`1022`, `1024`, `1026`, `1028`, `1073` to `1076`) to their full regeneration times (`0x582850`), leaving night-art waits unchanged (**confirmed**; **seen**, docs/re/evidence/underworld.md, "Active timed effects and night-form day-art cooldowns through export and import").
+  `0x54B3D0` / `0x585260` (`0x585601`) writes and reads all active timed effects of `stats +0x11A` in `0xC7`, and `0x6058A0` keeps them running in the imported game after stripping only specific ids (**confirmed**; **seen**, docs/re/evidence/underworld.md, "Active timed effects and night-form day-art cooldowns through export and import"):
+  - effect 22 (`0x16`, Vampiress night form) when type is 7, via `query(0x15, 0)` (`0x605B04`–`0x605B11`);
+  - effect 33 (`0x21`, shrine aura) unconditionally via `query(0x40, 0x21)` (`0x605BFF`–`0x605C07`);
+  - effect 40 (`0x28`, set 32/43 spring) unconditionally via `query(0x40, 0x28)` (`0x605C0A`–`0x605C12`), which also clears `cCreature +0x1FC` bit `0x08` (`0x55D8B9`);
+  - effect 55 (`0x37`, drowning) where `query(0x54, 0)` (effect 50's value) exceeds 1, via `query(0x40, 0x37)` (`0x605C15`–`0x605C2C`);
+  - all remaining durations only when the file header's version byte is 4 (`query(0x1A, 0)`; Gold 2.28 writes `0x1B`).
+  Immediately after those removals, `0x6058A0` calls `query(0x4C, 1)` (`0x605C2F`–`0x605C37`), running `0x5796A0(0, 0)` so stats reflect the surviving effects (**confirmed**).
 - **The inventory `0xC8` and containers `0xCA`, `0xCB`**: the weapon sets of `0xCA` carry the hero's sets (**confirmed** on the files, docs/02-data-formats.md §9, "The weapon sets' halves").
   The shipped Dwarf starts with all 52 items keeping their ids (15 worn, 33 in the backpack grid, a healing potion in the belt), and the weapon from the class's balance row is gone (**seen**, docs/re/evidence/underworld.md, "Shipped Dwarf start in the Underworld campaign"; **hypothesis**: the load replaces it).
 - **The summary `0xC3`**: sets the hero's difficulty wins into the player's statistics (`0x425290`, `0x424D30`; docs/re/fight.md, "What opens the levels") and carries the hardcore flag (**confirmed**).
@@ -129,8 +148,15 @@ The loader `0x6058A0` reads every section onto the hero that `initGame` created 
 - The flag `0x182EE52`, which would have the loader zero resurrections instead and send an event, is only ever written 0 (`0x606716`, `0x712318`) (**confirmed**).
 - The shipped heroes' `0xC4` holds 0 resurrections, 0 kills, survival counter 2 s, 0 runes, and 46 minutes 37 seconds played for the Dwarf, and 0, 0, 0 s, 0, and 1 hour 20 minutes 38 seconds for the Daemon, both dated 7 March 2005 (**confirmed** on the files).
   The shipped Dwarf's import starts with 46 minutes played and survival counter 2 s (**seen**, docs/re/evidence/saves.md, "The quest bits: new games after another, and an import").
-- **`0xCD`** (822,824 bytes) is read when the file's version byte is above `0x19` and the world exists: a count followed by entries of 8 bytes plus `0x80` bytes applied to sectors (`0x634840`, `0x622BA0`) (**confirmed**).
-  `0x622BA0` sets a sector's visited flag `0x1000` and increments visited-sector count `+0x56EC` (docs/re/questbook.md, "The statistics' book") (**confirmed**; **hypothesis**: the full 8 + `0x80` byte layout carries per-sector explored state).
+- **`0xCD`**, 822,824 bytes uncompressed (written under tag `0xCC` and upgraded to `0xCD` when zlib-compressed behind `0x607520`'s 32-byte `0xBAADC0DE` prefix), holds the world's explored fog-of-war bitmaps (`0x604690` at `0x605418`, `0x6058A0` at `0x606A80`) (**confirmed** on code and files).
+  It begins with a 16-byte header (`0xB00BB00B`, `cWorld::sectorCount` from `0x634AE0` at `world +0x8284` = 6,051, two zero `u32`s) followed by `count` entries `[index: u32, flag: u32]`.
+  Where `cWorld::sector(index)` (`0x634840`) is null (index 0 in Gold 2.28), `flag` is `0xDEADB00B` with no payload (8 bytes).
+  Where non-null (indices 1 to 6,050), `flag` is 0 followed by `0x80` (128) bytes from `sector +0x180` (`0x622B80`, the 32 × 32 explored bitmap, 1 bit per 2 × 2 cells; `16 + 8 + 6,050 × 136 = 822,824` bytes) (**confirmed** on code and files).
+  On load (version above `0x19` with the world allocated by `cWorld` before `0x61D0F0`), `0x6058A0` applies each present entry via `0x622BA0` (`0x606A80`), copying the 128 bytes into `sector +0x180`.
+  Where any of those 32 `u32` words is non-zero, `0x622BA0` sets `sector +0x30` bit `0x1000` (visited) and, if previously clear, calls `0x4249C0` to increment `stats +0x56EC` (visited-sector count, docs/re/questbook.md, "The statistics' book") (**confirmed**; **seen**, docs/re/evidence/underworld.md, "Explored fog-of-war and visited sectors carried through import").
+  If index 0 were present, the writer stamps `0x20202020` in its first four payload bytes as a version sentinel, and the reader remaps pre-Underworld sector indices through `world +0x24C`/`world +0x284` only when index 0 is present without `0x18181818` or `0x20202020` (**confirmed**).
+  In the shipped files, `hero06.pax` (Dwarf) holds 5 non-zero Ancaria sectors totalling 205 non-zero bitmap bytes (`2582` at `(53, 39)`, `2656` at `(53, 40)`, `2852` at `(54, 43)`, `3180` at `(41, 48)`, `3255` at `(41, 49)`).
+  `hero07.pax` (Daemon) holds 8 non-zero Ancaria sectors totalling 217 non-zero bytes (`1594` at `(5, 26)`, `1665` at `(5, 27)`, `2582`, `2656`, `3180`, `3181` at `(42, 48)`, `3255`, `3256` at `(42, 49)`), and `Templates/Hero00.ptx`–`Hero07.ptx` each hold 1 to 3 non-zero sectors (30 to 35 non-zero bytes) (**confirmed** on the files).
 - **`0xCE`** (100 bytes), the hero's quest bits for the five difficulties, replaces the statistics' `+0x5724` whole when the hero is the local player's (`0x606AE9`–`0x606B4C`; docs/re/saves.md, "The hero's quest bits") (**confirmed**; **seen** for player 1 on import, docs/re/evidence/saves.md, "The quest bits: new games after another, and an import").
 
 Not carried by the file (**confirmed**): the difficulty (set from the bar), the position and home (set by the start script), the quests, log book and script state (started anew by the Underworld tree), and the campaign (Underworld regardless of what the hero played before).
@@ -144,8 +170,6 @@ Not carried by the file (**confirmed**): the difficulty (set from the bar), the 
 ## Open
 
 - The choice screens with no hero file at all in `save/` (with shipped `hero06.pax` and `hero07.pax` removed) have not been observed running.
-- Exact placement and hover delay of `UI_CHAR_ERASE_TOOLTIP` on the erase button (`+0x3B4` at (680, 578), 16 × 16) (**hypothesis**: centred above the button's top, as the bar's tooltips).
-- What writes `cUI_Character +0x53D` gating the red `UI_DIFFICULTY_HARDCORE` third line on a hardcore hero's pedestal.
 - What pressing Start Game does immediately after deleting the chosen hero while the panel still shows the deleted hero's name, difficulty, and lit Start Game.
 - What sets the Underworld campaign's starting clock to 08:02.
-- Full per-entry layout and runtime effect of `0xCD`'s 8 + `0x80` byte records (`0x634840`, `0x622BA0`), and whether `0x6058A0` directly replaces the class's default balance-row weapon.
+- Whether `0x6058A0` directly replaces the class's default balance-row weapon.

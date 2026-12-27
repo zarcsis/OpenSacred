@@ -24,7 +24,6 @@ address crates/opensacred-game/src/bolts.rs 4
 address crates/opensacred-game/src/bonus_list.rs 2
 address crates/opensacred-game/src/breath.rs 2
 address crates/opensacred-game/src/carried.rs 1
-address crates/opensacred-game/src/choice.rs 1
 address crates/opensacred-game/src/cinema.rs 4
 address crates/opensacred-game/src/containers.rs 1
 address crates/opensacred-game/src/creature_arts.rs 2

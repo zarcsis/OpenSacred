@@ -85,7 +85,8 @@ fn older_file(dir: &Path, slot: u8) -> PathBuf {
 /// Writes the character of the game's hero in `world` to the slot `slot`, over what it held (the
 /// original's action 6, `0x70E502`, after `UI_MSG_OVERWRITE_CHAR` on a taken slot). Keeps full
 /// seconds played on `Character::tally` (docs/decisions/interface.md, "The installation's heroes'
-/// seconds played").
+/// seconds played") and succeeds while alive during mount and art animations
+/// (docs/decisions/saves.md, "Hero export succeeds during mount and art animations").
 pub fn export(world: &mut bevy::prelude::World, slot: u8) -> Result<PathBuf> {
     ensure!(slot < SLOTS, "a hero's slot is 0 to {}", SLOTS - 1);
     let dir = directory(world).context("no directory for the heroes")?;
