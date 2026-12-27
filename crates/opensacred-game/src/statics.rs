@@ -706,7 +706,7 @@ pub fn read_sprites(assets: &Path) -> Result<Sprites> {
 }
 
 /// Flags of objects the original does not draw with the world's art (`0x0062AE90`, openheilig).
-const HIDDEN: u32 = 0x290;
+pub(crate) const HIDDEN: u32 = 0x290;
 /// The object flag of a building's parts of list 3 that the building's state chooses by their
 /// mask (docs/re/drawing.md).
 const BUILDING_PART: u32 = 0x8;
@@ -723,11 +723,11 @@ pub(crate) fn part_of(object: &StaticObject, sector: &Sector) -> Option<(buildin
     buildings::anchor(sector, usize::from(object.cell)).map(|building| (building, object.mask))
 }
 /// A miniature: a square of its type's atlas instead of a sprite.
-const MINIATURE: u32 = 0x20;
+pub(crate) const MINIATURE: u32 = 0x20;
 /// An animated miniature: a grid of frames, rotated.
-const ANIMATED: u32 = 0x40;
+pub(crate) const ANIMATED: u32 = 0x40;
 /// The side of a miniature atlas, fixed in the original (openheilig).
-const MINIATURE_ATLAS: f32 = 256.0;
+pub(crate) const MINIATURE_ATLAS: f32 = 256.0;
 /// The bits of an object type's flags (its `items.pak` record `+0x00` as a u32) that put its
 /// objects in the original's draw lists other than 3 (LGP `sub_80E0E96`, openheilig): `0x4`
 /// under the ordinary sprites, in list 0 for a miniature or an object of mask 1, in list 2 for

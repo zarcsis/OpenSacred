@@ -16,8 +16,8 @@ pub const BYTES: usize = 32 * ROW_BYTES;
 /// The world's cells along each side, below which a cell is explored (`0x638E00`).
 const WORLD_CELLS: i32 = 8192;
 
-/// A stamp of cells about the hero (`0x5997C0`): by day (`0x8915CC`, 616 cells), at night, 22:20
-/// to 03:20 (`0x41BAB0`, `0x891328`, 145 cells), or in a dungeon (`0x891409`, 67 cells).
+/// A stamp of cells about the hero (`0x5997C0`): by day (`0x8915CC`, 616 cells), at night, 22:21
+/// to 03:19 (`0x41BAB0`, `0x891328`, 145 cells), or in a dungeon (`0x891409`, 67 cells).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stamp {
     Day,
@@ -98,12 +98,12 @@ const DUNGEON: (i32, [(i8, i8); 10]) = (
 );
 
 impl Stamp {
-    /// The stamp at the minute of the day `minute` (`0x41BAB0`: night from 22:20 to 03:20), or in
-    /// a dungeon (the renderer's `+0x9E0C`).
+    /// The stamp at the minute of the day `minute` (`0x41BAB0`: night from 22:21 to 03:19,
+    /// `t < 200` or `t > 1340`), or in a dungeon (the renderer's `+0x9E0C`).
     pub fn at(minute: u32, dungeon: bool) -> Self {
         if dungeon {
             Self::Dungeon
-        } else if !(200..1340).contains(&(minute % 1440)) {
+        } else if !(200..=1340).contains(&(minute % 1440)) {
             Self::Night
         } else {
             Self::Day
@@ -447,11 +447,13 @@ mod tests {
     }
 
     #[test]
-    fn night_runs_from_22_20_to_3_20() {
-        assert_eq!(Stamp::at(22 * 60 + 19, false), Stamp::Day);
-        assert_eq!(Stamp::at(22 * 60 + 20, false), Stamp::Night);
+    fn night_runs_from_22_21_to_3_19() {
+        assert_eq!(Stamp::at(22 * 60 + 20, false), Stamp::Day);
+        assert_eq!(Stamp::at(22 * 60 + 21, false), Stamp::Night);
         assert_eq!(Stamp::at(3 * 60 + 19, false), Stamp::Night);
         assert_eq!(Stamp::at(3 * 60 + 20, false), Stamp::Day);
+        assert_eq!(Stamp::at(1440 + 22 * 60 + 20, false), Stamp::Day);
+        assert_eq!(Stamp::at(1440 + 22 * 60 + 21, false), Stamp::Night);
         assert_eq!(Stamp::at(12 * 60, true), Stamp::Dungeon);
     }
 

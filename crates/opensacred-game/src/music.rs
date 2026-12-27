@@ -1277,8 +1277,8 @@ mod tests {
         .insert_resource(AudioChannel::<Once>::default())
         .init_resource::<Played>()
         .insert_resource(music)
-        // 19:00 is Dusk (`daynight::Phase::Dusk`).
-        .insert_resource(Clock::at(19, 0))
+        // 21:00 is Dusk (`daynight::Phase::Dusk`, 20:20–22:20).
+        .insert_resource(Clock::at(21, 0))
         .add_message::<crate::fight::Hit>()
         .add_systems(Update, (alternate, fight).chain());
         let start = iso::ground(50.0 * 64.0 + 10.0, 39.0 * 64.0 + 10.0);
@@ -1315,7 +1315,12 @@ mod tests {
             let cues = m.fight.update(1.1, &scene, false, &mut dice);
             assert!(cues.iter().any(|c| matches!(c, Cue::Fight(..))));
         }
-        // At Dusk, Cue::End restores Phase::Music (`0x697710`: `+0xA34 != 2`).
+        // At Dusk, Cue::End restores Phase::Music (`0x697710`: `+0xA34 != 2`) and stays on music
+        // across subsequent Dusk ticks until Night.
+        assert_eq!(
+            app.world().resource::<Clock>().phase(),
+            crate::daynight::Phase::Dusk
+        );
         app.world_mut()
             .resource_mut::<Time>()
             .advance_by(std::time::Duration::from_secs(2));
@@ -1325,8 +1330,17 @@ mod tests {
             app.world().resource::<Music>().stream.plays(),
             Some(Phase::Music)
         );
+        app.update();
+        assert_eq!(
+            app.world().resource::<Music>().stream.plays(),
+            Some(Phase::Music)
+        );
         // Entering Night from Dusk fires `stream.now()` (`(3, 3)`) and switches to Phase::Ambient.
         *app.world_mut().resource_mut::<Clock>() = Clock::at(23, 0);
+        assert_eq!(
+            app.world().resource::<Clock>().phase(),
+            crate::daynight::Phase::Night
+        );
         app.update();
         assert_eq!(
             app.world().resource::<Music>().stream.plays(),

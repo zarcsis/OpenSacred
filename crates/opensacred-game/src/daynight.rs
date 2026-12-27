@@ -736,16 +736,54 @@ pub struct Source {
     pub part: Option<(crate::buildings::Anchor, u8)>,
 }
 
-/// The light sources among `sector`'s static objects: where they stand on the ground (at height
-/// 0), their radii, and their building parts when gated by a building's state.
+/// The isometric screen pixel `(x, y)` where a static light registers (`0x62FF60`,
+/// `0x630C6D`–`0x630CA5`; docs/re/drawing.md, "The miniatures"): miniatures add half their
+/// frame or square size and truncate, while non-miniatures (`SimpleLight*`) keep `(object.x,
+/// object.y)`.
+fn miniature_light_point(object: &StaticObject) -> (f32, f32) {
+    if object.flags & crate::statics::MINIATURE == 0 {
+        return (object.x as f32, object.y as f32);
+    }
+    let Some(mini) = object.miniature else {
+        return (object.x as f32, object.y as f32);
+    };
+    let [cols, rows, size, _, _] = mini.params;
+    let (half_w, half_h) = if object.flags & crate::statics::ANIMATED != 0 {
+        if cols == 0 || rows == 0 {
+            return (object.x as f32, object.y as f32);
+        }
+        (
+            f64::from(crate::statics::MINIATURE_ATLAS) / f64::from(cols) * 0.5,
+            f64::from(crate::statics::MINIATURE_ATLAS) / f64::from(rows) * 0.5,
+        )
+    } else {
+        let half = f64::from(size) * 0.5;
+        (half, half)
+    };
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "truncated isometric pixel coordinates fit in f32"
+    )]
+    let point = (
+        (f64::from(object.x) + half_w).trunc() as f32,
+        (f64::from(object.y) + half_h).trunc() as f32,
+    );
+    point
+}
+
+/// The light sources among `sector`'s static objects (`0x62AE90`, `0x62FF60`, `0x630C6D`–
+/// `0x630CA5`): visible `LIGHT` statics (skipping `statics::HIDDEN`, while still traversing
+/// children), centred on miniature quads where applicable, with their radii and building parts.
 pub fn sources(sector: &Sector, types: &LightTypes) -> Vec<Source> {
     fn walk(sector: &Sector, objects: &[StaticObject], types: &LightTypes, out: &mut Vec<Source>) {
         for object in objects {
             if object.type_flags & LIGHT != 0
+                && object.flags & crate::statics::HIDDEN == 0
                 && let Some(&radius) = types.0.get(&object.kind)
             {
                 // `48 (cx − cy)` and `24 (cx + cy)` back to the cell.
-                let (across, down) = (object.x as f32 / 48.0, object.y as f32 / 24.0);
+                let (px, py) = miniature_light_point(object);
+                let (across, down) = (px / 48.0, py / 24.0);
                 let (cx, cy) = ((across + down) / 2.0, (down - across) / 2.0);
                 out.push(Source {
                     at: crate::iso::ground(cx, cy),
@@ -795,9 +833,31 @@ fn hero_radius(phase: Phase, level: f32, dungeon: bool, (doubled, torch): (bool,
     }
 }
 
-/// The light's radius `radius` of a creature holding `holding`, of `combat`'s attributes, grown
-/// by its items' effect of the light (865, `0x54A9C3`, `opensacred_rules::fight::lit_radius`); as
-/// it was without items.
+/// Creature types whose outdoor night light radius doubles (`0x54A7B0`): Wood Elf (5) and
+/// Vampiress night form (7).
+const DOUBLED_TYPES: [u32; 2] = [5, opensacred_rules::arts::VAMPIRESS_BY_NIGHT];
+
+/// The light's radius `radius` of a creature of type `holder` holding/wearing `items`, with
+/// `combat`'s attributes, grown by effect 865 (`0x54A9C3`, `opensacred_rules::fight::lit_radius`).
+fn lit_items(
+    radius: f32,
+    holder: u32,
+    items: &[opensacred_rules::fight::ItemValues],
+    combat: Option<&crate::fight::Combat>,
+) -> f32 {
+    use opensacred_rules::fight as rules;
+    let value = rules::item_effect(
+        items,
+        holder,
+        rules::LIGHT,
+        crate::drops::attributes_of(combat),
+        None,
+    );
+    rules::lit_radius(radius, value)
+}
+
+/// The light's radius `radius` of a hero holding `holding`, of `combat`'s attributes, grown by
+/// its items' effect of the light ([`lit_items`]); as it was without items.
 fn lit(
     radius: f32,
     (base, holding, combat): (
@@ -806,18 +866,9 @@ fn lit(
         Option<&crate::fight::Combat>,
     ),
 ) -> f32 {
-    use opensacred_rules::fight as rules;
     let holder = base.map_or(0, |base| base.id);
-    let value = holding.map_or(0.0, |holding| {
-        rules::item_effect(
-            &holding.0.items,
-            holder,
-            rules::LIGHT,
-            crate::drops::attributes_of(combat),
-            None,
-        )
-    });
-    rules::lit_radius(radius, value)
+    let items = holding.map_or(&[][..], |holding| &holding.0.items);
+    lit_items(radius, holder, items, combat)
 }
 
 /// Whether the hero holds a lit torch: one in a hand of its weapon set selected, among the items
@@ -896,7 +947,14 @@ pub fn light(
         Without<crate::hero::Body>,
     >,
     (followers, held): (
-        Query<(Entity, &Transform, &crate::followers::Follower)>,
+        Query<(
+            Entity,
+            &Transform,
+            &crate::followers::Follower,
+            Option<&InheritedVisibility>,
+            Option<&crate::npcs::Arms>,
+            Option<&crate::fight::Combat>,
+        )>,
         Query<(&crate::npcs::Piece, &crate::models::OrderedWith), With<crate::npcs::Wielded>>,
     ),
 ) {
@@ -905,13 +963,14 @@ pub fn light(
     let hero = hero.iter().next();
     let dungeon = hero.is_some_and(|(_, t, _)| dungeons.holds(t.translation.x, t.translation.z));
     let radius = |doubled, torch| hero_radius(phase(minutes), level, dungeon, (doubled, torch));
-    // The hero's light, grown by its items' light ([`lit`]), and its followers' (`0x54A7DE`: a
-    // creature of the flags `0x104` whose master is the player), each using its own lit torch.
+    // The hero's light and its drawn followers' (`0x54A7DE`: a creature of the flags `0x104` whose
+    // master is the player): both project at ground height 0 (`with_y(0.0)`), double for creature
+    // types 5 and 7, and scale by item effect 865 ([`lit_items`]), skipping hidden followers.
     let heroes: Vec<(Vec3, f32)> = hero
         .map(|(_, t, holding)| {
             let torch = holds_torch(sets.as_deref());
             (
-                t.translation,
+                t.translation.with_y(0.0),
                 lit(radius(hero_light.doubled, torch), holding),
             )
         })
@@ -919,12 +978,21 @@ pub fn light(
         .chain(
             followers
                 .iter()
-                .filter(|(_, _, follower)| hero.is_some_and(|(hero, _, _)| follower.master == hero))
-                .map(|(follower, t, _)| {
+                .filter(|(_, _, follower, drawn, _, _)| {
+                    hero.is_some_and(|(hero, _, _)| follower.master == hero)
+                        && drawn.is_none_or(|drawn| drawn.get())
+                })
+                .map(|(follower, t, _, _, arms, combat)| {
                     let torch = held.iter().any(|(piece, &crate::models::OrderedWith(by))| {
                         by == follower && crate::torches::lit(piece.model())
                     });
-                    (t.translation, radius(false, torch))
+                    let holder = arms.map_or(0, crate::npcs::Arms::creature_id);
+                    let doubled = DOUBLED_TYPES.contains(&holder);
+                    let items = arms.map(crate::npcs::Arms::item_values).unwrap_or_default();
+                    (
+                        t.translation.with_y(0.0),
+                        lit_items(radius(doubled, torch), holder, &items, combat),
+                    )
                 }),
         )
         .collect();
@@ -1542,5 +1610,344 @@ mod tests {
             Some(Visibility::Inherited)
         );
         assert_eq!(active(&mut app), 1, "shines once building is INSIDE");
+    }
+
+    /// Builds a 1024 × 768 orthographic test camera looking at `focus` on the ground.
+    fn test_camera_at(focus: Vec3) -> (Camera, GlobalTransform, Projection) {
+        use bevy::camera::CameraProjection;
+        use bevy::prelude::{OrthographicProjection, UVec2};
+        let view = GlobalTransform::from(
+            Transform::from_translation(focus - crate::iso::forward() * crate::iso::DISTANCE)
+                .looking_at(focus, Vec3::Y),
+        );
+        let mut camera = Camera::default();
+        let mut proj = OrthographicProjection {
+            scaling_mode: bevy::camera::ScalingMode::FixedVertical {
+                viewport_height: crate::iso::SCREEN_HEIGHT / crate::iso::PIXELS_PER_UNIT,
+            },
+            near: 0.0,
+            far: crate::iso::DISTANCE * 2.0,
+            ..OrthographicProjection::default_3d()
+        };
+        proj.update(1024.0, 768.0);
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(1024, 768),
+            scale_factor: 1.0,
+        });
+        camera.computed.clip_from_view = proj.get_clip_from_view();
+        (camera, view, Projection::Orthographic(proj))
+    }
+
+    #[test]
+    fn sources_offsets_miniature_centres_and_skips_hidden_0x290_statics() {
+        use opensacred_data::world::Miniature;
+        let mut types = LightTypes::default();
+        types.0.insert(1000, 300.0);
+        types.0.insert(1053, 200.0);
+        types.0.insert(778, 30.0);
+
+        let iso_at = |px: f32, py: f32| {
+            let (across, down) = (px / 48.0, py / 24.0);
+            crate::iso::ground((across + down) / 2.0, (down - across) / 2.0)
+        };
+        let make = |kind, flags, x, y, miniature, children| StaticObject {
+            cell: 0,
+            kind,
+            flags,
+            x,
+            y,
+            record: 0,
+            type_flags: LIGHT,
+            mask: 0,
+            sprite: 0,
+            animation: None,
+            miniature,
+            shadow: None,
+            floor: None,
+            children,
+        };
+        let mini = |params| Some(Miniature { atlas: 0, params });
+
+        // Base isometric position of cell (10, 4): x = 288, y = 336.
+        let (bx, by) = (48 * (10 - 4), 24 * (10 + 4));
+        let sector = Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: Vec::new(),
+            statics: vec![
+                // Non-miniature `SimpleLightSmall`: unshifted.
+                make(1000, 0x0, bx, by, None, Vec::new()),
+                // Building-masked visible `SimpleLightSmall` (`0x8`): kept, unshifted.
+                make(1000, 0x8, bx + 48, by, None, Vec::new()),
+                // Square animated miniature (`4 x 4` -> cell 64 x 64 -> +32, +32).
+                make(1053, 0x60, bx, by, mini([4, 4, 0, 2, 16]), Vec::new()),
+                // Asymmetric animated miniature (`4 x 2` -> cell 64 x 128 -> +32, +64).
+                make(
+                    1053,
+                    0x860, // non-0x290 high bit `0x800` must remain visible
+                    bx,
+                    by,
+                    mini([4, 2, 0, 2, 8]),
+                    Vec::new(),
+                ),
+                // Odd-sized still miniature (size 33 -> half 16.5 -> trunc(x + 16.5)).
+                make(1053, 0x20, bx, by, mini([0, 0, 33, 0, 0]), Vec::new()),
+                // Zero-dimension animated miniature: safely falls back to unshifted.
+                make(1053, 0x60, bx, by, mini([0, 4, 0, 2, 4]), Vec::new()),
+                // Non-0x290 high bit `0x400`: kept.
+                make(1000, 0x400, bx + 96, by, None, Vec::new()),
+                // Hidden flags (`0x10`, `0x80`, `0x200`, `0x410`): skipped, while non-hidden
+                // child under a `0x80` parent is still emitted.
+                make(778, 0x10, bx, by, None, Vec::new()),
+                make(
+                    778,
+                    0x80,
+                    bx,
+                    by,
+                    None,
+                    vec![make(1000, 0x0, bx + 144, by, None, Vec::new())],
+                ),
+                make(778, 0x200, bx, by, None, Vec::new()),
+                make(778, 0x410, bx, by, None, Vec::new()),
+            ],
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+
+        let found = sources(&sector, &types);
+        let expected_positions = [
+            iso_at(bx as f32, by as f32),
+            iso_at((bx + 48) as f32, by as f32),
+            iso_at((bx + 32) as f32, (by + 32) as f32),
+            iso_at((bx + 32) as f32, (by + 64) as f32),
+            iso_at((bx + 16) as f32, (by + 16) as f32),
+            iso_at(bx as f32, by as f32),
+            iso_at((bx + 96) as f32, by as f32),
+            iso_at((bx + 144) as f32, by as f32),
+        ];
+        assert_eq!(found.len(), expected_positions.len(), "{found:?}");
+        for (got, expected) in found.iter().zip(expected_positions) {
+            assert!(
+                (got.at - expected).length() < 1e-4,
+                "got {:?}, expected {:?}",
+                got.at,
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn follower_light_applies_item_effect_865_and_type_5_7_doubling() {
+        use opensacred_rules::fight::{Bonus, ItemValues, LIGHT as LIGHT_BONUS, lit_radius};
+
+        let focus = crate::iso::ground(10.5, 10.5);
+        let (camera, view, proj) = test_camera_at(focus);
+        let mut app = App::new();
+        app.insert_resource(Clock::at(0, 0))
+            .init_resource::<Dungeons>()
+            .init_resource::<HeroLight>()
+            .add_systems(Update, light);
+
+        let cam_entity = app
+            .world_mut()
+            .spawn((camera.clone(), view, proj, Night::default()))
+            .id();
+        let hero_pos = focus;
+        let hero = app
+            .world_mut()
+            .spawn((
+                crate::hero::Body::standing(),
+                Transform::from_translation(hero_pos),
+            ))
+            .id();
+
+        // Follower 1: creature id 2 carrying `LIGHT` 10 scaled by `a0` gated to holder 2
+        // (`0x0200`, worn), with `Combat` `attributes[0] = 200` (+20 -> `lit_radius(300.0, 20.0)`).
+        let mut held_item = ItemValues::default();
+        held_item.bonuses[0] = Bonus {
+            condition: 0,
+            effect: LIGHT_BONUS,
+            value: 50,
+        };
+        let mut worn_item = ItemValues::default();
+        worn_item.bonuses[0] = Bonus {
+            condition: 0x0200,
+            effect: LIGHT_BONUS | 1 << 16,
+            value: 10,
+        };
+        let mut base_holder2 = opensacred_rules::fight::Base {
+            id: 2,
+            ..Default::default()
+        };
+        base_holder2.attributes[0] = 200;
+        let combat_200 = opensacred_rules::fight::combat(
+            &base_holder2,
+            1,
+            opensacred_rules::fight::Holds::default(),
+            &[],
+            &opensacred_rules::fight::Rules::default(),
+        );
+        let f1_pos = crate::iso::ground(11.5, 10.5);
+        app.world_mut().spawn((
+            Transform::from_translation(f1_pos),
+            crate::followers::Follower::of(hero),
+            InheritedVisibility::VISIBLE,
+            crate::npcs::Arms::for_test_valued(base_holder2, &[], &[(2000, 2, Some(worn_item))]),
+            crate::fight::Combat(combat_200),
+        ));
+
+        // Follower 2: creature id 1 carrying unconditional held `LIGHT` 50 ->
+        // `lit_radius(300.0, 50.0) == 449.0` (53-bit `0.01f`).
+        let base_holder1 = opensacred_rules::fight::Base {
+            id: 1,
+            ..Default::default()
+        };
+        let f2_pos = crate::iso::ground(9.5, 10.5);
+        app.world_mut().spawn((
+            Transform::from_translation(f2_pos),
+            crate::followers::Follower::of(hero),
+            InheritedVisibility::VISIBLE,
+            crate::npcs::Arms::for_test_valued(
+                base_holder1,
+                &[(1000, 5, None, Some(held_item))],
+                &[],
+            ),
+            crate::fight::Combat(combat_200),
+        ));
+
+        // Follower 3 (type 5, Wood Elf) and Follower 4 (type 7, Vampiress night form): both
+        // double midnight 300.0 to 600.0.
+        let f3_pos = crate::iso::ground(10.5, 11.5);
+        app.world_mut().spawn((
+            Transform::from_translation(f3_pos),
+            crate::followers::Follower::of(hero),
+            InheritedVisibility::VISIBLE,
+            crate::npcs::Arms::for_test(
+                opensacred_rules::fight::Base {
+                    id: 5,
+                    ..Default::default()
+                },
+                &[],
+                &[],
+            ),
+        ));
+        let f4_pos = crate::iso::ground(10.5, 9.5);
+        app.world_mut().spawn((
+            Transform::from_translation(f4_pos),
+            crate::followers::Follower::of(hero),
+            InheritedVisibility::VISIBLE,
+            crate::npcs::Arms::for_test(
+                opensacred_rules::fight::Base {
+                    id: opensacred_rules::arts::VAMPIRESS_BY_NIGHT,
+                    ..Default::default()
+                },
+                &[],
+                &[],
+            ),
+        ));
+
+        // Follower 5: creature id 1 carrying only the holder-2-gated worn item -> ignored, stays
+        // at midnight 300.0.
+        let f5_pos = crate::iso::ground(11.5, 11.5);
+        app.world_mut().spawn((
+            Transform::from_translation(f5_pos),
+            crate::followers::Follower::of(hero),
+            InheritedVisibility::VISIBLE,
+            crate::npcs::Arms::for_test_valued(base_holder1, &[], &[(2000, 2, Some(worn_item))]),
+            crate::fight::Combat(combat_200),
+        ));
+
+        app.update();
+        let night = app.world().get::<Night>(cam_entity).unwrap();
+        assert_eq!(night.params.w, 6.0);
+        let uv_of = |pos: Vec3| {
+            let p = camera.world_to_viewport(&view, pos).unwrap();
+            Vec2::new(p.x / 1024.0, p.y / 768.0)
+        };
+        let radius_at = |pos: Vec3| {
+            let target = uv_of(pos);
+            night.lights[..6]
+                .iter()
+                .find(|l| (Vec2::new(l.x, l.y) - target).length() < 1e-4)
+                .map(|l| l.z)
+                .unwrap_or_else(|| panic!("no light at {pos:?}"))
+        };
+        assert_eq!(radius_at(hero_pos), 300.0);
+        assert_eq!(radius_at(f1_pos), lit_radius(300.0, 20.0));
+        assert_eq!(radius_at(f2_pos), lit_radius(300.0, 50.0));
+        assert_eq!(radius_at(f2_pos), 449.0);
+        assert_eq!(radius_at(f3_pos), 600.0);
+        assert_eq!(radius_at(f4_pos), 600.0);
+        assert_eq!(radius_at(f5_pos), 300.0);
+    }
+
+    #[test]
+    fn hero_and_follower_lights_project_at_ground_height_zero_and_skip_hidden_followers() {
+        let focus = crate::iso::ground(10.5, 10.5);
+        let (camera, view, proj) = test_camera_at(focus);
+        let mut app = App::new();
+        app.insert_resource(Clock::at(0, 0))
+            .init_resource::<Dungeons>()
+            .init_resource::<HeroLight>()
+            .add_systems(Update, light);
+
+        let cam_entity = app
+            .world_mut()
+            .spawn((camera.clone(), view, proj, Night::default()))
+            .id();
+        let hero_ground = focus;
+        let hero_elevated = hero_ground + Vec3::Y * 120.0;
+        let hero = app
+            .world_mut()
+            .spawn((
+                crate::hero::Body::standing(),
+                Transform::from_translation(hero_elevated),
+            ))
+            .id();
+
+        let vis_ground = crate::iso::ground(11.5, 10.5);
+        let vis_elevated = vis_ground + Vec3::Y * 120.0;
+        app.world_mut().spawn((
+            Transform::from_translation(vis_elevated),
+            crate::followers::Follower::of(hero),
+            InheritedVisibility::VISIBLE,
+        ));
+        let hidden_ground = crate::iso::ground(9.5, 10.5);
+        app.world_mut().spawn((
+            Transform::from_translation(hidden_ground),
+            crate::followers::Follower::of(hero),
+            InheritedVisibility::HIDDEN,
+        ));
+
+        app.update();
+        let night = app.world().get::<Night>(cam_entity).unwrap();
+        assert_eq!(night.params.w, 2.0, "hidden follower must emit no light");
+        let uv_of = |pos: Vec3| {
+            let p = camera.world_to_viewport(&view, pos).unwrap();
+            Vec2::new(p.x / 1024.0, p.y / 768.0)
+        };
+        let got: Vec<Vec2> = night.lights[..2]
+            .iter()
+            .map(|l| Vec2::new(l.x, l.y))
+            .collect();
+        for (ground_pos, elevated_pos) in [(hero_ground, hero_elevated), (vis_ground, vis_elevated)]
+        {
+            let expected = uv_of(ground_pos);
+            let shifted = uv_of(elevated_pos);
+            assert!(
+                (expected - shifted).length() > 1e-2,
+                "elevation must change viewport UV"
+            );
+            assert!(
+                got.iter().any(|&uv| (uv - expected).length() < 1e-4),
+                "light UV must match y=0 ground projection {expected:?}, got {got:?}"
+            );
+            assert!(
+                got.iter().all(|&uv| (uv - shifted).length() > 1e-2),
+                "light UV must not match elevated projection {shifted:?}"
+            );
+        }
     }
 }
