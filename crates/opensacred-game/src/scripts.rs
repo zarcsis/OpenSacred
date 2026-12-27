@@ -3149,10 +3149,10 @@ pub(crate) fn begin(world: &mut World) {
         std::mem::take(&mut started.infos),
     );
     if let Some(mut popups) = world.get_resource_mut::<Popups>() {
-        popups.0.extend(begins);
+        popups.0 = begins;
     }
     if let Some(mut shown) = world.get_resource_mut::<Infos>() {
-        shown.0.extend(infos);
+        shown.0 = infos;
     }
     world.insert_resource(HeroHome::default());
     world.insert_resource(ScriptDrops(started.state.drops.clone()));
@@ -3168,11 +3168,19 @@ pub(crate) fn begin(world: &mut World) {
     }
 }
 
-/// Drops the scripts of the game left.
+/// Drops the scripts and queued script command resources of the game left.
 fn end(world: &mut World) {
     world.remove_non_send::<Live>();
     world.insert_resource(Mode::default());
     world.insert_resource(crate::pickup::Wanted::default());
+    world.insert_resource(ObjStates::default());
+    world.insert_resource(BuildingStates::default());
+    world.insert_resource(Healths::default());
+    world.insert_resource(WorldRecords::default());
+    world.insert_resource(HeroHome::default());
+    world.insert_resource(Infos::default());
+    world.insert_resource(Popups::default());
+    world.insert_resource(Due::default());
     world.remove_resource::<ScriptDrops>();
     world.remove_resource::<ScriptReplacements>();
     world.remove_resource::<ScriptAreaTypes>();

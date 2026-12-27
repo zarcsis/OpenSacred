@@ -1073,6 +1073,18 @@ fn taken_items(
     }
 }
 
+/// Clears queued script NPC command resources when leaving a game so they cannot leak into the
+/// next game or load.
+fn clear_queues(
+    mut area_changes: ResMut<AreaChanges>,
+    mut morphs: ResMut<Morphs>,
+    mut script_attacks: ResMut<ScriptAttacks>,
+) {
+    area_changes.0.clear();
+    morphs.0.clear();
+    script_attacks.0.clear();
+}
+
 /// The NPCs and objects that the scripts and the fills place: placed as their sectors come in,
 /// animated, walked, retextured and equipped.
 pub struct NpcsPlugin;
@@ -1085,6 +1097,10 @@ impl Plugin for NpcsPlugin {
             .init_resource::<AreaChanges>()
             .init_resource::<Morphs>()
             .init_resource::<ScriptAttacks>()
+            .add_systems(
+                bevy::prelude::OnExit(crate::game::AppState::InGame),
+                clear_queues,
+            )
             .add_observer(retexture)
             .add_observer(equipment_ready)
             .add_observer(keep)
