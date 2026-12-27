@@ -360,9 +360,6 @@ pub fn ground(point: Vec2) -> Vec<((i32, i32), Vec2)> {
                 continue;
             }
             let (sx, sy) = (x + dx, y + dy);
-            if sx < 0 || sy < 0 {
-                continue;
-            }
             let corner = corner((sx, sy));
             sectors.push(((sx, sy), corner - point + MIDDLE));
         }
@@ -381,7 +378,7 @@ fn corner((x, y): (i32, i32)) -> Vec2 {
 
 /// The sectors of the ground about the iso plane's point `point` in the order the lens draws them
 /// (`0x6CCBD0`): a column of one x − y at a time from the left, each from the top down.
-fn in_order(point: Vec2) -> Vec<((i32, i32), Vec2)> {
+pub(crate) fn in_order(point: Vec2) -> Vec<((i32, i32), Vec2)> {
     let mut sectors = ground(point);
     sectors.sort_by_key(|&((x, y), _)| (x - y, x + y));
     sectors
@@ -855,5 +852,36 @@ mod tests {
         let spawned: HashSet<(i32, i32)> = query.iter(&world).map(|tile| tile.sector).collect();
         assert_eq!(spawned.len(), 9);
         assert_eq!(spawned, expected);
+    }
+
+    #[test]
+    fn ground_and_spawn_include_negative_off_grid_sectors() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()));
+        let point = iso(crate::paths::centre((96, 96)));
+        let sectors: HashSet<(i32, i32)> = ground(point).into_iter().map(|(s, _)| s).collect();
+        assert_eq!(sectors.len(), 25);
+        assert!(sectors.contains(&(-2, 1)));
+        assert!(sectors.contains(&(1, -2)));
+
+        let minimaps = Minimaps::default();
+        assert_eq!(minimaps.file((-2, 1)), None);
+
+        let parent = app.world_mut().spawn_empty().id();
+        app.world_mut()
+            .resource_scope(|world, assets: Mut<AssetServer>| {
+                let mut commands = world.commands();
+                spawn(
+                    &mut commands,
+                    parent,
+                    (&minimaps, &assets),
+                    (point, Vec2::ZERO),
+                    (1.0, None),
+                );
+            });
+        app.world_mut().flush();
+
+        let children = app.world().get::<Children>(parent).expect("black tiles");
+        assert_eq!(children.len(), 50);
     }
 }

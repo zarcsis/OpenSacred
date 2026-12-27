@@ -901,7 +901,7 @@ pub(crate) fn lens_quests(
     point: Vec2,
 ) -> Vec<LensQuest> {
     let quests = live.quests();
-    let sectors: Vec<(i32, i32)> = crate::minimap::ground(point)
+    let sectors: Vec<(i32, i32)> = crate::minimap::in_order(point)
         .into_iter()
         .map(|(sector, _)| sector)
         .collect();
@@ -1008,10 +1008,10 @@ pub(crate) fn spawn_quests_in_lens(
 
 /// The quests' icons and titles in the lens about the iso plane's point `point`, at their
 /// compasses' cells ([`lens_quests`], [`spawn_quests_in_lens`]): the log's entries whose cell lies
-/// in one of the lens's sectors, sector by sector in the order of their list and each sector's in
-/// the log's order (**hypothesis** for the list's order, `minimap::ground`'s); their icons' boxes
-/// laid out not to overlap by the labels' layout, an icon of no free place left out with its title
-/// ([`QUEST_BOX`], #3107); each icon at its own size from its laid box's top left in its colour,
+/// in one of the lens's sectors, sector by sector in the lens's column order
+/// (`minimap::in_order`, ascending `(x - y, x + y)`, `0x6CCBD0`) and each sector's in the log's
+/// order; their icons' boxes laid out not to overlap by the labels' layout, an icon of no free
+/// place left out with its title ([`QUEST_BOX`], #3107); each icon at its own size from its laid
 /// its title beside the box in the font 2 over grey, white for a quest that runs and grey for one
 /// ended, free to overlap; none in a hidden sector where `hides` names the dungeons whose hidden
 /// sectors the lens strikes from its list (the world map's, #3479).
@@ -1860,5 +1860,43 @@ mod tests {
         assert_eq!(pieces.len(), 4 + 2 * 29 + 2 * 21);
         assert!(pieces.contains(&(313, Vec2::new(48.0, 732.0))));
         assert!(pieces.contains(&(312, Vec2::new(991.0, 48.0))));
+    }
+
+    #[test]
+    fn lens_quests_orders_sectors_by_minimap_column_order() {
+        use bevy::ecs::system::RunSystemOnce;
+        use opensacred_rules::quests::{Compass, Quests, Target};
+
+        let mut quests = Quests::default();
+        // Sector (9, 10) has dx = -1, dy = 0 (earlier in `ground`) and x - y = -1.
+        // Sector (10, 12) has dx = 0, dy = 2 (later in `ground`) and x - y = -2 (earlier in `in_order`).
+        for (quest, cell) in [
+            (150_u32, (9 * 64 + 10, 10 * 64 + 10)),
+            (151, (10 * 64 + 10, 12 * 64 + 10)),
+        ] {
+            quests.set_up(quest, &mut |_| true);
+            quests.trigger(quest, &mut |_| true);
+            quests.write(quest, 0, quest);
+            quests.set_compass(
+                Some(quest),
+                Compass {
+                    target: Target::Cell(cell.0, cell.1),
+                    radius: 0,
+                },
+            );
+        }
+
+        let mut world = World::new();
+        world.insert_non_send(crate::scripts::Live::for_test_quests(quests));
+        let point = crate::minimap::iso(crate::paths::centre((10 * 64 + 32, 10 * 64 + 32)));
+        let listed = world
+            .run_system_once(
+                move |live: NonSend<crate::scripts::Live>, seek: crate::compass::Seek| {
+                    lens_quests(&live, &seek, None, point)
+                },
+            )
+            .unwrap();
+        let titles: Vec<Option<u32>> = listed.into_iter().map(|quest| quest.title).collect();
+        assert_eq!(titles, vec![Some(151), Some(150)]);
     }
 }
