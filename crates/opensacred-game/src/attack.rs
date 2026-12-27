@@ -362,17 +362,18 @@ pub(crate) fn aim(
     camera: Single<(&Camera, &GlobalTransform), crate::iso::Eye<With<Camera>>>,
     mut aim: ResMut<Aim>,
     // A creature of a dialogue is spoken to, hostile or not (`0x53A170`, `crate::talk`).
-    (creatures, under): (
+    (creatures, under, ridden): (
         Query<
             (&Mind, &Health),
             (
                 Without<Dies>,
                 Without<crate::npcs::Talk>,
-                // A ridden horse gives way to its rider (docs/re/cursor.md).
+                // A ridden horse redirects to its non-hero rider below (docs/re/cursor.md).
                 Without<crate::riding::Ridden>,
             ),
         >,
         Res<crate::under_cursor::UnderCursor>,
+        Query<&crate::riding::Ridden>,
     ),
     mut heroes: Query<
         (
@@ -403,7 +404,16 @@ pub(crate) fn aim(
     let Ok(ray) = camera.viewport_to_world(view, cursor) else {
         return;
     };
-    let picked = under.0.filter(|&entity| {
+    // Clicking a mounted foe's horse (or its Alt label) redirects to its non-hero rider
+    // (`0x611E70`; docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)").
+    let target = under.0.map(|entity| {
+        ridden
+            .get(entity)
+            .ok()
+            .filter(|ridden| !heroes.contains(ridden.rider))
+            .map_or(entity, |ridden| ridden.rider)
+    });
+    let picked = target.filter(|&entity| {
         creatures
             .get(entity)
             .is_ok_and(|(mind, health)| mind.hostile() && health.current > 0)

@@ -76,13 +76,13 @@ fn shares(
 ) {
     let lit = highlit
         .0
-        .and_then(|entity| slot_of(entity, &roots, &children));
+        .map(|entity| entity.and_then(|entity| slot_of(entity, &roots, &children)));
     let pulse = share(time.elapsed().as_millis());
     for (ordered, mind, stashed, flier, is_hero) in &models {
         let Some(slot) = ordered.slot() else {
             continue;
         };
-        if lit == Some(slot) {
+        if lit.contains(&Some(slot)) {
             anchors.light(slot, pulse);
             continue;
         }
@@ -189,5 +189,44 @@ mod tests {
             app.world().resource::<Anchors>().light_of(creature_slot),
             CREATURES_PLAIN
         );
+    }
+
+    #[test]
+    fn highlit_pulses_both_mounted_foe_and_ridden_horse_and_doors() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::ZERO,
+            ))
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_resource::<Anchors>()
+            .init_resource::<Highlit>()
+            .add_systems(Update, shares);
+
+        let (rider_slot, horse_slot, door_slot) = {
+            let mut anchors = app.world_mut().resource_mut::<Anchors>();
+            (
+                anchors.claim_slot(),
+                anchors.claim_slot(),
+                anchors.claim_slot(),
+            )
+        };
+        let rider = app.world_mut().spawn(Ordered::with_slot(rider_slot)).id();
+        let horse = app.world_mut().spawn(Ordered::with_slot(horse_slot)).id();
+        let door = app.world_mut().spawn(Ordered::with_slot(door_slot)).id();
+
+        app.world_mut().resource_mut::<Highlit>().0 = [Some(rider), Some(horse)];
+        app.update();
+        let anchors = app.world().resource::<Anchors>();
+        assert!((anchors.light_of(rider_slot) - 1.0).abs() < 1e-5);
+        assert!((anchors.light_of(horse_slot) - 1.0).abs() < 1e-5);
+        assert_eq!(anchors.light_of(door_slot), PLAIN);
+
+        app.world_mut().resource_mut::<Highlit>().0 = [Some(door), None];
+        app.update();
+        let anchors = app.world().resource::<Anchors>();
+        assert!((anchors.light_of(door_slot) - 1.0).abs() < 1e-5);
+        assert_eq!(anchors.light_of(rider_slot), PLAIN);
+        assert_eq!(anchors.light_of(horse_slot), PLAIN);
     }
 }

@@ -97,7 +97,7 @@ pub(crate) fn aim(
         Option<Res<crate::combos::ComboRun>>,
         MessageWriter<crate::trample::Start>,
     ),
-    (creatures, corpses, ranks, experience, followers, ways, bearers): (
+    (creatures, corpses, ranks, experience, followers, ways, bearers, ridden): (
         Query<(Entity, &GlobalTransform, &Mind, &Health), Without<Dies>>,
         Query<(Entity, &GlobalTransform, &crate::npcs::Corpse)>,
         Query<&fight::Ranked>,
@@ -105,6 +105,7 @@ pub(crate) fn aim(
         Query<(&crate::followers::Follower, Option<&crate::crowd::InTheWay>)>,
         Query<&crate::crowd::InTheWay>,
         Query<&crate::effects::Effects>,
+        Query<&crate::riding::Ridden>,
     ),
     mut heroes: Query<
         (
@@ -149,7 +150,16 @@ pub(crate) fn aim(
     let Ok(ray) = camera.viewport_to_world(view, cursor) else {
         return;
     };
-    let under = under.0;
+    // Redirect a mounted non-hero's horse (or its Alt label) to its rider (`0x611E70`;
+    // docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)"), leaving a hero-ridden
+    // horse unredirected.
+    let under = under.0.map(|entity| {
+        ridden
+            .get(entity)
+            .ok()
+            .filter(|ridden| !heroes.contains(ridden.rider))
+            .map_or(entity, |ridden| ridden.rider)
+    });
     let picked = under.and_then(|entity| {
         let (_, at, mind, health) = creatures.get(entity).ok()?;
         (mind.hostile() && health.current > 0).then(|| (entity, at.translation()))

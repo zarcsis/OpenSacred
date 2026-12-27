@@ -1,7 +1,7 @@
 # The cursor's looks
 
 Status: **confirmed** by code in GOG `Sacred.exe` 2.28 unless marked otherwise; **seen** where marked.
-Implemented in `opensacred-game` (`attack`, `cursors`, `foe_panel`, `hover`, `hud`, `portals`, `terrain`, `under_cursor`) and `opensacred-rules` (`pick`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`attack`, `cursors`, `foe_panel`, `hover`, `hud`, `making/aiming`, `portals`, `terrain`, `under_cursor`) and `opensacred-rules` (`pick`) (generated from the code's citations of this note).
 
 ## Where the cursor comes from
 

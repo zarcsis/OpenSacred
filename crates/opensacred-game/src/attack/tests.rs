@@ -921,3 +921,96 @@ fn dwarf_opening_class_2_strike_uses_active_speed_for_chain_timing() {
     frame::<fight::Hit>(&mut app, true);
     assert_eq!(app.world().get::<Striking>(hero).unwrap().struck, 0);
 }
+
+#[test]
+fn clicking_a_mounted_foes_horse_redirects_attack_to_its_rider_and_ignores_hero_mount() {
+    use bevy::camera::CameraProjection as _;
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<crate::hud::Pointer>()
+        .init_resource::<crate::under_cursor::UnderCursor>()
+        .init_resource::<Aim>()
+        .add_systems(Update, aim);
+
+    let world = app.world_mut();
+    let mut projection = OrthographicProjection {
+        far: 5_000.0,
+        ..OrthographicProjection::default_3d()
+    };
+    projection.update(800.0, 600.0);
+    let mut camera = Camera::default();
+    camera.computed.clip_from_view = projection.get_clip_from_view();
+    camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+        physical_size: UVec2::new(800, 600),
+        scale_factor: 1.0,
+    });
+    world.spawn((
+        camera,
+        GlobalTransform::from(
+            Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+        ),
+    ));
+    let hero = world.spawn((Transform::default(), Body::standing())).id();
+    let mut hostile = Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (279, 0));
+    hostile.provoked = true;
+    let rider = world
+        .spawn((
+            hostile,
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    let foe_horse = world
+        .spawn((
+            Mind::new(Vec3::ZERO, 0, (false, true), None, [70.0, 180.0], (56, 4)),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+            crate::riding::Ridden::by(rider, None),
+        ))
+        .id();
+    let hero_horse = world
+        .spawn((
+            Mind::new(Vec3::ZERO, 0, (false, true), None, [70.0, 180.0], (56, 4)),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+            crate::riding::Ridden::by(hero, None),
+        ))
+        .id();
+
+    world.resource_mut::<crate::hud::Pointer>().0 = Some(Vec2::new(400.0, 300.0));
+    world.resource_mut::<crate::under_cursor::UnderCursor>().0 = Some(foe_horse);
+    world
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    assert_eq!(
+        app.world().get::<Attack>(hero).and_then(|a| a.target),
+        Some(rider)
+    );
+
+    // Clicking the hero's own ridden horse does not target the hero.
+    app.world_mut().entity_mut(hero).remove::<Attack>();
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .reset_all();
+    app.world_mut()
+        .resource_mut::<crate::under_cursor::UnderCursor>()
+        .0 = Some(hero_horse);
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    assert!(app.world().get::<Attack>(hero).is_none());
+}
