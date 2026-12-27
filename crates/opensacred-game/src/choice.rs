@@ -26,11 +26,12 @@
 //! brightens alone; the cursor lights it in its table's window (docs/re/equipment.md, "The
 //! choice of the hero's figures"; #1130).
 //!
-//! The mouse chooses a figure by pointing and clicking and starts its game by a double click,
-//! the arrows choose the next or the one before, a key types the name, Enter starts the game and
-//! Esc goes back (`menu`); its text is set by Bevy unhinted (docs/decisions/interface.md, "The
-//! choice of the hero's text"). The cursor resting on a figure makes it speak its class's
-//! introduction (#1128).
+//! The mouse chooses a figure by pointing and clicking and starts its game by a double click;
+//! on Ancaria's class choice (`Screen::Heroes`) the arrows choose the next or the one before, a
+//! key types the name, and Enter starts the game (docs/decisions/interface.md, "Menus' scale and
+//! keys"), while Esc goes back on every choice screen (`menu`); its text is set by Bevy unhinted
+//! (docs/decisions/interface.md, "The choice of the hero's text"). The cursor resting on a figure
+//! makes it speak its class's introduction (#1128).
 //!
 //! Both choices stand their figures on the same eight pedestals, the table's places: the Ancaria
 //! campaign's classes in the table's order, the Underworld campaign's heroes each on the pedestal
@@ -1517,6 +1518,8 @@ fn hero_label(
     let Some(saved) = &look.stand.saved else {
         return;
     };
+    // Not followed (#6845): draw a red UI_DIFFICULTY_HARDCORE third line on hardcore heroes'
+    // pedestals (0x6F15A0, 0xC3 byte 0xF3).
     let colour = crate::tooltip::argb(look.stand.class.colour());
     let foot = look.window.max.y;
     let top = foot - 2.0 * LABEL_LINE;
@@ -2494,8 +2497,9 @@ fn launch_chosen(
     state.set(AppState::Loading);
 }
 
-/// The arrows choose the next figure or the one before, a key types the chosen hero's name and
-/// Backspace takes its last character back, and Enter starts the game. Held back with
+/// On `Screen::Heroes`, the arrows choose the next figure or the one before, a key types the
+/// chosen hero's name and Backspace takes its last character back, and Enter starts the game
+/// (docs/decisions/interface.md, "Menus' scale and keys"). Held back with
 /// [`crate::frame::Control`], by the open console among others, its keys read and dropped so that
 /// none typed into the console reaches the name once it closes; the tools' keys type nothing, the
 /// console's among them (#2666).

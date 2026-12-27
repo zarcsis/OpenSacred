@@ -534,7 +534,6 @@ impl Amh {
         Ok(packed)
     }
 
-    /// The decoded summary section.
     /// The player's statistics of the section `0xC4`.
     pub fn statistics(&self) -> Result<Statistics> {
         let section = self.section(MINI, "AMH statistics section")?;
@@ -553,6 +552,7 @@ impl Amh {
         })
     }
 
+    /// The decoded summary section (`0xC3`).
     pub fn summary(&self) -> Result<Summary> {
         let section = self.section(SUMMARY, "AMH summary section")?;
         let mut r = Reader::new(&section.data);
