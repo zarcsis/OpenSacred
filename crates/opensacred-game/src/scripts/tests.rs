@@ -295,6 +295,47 @@ fn the_variables_hold_what_the_scripts_set_and_the_tests_read_them() {
 }
 
 #[test]
+fn underworld_tree_prefix_matches_hero_type_test_52() {
+    let runtime = runtime(&[(
+        "start.luau",
+        "local F = {}\n\
+             F[\"StartCode\"] = function()\n\
+             if test { _52 = \"TYPE_NPC_ZWERG\" } then def_pos { _01 = \"dwarf\", _0B = { 1, 1 } } end\n\
+             if test { _52 = \"TYPE_NPC_SERAPHIM\" } then def_pos { _01 = \"seraphim\", _0B = { 1, 1 } } end\n\
+             if test { _52 = \"TYPE_NPC_DAEMONIN\" } then def_pos { _01 = \"daemon\", _0B = { 1, 1 } } end\n\
+             if test { _52 = \"TYPE_NPC_GLADIATOR\" } then def_pos { _01 = \"gladiator\", _0B = { 1, 1 } } end\n\
+             return true\n\
+             end\n\
+             return F",
+    )]);
+    let names_for = |tree: &str| -> Vec<String> {
+        let mut state = quests::Scripts::default();
+        let mut rng = Rng::of(0, 0, SEED);
+        records(
+            &runtime,
+            (tree, &HashSet::new()),
+            (START, 0),
+            &mut state,
+            &mut rng,
+            &mut Vec::new(),
+        )
+        .iter()
+        .filter(|r| r.kind == 23)
+        .filter_map(|r| match &r.body {
+            Body::Operands(ops) => ops.iter().find_map(|o| match &o.value {
+                opensacred_data::netscript::Value::Str(name) => Some(name.clone()),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .collect()
+    };
+    assert_eq!(names_for("addon-type_npc_zwerg"), ["dwarf"]);
+    assert_eq!(names_for("ADDON-TYPE_NPC_DAEMONIN"), ["daemon"]);
+    assert_eq!(names_for("type_npc_gladiator"), ["gladiator"]);
+}
+
+#[test]
 fn the_tests_read_the_difficulty_and_the_heros_quest_bits() {
     let runtime = runtime(&[(
         "start.luau",
