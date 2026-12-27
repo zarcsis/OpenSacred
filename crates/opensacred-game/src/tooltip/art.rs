@@ -606,9 +606,17 @@ pub(crate) fn window_damage(
             d[1] = own(w58 * m(1));
             gamma
         }
-        1086 | 1087 => {
+        1086 => {
             d[0] = own(w50 * m(0));
             d[1] = own(w58 * m(1));
+            gamma
+        }
+        // The cannon's shot crosses physical `W50` with the fire multiplier and fire `W58` with
+        // the physical multiplier (`arts::cannon_damages`; docs/decisions/arts.md, "Arts'
+        // tooltips' numbers from their code").
+        1087 => {
+            d[0] = own(w50 * m(1));
+            d[1] = own(w58 * m(0));
             gamma
         }
         1101 => {
@@ -2056,5 +2064,62 @@ mod tests {
             ),
             Some([[0.0; 2]; KINDS])
         );
+    }
+
+    #[test]
+    fn window_damage_crosses_multipliers_for_dwarf_cannon_1087() {
+        let mut cannon = weapon_art(1087);
+        cannon.factor = [10.0, 0.0];
+        cannon.value_58 = [4.0, 0.0];
+        let tables = Tables {
+            spells: Vec::new(),
+            weapon_arts: vec![cannon],
+        };
+        let arts = Arts {
+            entries: vec![entry(Table::WeaponArts, 1087, 1, 5.0)],
+        };
+        let rules = opensacred_rules::fight::Rules::default();
+        let multipliers = [2.0, 5.0, 1.0, 1.0];
+        let hero = Hero {
+            kind: 8,
+            level: 10,
+            arts: &arts,
+            speeds: Speeds {
+                spells: 1.0,
+                weapon_arts: 1.0,
+            },
+            multipliers,
+            spells: [1.0; KINDS],
+            attributes: [10.0; 6],
+            spent: [0; 6],
+            skills: &[],
+            ranged: false,
+            day: true,
+            rules: &rules,
+            halved: false,
+            thrown: Thrown::default(),
+            night_times: 1.0,
+            flight_times: 1.0,
+        };
+        let gamma = Values {
+            level: 1,
+            hero: &hero,
+            spell: None,
+            weapon: Some(&tables.weapon_arts[0]),
+        }
+        .gun();
+        let expected_phys = gamma * 10.0 * 5.0 + 0.5;
+        let expected_fire = gamma * 4.0 * 2.0 + 0.5;
+        let got = window_damage(1087, &hero, &tables, [[0.0; 2]; KINDS]).unwrap();
+        assert!((got[0][0] - expected_phys).abs() < 1e-6);
+        assert!((got[0][1] - expected_phys).abs() < 1e-6);
+        assert!((got[1][0] - expected_fire).abs() < 1e-6);
+        assert!((got[1][1] - expected_fire).abs() < 1e-6);
+        assert_eq!(got[2], [0.5, 0.5]);
+        assert_eq!(got[3], [0.5, 0.5]);
+        // Matches `arts::cannon_damages` once truncated like `gun_damage`.
+        let shot = arts::cannon_damages(&tables.weapon_arts[0], 1, multipliers, gamma, true);
+        assert_eq!((got[0][0] - 0.5).trunc(), f64::from(shot[0]));
+        assert_eq!((got[1][0] - 0.5).trunc(), f64::from(shot[1]));
     }
 }
