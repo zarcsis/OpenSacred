@@ -190,7 +190,7 @@ fn defend(
                 Has<crate::npcs::Dies>,
                 Has<crate::fight::Downed>,
             ),
-            Has<crate::ai::Shoos>,
+            (Has<crate::ai::Shoos>, Option<&crate::riding::Seat>),
         ),
         With<Body>,
     >,
@@ -218,11 +218,14 @@ fn defend(
         defending,
         (holding, combat, frenzy, effects),
         (attack, striking, making, dies, downed),
-        shooed,
+        (shooed, seat),
     ) in &mut heroes
     {
-        // An order, a walk or a fall ends it at once.
-        let busy = attack || striking || making || dies || downed || body.moving().is_some();
+        // An order, a walk, mounting/riding or a fall ends it at once (`0x5467A0(5)` returns
+        // 169/166 rather than 53..=65 while mounted).
+        let mounted = seat.is_some_and(|seat| seat.ridden().is_some() || seat.busy());
+        let busy =
+            attack || striking || making || dies || downed || mounted || body.moving().is_some();
         let stance = hero::in_stance(&nearest, holding, shooed);
         let ordered =
             !busy && stance && !button && keys.pressed(crate::controls::Action::Walk) && ticked;
@@ -672,5 +675,53 @@ mod tests {
         // Another clip in its place ends it.
         let mut defending = Defending::playing(true);
         assert_eq!(defending.step((0.1, false), None, (true, true)), Next::Ends);
+    }
+
+    #[test]
+    fn hero_shift_defence_is_blocked_while_mounted_or_mounting_and_allowed_while_approaching() {
+        let horse = Entity::from_raw_u32(99).unwrap();
+        let blocked = [
+            crate::riding::Seat::Riding {
+                horse,
+                speeds: [100.0, 200.0],
+                offset: Vec3::ZERO,
+            },
+            crate::riding::Seat::Mounting { horse, left: 0.5 },
+            crate::riding::Seat::Dismounting { left: 0.5 },
+        ];
+        for seat in blocked {
+            let (mut app, hero, player) = standing(154.0);
+            app.world_mut().entity_mut(hero).insert(seat);
+            frame(&mut app, true);
+            frame(&mut app, true);
+            assert!(app.world().get::<Defending>(hero).is_none());
+            assert!(
+                app.world()
+                    .get::<AnimationTransitions>(player)
+                    .unwrap()
+                    .get_main_animation()
+                    .is_none()
+            );
+        }
+        // Still on foot while approaching a horse: Shift defence remains allowed.
+        let (mut app, hero, player) = standing(154.0);
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::riding::Seat::Approaching {
+                horse,
+                point: Vec3::X * 50.0,
+                heading: Vec3::X,
+                tries: 0,
+            });
+        frame(&mut app, true);
+        frame(&mut app, true);
+        assert!(app.world().get::<Defending>(hero).unwrap().plays());
+        assert_eq!(
+            app.world()
+                .get::<AnimationTransitions>(player)
+                .unwrap()
+                .get_main_animation(),
+            Some(AnimationNodeIndex::new(5))
+        );
     }
 }

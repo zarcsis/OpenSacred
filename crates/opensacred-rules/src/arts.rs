@@ -329,8 +329,8 @@ pub enum Style {
     /// through her stance's loop to its end.
     Charge,
     /// The Daemon's 1101 (`gui_moves_giftring`, `0x5192E0` at `0x51A9B7`): below 0.3 of its clip
-    /// her ring of poison burns every hostile creature within [`RING_REACH`] of her ([`Burn`],
-    /// [`ring_poison`], [`daemon_ratio`]).
+    /// her ring of poison burns every hostile creature within [`RING_ITEM`]'s `items.pak +0x14`
+    /// size of her ([`Burn`], [`ring_poison`], [`daemon_ratio`]).
     Ring,
     /// The Daemon's 1103 (`0x5192E0` at `0x51AD88`): below 0.3 of its clip a fan of bolts toward
     /// her target ([`fan`], [`fan_magic`], [`EMPEROR_COURSE`]).

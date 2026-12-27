@@ -91,6 +91,24 @@ impl Tables {
         self.parsed(&self.items, ITEMS).map(Vec::as_slice)
     }
 
+    /// The `items.pak +0x14` size (`opensacred_rules::arrows::size`) of item type `slot`, read
+    /// from `items.ron`; none when `items.ron` is absent or lacks `slot`.
+    pub fn item_size(&self, slot: u32) -> Option<f32> {
+        self.items()
+            .ok()?
+            .iter()
+            .find(|item| item.slot == slot)
+            .map(|item| crate::arrows::size(item.words_14[0]))
+    }
+
+    /// Builds a [`Tables`] pre-populated with `items` in memory for tests.
+    #[cfg(test)]
+    pub(crate) fn with_items(items: Vec<Item>) -> Self {
+        let tables = Self::new(Path::new("no assets"));
+        let _ = tables.items.set(Ok(items));
+        tables
+    }
+
     /// `weapons.ron`, `Weapon.pak`'s records.
     pub fn weapons(&self) -> Result<&[Weapon]> {
         self.parsed(&self.weapons, WEAPONS).map(Vec::as_slice)

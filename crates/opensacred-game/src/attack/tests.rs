@@ -861,3 +861,63 @@ fn mounted_hero_melee_reach_uses_hero_size_not_horse_size() {
     );
     assert!(app.world().get::<Striking>(hero).is_none());
 }
+
+#[test]
+fn dwarf_opening_class_2_strike_uses_active_speed_for_chain_timing() {
+    // Dwarf (creature 8) holding class 2 plays his opening strike at `strike_clip_share = 0.65`
+    // (`0x4E5229`). With `GameSpeed(1.25)` and `rate = 1.0`, `active.speed() = 0.8125`.
+    // At `length = 1.18` and `seek_time = 1.18 - 0.25 * 0.8125 = 0.976875`, true remaining time is
+    // `0.25 s` (> `0.2 s` blend), whereas dividing by `speed.0 * rate * factor = 1.25` wrongly
+    // gave `0.1625 s` (< `0.2 s`) and chained early (#6756).
+    let (mut app, hero, foe, player) = ordered_at(reach() - 10.0);
+    app.world_mut().entity_mut(hero).insert((
+        crate::fight::Holding(opensacred_rules::fight::Holds {
+            class: 2,
+            weapon: true,
+            ..Default::default()
+        }),
+        Attack {
+            target: Some(foe),
+            point: Vec3::ZERO,
+            at_once: false,
+            ends: false,
+            held: true,
+            asked: true,
+            spoke: false,
+            phase: Phase::InBand,
+            special: None,
+            goes_on: false,
+        },
+        Striking {
+            node: AnimationNodeIndex::new(5),
+            length: 1.18,
+            factor: 1.0,
+            fractions: [0.5, 0.0],
+            release: None,
+            struck: 1,
+            loosed: false,
+            bolt: None,
+            rate: 0.8125,
+            resume: false,
+            after: None,
+            over: false,
+        },
+    ));
+    let mut anim = app.world_mut().get_mut::<AnimationPlayer>(player).unwrap();
+    let active = anim.start(AnimationNodeIndex::new(5));
+    active.set_speed(0.8125);
+    active.seek_to(1.18 - 0.25 * 0.8125);
+    frame::<fight::Hit>(&mut app, true);
+    // True `left = 0.25 s > 0.2 s`: must NOT chain early (stays on same `Striking`, `struck == 1`).
+    assert_eq!(app.world().get::<Striking>(hero).unwrap().struck, 1);
+
+    // Once true remaining time drops to `0.15 s <= 0.2 s`, the next strike chains cleanly (`struck == 0`).
+    app.world_mut()
+        .get_mut::<AnimationPlayer>(player)
+        .unwrap()
+        .animation_mut(AnimationNodeIndex::new(5))
+        .unwrap()
+        .seek_to(1.18 - 0.15 * 0.8125);
+    frame::<fight::Hit>(&mut app, true);
+    assert_eq!(app.world().get::<Striking>(hero).unwrap().struck, 0);
+}
