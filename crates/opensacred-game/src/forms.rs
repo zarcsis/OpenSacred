@@ -442,7 +442,7 @@ fn wear_off(
 
 /// The arts whose waits the Vampiress's change of form sets whole (`0x557040`): her changeling,
 /// her domination, her wolf, her dash and her four class arts.
-const DAY_ARTS: [u16; 8] = [1022, 1024, 1026, 1028, 1073, 1074, 1075, 1076];
+pub(crate) const DAY_ARTS: [u16; 8] = [1022, 1024, 1026, 1028, 1073, 1074, 1075, 1076];
 
 /// The sun's burn of her night form (`0x560A16`–`0x560DAD`; docs/re/arts.md, "The Vampiress's",
 /// "Her night form under the sun"): at each tick of the world each effect 22's gatherer gathers

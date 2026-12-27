@@ -107,16 +107,25 @@ fn older_file(dir: &Path, slot: u8) -> PathBuf {
 pub fn export(world: &mut bevy::prelude::World, slot: u8) -> Result<PathBuf> {
     ensure!(slot < SLOTS, "a hero's slot is 0 to {}", SLOTS - 1);
     let dir = directory(world).context("no directory for the heroes")?;
-    let (_, mut character, _) = saves::gather(world, "export", &mut crate::names::Refs::default())?;
+    let (_, mut character, hero) =
+        saves::gather(world, "export", &mut crate::names::Refs::default())?;
     // Carry the hero's living own horse and bridle into the exported hero file (`0x604C85`–
     // `0x604D06`; docs/re/horses.md, "Saves, loads and teleports").
     character.horse = crate::npcs::exported_horse(world);
-    // A Vampiress exported in night form starts imported games in day form with day base
-    // attributes (`0x6058A0` at `0x605B04`; docs/re/underworld.md, "What the hero's file
-    // carries").
-    if let Some(forms) = world.get_resource::<crate::forms::Forms>() {
-        forms.normalize_day(&mut character.base);
-    }
+    // Carry active timed effects (`+0x11A` in `0xC7`, `0x54B3D0`, `0x604690`;
+    // docs/re/underworld.md, "What the hero's file carries"), clearing live world entity sources
+    // because an exported character holds no entity map.
+    let mut effects = hero.effects;
+    effects.clear_sources();
+    character.effects = effects;
+    // Carry the world's explored fog-of-war bitmaps (`0xCD`, `0x605418`, `0x622B80`;
+    // docs/re/underworld.md, "What the hero's file carries").
+    character.explored = world
+        .get_resource::<crate::explored::Land>()
+        .map(|land| land.0.clone())
+        .unwrap_or_default();
+    // Hero export keeps a night-form Vampiress verbatim (`0x604690`); `saves::put_character`
+    // reverts her to day form and resets `DAY_ARTS` cooldowns on import (`0x605B04`, `0x557040`).
     // Hero export omits any item held on the cursor, leaving the running game's cursor untouched
     // (`0x604690`; docs/re/underworld.md, "When the original writes one").
     character.pack.clear_held();
@@ -386,7 +395,7 @@ mod tests {
     }
 
     #[test]
-    fn export_in_night_form_normalizes_vampiress_base_to_day_form() {
+    fn export_in_night_form_preserves_vampiress_night_base() {
         let dir = scratch("night-vampiress");
         let (settings_file, _) =
             crate::settings::SettingsFile::read(Some(dir.join("settings.toml")));
@@ -394,6 +403,10 @@ mod tests {
         let night_attrs = [34, 28, 20, 24, 16, 12];
         let mut world = bevy::prelude::World::new();
         world.insert_resource(settings_file);
+        world.insert_resource(crate::game::Request(crate::game::NewGame {
+            class: Some(Class::Vampiress),
+            ..Default::default()
+        }));
         world.insert_resource(crate::fight::Experience::default());
         world.insert_resource(crate::daynight::Clock::default());
         world.insert_resource(crate::arts::HeroArts::default());
@@ -423,8 +436,11 @@ mod tests {
 
         let path = export(&mut world, 0).unwrap();
         let exported = read(&path).unwrap();
-        assert_eq!(exported.base.attributes, day_attrs);
-        assert!(!exported.base.night);
+        // `0x604690` writes a night-form Vampiress verbatim; `saves::put_character` reverts her
+        // and resets `DAY_ARTS` cooldowns on import (`0x605B04`, `0x557040`).
+        assert_eq!(exported.base.attributes, night_attrs);
+        assert!(exported.base.night);
+        assert_eq!(exported.class, Class::Vampiress);
 
         // Live night-form hero stays untouched in the running game.
         let live = world.get::<crate::fight::Base>(hero_entity).unwrap().0;
@@ -460,6 +476,10 @@ mod tests {
         pack.held = Some(held.clone());
         let mut world = bevy::prelude::World::new();
         world.insert_resource(settings_file);
+        world.insert_resource(crate::game::Request(crate::game::NewGame {
+            class: Some(Class::Vampiress),
+            ..Default::default()
+        }));
         world.insert_resource(crate::fight::Experience::default());
         world.insert_resource(crate::daynight::Clock::default());
         world.insert_resource(crate::arts::HeroArts::default());
@@ -481,6 +501,59 @@ mod tests {
 
         // Live pack still holds the cursor item in the running game.
         assert_eq!(world.resource::<crate::pickup::Pack>().held, Some(held));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_carries_explored_land_and_timed_effects_without_entity_sources() {
+        let dir = scratch("effects-explored");
+        let (settings_file, _) =
+            crate::settings::SettingsFile::read(Some(dir.join("settings.toml")));
+        let mut world = bevy::prelude::World::new();
+        world.insert_resource(settings_file);
+        world.insert_resource(crate::game::Request(crate::game::NewGame {
+            class: Some(Class::Vampiress),
+            ..Default::default()
+        }));
+        world.insert_resource(crate::fight::Experience::default());
+        world.insert_resource(crate::daynight::Clock::default());
+        world.insert_resource(crate::arts::HeroArts::default());
+        world.insert_resource(crate::pickup::Pack::default());
+
+        let mut land = crate::explored::Land::default();
+        let mut bits = [0u8; opensacred_rules::explored::BYTES];
+        bits[3] = 0x3C;
+        assert!(land.0.insert_sector((53, 39), &bits));
+        world.insert_resource(land);
+
+        let caster = world.spawn_empty().id();
+        let mut effects = crate::effects::Effects::default();
+        effects.add_from(opensacred_rules::fight::Effect::new(11, 2.5), 45.0, caster);
+        let hero_entity = world
+            .spawn((
+                crate::hero::Body::standing(),
+                bevy::prelude::Transform::default(),
+                crate::fight::Base(opensacred_rules::fight::Base::default()),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                effects,
+            ))
+            .id();
+
+        let path = export(&mut world, 1).unwrap();
+        let exported = read(&path).unwrap();
+        assert_eq!(exported.explored.bits((53, 39)), Some(bits.as_slice()));
+        assert_eq!(exported.effects.timed().len(), 1);
+        assert_eq!(exported.effects.timed()[0].effect.id, 11);
+        assert_eq!(exported.effects.timed()[0].source, None);
+
+        // Live hero keeps its original entity source intact.
+        let live_effects = world.get::<crate::effects::Effects>(hero_entity).unwrap();
+        assert_eq!(live_effects.timed()[0].source, Some(caster));
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -510,6 +583,10 @@ mod tests {
         };
         let mut world = bevy::prelude::World::new();
         world.insert_resource(settings_file);
+        world.insert_resource(crate::game::Request(crate::game::NewGame {
+            class: Some(Class::Vampiress),
+            ..Default::default()
+        }));
         world.insert_resource(crate::fight::Experience::default());
         world.insert_resource(crate::daynight::Clock::default());
         world.insert_resource(crate::arts::HeroArts::default());

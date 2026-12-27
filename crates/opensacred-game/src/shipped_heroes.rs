@@ -97,6 +97,10 @@ pub fn character(
         *count = u8::from(won);
     }
     let statistics = saved.statistics;
+    let mut explored = opensacred_rules::explored::Explored::default();
+    for (sector, bits) in &saved.explored {
+        explored.insert_sector(*sector, bits);
+    }
     Ok(Character {
         version: crate::saves::VERSION,
         name: saved.name.clone(),
@@ -126,6 +130,9 @@ pub fn character(
         // All shipped `.pax` files hold 0 at `0xC7` byte 943 (`+0x578`; docs/02 §9).
         portals: 0,
         horse: None,
+        // Shipped `.pax` files hold no active timed effects (docs/02 §9).
+        effects: Default::default(),
+        explored,
     })
 }
 
@@ -463,6 +470,7 @@ mod tests {
                 runes_given: 4,
                 played: 2797,
             },
+            explored: Vec::new(),
         };
         let character = character(
             &saved,

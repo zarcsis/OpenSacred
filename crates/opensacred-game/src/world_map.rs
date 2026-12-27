@@ -411,7 +411,7 @@ fn show_layers(
             u16::try_from(cell.0 / 64).unwrap_or(u16::MAX),
             u16::try_from(cell.1 / 64).unwrap_or(u16::MAX),
         );
-        if sectors.entered(sector) {
+        if sectors.visited(sector) {
             let (image, _) = bar::piece(&images, &assets, PORTAL, Vec2::ZERO, Vec2::ZERO);
             icon(&mut commands, image, cell_pixel(cell));
         }

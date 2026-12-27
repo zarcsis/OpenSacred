@@ -47,6 +47,11 @@ pub struct SavedHero {
     /// which its import puts back.
     #[serde(default)]
     pub statistics: SavedStatistics,
+    /// The non-zero 128-byte sector explored bitmaps from section `0xCD`, keyed by `(x, y)`
+    /// sector coordinates (`0x606A80`, `0x622BA0`; docs/02 §9, docs/re/underworld.md, "What the
+    /// hero's file carries").
+    #[serde(default)]
+    pub explored: Vec<((u16, u16), Vec<u8>)>,
 }
 
 /// A saved hero's statistics of its section `0xC4`, in whole counts and seconds.

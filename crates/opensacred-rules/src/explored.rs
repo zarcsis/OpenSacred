@@ -194,6 +194,34 @@ impl Explored {
     pub fn bits(&self, sector: (u16, u16)) -> Option<&[u8]> {
         self.0.get(&sector).map(Vec::as_slice)
     }
+
+    /// Merges a raw [`BYTES`]-byte explored bitmap for `sector` (`0x622BA0`, `0x606A80`;
+    /// docs/re/underworld.md, "What the hero's file carries"), keeping any already-explored bits.
+    /// Returns `true` when `bits` has length [`BYTES`] and carries at least one non-zero byte.
+    pub fn insert_sector(&mut self, sector: (u16, u16), bits: &[u8]) -> bool {
+        if bits.len() != BYTES || !bits.iter().any(|&b| b != 0) {
+            return false;
+        }
+        let dst = self.0.entry(sector).or_insert_with(|| vec![0; BYTES]);
+        for (d, &s) in dst.iter_mut().zip(bits) {
+            *d |= s;
+        }
+        true
+    }
+
+    /// Merges every non-zero sector bitmap from `other` into `self` (`0x622BA0`).
+    pub fn merge(&mut self, other: &Self) {
+        for (&sector, bits) in &other.0 {
+            self.insert_sector(sector, bits);
+        }
+    }
+
+    /// Every stored sector and its [`BYTES`]-byte explored bitmap.
+    pub fn sectors(&self) -> impl Iterator<Item = ((u16, u16), &[u8])> + '_ {
+        self.0
+            .iter()
+            .map(|(&sector, bits)| (sector, bits.as_slice()))
+    }
 }
 
 /// The blocks of dungeon sectors that are not hidden, their columns' and rows' bounds (`0x6238C0`;
@@ -233,12 +261,16 @@ pub const NEIGHBOURS: [(i32, i32); 8] = [
 pub const DEFAULT_VIEW: (u16, u16) = (33, 39);
 
 /// The sectors that the world map's layers follow (the sector's `+0x30`): seen (`0x400`), set on
-/// the sector the hero enters and its eight neighbours (`0x6263B0`), and entered (`0x20000`, and
-/// visited, `0x1000`, which the same entry sets), set on the sector it enters.
+/// the sector the hero enters and its eight neighbours (`0x6263B0`), entered (`0x20000`), set on
+/// the sector the hero walks into, and visited (`0x1000`), set both on entry and when importing a
+/// hero's `0xCD` explored bitmaps (`0x622BA0`, `0x4249C0`; docs/re/underworld.md, "What the
+/// hero's file carries").
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sectors {
     seen: BTreeSet<(u16, u16)>,
     entered: BTreeSet<(u16, u16)>,
+    #[serde(default)]
+    visited: BTreeSet<(u16, u16)>,
 }
 
 impl Sectors {
@@ -253,6 +285,7 @@ impl Sectors {
     /// The hero entering the sector `sector`.
     pub fn enter(&mut self, sector: (u16, u16)) {
         self.entered.insert(sector);
+        self.visited.insert(sector);
         let (x, y) = (i32::from(sector.0), i32::from(sector.1));
         for dy in -1..=1 {
             for dx in -1..=1 {
@@ -261,6 +294,18 @@ impl Sectors {
                 }
             }
         }
+    }
+
+    /// Marks `sector` visited (`+0x30 |= 0x1000`, `0x622BA0`) without marking it seen (`0x400`)
+    /// or entered (`0x20000`), as importing section `0xCD` does.
+    pub fn visit(&mut self, sector: (u16, u16)) {
+        self.visited.insert(sector);
+    }
+
+    /// Whether `sector` has its visited bit (`0x1000`) set, either by entering it or by
+    /// importing explored land from a hero file.
+    pub fn visited(&self, sector: (u16, u16)) -> bool {
+        self.visited.contains(&sector) || self.entered.contains(&sector)
     }
 
     /// Whether the sector `sector` has been seen.
@@ -283,10 +328,10 @@ impl Sectors {
         self.entered.contains(&sector)
     }
 
-    /// How many sectors have been entered: the player's statistics' sectors visited (`+0x56EC`,
-    /// one more as a sector is first visited, `0x4249C0` from `0x622AE0`).
+    /// How many sectors have been visited: the player's statistics' sectors visited (`+0x56EC`,
+    /// one more as a sector is first visited, `0x4249C0` from `0x622AE0` and `0x622BA0`).
     pub fn entered_count(&self) -> usize {
-        self.entered.len()
+        self.entered.union(&self.visited).count()
     }
 
     /// The frontier of the land walked (`0x6331D0`, `0x6333F0`): each sector not entered beside
@@ -430,5 +475,64 @@ mod tests {
         // Off the world, nothing.
         explored.stamp((-100, 5), Stamp::Day);
         assert!(!explored.explored((-100, 5)));
+    }
+
+    #[test]
+    fn explored_insert_merge_and_sectors_visit_keep_visited_distinct_from_seen_and_frontier() {
+        let mut explored = Explored::default();
+        // Wrong length or all-zero slices are rejected.
+        assert!(!explored.insert_sector((53, 39), &[1; BYTES - 1]));
+        assert!(!explored.insert_sector((53, 39), &[0; BYTES]));
+        assert!(!explored.holds((53, 39)));
+
+        // Non-zero bitmap inserts and merges via bitwise OR without erasing existing bits.
+        let mut first = [0u8; BYTES];
+        first[0] = 0b0000_0001;
+        assert!(explored.insert_sector((53, 39), &first));
+        let mut second = [0u8; BYTES];
+        second[0] = 0b0000_0010;
+        second[BYTES - 1] = 0x80;
+        let mut imported = Explored::default();
+        assert!(imported.insert_sector((53, 39), &second));
+        let mut other = [0u8; BYTES];
+        other[10] = 0x42;
+        assert!(imported.insert_sector((41, 48), &other));
+
+        explored.merge(&imported);
+        let merged = explored.bits((53, 39)).unwrap();
+        assert_eq!(merged[0], 0b0000_0011);
+        assert_eq!(merged[BYTES - 1], 0x80);
+        assert_eq!(explored.bits((41, 48)).unwrap()[10], 0x42);
+        let listed: Vec<((u16, u16), usize)> = explored
+            .sectors()
+            .map(|(sector, bits)| (sector, bits.len()))
+            .collect();
+        assert_eq!(listed, [((41, 48), BYTES), ((53, 39), BYTES)]);
+
+        // `visit` sets visited and counts toward `entered_count`, without setting `seen`,
+        // `entered`, or adding frontier entries.
+        let mut sectors = Sectors::new_game();
+        assert_eq!(sectors.entered_count(), 1);
+        assert!(sectors.visited(DEFAULT_VIEW));
+        assert!(!sectors.visited((53, 39)));
+        let base_frontier = sectors.frontier();
+
+        sectors.visit((53, 39));
+        sectors.visit(DEFAULT_VIEW); // already entered: must not double-count
+        assert!(sectors.visited((53, 39)));
+        assert!(!sectors.entered((53, 39)));
+        assert!(!sectors.seen((53, 39)));
+        assert_eq!(sectors.entered_count(), 2);
+        assert_eq!(sectors.frontier(), base_frontier);
+
+        // Legacy `Sectors` with empty `visited` (e.g. deserialized from an older save) still
+        // counts `entered` as visited.
+        let legacy = Sectors {
+            seen: [(33, 39)].into(),
+            entered: [(33, 39)].into(),
+            visited: BTreeSet::new(),
+        };
+        assert!(legacy.visited((33, 39)));
+        assert_eq!(legacy.entered_count(), 1);
     }
 }

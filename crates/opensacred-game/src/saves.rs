@@ -111,7 +111,7 @@ use crate::{arts, drops, making};
 /// save is a ZIP of RON parts read by field name, and a load refuses one only where a part does
 /// not read, never for its version alone (docs/decisions/saves.md, "A save of any version
 /// loaded").
-pub const VERSION: u32 = 167;
+pub const VERSION: u32 = 168;
 
 /// Whether a save or exported hero written by layout `version` is newer than this game's
 /// ([`VERSION`]; docs/decisions/saves.md, "A save of any version loaded").
@@ -213,6 +213,17 @@ pub struct Character {
     /// store the mount in [`World::horse`] and [`World::bridle`]) and in older exports.
     #[serde(default)]
     pub horse: Option<ExportedHorse>,
+    /// Active timed effects carried by a hero export (`0xC7` creature `stats +0x11A`, `0x54B3D0`,
+    /// `0x585260`, `0x6058A0`; docs/re/underworld.md, "What the hero's file carries"); empty in
+    /// full saves (which keep live entity-sourced effects in [`Hero::effects`]) and in older
+    /// exports.
+    #[serde(default)]
+    pub effects: Effects,
+    /// Explored fog-of-war sector bitmaps carried by a hero export (`0xCD`, `0x605418`,
+    /// `0x606A80`, `0x622BA0`; docs/re/underworld.md, "What the hero's file carries"); empty in
+    /// full saves (which store world exploration in [`World::land`]) and in older exports.
+    #[serde(default)]
+    pub explored: Explored,
 }
 
 /// The hero's own horse carried by an exported character file (`0x604C85`–`0x604D06`, `0x6058A0`;
@@ -1175,6 +1186,8 @@ pub(crate) fn gather(
             .get_resource::<crate::portals::Unlocked>()
             .map_or(0, |portals| portals.0),
         horse: None,
+        effects: Effects::default(),
+        explored: Explored::default(),
     };
     let hero = Hero {
         at,
@@ -1932,9 +1945,13 @@ pub(crate) fn resume(world: &mut bevy::prelude::World) {
 /// statistics' counters and wins, the survival counter and the quest bits, which the scripts
 /// take, its values made anew with them, and its health,
 /// a save's as saved (`health`), else full once its items' values are in it, as the original's
-/// loader gives a hero of its file (`0x6058A0`, [`Filling`]); not where it stands, its home, its
-/// effects or the clock, which a save puts back and an import does not, nor at an import its
-/// kills by type and its levels' records, which a save's load puts back.
+/// loader gives a hero of its file (`0x6058A0`, [`Filling`]). On import (`health.is_none()`),
+/// also restores active timed effects minus transient ids (`22` when reverting night-form
+/// Vampiress, `33`, `40`, and `55` while Daemon form `50` has `> 1 s`), merges explored land and
+/// marks non-zero sectors visited (`0x606A80`, `0x622BA0`), and puts all eight Vampiress day arts
+/// on full regeneration when reverting night form (`0x605B04` → `0x557040` → `0x582850`); not
+/// where it stands, its home, or the clock, nor at an import its kills by type and levels'
+/// records, which a save's load puts back.
 fn put_character(
     world: &mut bevy::prelude::World,
     entity: Entity,
@@ -1947,6 +1964,7 @@ fn put_character(
     // night-form Vampiress reverts to day form (`0x6058A0` at `0x605B04`; docs/re/underworld.md,
     // "What the hero's file carries").
     let keep_night = health.is_some();
+    let reverted_night = !keep_night && hero.base.night;
     let mut base_in = match world.get::<crate::fight::Base>(entity) {
         Some(active) => active.0.with_saved_progress(&hero.base, keep_night),
         None => {
@@ -2030,8 +2048,45 @@ fn put_character(
         live.put_quest_bits(hero.quest_bits);
     }
     world.insert_resource(crate::portals::Unlocked(hero.portals));
+    if health.is_none() {
+        // Active timed effects survive hero export and import (`0x54B3D0`, `0x585260`,
+        // `0x6058A0`; docs/re/underworld.md, "What the hero's file carries"), minus the
+        // transient ids stripped on import: night form 22 on a night-form Vampiress (`0x605B04`),
+        // shrine aura 33 (`0x605BFF`), set spring/kept marker 40 (`0x605C0A`), and drowning 55
+        // while Daemon form 50 has > 1 s left (`0x605C15`).
+        let mut effects = hero.effects.clone();
+        effects.clear_sources();
+        if reverted_night {
+            effects.remove(opensacred_rules::arts::NIGHT_FORM);
+        }
+        effects.remove(opensacred_rules::fight::effects::DAMAGE_OF);
+        effects.remove(opensacred_rules::set_bonuses::SPRING_MARK);
+        clean_loaded_effects(&mut effects);
+        if let Ok(mut entity) = world.get_entity_mut(entity) {
+            entity.insert(effects);
+        }
+        // Merge exported explored fog-of-war bitmaps and mark non-zero sectors visited without
+        // disturbing `seen`, `entered`, or the map frontier (`0x606A80`, `0x622BA0`).
+        if let Some(mut land) = world.get_resource_mut::<Land>() {
+            land.0.merge(&hero.explored);
+        }
+        if let Some(mut sectors) = world.get_resource_mut::<MapSectors>() {
+            for (sector, bits) in hero.explored.sectors() {
+                if bits.iter().any(|&b| b != 0) {
+                    sectors.0.visit(sector);
+                }
+            }
+        }
+    }
     if let Err(e) = world.run_system_cached(refit) {
         warn!("saves: making the hero's values anew: {e}");
+    }
+    if reverted_night && let Some(mut arts) = world.get_resource_mut::<arts::HeroArts>() {
+        // Reverting a night-form Vampiress to day form sets remaining regeneration of all eight
+        // day arts to their full regeneration times while leaving night arts unchanged
+        // (`0x605B04` → `0x557040` → `0x582850`; docs/re/underworld.md, "What the hero's file
+        // carries").
+        arts.wait_whole(&crate::forms::DAY_ARTS);
     }
     if health.is_none() {
         world.insert_resource(Filling::new());
@@ -2963,6 +3018,8 @@ pub(crate) mod tests {
             quest_bits: QuestBits::of_word(1, 0b100_0001),
             portals: 0b1_0000_0000_0001,
             horse: None,
+            effects: Effects::default(),
+            explored: Explored::default(),
         }
     }
 
@@ -2975,7 +3032,7 @@ pub(crate) mod tests {
                 .trim_end_matches(')')
                 .to_owned()
         };
-        let character = without(&text_of(character).unwrap(), &["name", "class"]);
+        let character = without(&text_of(character).unwrap(), &["name", "class", "effects"]);
         format!(
             "({}{})\n",
             fields(character),
@@ -3562,6 +3619,9 @@ pub(crate) mod tests {
             "survival",
             "quest_bits",
             "portals",
+            "horse",
+            "effects",
+            "explored",
         ];
         let trimmed = without(&text_of(&character()).unwrap(), &defaulted);
         for field in defaulted {
@@ -3580,6 +3640,9 @@ pub(crate) mod tests {
             survival: 0.0,
             quest_bits: QuestBits::default(),
             portals: 0,
+            horse: None,
+            effects: Effects::default(),
+            explored: Explored::default(),
             ..character()
         };
         assert_eq!(text_of(&read).unwrap(), text_of(&nothing).unwrap());
@@ -4225,5 +4288,260 @@ pub(crate) mod tests {
         assert_eq!(stash_ids, vec![5767]);
         assert_eq!(stash.grid.items.len(), 1);
         assert!(app.world().get_resource::<PruneUnknown>().is_none());
+    }
+
+    #[test]
+    fn put_character_on_import_merges_explored_land_and_marks_sectors_visited_only() {
+        let mut imported_explored = Explored::default();
+        let mut bits = [0u8; opensacred_rules::explored::BYTES];
+        bits[5] = 0b0010_0100;
+        assert!(imported_explored.insert_sector((53, 39), &bits));
+        let mut second_bits = [0u8; opensacred_rules::explored::BYTES];
+        second_bits[0] = 0x01;
+        assert!(imported_explored.insert_sector((41, 48), &second_bits));
+
+        let saved = Character {
+            explored: imported_explored,
+            ..character()
+        };
+
+        // Import merges into existing `Land` and marks sectors `visited` without touching
+        // `seen`, `entered`, or `frontier`.
+        let mut world = bevy::prelude::World::new();
+        let mut land = Land::default();
+        let mut spawn_bits = [0u8; opensacred_rules::explored::BYTES];
+        spawn_bits[0] = 0x80;
+        assert!(land.0.insert_sector((97, 60), &spawn_bits));
+        world.insert_resource(land);
+        let sectors = Sectors::new_game();
+        let base_frontier = sectors.frontier();
+        world.insert_resource(MapSectors(sectors));
+        let hero_entity = world
+            .spawn((
+                Body::standing(),
+                crate::fight::Base(opensacred_rules::fight::Base::default()),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+
+        put_character(&mut world, hero_entity, &saved, None);
+
+        let land = world.resource::<Land>();
+        assert_eq!(land.0.bits((97, 60)), Some(spawn_bits.as_slice()));
+        assert_eq!(land.0.bits((53, 39)), Some(bits.as_slice()));
+        assert_eq!(land.0.bits((41, 48)), Some(second_bits.as_slice()));
+
+        let sectors = world.resource::<MapSectors>();
+        assert!(sectors.0.visited((53, 39)));
+        assert!(sectors.0.visited((41, 48)));
+        assert!(!sectors.0.entered((53, 39)));
+        assert!(!sectors.0.seen((53, 39)));
+        assert_eq!(sectors.0.entered_count(), 3);
+        assert_eq!(sectors.0.frontier(), base_frontier);
+
+        // Full-save load (`health == Some(_)`) leaves `Land` and `MapSectors` to `restore_world`.
+        let mut load_world = bevy::prelude::World::new();
+        load_world.insert_resource(Land::default());
+        load_world.insert_resource(MapSectors(Sectors::new_game()));
+        let load_hero = load_world
+            .spawn((
+                Body::standing(),
+                crate::fight::Base(opensacred_rules::fight::Base::default()),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        put_character(&mut load_world, load_hero, &saved, Some(99));
+        assert!(!load_world.resource::<Land>().0.holds((53, 39)));
+        assert!(!load_world.resource::<MapSectors>().0.visited((53, 39)));
+
+        // Legacy RON `Sectors` without `visited` still counts `entered` as visited.
+        let legacy: Sectors = ron::from_str("(seen: [(33, 39)], entered: [(33, 39)])").unwrap();
+        assert!(legacy.visited((33, 39)));
+        assert_eq!(legacy.entered_count(), 1);
+    }
+
+    #[test]
+    fn put_character_on_import_restores_timed_effects_strips_transient_ids_and_recomputes_stats() {
+        use opensacred_rules::arts::{DROWNS, FORMED, NIGHT_FORM};
+        use opensacred_rules::fight::Effect;
+        use opensacred_rules::fight::effects::{ATTACK, DAMAGE_OF};
+        use opensacred_rules::set_bonuses::SPRING_MARK;
+
+        let make_world = |night_character: bool, formed_left: f32| {
+            let mut world = bevy::prelude::World::new();
+            world.insert_resource(crate::fight::Rules::default());
+            world.insert_resource(crate::fight::Experience::default());
+            let base = opensacred_rules::fight::Base {
+                attributes: [20; 6],
+                ..opensacred_rules::fight::Base::default()
+            };
+            let combat = opensacred_rules::fight::combat(
+                &base,
+                1,
+                opensacred_rules::fight::Holds::default(),
+                &[],
+                &opensacred_rules::fight::Rules::default(),
+            );
+            let dummy_source = world.spawn_empty().id();
+            let hero_entity = world
+                .spawn((
+                    Body::standing(),
+                    crate::fight::Base(base),
+                    crate::fight::Combat(combat),
+                    crate::fight::Regenerates::new(0.0),
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 1,
+                    },
+                ))
+                .id();
+
+            let mut effects = Effects::default();
+            // Surviving buff: effect 1 (`ATTACK`) raises `A`'s multiplier (`0x5796A0`).
+            effects.add_from(Effect::new(ATTACK, 0.5), 60.0, dummy_source);
+            effects.add(Effect::new(NIGHT_FORM, 0.0), 30.0);
+            effects.add(Effect::new(DAMAGE_OF, 25.0), 40.0);
+            effects.add(Effect::new(SPRING_MARK, 0.0), 10.0);
+            effects.add(Effect::new(FORMED, 0.0), formed_left);
+            effects.add(Effect::new(DROWNS, 1.0), 15.0);
+
+            let mut saved = character();
+            saved.base = base;
+            saved.base.night = night_character;
+            saved.effects = effects;
+
+            put_character(&mut world, hero_entity, &saved, None);
+            (world, hero_entity, combat.attack)
+        };
+
+        // Night-form import with Daemon form 50 > 1 s: strips 22, 33, 40, and 55; keeps 32 and 50;
+        // clears entity sources; recomputes `Combat` so effect 32 increases attack.
+        let (world, hero_entity, base_attack) = make_world(true, 2.0);
+        let loaded = world.get::<Effects>(hero_entity).unwrap();
+        assert!(loaded.holds(ATTACK));
+        assert!(loaded.holds(FORMED));
+        assert!(!loaded.holds(NIGHT_FORM));
+        assert!(!loaded.holds(DAMAGE_OF));
+        assert!(!loaded.holds(SPRING_MARK));
+        assert!(!loaded.holds(DROWNS));
+        assert!(loaded.timed().iter().all(|t| t.source.is_none()));
+        assert!(
+            world
+                .get::<crate::fight::Combat>(hero_entity)
+                .unwrap()
+                .0
+                .attack
+                > base_attack,
+            "refit must reflect surviving imported timed effects"
+        );
+
+        // Day-form import with Daemon form 50 <= 1 s: strips 33 and 40, keeps 55 (<= 1 s), and
+        // does not strip 22 without `reverted_night`.
+        let (world_day, hero_day, _) = make_world(false, 1.0);
+        let loaded_day = world_day.get::<Effects>(hero_day).unwrap();
+        assert!(loaded_day.holds(ATTACK));
+        assert!(loaded_day.holds(DROWNS));
+        assert!(loaded_day.holds(NIGHT_FORM));
+        assert!(!loaded_day.holds(DAMAGE_OF));
+        assert!(!loaded_day.holds(SPRING_MARK));
+    }
+
+    #[test]
+    fn put_character_on_import_reverts_night_vampiress_and_resets_day_art_cooldowns_only() {
+        use opensacred_rules::arts::{Entry, Table};
+
+        let make_entry = |art: u16, time: f32| Entry {
+            table: Table::WeaponArts,
+            art,
+            level: 1,
+            bonus: 0,
+            flags: 0,
+            time,
+            factor: 1.0,
+            remaining: 0.0,
+        };
+        let mut arts = Arts::default();
+        for (idx, &day_art) in crate::forms::DAY_ARTS.iter().enumerate() {
+            arts.entries.push(make_entry(day_art, 10.0 + idx as f32));
+        }
+        // Night art 1029 must keep its remaining regeneration untouched.
+        arts.entries.push(make_entry(1029, 18.0));
+
+        let run = |night_exported: bool| {
+            let mut world = bevy::prelude::World::new();
+            let day_attrs = [18, 22, 14, 16, 12, 10];
+            let night_attrs = [34, 28, 20, 24, 16, 12];
+            world.insert_resource(crate::forms::Forms::for_test_bases(
+                false,
+                day_attrs,
+                night_attrs,
+            ));
+            world.insert_resource(crate::arts::HeroArts::default());
+            let day_base = opensacred_rules::fight::Base {
+                attributes: day_attrs,
+                night: false,
+                ..opensacred_rules::fight::Base::default()
+            };
+            let hero_entity = world
+                .spawn((
+                    Body::standing(),
+                    crate::fight::Base(day_base),
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 1,
+                    },
+                ))
+                .id();
+            let mut saved = character();
+            saved.class = Class::Vampiress;
+            saved.arts = arts.clone();
+            saved.base.attributes = if night_exported {
+                night_attrs
+            } else {
+                day_attrs
+            };
+            saved.base.night = night_exported;
+
+            put_character(&mut world, hero_entity, &saved, None);
+            let loaded_arts = world.resource::<crate::arts::HeroArts>().arts.clone();
+            let loaded_base = world.get::<crate::fight::Base>(hero_entity).unwrap().0;
+            (loaded_base, loaded_arts)
+        };
+
+        let (night_base, night_arts) = run(true);
+        assert!(!night_base.night);
+        for &day_art in &crate::forms::DAY_ARTS {
+            let entry = night_arts
+                .entries
+                .iter()
+                .find(|e| e.art == day_art)
+                .unwrap();
+            assert_eq!(
+                entry.remaining, entry.time,
+                "night-form import must set day art {day_art} remaining to full time"
+            );
+            assert!(entry.remaining > 0.0);
+        }
+        let night_only = night_arts.entries.iter().find(|e| e.art == 1029).unwrap();
+        assert_eq!(night_only.remaining, 0.0);
+
+        let (_, day_arts) = run(false);
+        for entry in &day_arts.entries {
+            assert_eq!(
+                entry.remaining, 0.0,
+                "day-form import must not reset art {} cooldown",
+                entry.art
+            );
+        }
     }
 }
