@@ -20,6 +20,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::spawning::{Dice, Fill};
 
+pub mod eval;
+pub mod npcs;
+
 /// A quest's flags (`+0x120` of its record of 0x124 bytes, `0xAABF18`): set up, finished,
 /// entered, and while it is being set up.
 pub const SET_UP: u32 = 1;

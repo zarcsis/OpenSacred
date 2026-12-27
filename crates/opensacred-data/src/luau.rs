@@ -9,6 +9,54 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+/// A record's operand as script evaluation sees it: the translator's values (`opensacred-convert`'s
+/// `luau`), shared between `opensacred-scripts` and `opensacred-rules`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Operand {
+    Nil,
+    Bool(bool),
+    Number(f64),
+    Text(String),
+    /// A tuple, or the values of a tag that repeats.
+    List(Vec<Operand>),
+    /// A record's operands by their tags (`_01`, `_2A`).
+    Tags(BTreeMap<String, Operand>),
+}
+
+/// Expands `+Var(NAME)` in `name` with `var` (`ConstructVar` `0x460720`, from `0x472C4D` and
+/// `0x4751C4`; docs/re/netscript.md, "Operand reader `FUN_00472BC0`"): each `+Var(NAME)` (case
+/// aside) becomes the decimal value when `var` answers `Some(value)` and empty when `None`
+/// (`0x460851`–`0x46092A`); a bare `+` without `Var(` is stripped (`0x46092C`–`0x46095B`), and
+/// an unclosed `+Var(` stays as written (docs/decisions/netscript.md, "Unclosed +Var( left as
+/// written").
+pub fn expand(name: &str, mut var: impl FnMut(&str) -> Option<i32>) -> String {
+    const MARK: &str = "var(";
+    let mut out = String::new();
+    let mut rest = name;
+    while let Some((before, after_plus)) = rest.split_once('+') {
+        out.push_str(before);
+        if after_plus
+            .get(..MARK.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(MARK))
+        {
+            let after = &after_plus[MARK.len()..];
+            let Some((var_name, tail)) = after.split_once(')') else {
+                out.push('+');
+                out.push_str(after_plus);
+                return out;
+            };
+            if let Some(value) = var(var_name) {
+                out.push_str(&value.to_string());
+            }
+            rest = tail;
+        } else {
+            rest = after_plus;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The index of a tree's functions, `index.ron` in its directory: for each name the functions of
 /// that name in the tree's order, a name that several share (the quests' `ToDo:-1.1`, 1,986
 /// functions of 142 names in a campaign tree) by each of them (the client's lookup by name,
@@ -302,5 +350,19 @@ mod tests {
                 (999, None, Some("new_call")),
             ]
         );
+    }
+
+    #[test]
+    fn expand_substitutes_var_drops_unset_and_keeps_unclosed() {
+        let lookup = |k: &str| match k {
+            "GNr" => Some(11),
+            "Neg" => Some(-3),
+            _ => None,
+        };
+        assert_eq!(expand("plain", lookup), "plain");
+        assert_eq!(expand("grab_+Var(GNr)_end", lookup), "grab_11_end");
+        assert_eq!(expand("a_+VAR(Neg)_+var(Missing)!", lookup), "a_-3_!");
+        assert_eq!(expand("a+b+Var(GNr)", lookup), "ab11");
+        assert_eq!(expand("head+Var(Unclosed", lookup), "head+Var(Unclosed");
     }
 }

@@ -81,7 +81,7 @@ use crate::terrain::Heights;
 use crate::{files, iso, npcs, paths};
 
 /// The minutes of a day of the game's clock.
-const DAY: u16 = 1_440;
+const DAY: u16 = opensacred_rules::quests::eval::DAY_MINUTES;
 
 /// The start script's function in a tree (`opensacred-convert`'s `luau::START`).
 const START: &str = "StartCode";
@@ -195,67 +195,6 @@ pub struct ObjState {
     pub open: Option<bool>,
     pub signal: bool,
     pub trigger: bool,
-}
-
-/// The state word that a `SetTriggerState`'s tags make, in record order (`0x4968A0`): from
-/// none, `0x06` and `0x2C` set the bar `0x8000` and clear the open bit 0, `0x07` and `0x2D`
-/// clear the bar, `0x0F` and `0x26` set bit 0, `0x10` and `0x27` clear it, `0x0B` gives the word
-/// whole; none without one of them.
-fn trigger_state_step(word: Option<u16>, tag: u8, number: Option<i32>) -> Option<u16> {
-    let current = word.unwrap_or(0);
-    match tag {
-        0x06 | 0x2C => Some((current & !1) | 0x8000),
-        0x07 | 0x2D => Some(current & 0x7FFF),
-        0x0F | 0x26 => Some(current | 1),
-        0x10 | 0x27 => Some(current & !1),
-        0x0B => number.and_then(|n| u16::try_from(n & 0xFFFF).ok()).or(word),
-        _ => word,
-    }
-}
-
-/// Evaluates `SetTriggerState` operands in record order (`0x4968A0`, #6006): honours `order` across
-/// markers and `0x0B`, falls back to unsorted `marks`, and otherwise walks `BTreeMap` tag order
-/// (which already equals stream order when `order` and unsorted `marks` are absent).
-fn trigger_state(tags: &Tags<'_>) -> Option<u16> {
-    let tags_of = tags.0?;
-    let mut numbers = tags.numbers("_0B").into_iter();
-    if let Some(order) = tags.tag_list(opensacred_data::luau::ORDER) {
-        let mut word = None;
-        for tag in order {
-            let number = (tag == 0x0B).then(|| numbers.next()).flatten();
-            word = trigger_state_step(word, tag, number);
-        }
-        return word;
-    }
-    if let Some(marks) = tags.tag_list(opensacred_data::luau::MARKS)
-        && !marks.is_sorted()
-    {
-        let mut word = None;
-        for n in numbers {
-            word = trigger_state_step(word, 0x0B, Some(n));
-        }
-        for tag in marks {
-            word = trigger_state_step(word, tag, None);
-        }
-        return word;
-    }
-    let mut word = None;
-    for key in tags_of.keys() {
-        let Some(tag) = key
-            .strip_prefix('_')
-            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
-        else {
-            continue;
-        };
-        if tag == 0x0B {
-            for n in numbers.by_ref() {
-                word = trigger_state_step(word, 0x0B, Some(n));
-            }
-        } else {
-            word = trigger_state_step(word, tag, None);
-        }
-    }
-    word
 }
 
 /// The `SetObjState`s that the scripts ran, in order, which `npcs` carries out on the objects'
@@ -1563,28 +1502,7 @@ impl Live {
     /// Whether advancing the clock to `now` will fire at least one due timer (`0x416F00`),
     /// letting [`timers`] skip building `living_groups` and `CPOS` maps on quiet minute ticks.
     pub fn has_due_timer(&self, now: u16) -> bool {
-        let Some(last) = self.minute else {
-            return false;
-        };
-        let passed = (now + DAY - last % DAY) % DAY;
-        if passed == 0 {
-            return false;
-        }
-        let Some(latest) = (1..=passed)
-            .rev()
-            .find(|&minute| (last + minute) % DAY != 0)
-            .map(|minute| {
-                self.state
-                    .timers
-                    .minutes()
-                    .saturating_add(u64::from(minute))
-            })
-        else {
-            return false;
-        };
-        self.state.timers.list().iter().any(|timer| {
-            u64::try_from(timer.time).is_ok_and(|time| timer.set.saturating_add(time) <= latest)
-        })
+        quests::eval::has_due_timer(&self.state.timers, self.minute, now)
     }
 
     /// The game's clock at the minute `now` of its day (`0x416F00`): each minute completed since
@@ -1745,19 +1663,6 @@ fn quest_file(file: &str) -> Option<u32> {
         .parse()
         .ok()
         .filter(|&quest| quest > 0)
-}
-
-/// Which of the functions of a region's `Init`, `Enter` or `Exit`, `entries` of one name, run, in
-/// their order: of a name written again, the last and then the first, the two that the client's
-/// cache of the sectors' and the regions' names keeps (`0x46A5C3`: the first index in its low
-/// word, each later one in its high), which the region's runners run high word first (`0x492BFB`
-/// for `Init`, and the region's `Enter` and `Exit` runners).
-fn region_entries(entries: usize) -> Vec<usize> {
-    match entries {
-        0 => Vec::new(),
-        1 => vec![0],
-        _ => vec![entries - 1, 0],
-    }
 }
 
 /// The records of the function `function` of the tree of `of`, the `entry`-th of its name, as it
@@ -1939,66 +1844,6 @@ impl<'a> Recorder<'a> {
             .or_else(|| self.running.last().copied().flatten())
     }
 
-    /// The quest and the compass of a `QuestKompassPos` or a `QuestKompassObj` (docs/re/
-    /// interface.md, "The markers"). A name `rad:N` is the radius, 1,200 without one. The
-    /// position's other names are a `DefPos` and then a variable holding the quest's number, its
-    /// numbers the cell's x and y where no name gave them and then the quest's number, and its
-    /// raw coordinates (`0x20`) the cell (`0x49A4B0`). The object's name is its first other name
-    /// (`0x49AC80`). Without a quest's number, either takes the running function's quest (the
-    /// manager's `+0x18`), and with none, the compass waits for the next quest entered.
-    fn compass(&self, call: &str, tags: &Tags) -> Option<(Option<u32>, quests::Compass)> {
-        let texts = tags.texts("_01");
-        let radius = texts
-            .iter()
-            .find_map(|text| {
-                text.get(..4)
-                    .filter(|head| head.eq_ignore_ascii_case("rad:"))
-                    .and_then(|_| text[4..].trim().parse::<u32>().ok())
-            })
-            .unwrap_or(quests::COMPASS_RADIUS);
-        let mut names = texts.into_iter().filter(|text| {
-            !text
-                .get(..4)
-                .is_some_and(|head| head.eq_ignore_ascii_case("rad:"))
-        });
-        let quest_of = |number: i32| u32::try_from(number).ok();
-        let running = self.running.last().copied().flatten();
-        if call == "quest_compass_obj" {
-            let name = names.next()?.to_owned();
-            let quest = match tags.numbers("_0B").first() {
-                Some(&number) => quest_of(number),
-                None => running,
-            };
-            let compass = quests::Compass {
-                target: quests::Target::Named(name),
-                radius,
-            };
-            return Some((quest, compass));
-        }
-        let mut numbers = tags.numbers("_0B").into_iter();
-        let (x, y) = match (tags.numbers("_20").as_slice(), names.next()) {
-            ([x, y, ..], _) => (*x, *y),
-            (_, Some(name)) => match self.state.positions.get(name)? {
-                [x, y, ..] => (*x, *y),
-                _ => return None,
-            },
-            (_, None) => (numbers.next()?, numbers.next()?),
-        };
-        if x < 0 || y < 0 {
-            return None;
-        }
-        let quest = match (names.next(), numbers.next()) {
-            (Some(variable), _) => quest_of(self.state.variables.value(variable)),
-            (None, Some(number)) => quest_of(number),
-            (None, None) => running,
-        };
-        let compass = quests::Compass {
-            target: quests::Target::Cell(x, y),
-            radius,
-        };
-        Some((quest, compass))
-    }
-
     /// Whether the tree has the quest `quest`: a non-zero quest whose functions file exists
     /// (`0xAABF18`'s records, index 0 unused; **hypothesis**: a quest of none is not one of them).
     fn has_quest(&self, quest: u32) -> bool {
@@ -2129,11 +1974,19 @@ impl Host for Recorder<'_> {
         self.mode = self.mode.after(name, &tags);
         // A condition: every test of an `IF` holds (`0x4987B0`).
         if name == "test" {
-            return tags.test(
+            return match tags.test(
                 self.tree,
                 self.state,
-                (self.party, self.carried, self.locked_objects),
-            );
+                WorldFacts {
+                    party: self.party,
+                    carried: self.carried,
+                    locked: self.locked_objects,
+                },
+            ) {
+                Condition::Hold => Handled::Answer(true),
+                Condition::Fail => Handled::Answer(false),
+                Condition::Unknown => Handled::Unknown,
+            };
         }
         // A guard: whether no creature of the group lives, wherever it stands (`0x48C860`); a
         // group never made is dead. At the start, before the world, not known.
@@ -2159,25 +2012,8 @@ impl Host for Recorder<'_> {
         // `0x1E`, the last read in record stream order, where not 0, whose text the engine names
         // the save by.
         if name == "auto_save" {
-            let last_tag = tags
-                .tag_list(opensacred_data::luau::ORDER)
-                .and_then(|order| {
-                    order
-                        .into_iter()
-                        .rfind(|tag| matches!(tag, 0x16 | 0x1D | 0x1E))
-                });
-            let number = match last_tag {
-                Some(0x16) => tags.numbers("_16").last().copied(),
-                Some(0x1D) => tags.numbers("_1D").last().copied(),
-                Some(0x1E) => tags.numbers("_1E").last().copied(),
-                _ => ["_16", "_1D", "_1E"]
-                    .into_iter()
-                    .filter_map(|tag| tags.numbers(tag).last().copied())
-                    .next_back(),
-            };
             if ran.is_empty()
-                && let Some(number) = number.and_then(|n| u32::try_from(n).ok())
-                && number != 0
+                && let Some(number) = auto_save_number(&tags)
             {
                 self.autosaves.push(number);
             }
@@ -2264,7 +2100,15 @@ impl Host for Recorder<'_> {
             }
             self.records.push(record);
         }
-        let variables = &mut self.state.variables;
+        let mut opcode_ctx = OpcodeContext {
+            creatures: self.creatures,
+            spots: self.spots,
+            running_quest: self.running.last().copied().flatten(),
+            rng: &mut *self.rng,
+        };
+        if apply_state_opcode(name, &tags, self.state, &mut opcode_ctx) {
+            return Handled::Done;
+        }
         match name {
             "set_up_quest" | "trigger_quest" | "exit_quest" | "lose_quest" => {
                 let transition = match name {
@@ -2319,320 +2163,6 @@ impl Host for Recorder<'_> {
             // Its operands are read and ignored (`0x47603D`).
             "reject_quest" => {
                 self.remarks.push(Remark::RejectsQuest);
-                Handled::Done
-            }
-            // The quest's flag 4 off and its log entry out (`0x48E600`).
-            "un_trigger_quest" => {
-                if let Some(&quest) = tags.numbers("_0B").first()
-                    && let Ok(quest) = u32::try_from(quest)
-                {
-                    self.state.quests.untrigger(quest);
-                }
-                Handled::Done
-            }
-            "set_var" => {
-                let names = tags.names("_01", variables);
-                let value = match (tags.numbers("_0B").last(), names.get(1)) {
-                    (Some(&value), _) => value,
-                    (None, Some(other)) => variables.value(other),
-                    (None, None) => return Handled::Done,
-                };
-                if let Some(name) = names.first() {
-                    variables.set(name, value);
-                }
-                Handled::Done
-            }
-            // Applied at once without second-name queuing (docs/decisions/netscript.md,
-            // "SetVarBit and UnsetVarBit act at once without second-name queuing").
-            "set_var_bit" => {
-                if let Some(name) = tags.names("_01", variables).first() {
-                    // `HeroQBit` sets the hero's quest bits of the difficulty played
-                    // (`0x49BA47`–`0x49BA8A`).
-                    if name.eq_ignore_ascii_case(QUEST_BITS) {
-                        for &bit in &tags.numbers("_0B") {
-                            self.state.quest_bits.set(self.state.difficulty, bit, true);
-                        }
-                        return Handled::Done;
-                    }
-                    let mask = tags
-                        .numbers("_0B")
-                        .iter()
-                        .fold(0_u32, |mask, &bit| mask | 1 << bit.rem_euclid(32));
-                    let old = u32::from_ne_bytes(variables.value(name).to_ne_bytes());
-                    variables.set(name, i32::from_ne_bytes((old | mask).to_ne_bytes()));
-                }
-                Handled::Done
-            }
-            "unset_var_bit" => {
-                if let (Some(name), Some(&bit)) = (
-                    tags.names("_01", variables).first(),
-                    tags.numbers("_0B").last(),
-                ) {
-                    // `HeroQBit` clears the hero's quest bit (`0x49C380`–`0x49C3BF`).
-                    if name.eq_ignore_ascii_case(QUEST_BITS) {
-                        self.state.quest_bits.set(self.state.difficulty, bit, false);
-                        return Handled::Done;
-                    }
-                    let Some(old) = variables.get(name) else {
-                        return Handled::Done;
-                    };
-                    let old = u32::from_ne_bytes(old.to_ne_bytes());
-                    let new = old & !(1 << bit.rem_euclid(32));
-                    variables.set(name, i32::from_ne_bytes(new.to_ne_bytes()));
-                }
-                Handled::Done
-            }
-            "inc_var" => {
-                let names = tags.names("_01", variables);
-                let step = match (tags.numbers("_0B").last(), names.get(1)) {
-                    (Some(&step), _) => step,
-                    (None, Some(other)) => variables.value(other),
-                    (None, None) => return Handled::Done,
-                };
-                if let Some(name) = names.first() {
-                    // The old value kept where the sum is smaller (`0x49C930`).
-                    let value = match variables.get(name) {
-                        Some(old) => old
-                            .checked_add(step)
-                            .filter(|&sum| sum >= old)
-                            .unwrap_or(old),
-                        None => step,
-                    };
-                    variables.set(name, value);
-                }
-                Handled::Done
-            }
-            "dec_var" => {
-                let names = tags.names("_01", variables);
-                let step = match (tags.numbers("_0B").last(), names.get(1)) {
-                    (Some(&step), _) => step,
-                    (None, Some(other)) => variables.value(other),
-                    (None, None) => 1,
-                };
-                if let Some(name) = names.first() {
-                    // Subtracts `step`, clamping below 0 to 0, and creates a missing variable at 0
-                    // (`0x49CEC0`; docs/re/netscript.md, "Variables and groups").
-                    let value = match variables.get(name) {
-                        Some(old) => old.saturating_sub(step).max(0),
-                        None => 0,
-                    };
-                    variables.set(name, value);
-                }
-                Handled::Done
-            }
-            // A quest's log entry's title or line (`QuestBook`, 53, `0x496080`): the text, then
-            // the quest's number and the line's index (docs/decisions/netscript.md, "QuestBook
-            // reads tags 0x01 and 0x0B alone").
-            "quest_book" => {
-                if let (Some(text), [quest, line, ..]) =
-                    (tags.texts("_01").first(), tags.numbers("_0B").as_slice())
-                    && let Ok(quest) = u32::try_from(*quest)
-                {
-                    let id =
-                        opensacred_data::text::sacred_hash(crate::talk::resource(text).as_bytes());
-                    self.state.quests.write(quest, *line, id);
-                }
-                Handled::Done
-            }
-            // The chapter of the running function's quest's entry (`SetQuestInfo`, 87,
-            // `0x4A6EA0`, the manager's `+0x18`).
-            "set_quest_info" => {
-                if let (Some(&chapter), Some(quest)) = (
-                    tags.numbers("_0B").last(),
-                    self.running.last().copied().flatten(),
-                ) {
-                    self.state.quests.set_chapter(quest, chapter);
-                }
-                Handled::Done
-            }
-            "def_pos" => {
-                match tags.texts("_01").as_slice() {
-                    [name, like, ..] => self.state.positions.define_like(name, like),
-                    [name] => self.state.positions.define(name, &tags.numbers("_0B")),
-                    [] => {}
-                }
-                Handled::Done
-            }
-            // A place's name on the world map of a text and four numbers (#1577), or a place
-            // of the maps' lens of three (`SetMapIcon`, 97, `0x4A81F0`; #2932).
-            "set_map_icon" => {
-                let texts = tags.texts("_01");
-                match quests::map_icon(texts.first().copied(), &tags.numbers("_0B")) {
-                    Some(quests::MapIcon::Name(text, numbers)) => {
-                        self.state.map_names.add(text, numbers);
-                    }
-                    Some(quests::MapIcon::Place(place)) => self.state.map_places.0.push(place),
-                    None => {}
-                }
-                Handled::Done
-            }
-            // A place into a pool (`AddPoolPos`, 108; #1518).
-            "add_pool_pos" => {
-                if let (Some(name), [x, y, ..]) =
-                    (tags.texts("_01").first(), tags.numbers("_0B").as_slice())
-                {
-                    self.state.pools.add(name, (*x, *y));
-                }
-                Handled::Done
-            }
-            // The hidden stashes (`MachVersteck`, 140, `0x4B0C00`; #1518): reads up to 5 name
-            // slots from `0x01`, `0x1D`, or `0x1E` in operand order (slot 4 unread) and optional
-            // `_0B` (default −1); when `count == -1 && name_count == 4`, looks up slot 3's
-            // variable and drops `name_count` to 3; runs only when `count > 0 && name_count == 3`.
-            "make_hiding_place" => {
-                let to_name = |v: &Operand| match v {
-                    Operand::Text(text) => Some(text.clone()),
-                    Operand::Number(n) => int(*n).map(|v| v.to_string()),
-                    _ => None,
-                };
-                let mut names: Vec<String> = Vec::new();
-                if let Some(order) = tags.tag_list(opensacred_data::luau::ORDER) {
-                    let s01: Vec<String> =
-                        tags.values("_01").into_iter().filter_map(to_name).collect();
-                    let s1d: Vec<String> =
-                        tags.values("_1D").into_iter().filter_map(to_name).collect();
-                    let s1e: Vec<String> =
-                        tags.values("_1E").into_iter().filter_map(to_name).collect();
-                    let (mut i01, mut i1d, mut i1e) = (0, 0, 0);
-                    for tag in order {
-                        let next = match tag {
-                            0x01 => s01.get(i01).inspect(|_| i01 += 1),
-                            0x1D => s1d.get(i1d).inspect(|_| i1d += 1),
-                            0x1E => s1e.get(i1e).inspect(|_| i1e += 1),
-                            _ => None,
-                        };
-                        if let Some(name) = next
-                            && names.len() < 5
-                        {
-                            names.push(name.clone());
-                        }
-                    }
-                } else {
-                    for key in ["_01", "_1D", "_1E"] {
-                        for name in tags.values(key).into_iter().filter_map(to_name) {
-                            if names.len() < 5 {
-                                names.push(name);
-                            }
-                        }
-                    }
-                }
-                let mut name_count = names.len();
-                let mut count = tags.numbers("_0B").last().copied().unwrap_or(-1);
-                if count == -1 && name_count == 4 {
-                    count = variables.value(&names[3]);
-                    name_count = 3;
-                }
-                if count > 0 && name_count == 3 {
-                    let count = u32::try_from(count).unwrap_or(0);
-                    self.state.stashes.lay(
-                        &mut self.state.pools,
-                        (&names[0], &names[1], &names[2]),
-                        count,
-                        &mut *self.rng,
-                    );
-                }
-                Handled::Done
-            }
-            // A mouse event (`MouseEvent`, 94, `0x4A6950`; #1584): a cell and floor, the function a
-            // click runs as the hero arrives, the text the cursor shows (`0x1D`, `0x1E`), the
-            // flags 1 (`0x10`) or 2 (`0x0F`), one use with `0x66`, a box's corners (`0x0C`,
-            // `0x0D`; #1586).
-            "mouse_event" => {
-                let has = |key: &str| matches!(tags.values(key).first(), Some(Operand::Bool(true)));
-                let text = tags
-                    .texts("_1E")
-                    .last()
-                    .or(tags.texts("_1D").last())
-                    .copied();
-                let flags = if has("_10") {
-                    Some(1)
-                } else if has("_0F") {
-                    Some(2)
-                } else {
-                    None
-                };
-                // Its place a cell or a `DefPos`'s name, as any record's (`0x472BC0`; #2455):
-                // quest 61's elements lie at named places.
-                if let Some((x, y, floor)) = tags.spot("_04", &self.state.positions, self.spots) {
-                    let function = tags.texts("_41").first().copied().unwrap_or_default();
-                    let corner = |key: &str| {
-                        let numbers = tags.numbers(key);
-                        let word = |k: usize| {
-                            numbers
-                                .get(k)
-                                .and_then(|&n| i16::try_from(n).ok())
-                                .unwrap_or(0)
-                        };
-                        [word(0), word(1)]
-                    };
-                    let ([x0, y0], [x1, y1]) = (corner("_0C"), corner("_0D"));
-                    self.state.stashes.mouse_event(
-                        (x, y, floor),
-                        (function, text.unwrap_or_default()),
-                        (flags, has("_66"), [x0, y0, x1, y1]),
-                    );
-                }
-                Handled::Done
-            }
-            // A quest's compass (#1462): a cell, or an object by its name; `rad:N` its radius.
-            "quest_compass_pos" | "quest_compass_obj" => {
-                if let Some((quest, compass)) = self.compass(name, &tags) {
-                    self.state.quests.set_compass(quest, compass);
-                }
-                Handled::Done
-            }
-            "set_base_trigger" => {
-                let positions = &self.state.positions;
-                let spots = self.spots;
-                // Each `0C` or `04` puts the first corner anew, and the other corner, where no
-                // `0D` gives it, is the first of them (`0x4819A0`, #2588, #6005).
-                let corners: Vec<(i32, i32, i32)> =
-                    if let Some(order) = tags.tag_list(opensacred_data::luau::ORDER) {
-                        let mut c_spots = tags.raw_spots("_0C", positions, spots).into_iter();
-                        let mut p_spots = tags.raw_spots("_04", positions, spots).into_iter();
-                        let mut out = Vec::new();
-                        for tag in order {
-                            let spot = match tag {
-                                0x0C => c_spots.next().flatten(),
-                                0x04 => p_spots.next().flatten(),
-                                _ => None,
-                            };
-                            if let Some(spot) = spot {
-                                out.push(spot);
-                            }
-                        }
-                        out
-                    } else {
-                        tags.spots("_04", positions, spots)
-                            .into_iter()
-                            .chain(tags.spots("_0C", positions, spots))
-                            .collect()
-                    };
-                let first = corners.last().copied();
-                let second = tags
-                    .spot("_0D", positions, spots)
-                    .or_else(|| (corners.len() > 1).then(|| corners[0]))
-                    .map(|(x, y, _)| (x, y));
-                if let (Some(name), Some(first)) = (tags.texts("_01").first(), first) {
-                    self.state.triggers.set(name, first, second);
-                }
-                Handled::Done
-            }
-            "del_base_trigger" => {
-                let positions = &self.state.positions;
-                let spots = self.spots;
-                // The lower of the corners given (`0x4817F0`).
-                let about = [
-                    tags.spot("_0C", positions, spots),
-                    tags.spot("_0D", positions, spots),
-                ]
-                .into_iter()
-                .flatten()
-                .map(|(x, y, _)| (x, y))
-                .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1)));
-                if let Some(name) = tags.texts("_01").first() {
-                    self.state.triggers.delete(name, about);
-                }
                 Handled::Done
             }
             // `MoveOver` (16, `0x4915A0`): binds `SelfTriggerQuest<quest>` of the running function's
@@ -2695,24 +2225,6 @@ impl Host for Recorder<'_> {
                     _ if !hero => Handled::Done,
                     _ => Handled::Unknown,
                 }
-            }
-            "set_timer" => {
-                // Its id the last `0B` and its time the last `38`; a record without its time
-                // makes none, as the client's (`0x4982D0`).
-                if let (Some(function), Some(&id), Some(&time)) = (
-                    tags.texts("_01").first(),
-                    tags.numbers("_0B").last(),
-                    tags.numbers("_38").last(),
-                ) {
-                    self.state.timers.set(id, function, time);
-                }
-                Handled::Done
-            }
-            "del_timer" => {
-                if let Some(&id) = tags.numbers("_0B").last() {
-                    self.state.timers.delete(id);
-                }
-                Handled::Done
             }
             "set_obj_state" => {
                 let has = |key: &str| matches!(tags.values(key).first(), Some(Operand::Bool(true)));
@@ -2833,32 +2345,6 @@ impl Host for Recorder<'_> {
                     };
                     self.teleports.push(spot);
                     self.home = Some(spot);
-                }
-                Handled::Done
-            }
-            // The counts of the kills and of the items collected (`0x4AF190`, `0x4AF8C0`; #1021):
-            // their first type and count, and their function.
-            "set_on_kill" | "set_on_collect" => {
-                let kind = tags
-                    .numbers("_02")
-                    .first()
-                    .and_then(|&k| u32::try_from(k).ok());
-                let count = tags
-                    .numbers("_0B")
-                    .first()
-                    .and_then(|&c| u32::try_from(c).ok());
-                let function = tags
-                    .texts("_05")
-                    .first()
-                    .or(tags.texts("_41").first())
-                    .copied();
-                if let (Some(kind), Some(count)) = (kind, count) {
-                    let counts = if name == "set_on_kill" {
-                        &mut self.state.kills
-                    } else {
-                        &mut self.state.collecting
-                    };
-                    counts.set(kind, count, function);
                 }
                 Handled::Done
             }
@@ -3007,34 +2493,6 @@ impl Host for Recorder<'_> {
                 }
                 Handled::Done
             }
-            // A pair of types for the fills of an area (`0x4A79D0`, #55): exactly two `0x02`s
-            // and no `0x19`, its area `0x69`'s number, hostile with `0x08`, and the flags word of
-            // its tags (`quests::spawn_word`, #3073; docs/decisions/netscript.md, "ReplaceSpawn
-            // ignores tags 0x14, 0x04 and 0x19"); any other record without a `0x19` stores nothing
-            // (`0x4A7BC8`).
-            "replace_spawn" => {
-                if let ([from, to], Some(area)) = (
-                    tags.numbers("_02").as_slice(),
-                    tags.texts("_69")
-                        .first()
-                        .and_then(|area| area.trim().parse::<u8>().ok()),
-                ) && tags.values("_19").is_empty()
-                    && let (Ok(from), Ok(to)) = (u32::try_from(*from), u32::try_from(*to))
-                {
-                    let word = quests::spawn_word(
-                        quests::SPAWN_WORD_TAGS
-                            .into_iter()
-                            .filter(|tag| !tags.values(&format!("_{tag:02X}")).is_empty()),
-                    );
-                    self.state.replacements.add(quests::Replacement {
-                        area,
-                        pairs: vec![(from, to)],
-                        hostile: !tags.values("_08").is_empty(),
-                        word,
-                    });
-                }
-                Handled::Done
-            }
             // The pairs of types of an area for its later `CreateNPC`s (`0x4ABB60`,
             // `0x4ABFE0`; #1063); its change of the creatures that exist is `npcs`' (#1064).
             "region_change" => {
@@ -3048,25 +2506,6 @@ impl Host for Recorder<'_> {
                         change.word,
                         self.between,
                     );
-                }
-                Handled::Done
-            }
-            "set_drop" => {
-                // The two types, the creature first: the one of a creature's category
-                // (`0x426610`) where the other is not (`0x4AFFF0`).
-                if let ([a, b, ..], Some(&chance)) =
-                    (tags.numbers("_02").as_slice(), tags.numbers("_0B").first())
-                    && let (Ok(a), Ok(b)) = (u32::try_from(*a), u32::try_from(*b))
-                {
-                    let (creature, item) =
-                        if self.creatures.contains(&b) && !self.creatures.contains(&a) {
-                            (b, a)
-                        } else {
-                            (a, b)
-                        };
-                    self.state
-                        .drops
-                        .set(creature, item, u32::try_from(chance).unwrap_or(0));
                 }
                 Handled::Done
             }
@@ -3085,24 +2524,6 @@ impl Host for Recorder<'_> {
                     bits,
                     mode: opensacred_rules::portals::mode_for(last),
                 });
-                Handled::Done
-            }
-            "rnd_var" => {
-                if let (Some(name), [low, high, ..]) = (
-                    tags.names("_01", variables).first(),
-                    tags.numbers("_0B").as_slice(),
-                ) && let Ok(span) = u32::try_from(high - low + 1)
-                    && span > 0
-                {
-                    let drawn = i32::try_from(self.rng.below(span)).unwrap_or(0);
-                    variables.set(name, low + drawn);
-                }
-                Handled::Done
-            }
-            // `BalanceSpawnItem` (107, `0x475EBE`; docs/re/containers.md, "The contents
-            // (`FillChest`)"): updates the eight container-fill weights from `_0B`.
-            "balance_spawn_item" => {
-                self.state.spawn_item.set(&tags.numbers("_0B"));
                 Handled::Done
             }
             _ => Handled::Done,
@@ -4377,9 +3798,11 @@ impl Plugin for ScriptsPlugin {
     }
 }
 
-mod tags;
-pub(crate) use tags::QUEST_BITS;
-use tags::*;
+pub(crate) use opensacred_rules::quests::eval::QUEST_BITS;
+use opensacred_rules::quests::eval::{
+    Condition, OpcodeContext, Tags, WorldFacts, apply_state_opcode, auto_save_number, expand,
+    expanded_tags, region_entries, trigger_state,
+};
 
 #[cfg(test)]
 pub(crate) use tests::{live_of, live_of_index};

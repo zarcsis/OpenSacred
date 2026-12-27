@@ -31,6 +31,7 @@ use opensacred_data::luau::{Entry, Index};
 
 mod record;
 
+pub use opensacred_data::luau::{Operand, expand};
 pub use record::record;
 
 /// How a translated function's call ends (the walker's answer, `0x46BA90`; `opensacred-convert`'s
@@ -52,20 +53,6 @@ impl Outcome {
     pub fn ran(self) -> bool {
         self == Self::Ran
     }
-}
-
-/// A record's operand as the host sees it: the translator's values (`opensacred-convert`'s
-/// `luau`).
-#[derive(Clone, Debug, PartialEq)]
-pub enum Operand {
-    Nil,
-    Bool(bool),
-    Number(f64),
-    Text(String),
-    /// A tuple, or the values of a tag that repeats.
-    List(Vec<Operand>),
-    /// A record's operands by their tags (`_01`, `_2A`).
-    Tags(BTreeMap<String, Operand>),
 }
 
 /// What the host makes of a record's call.
@@ -523,41 +510,6 @@ pub fn refused(name: &str) -> bool {
     (begins("InitRg") && (name.contains("Pools") || name.contains("(DQ_Quest)")))
         || begins("DQTrgRegion")
         || begins("DQStartRegion")
-}
-
-/// A name as the engine expands it as it runs (`ConstructVar` `0x460720`, from the strings' field
-/// readers `0x472C4D` and `0x4751C4` wherever a string holds a `+`; docs/re/netscript.md,
-/// "Operand reader `FUN_00472BC0`"): each `+Var(NAME)`, case aside, becomes the base-10 value of
-/// `NAME` when `var` answers `Some(value)` and empty when `None` (`0x460851`–`0x46092A`); a bare
-/// `+` without `Var(` after it is stripped (`0x46092C`–`0x46095B`), and an unclosed `+Var(` stays
-/// as written (docs/decisions/netscript.md, "Unclosed +Var( left as written").
-/// The gravestones' `grab_ok` calls `grab_+Var(GNr)`, the tree's `grab_11` and the others.
-pub fn expand(name: &str, mut var: impl FnMut(&str) -> Option<i32>) -> String {
-    const MARK: &str = "var(";
-    let mut out = String::new();
-    let mut rest = name;
-    while let Some(at) = rest.find('+') {
-        out.push_str(&rest[..at]);
-        let after_plus = &rest[at + 1..];
-        if after_plus
-            .get(..MARK.len())
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(MARK))
-        {
-            let after = &after_plus[MARK.len()..];
-            let Some(end) = after.find(')') else {
-                out.push_str(&rest[at..]);
-                return out;
-            };
-            if let Some(value) = var(&after[..end]) {
-                out.push_str(&value.to_string());
-            }
-            rest = &after[end + 1..];
-        } else {
-            rest = after_plus;
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 /// Runs the `nth` function of the name `function` of the tree: its file loaded as it is first

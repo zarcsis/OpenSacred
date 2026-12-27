@@ -1232,7 +1232,7 @@ pub struct ScriptName(pub String);
 pub struct Talk(pub String);
 
 /// An NPC's trades (`+0x200` bits, `opensacred_rules::quests::SMITH` and the others), as its
-/// `CreateNPC`'s and the start's `SetNPCState`s' tags give them ([`TRADES`]), by which it shows
+/// `CreateNPC`'s and the start's `SetNPCState`s' tags give them (`opensacred_rules::quests::npcs::TRADES`), by which it shows
 /// its icon (#1039).
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Trades(pub u32);

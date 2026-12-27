@@ -347,7 +347,7 @@ struct Placement {
     /// Whether it has a dialogue, a `CreateNPC` with one (the operand `0x09`; `0x483AFA`;
     /// `ai::Mind`).
     dialogue: bool,
-    /// Its trades, by its tags ([`TRADES`]; `opensacred_rules::minds::Mind::trader`), and whether
+    /// Its trades, by its tags (`opensacred_rules::quests::npcs::TRADES`; `opensacred_rules::minds::Mind::trader`), and whether
     /// its tags keep it out of its first update's flags ([`KEEPS`]).
     trades: u32,
     kept: bool,
@@ -420,7 +420,8 @@ struct Placement {
     /// An NPC's script's spell, its `CreateNPC`'s last [`ART`] ([`script_spell`], `+0x2B6`), which
     /// a magician's chooser takes first (`0x4D31C0`, #1869); 0 for none.
     spell: u8,
-    /// Whether the spell given it cleared its mark ([`records::Given::Unmarked`]), so that it runs
+    /// Whether the spell given it cleared its mark
+    /// (`opensacred_rules::quests::npcs::Given::Unmarked`), so that it runs
     /// no specials.
     #[serde(default)]
     unmarked: bool,
