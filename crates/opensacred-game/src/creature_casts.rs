@@ -626,7 +626,8 @@ impl Plugin for CreatureCastsPlugin {
                     spread,
                     druid_thorns,
                 )
-                    .in_set(Playing),
+                    .in_set(Playing)
+                    .in_set(crate::frame::Unpaused),
             );
     }
 }
