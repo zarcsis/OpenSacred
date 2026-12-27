@@ -30,6 +30,10 @@ import package::{order, post::post_process, veil};
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var shadow_coverage: texture_2d<f32>;
 /// Single-sampled `Depth32Float` depth of the nearest dry shadow (`shadows::FRINGE_DEPTH`, #6198).
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var shadow_depth: texture_depth_2d;
+/// Frame UV and texel shift for animated miniatures (`statics::SpriteMaterial::frame_offset`):
+/// `xy` shifts UVs by `(col * cell_w / atlas_w, row * cell_h / atlas_h)` and `zw` shifts source
+/// texel bounds by `(col * cell_w, row * cell_h)`; zero for still sprites and miniatures.
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> frame_offset: vec4<f32>;
 
 struct Vertex {
     /// The vertex in the world, from its sprite's cell: unused here (`on_screen`).
@@ -122,8 +126,8 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     // The depth of the anchor's place in the order, the same for every vertex of a sprite. The
     // mesh's world positions, from the sprite's cell, serve Bevy's culling and order alone.
     out.position = vec4(on_screen(vertex.screen), order::depth(vertex.anchor, 0.0), 1.0);
-    out.uv = vertex.uv;
-    out.source = vertex.source;
+    out.uv = vertex.uv + frame_offset.xy;
+    out.source = vertex.source + frame_offset.zwzw;
     out.screen = vertex.screen;
     out.floor = order::depth(vertex.floor, 0.0);
     out.footprint = vertex.footprint;

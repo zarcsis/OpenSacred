@@ -14,7 +14,8 @@
 //! and what its building's part draws after it stays in front of it ([`Standing`]), as do the
 //! models standing on it ([`Floor`]). The sprites of one page share one mesh.
 //! Miniatures (flag 0x20) are squares cut from their type's atlas, the miniatures of one atlas
-//! one mesh; the animated ones (flag 0x40) show their first frame, still.
+//! one mesh; the animated ones (flag 0x40) step through their grid frames by game time
+//! ([`animate_miniatures`]).
 //!
 //! The original blends a sprite by its alpha, after an alpha test (docs/re/drawing.md,
 //! "Blending"). A mesh is drawn twice here (docs/decisions/drawing.md, "Sprites' opaque and
@@ -49,8 +50,8 @@ use bevy::pbr::{Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin}
 use bevy::prelude::{
     Added, AlphaMode, App, Asset, AssetServer, Assets, ChildOf, Commands, Entity, FromWorld,
     Handle, Image, IntoScheduleConfigs, Mesh, Mesh3d, MeshMaterial3d, Plugin, Query,
-    RemovedComponents, Res, ResMut, Resource, Startup, Transform, TypePath, Vec2, Vec3, Vec4,
-    Visibility,
+    RemovedComponents, Res, ResMut, Resource, Startup, Time, Transform, TypePath, Update, Vec2,
+    Vec3, Vec4, Visibility,
 };
 use bevy::render::render_phase::{PhaseItem as _, ViewSortedRenderPhases, sort_phase_system};
 use bevy::render::render_resource::{
@@ -94,6 +95,10 @@ struct Batch {
     /// `Some(false)` is the wet underwater batch (`liquids::Drains`), `Some(true)` is the dry
     /// list-0 batch (`liquids::Drained`), and `None` is unconditional.
     drain: Option<bool>,
+    /// Animation parameters for flag-`0x40` miniature batches, or `None` for still batches.
+    anim: Option<MiniatureAnim>,
+    /// Pixel dimensions of the batch's texture, used to shift animated miniature UVs.
+    atlas_size: Vec2,
     positions: Vec<[f32; 3]>,
     uvs: Vec<[f32; 2]>,
     anchors: Vec<[f32; 4]>,
@@ -193,6 +198,10 @@ pub struct SpriteMaterial {
     /// compared against each [`Pass::Fringe`] fragment's depth (#6198).
     #[texture(4, sample_type = "depth")]
     pub shadow_depth: Handle<Image>,
+    /// Frame UV and texel shift `(du_uv, dv_uv, du_px, dv_px)` for flag-`0x40` animated miniatures
+    /// ([`animate_miniatures`]), or zero for still sprites and miniatures.
+    #[uniform(5)]
+    pub frame_offset: Vec4,
     pub pass: Pass,
     /// Whether the texels go through the original's alpha test first: a sprite's do, a
     /// miniature's do not (docs/re/drawing.md, "Blending").
@@ -484,7 +493,8 @@ impl Plugin for StaticsPlugin {
         embedded_asset!(app, "sprites.wesl");
         app.add_plugins(MaterialPlugin::<SpriteMaterial>::default())
             .init_resource::<Fade>()
-            .add_systems(Startup, make_shadows);
+            .add_systems(Startup, make_shadows)
+            .add_systems(Update, animate_miniatures.in_set(crate::frame::Playing));
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
             render_app
                 .init_resource::<SpriteOrders>()
@@ -661,13 +671,94 @@ enum Texture {
     Shadows,
 }
 
-/// What the quads of a batch share: their texture, their building's part, their layer, and
-/// whether they are gated on `liquids::DRAINED` (`None`, `Some(false)` wet, `Some(true)` dry).
+/// Animation parameters of a flag-`0x40` miniature (`Static.PAK +0x2E..+0x32`, `0x62FF60`,
+/// `0x62E410`; docs/re/drawing.md, "The miniatures"): grid columns and rows over the 256 × 256
+/// atlas, timing multiplier, and frame count.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(crate) struct MiniatureAnim {
+    /// Grid columns across the 256 × 256 atlas (`+0x2E`).
+    pub cols: u8,
+    /// Grid rows down the 256 × 256 atlas (`+0x2F`).
+    pub rows: u8,
+    /// Timing multiplier (`+0x31`): full loop period is `250 * timing * cols` ms.
+    pub timing: u8,
+    /// Number of frames (`+0x32`).
+    pub frames: u8,
+}
+
+impl MiniatureAnim {
+    /// Frame index at `ms` milliseconds (`0x630B8E`–`0x630BF8`, `0x62EF61`–`0x62EFC3`):
+    /// `step = (ms * 4) / (timing * cols)`, `frame = ((step % 1000) * frames) / 1000`.
+    pub(crate) fn frame_at(self, ms: u128) -> u32 {
+        if self.cols == 0 || self.timing == 0 || self.frames <= 1 {
+            return 0;
+        }
+        let denom = u128::from(self.timing) * u128::from(self.cols);
+        let phase = (ms.wrapping_mul(4) / denom) % 1000;
+        u32::try_from((phase * u128::from(self.frames)) / 1000).unwrap_or(0)
+    }
+
+    /// Shader `(du_uv, dv_uv, du_px, dv_px)` shift from frame 0 to `frame` on an atlas of
+    /// `atlas_size` pixels, indexed row-major (`col = frame % cols`, `row = frame / cols`).
+    pub(crate) fn offset(self, frame: u32, atlas_size: Vec2) -> Vec4 {
+        if self.cols == 0 || self.rows == 0 || atlas_size.x <= 0.0 || atlas_size.y <= 0.0 {
+            return Vec4::ZERO;
+        }
+        let cols = u32::from(self.cols);
+        let col = frame % cols;
+        let row = frame / cols;
+        let cell_w = MINIATURE_ATLAS / f32::from(self.cols);
+        let cell_h = MINIATURE_ATLAS / f32::from(self.rows);
+        let du = f32::from(u16::try_from(col).unwrap_or(0)) * cell_w;
+        let dv = f32::from(u16::try_from(row).unwrap_or(0)) * cell_h;
+        Vec4::new(du / atlas_size.x, dv / atlas_size.y, du, dv)
+    }
+}
+
+/// Attached to each spawned mesh pass of an animated flag-`0x40` miniature batch so
+/// [`animate_miniatures`] updates its material's [`SpriteMaterial::frame_offset`] as game time
+/// advances.
+#[derive(bevy::prelude::Component, Clone, Copy, Debug)]
+pub(crate) struct AnimatedMiniature {
+    /// Grid and cycle timing parameters shared by every quad in the batch.
+    anim: MiniatureAnim,
+    /// Pixel dimensions of the batch's atlas texture.
+    atlas_size: Vec2,
+    /// Last frame index written to the material, or `None` before its first update.
+    last_frame: Option<u32>,
+}
+
+/// Advances flag-`0x40` animated miniature batches by virtual game time (`Time`), shifting each
+/// batch material's [`SpriteMaterial::frame_offset`] whenever its frame changes (`0x62FF60`,
+/// `0x62E410`; docs/re/drawing.md, "The miniatures"; docs/decisions/drawing.md, "Animated
+/// miniatures pause with the game").
+pub fn animate_miniatures(
+    time: Res<Time>,
+    mut animated: Query<(&mut AnimatedMiniature, &MeshMaterial3d<SpriteMaterial>)>,
+    mut materials: ResMut<Assets<SpriteMaterial>>,
+) {
+    let ms = time.elapsed().as_millis();
+    for (mut miniature, handle) in &mut animated {
+        let frame = miniature.anim.frame_at(ms);
+        if miniature.last_frame == Some(frame) {
+            continue;
+        }
+        if let Some(mut material) = materials.get_mut(&handle.0) {
+            material.frame_offset = miniature.anim.offset(frame, miniature.atlas_size);
+            miniature.last_frame = Some(frame);
+        }
+    }
+}
+
+/// What the quads of a batch share: their texture, their building's part, their layer, whether
+/// they are gated on `liquids::DRAINED` (`None`, `Some(false)` wet, `Some(true)` dry), and their
+/// flag-`0x40` miniature animation parameters.
 type BatchKey = (
     Texture,
     Option<(buildings::Anchor, u8)>,
     Layer,
     Option<bool>,
+    Option<MiniatureAnim>,
 );
 
 /// A quad to draw: its texture, the corners on screen (top-left, top-right, bottom-right,
@@ -680,6 +771,8 @@ struct Quad {
     size: Option<f32>,
     /// Whether it fades about the hero: a sprite of a type of bit [`FADES`].
     fades: bool,
+    /// Animation parameters when this quad is an animated flag-`0x40` miniature.
+    anim: Option<MiniatureAnim>,
 }
 
 /// A sprite's image over its rectangle, which the converter assembled from its pieces one to one
@@ -893,21 +986,30 @@ fn quad(
     }
     if object.flags & MINIATURE != 0 {
         let mini = object.miniature?;
+        let [cols, rows, rot, timing, frames] = mini.params;
         let [a, b, c, _, _] = mini.params.map(f32::from);
-        let (size, source, angle) = if object.flags & ANIMATED != 0 {
-            // Columns and rows of frames, a rotation in 1/256 turns, timing and frames: the first
-            // frame is drawn, still.
-            if a == 0.0 || b == 0.0 {
+        let (size, source, angle, anim) = if object.flags & ANIMATED != 0 {
+            // Columns and rows of frames, a rotation in 1/256 turns, timing and frames (`0x62FF60`,
+            // `0x62E410`; docs/re/drawing.md, "The miniatures"): frame 0 is laid in the mesh and
+            // `animate_miniatures` shifts the material's `frame_offset` to the active frame.
+            if cols == 0 || rows == 0 {
                 return None;
             }
             let size = Vec2::new(MINIATURE_ATLAS / a, MINIATURE_ATLAS / b);
+            let anim = (timing > 0 && frames > 1).then_some(MiniatureAnim {
+                cols,
+                rows,
+                timing,
+                frames,
+            });
             (
                 size,
                 [0.0, 0.0, size.x, size.y],
-                c * std::f32::consts::TAU / 256.0,
+                f32::from(rot) * std::f32::consts::TAU / 256.0,
+                anim,
             )
         } else {
-            (Vec2::splat(c), [a, b, a + c, b + c], 0.0)
+            (Vec2::splat(c), [a, b, a + c, b + c], 0.0, None)
         };
         // Rotated about the position, screen y down.
         let (sin, cos) = angle.sin_cos();
@@ -927,6 +1029,7 @@ fn quad(
             // Miniatures take `0x630F2C` and do not fade (`0x62FF60`, `0x630400`;
             // docs/re/drawing.md, "Blending", "The trees about the heroes").
             fades: false,
+            anim,
         });
     }
     let sprite = assembled.get(&object.sprite)?;
@@ -944,6 +1047,7 @@ fn quad(
         source: [u0, v0, u0 + sprite.width as f32, v0 + sprite.height as f32],
         size: None,
         fades: object.type_flags & FADES != 0,
+        anim: None,
     })
 }
 
@@ -1010,6 +1114,7 @@ fn shadow_quad(shadow: &Shadow) -> Quad {
         source: [u, v, u + SHADOW_CELL, v + SHADOW_CELL],
         size: None,
         fades: false,
+        anim: None,
     }
 }
 
@@ -1270,12 +1375,14 @@ fn add_quad(batches: &mut BTreeMap<BatchKey, Batch>, pending: Pending) -> Result
         position,
         spot,
     } = pending;
-    let (_, part, layer, drain) = key;
+    let (_, part, layer, drain, anim) = key;
     let batch = batches.entry(key).or_insert(Batch {
         texture,
         part,
         layer,
         drain,
+        anim,
+        atlas_size: Vec2::new(size.0, size.1),
         positions: Vec::new(),
         uvs: Vec::new(),
         anchors: Vec::new(),
@@ -1470,7 +1577,7 @@ pub fn build(
             };
             let (size, texture) = texture_of(Texture::Shadows)?;
             pending.push(Pending {
-                key: (Texture::Shadows, shadow_part, shadow_layer, None),
+                key: (Texture::Shadows, shadow_part, shadow_layer, None, None),
                 texture,
                 size,
                 quad: shadow,
@@ -1514,7 +1621,7 @@ pub fn build(
         if drainable {
             let dry_spot = Spot::new(cx, cy, LIST_0_BACK, chain).on_floor(object.floor);
             pending.push(Pending {
-                key: (quad.texture, part, Layer::Underlays, Some(true)),
+                key: (quad.texture, part, Layer::Underlays, Some(true), quad.anim),
                 texture: source.clone(),
                 size,
                 quad: Quad {
@@ -1523,13 +1630,20 @@ pub fn build(
                     source: quad.source,
                     size: quad.size,
                     fades: quad.fades,
+                    anim: quad.anim,
                 },
                 position,
                 spot: dry_spot,
             });
         }
         pending.push(Pending {
-            key: (quad.texture, part, layer, drainable.then_some(false)),
+            key: (
+                quad.texture,
+                part,
+                layer,
+                drainable.then_some(false),
+                quad.anim,
+            ),
             texture: source,
             size,
             quad,
@@ -1960,6 +2074,7 @@ fn make_shadows(
             fade: fade.buffer.clone(),
             shadow_coverage: crate::shadows::FRINGE_COVERAGE,
             shadow_depth: crate::shadows::FRINGE_DEPTH,
+            frame_offset: Vec4::ZERO,
             pass: Pass::Fringe(layer),
             alpha_test: false,
             on_floor,
@@ -2077,6 +2192,13 @@ pub fn spawn(
         for (pass, (mesh, material, layers, order)) in passes.chain(veil).chain(sprites).enumerate()
         {
             let mut entity = commands.spawn((Mesh3d(mesh), MeshMaterial3d(material)));
+            if let Some(anim) = batch.anim {
+                entity.insert(AnimatedMiniature {
+                    anim,
+                    atlas_size: batch.atlas_size,
+                    last_frame: None,
+                });
+            }
             if let Some(layers) = layers {
                 entity.insert(layers);
             }
@@ -2233,6 +2355,7 @@ fn veil_pass(
         fade: fade.buffer.clone(),
         shadow_coverage: crate::shadows::FRINGE_COVERAGE,
         shadow_depth: crate::shadows::FRINGE_DEPTH,
+        frame_offset: Vec4::ZERO,
         pass: Pass::Veil,
         alpha_test,
         on_floor,
@@ -2258,6 +2381,7 @@ fn sprite_passes(
                 fade: fade.buffer.clone(),
                 shadow_coverage: crate::shadows::FRINGE_COVERAGE,
                 shadow_depth: crate::shadows::FRINGE_DEPTH,
+                frame_offset: Vec4::ZERO,
                 pass,
                 alpha_test,
                 on_floor,
@@ -3633,6 +3757,7 @@ pub(crate) mod tests {
                 fade: Handle::default(),
                 shadow_coverage: crate::shadows::FRINGE_COVERAGE,
                 shadow_depth: crate::shadows::FRINGE_DEPTH,
+                frame_offset: Vec4::ZERO,
                 pass,
                 alpha_test: true,
                 on_floor: false,
@@ -3845,5 +3970,326 @@ pub(crate) mod tests {
         };
         let q = quad(&object, &BTreeMap::new(), &HashMap::new()).expect("miniature quad");
         assert!(!q.fades);
+    }
+
+    #[test]
+    fn animated_miniature_frame_and_offset_follow_original_formula() {
+        let atlas = Vec2::splat(MINIATURE_ATLAS);
+        // 4×4 `timing=2, frames=16`: full cycle = 250 * 2 * 4 = 2,000 ms (`0x630B8E`–`0x630BF8`).
+        let flame = MiniatureAnim {
+            cols: 4,
+            rows: 4,
+            timing: 2,
+            frames: 16,
+        };
+        assert_eq!(flame.frame_at(0), 0);
+        assert_eq!(flame.frame_at(125), 0);
+        assert_eq!(flame.frame_at(126), 1);
+        assert_eq!(flame.offset(1, atlas), Vec4::new(0.25, 0.0, 64.0, 0.0));
+        assert_eq!(flame.frame_at(500), 4);
+        assert_eq!(flame.offset(4, atlas), Vec4::new(0.0, 0.25, 0.0, 64.0));
+        assert_eq!(flame.frame_at(1000), 8);
+        assert_eq!(flame.offset(8, atlas), Vec4::new(0.0, 0.5, 0.0, 128.0));
+        assert_eq!(flame.frame_at(1998), 15);
+        assert_eq!(flame.offset(15, atlas), Vec4::new(0.75, 0.75, 192.0, 192.0));
+        assert_eq!(flame.frame_at(2000), 0);
+
+        // 2×2 `timing=2, frames=4`: 1,000 ms cycle.
+        let waterfall = MiniatureAnim {
+            cols: 2,
+            rows: 2,
+            timing: 2,
+            frames: 4,
+        };
+        for (ms, expected) in [(0, 0), (250, 1), (500, 2), (750, 3), (1000, 0)] {
+            assert_eq!(waterfall.frame_at(ms), expected, "ms={ms}");
+        }
+
+        // 2×2 `timing=1, frames=4`: 500 ms cycle.
+        let fast = MiniatureAnim {
+            cols: 2,
+            rows: 2,
+            timing: 1,
+            frames: 4,
+        };
+        for (ms, expected) in [(0, 0), (125, 1), (250, 2), (375, 3), (500, 0)] {
+            assert_eq!(fast.frame_at(ms), expected, "ms={ms}");
+        }
+
+        // Zero timing, zero cols, or <= 1 frames never divide by zero and stay on frame 0.
+        for degenerate in [
+            MiniatureAnim {
+                cols: 0,
+                rows: 4,
+                timing: 2,
+                frames: 16,
+            },
+            MiniatureAnim {
+                cols: 4,
+                rows: 4,
+                timing: 0,
+                frames: 16,
+            },
+            MiniatureAnim {
+                cols: 4,
+                rows: 4,
+                timing: 2,
+                frames: 0,
+            },
+            MiniatureAnim {
+                cols: 4,
+                rows: 4,
+                timing: 2,
+                frames: 1,
+            },
+        ] {
+            assert_eq!(degenerate.frame_at(1234), 0);
+        }
+    }
+
+    #[test]
+    fn animated_miniature_batches_update_material_frame_offset_and_pause_with_virtual_time() {
+        use bevy::asset::AssetApp;
+        use std::time::Duration;
+
+        let dir = std::env::temp_dir().join(format!(
+            "opensacred-statics-anim-mini-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("world")).unwrap();
+        write_atlas(&dir.join("world/mini.ktx2"), 256, 256, [255; 4]);
+        let world = World {
+            sectors: Vec::new(),
+            sheets: Vec::new(),
+            atlases: vec!["mini.ktx2".to_owned()],
+            assembled_from: Vec::new(),
+        };
+        let sprites = Sprites {
+            sprites: Vec::new(),
+        };
+        let dry_cell = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x00,
+        };
+        let mut cells = vec![dry_cell.clone(); SIDE * SIDE];
+        // Cell 1 is drainable material-13 water (`0x62E410` wet + `0x62FF60` dry).
+        cells[1].ground = 0x90;
+        let sector = Sector {
+            x: 29,
+            y: 72,
+            id: 0,
+            liquids: [liquids::DRAINED, 0],
+            cells,
+            statics: vec![
+                // Dry 4×4 `timing=2, frames=16` animated flame.
+                StaticObject {
+                    kind: 1053,
+                    type_flags: 0,
+                    cell: 0,
+                    x: 0,
+                    y: 0,
+                    record: 0,
+                    flags: MINIATURE | ANIMATED,
+                    mask: 1,
+                    sprite: 0,
+                    miniature: Some(opensacred_data::world::Miniature {
+                        atlas: 0,
+                        params: [4, 4, 0, 2, 16],
+                    }),
+                    shadow: None,
+                    floor: None,
+                    children: Vec::new(),
+                },
+                // Drainable liquid-cell 2×2 `timing=1, frames=4` animated swirl.
+                StaticObject {
+                    kind: 1038,
+                    type_flags: UNDERLAY,
+                    cell: 1,
+                    x: 0,
+                    y: 0,
+                    record: 1,
+                    flags: MINIATURE | ANIMATED,
+                    mask: 1,
+                    sprite: 0,
+                    miniature: Some(opensacred_data::world::Miniature {
+                        atlas: 0,
+                        params: [2, 2, 0, 1, 4],
+                    }),
+                    shadow: None,
+                    floor: None,
+                    children: Vec::new(),
+                },
+                // Still miniature on the same atlas must stay separate with `frame_offset == ZERO`.
+                StaticObject {
+                    kind: 1000,
+                    type_flags: 0,
+                    cell: 0,
+                    x: 10,
+                    y: 0,
+                    record: 2,
+                    flags: MINIATURE,
+                    mask: 1,
+                    sprite: 0,
+                    miniature: Some(opensacred_data::world::Miniature {
+                        atlas: 0,
+                        params: [0, 0, 32, 0, 0],
+                    }),
+                    shadow: None,
+                    floor: None,
+                    children: Vec::new(),
+                },
+            ],
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+        let statics = build(&dir, &world, &sprites, None, &sector, Spread::Alone).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let flame = MiniatureAnim {
+            cols: 4,
+            rows: 4,
+            timing: 2,
+            frames: 16,
+        };
+        let swirl = MiniatureAnim {
+            cols: 2,
+            rows: 2,
+            timing: 1,
+            frames: 4,
+        };
+        assert_eq!(statics.batches.len(), 4);
+        assert!(statics.batches.iter().any(|b| b.anim.is_none()));
+        assert!(
+            statics
+                .batches
+                .iter()
+                .any(|b| b.anim == Some(flame) && b.layer == Layer::Objects)
+        );
+        assert!(
+            statics
+                .batches
+                .iter()
+                .any(|b| b.anim == Some(swirl) && b.layer == Layer::UnderLiquids)
+        );
+        assert!(
+            statics
+                .batches
+                .iter()
+                .any(|b| b.anim == Some(swirl) && b.layer == Layer::Underlays)
+        );
+
+        let mut app = App::new();
+        app.add_plugins((bevy::MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<SpriteMaterial>()
+            .init_asset::<ShaderBuffer>()
+            .init_resource::<Fade>()
+            .add_systems(Update, animate_miniatures);
+
+        let world = app.world_mut();
+        world.resource_scope(|world, assets: bevy::prelude::Mut<AssetServer>| {
+            world.resource_scope(|world, mut images: bevy::prelude::Mut<Assets<Image>>| {
+                world.resource_scope(|world, mut meshes: bevy::prelude::Mut<Assets<Mesh>>| {
+                    world.resource_scope(
+                        |world, mut materials: bevy::prelude::Mut<Assets<SpriteMaterial>>| {
+                            world.resource_scope(|world, fade: bevy::prelude::Mut<Fade>| {
+                                let mut commands = world.commands();
+                                spawn(
+                                    &mut commands,
+                                    statics,
+                                    &assets,
+                                    &mut images,
+                                    &mut meshes,
+                                    &mut materials,
+                                    Common {
+                                        fade: &fade,
+                                        shadows: None,
+                                    },
+                                );
+                            });
+                        },
+                    );
+                });
+            });
+        });
+        app.world_mut().flush();
+
+        let offsets = |app: &mut App, target: Option<MiniatureAnim>| -> Vec<Vec4> {
+            let mut out = Vec::new();
+            let mut query = app
+                .world_mut()
+                .query::<(Option<&AnimatedMiniature>, &MeshMaterial3d<SpriteMaterial>)>();
+            let pairs: Vec<_> = query
+                .iter(app.world())
+                .filter(|(anim, _)| anim.map(|a| a.anim) == target)
+                .map(|(_, mat)| mat.0.clone())
+                .collect();
+            let materials = app.world().resource::<Assets<SpriteMaterial>>();
+            for handle in pairs {
+                out.push(materials.get(&handle).unwrap().frame_offset);
+            }
+            out
+        };
+
+        // Prime `TimePlugin` (its first update initializes the clock with delta 0).
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::ZERO,
+        ));
+        app.update();
+
+        // Advance 500 ms in two 250 ms steps (within `Time<Virtual>`'s default 250 ms max delta):
+        // flame reaches frame 4 `(0.0, 0.25, 0.0, 64.0)` and swirl wraps back to frame 0.
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(250),
+        ));
+        app.update();
+        app.update();
+        assert_eq!(
+            offsets(&mut app, Some(flame)),
+            vec![Vec4::new(0.0, 0.25, 0.0, 64.0); 2]
+        );
+        assert_eq!(offsets(&mut app, Some(swirl)), vec![Vec4::ZERO; 4]);
+        assert_eq!(offsets(&mut app, None), vec![Vec4::ZERO; 2]);
+
+        // At 626 ms (`+126 ms`): flame reaches frame 5 `(0.25, 0.25, 64.0, 64.0)` and both wet and
+        // dry swirl batches reach frame 1 `(0.5, 0.0, 128.0, 0.0)`.
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(126),
+        ));
+        app.update();
+        assert_eq!(
+            offsets(&mut app, Some(flame)),
+            vec![Vec4::new(0.25, 0.25, 64.0, 64.0); 2]
+        );
+        assert_eq!(
+            offsets(&mut app, Some(swirl)),
+            vec![Vec4::new(0.5, 0.0, 128.0, 0.0); 4]
+        );
+        assert_eq!(offsets(&mut app, None), vec![Vec4::ZERO; 2]);
+
+        // While virtual time is paused, real time advancing leaves miniature frames frozen.
+        app.world_mut()
+            .resource_mut::<Time<bevy::time::Virtual>>()
+            .pause();
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(250),
+        ));
+        app.update();
+        assert_eq!(
+            offsets(&mut app, Some(flame)),
+            vec![Vec4::new(0.25, 0.25, 64.0, 64.0); 2]
+        );
+        assert_eq!(
+            offsets(&mut app, Some(swirl)),
+            vec![Vec4::new(0.5, 0.0, 128.0, 0.0); 4]
+        );
     }
 }
