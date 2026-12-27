@@ -2008,6 +2008,8 @@ fn put_character(
     } else {
         crate::sets::Mode::Select
     }));
+    // Keeps full seconds played on imported heroes (docs/decisions/interface.md, "The
+    // installation's heroes' seconds played").
     world.insert_resource(hero.tally);
     // An import's game keeps no kills by type and no levels' records: the original's new game
     // clears its statistics record, and its hero's file carries neither (docs/re/underworld.md,
@@ -2019,6 +2021,8 @@ fn put_character(
     world.insert_resource(kills);
     world.insert_resource(history);
     world.insert_resource(hero.wins);
+    // Not followed (#6845): carry the hardcore flag (0xC3 byte 0xF3) on Character and restore it
+    // into 0x182EE50 on import (0x6058A0).
     world.insert_resource(crate::rewards::RunesGiven(hero.runes_given));
     world.insert_resource(crate::rewards::QuestCounts(hero.quests));
     world.insert_resource(drops::Survival::of(hero.survival));
