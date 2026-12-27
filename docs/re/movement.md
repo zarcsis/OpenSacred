@@ -280,7 +280,7 @@ In `0x5960BB`–`0x5964B0` and `0x593CE0` (**seen** where marked), once its new 
   - the Vampiress's dash (1028, 1029; docs/re/arts.md, "The Vampiress's"): she is put on her line's point at every 30th step (`0x5FCCB0` at `0x50F7ED`) and at its end (`0x50F967`), so that a put along the line onto a cell of those nibbles leaves the flag to her first step after the landing;
   - a load: each object's record brings back its `+0x14` as it was saved, the flag among it (`0x449AA0`; docs/re/saves.md, "A creature's record"), and the load puts each object that stood in the world on its place again by `0x5FCCB0` (`0x60306F` in `0x602D10`);
   - the hero's rise at its home after its death: `sdk_ENGINE_TP` (`0x5413ED`; docs/re/fight.md, "The bodies' end"), which sets it;
-  - no command of the console puts the hero anywhere (docs/re/objects.md, "The console's cheats").
+  - the console's `nq` and `hq` cheats call `sdk_MARKER_RESOLVE` (`0x4A5980`, at `0x6157B2` and `0x6157D4`) with its last argument set, teleporting the hero via `sdk_ENGINE_TP` (`0x54D9D0`), which sets it (docs/re/objects.md, "The console's cheats"; docs/re/interface.md, "The markers (`sdk_MARKER_RESOLVE`, `0x4A5980`)").
   The changeling's change back (the effect 20's case of the effects' taker, `0x587F71`–`0x5880C6`) places nothing, and so sets no flag: the animal is the creature's own object at its own place (docs/re/arts.md, "The changed creature").
   It makes the object 845 at the creature's place, makes its model anew (its virtual `+0x28`, `0x5559E0` with 0, which puts nothing), gives back its type (`+0x10`) and its flags word (`+0x1F4`) from the effect's values, and stops it (`0x54E6D0(1, 0)`).
   A step refused by the test of a closed cell above leaves the flag to the next step.
