@@ -820,7 +820,7 @@ pub(super) fn strike(
             let mut ended = commands.entity(entity);
             ended.remove::<Strikes>();
             if shot {
-                ended.insert(ShotEnded::default());
+                ended.insert((ShotEnded::default(), ShotClipEnded));
             } else {
                 ended.insert(StrikeEnded);
             }

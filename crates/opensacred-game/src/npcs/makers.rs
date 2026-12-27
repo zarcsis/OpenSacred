@@ -309,26 +309,26 @@ impl Makers {
             0 => None,
             number => self.textures.get(&number).cloned(),
         };
-        // An NPC's clips standing and walking, by the class of what it holds; walking at a
-        // run where its walk is a run.
-        let (clips, gait) = if record.kind == CREATE_NPC {
+        // An NPC's clips standing and walking, by the class of what it holds; walk/run speeds
+        // adjusted where `0x5467A0` falls back between gaits.
+        let clips = if record.kind == CREATE_NPC {
             if !model_slots.contains_key(model) {
                 let slots = motions::Slots::read(&self.assets.join(model))?;
                 model_slots.insert(model.clone(), slots);
             }
             let slots = &model_slots[model];
-            let class = arming.class;
-            let walk = slots.clip(motions::Action::Walk, class);
-            (ClipNames::of(slots, class), walk.map(|(_, gait)| gait))
+            ClipNames::of(slots, arming.class)
         } else {
-            (ClipNames::default(), None)
+            ClipNames::default()
         };
-        let [walking, running] = opensacred_rules::fight::effective_speeds(
+        let base_speeds = opensacred_rules::fight::effective_speeds(
             self.speeds
                 .get(&creature)
                 .copied()
                 .unwrap_or(opensacred_rules::fight::DEFAULT_SPEEDS),
         );
+        let [walking, running] = base_speeds;
+        let [eff_walking, eff_running] = clips.clone().of_creature(creature).speeds(base_speeds);
         let walk_floor = target.map_or(0, |((.., layer), _)| usize::try_from(layer).unwrap_or(0));
         let walk_strolls = target.is_some_and(|(_, strolls)| strolls);
         let walk = target
@@ -336,10 +336,10 @@ impl Makers {
             .and_then(|((tx, ty, _), _)| Some((u32::try_from(tx).ok()?, u32::try_from(ty).ok()?)))
             .filter(|&to| to != (x, y))
             .map(|to| {
-                let speed = if !walk_strolls || gait == Some(motions::Action::Run) {
-                    running
+                let speed = if walk_strolls {
+                    eff_walking
                 } else {
-                    walking
+                    eff_running
                 };
                 (to, f32::from(speed))
             });
@@ -742,15 +742,15 @@ impl Makers {
         }
         let slots = &model_slots[model];
         let arming = self.arming(items, creature);
-        let [walking, running] = opensacred_rules::fight::effective_speeds(
+        let base_speeds = opensacred_rules::fight::effective_speeds(
             self.speeds
                 .get(&creature)
                 .copied()
                 .unwrap_or(opensacred_rules::fight::DEFAULT_SPEEDS),
         );
-        let gait = slots
-            .clip(motions::Action::Walk, arming.class)
-            .map(|(_, gait)| gait);
+        let [walking, running] = base_speeds;
+        let clips = ClipNames::of(slots, arming.class);
+        let [eff_walking, _] = clips.clone().of_creature(creature).speeds(base_speeds);
         let mut remade = placement.clone();
         remade.model = model.clone();
         remade.still = minds::is_still_category(category(item));
@@ -761,12 +761,7 @@ impl Makers {
         remade.size = arrows::size(item.words_14[0]);
         remade.speed = [walking, running].map(f32::from);
         if let Some((to, _)) = remade.walk {
-            let speed = if gait == Some(motions::Action::Run) {
-                running
-            } else {
-                walking
-            };
-            remade.walk = Some((to, f32::from(speed)));
+            remade.walk = Some((to, f32::from(eff_walking)));
         }
         remade.class = self
             .classes
@@ -780,7 +775,7 @@ impl Makers {
                 });
         }
         remade.casts = !self.shadowless.contains(&creature);
-        remade.clips = ClipNames::of(slots, arming.class);
+        remade.clips = clips;
         remade.held = arming.class;
         remade.ranged = arming.ranged;
         remade.items = items.to_vec();

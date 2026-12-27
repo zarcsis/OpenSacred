@@ -789,6 +789,7 @@ fn load(
     );
     // Its walk and run, and their clips' rate, by its pace (`0x4F75F0`, #599; kept as floats,
     // docs/decisions/movement.md, "Walk and run speeds kept as floats").
+    hero.set_gait_fallbacks(clips.gait_fallbacks);
     hero.set_speeds(
         record.speed,
         speed,
@@ -875,6 +876,28 @@ pub fn clips_of(
     points: &std::collections::HashMap<String, Vec<f32>>,
 ) -> forms::Clips {
     let slots = motions::Slots::read(&assets.join(model)).ok();
+    clips_of_slots(slots.as_ref(), presets, (kind, class, gun), hits, points)
+}
+
+/// Pure helper backing [`clips_of`]: builds [`forms::Clips`] (including `0x5467A0` walk/run gait
+/// fallbacks) directly from parsed `slots`.
+pub(crate) fn clips_of_slots(
+    slots: Option<&motions::Slots>,
+    presets: [&str; 3],
+    (kind, class, gun): (u32, u8, bool),
+    hits: &std::collections::HashMap<String, [f32; 2]>,
+    points: &std::collections::HashMap<String, Vec<f32>>,
+) -> forms::Clips {
+    let gait_fallbacks = slots.map_or([false; 2], |slots| {
+        [
+            slots
+                .clip(motions::Action::Walk, class)
+                .is_some_and(|(_, gait)| gait == motions::Action::Run),
+            slots
+                .clip(motions::Action::Run, class)
+                .is_some_and(|(_, gait)| gait == motions::Action::Walk),
+        ]
+    });
     let moving = [
         motions::Action::Stand,
         motions::Action::Walk,
@@ -884,19 +907,16 @@ pub fn clips_of(
     .zip(presets)
     .map(|(action, preset)| {
         slots
-            .as_ref()
             .and_then(|slots| slots.clip(action, class))
             .map_or_else(|| preset.to_owned(), |(name, _)| name.to_owned())
     })
     .collect::<Vec<_>>();
-    let mut stance = slots
-        .as_ref()
-        .and_then(|slots| slots.stance(class).map(str::to_owned));
+    let mut stance = slots.and_then(|slots| slots.stance(class).map(str::to_owned));
     let mut moving = moving;
     // The heroes' own standing cases, where the model has their clips (`0x5467A0` from
     // `0x546971`, #3891, #3892): the Gladiator's stance with the class 2, the Vampiress's day's
     // idle with the classes 1 and 2 and her bare hands' stance.
-    if let Some(slots) = slots.as_ref() {
+    if let Some(slots) = slots {
         match motions::own_stance(kind, class) {
             Some(motions::OwnStance::Slot(slot)) => {
                 if let Some(name) = slots.slot(slot) {
@@ -925,13 +945,12 @@ pub fn clips_of(
     let arts = making::clips(
         kind,
         opensacred_rules::arts::executors_class(class, gun),
-        slots.as_ref(),
+        slots,
         points,
     );
     // The dying clips, and the death on horseback where the model has it (docs/re/horses.md,
     // "Getting off and being thrown off").
     let dying = slots
-        .as_ref()
         .map(|slots| {
             let mut dying = crate::npcs::dying_names(slots);
             let death = opensacred_rules::horses::DEATH;
@@ -939,12 +958,9 @@ pub fn clips_of(
             dying
         })
         .unwrap_or_default();
-    let pickup = slots
-        .as_ref()
-        .and_then(|slots| slots.pickup().map(str::to_owned));
+    let pickup = slots.and_then(|slots| slots.pickup().map(str::to_owned));
     // The rider's mount, ride and dismount (`opensacred_rules::horses`, #2299).
     let riding = slots
-        .as_ref()
         .map(|slots| {
             use opensacred_rules::horses;
             let named =
@@ -967,23 +983,20 @@ pub fn clips_of(
     // bolts' effects ending as she mounts, `riding::unbolt`).
     let bolts = BOLTS.map(|bolt| {
         slots
-            .as_ref()
             .and_then(|slots| slots.slot(bolt.slot()))
             .map(|name| with_fractions(name.to_owned()))
     });
     // The rider's strike from the saddle (#2302).
     let riding_attack = slots
-        .as_ref()
         .and_then(|slots| slots.riding_attack(class))
         .map(|name| with_fractions(name.to_owned()));
     // The fall of a hero knocked down (#2311).
     let knocked = slots
-        .as_ref()
         .and_then(|slots| slots.slot(opensacred_rules::fight::KNOCKED_DOWN_SLOT))
         .map(str::to_owned);
     // The defending clip under Shift (`0x5467A0(5)`, #3392; docs/decisions/fight.md, "Hero Shift
     // defence requires a defending slot (53–65)").
-    let defend = slots.as_ref().and_then(|slots| {
+    let defend = slots.and_then(|slots| {
         slots
             .defend_slot(class)
             .and_then(|slot| slots.slot(slot))
@@ -991,17 +1004,13 @@ pub fn clips_of(
     });
     // The hit clip laid over the clip in play (#3637).
     let hit = slots
-        .as_ref()
         .and_then(|slots| slots.slot(opensacred_rules::arts::HIT_CLIP))
         .map(str::to_owned);
     // The talk clip, slot 177 (`*_TALK_A`, `0x52AB70`).
-    let talk = slots
-        .as_ref()
-        .and_then(|slots| slots.talk().map(str::to_owned));
+    let talk = slots.and_then(|slots| slots.talk().map(str::to_owned));
     // The Daemon's clips in the form of 1094, the hero's of the type 9, where the model has all
     // three (#3887).
     let soaring = slots
-        .as_ref()
         .filter(|_| kind == Class::Daemon.creature())
         .and_then(|slots| {
             let formed = opensacred_rules::arts::formed_slots(class);
@@ -1032,6 +1041,7 @@ pub fn clips_of(
         .collect();
     forms::Clips {
         moving: [moving[0].clone(), moving[1].clone(), moving[2].clone()],
+        gait_fallbacks,
         stance,
         attacks,
         bolts,

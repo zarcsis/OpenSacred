@@ -110,6 +110,9 @@ pub struct Hero {
     /// The form's base walk and run speeds from `Creature.pak` (`+0x26`, `+0x28`), kept so
     /// [`Self::set_pace`] recomputes [`Self::speeds`] whenever [`Self::pace`] changes (#6119).
     base_speeds: [u16; 2],
+    /// Whether `0x5467A0` fell back from walk to run (`[0]`) or run to walk (`[1]`) for the
+    /// current form/weapon class (`crate::motions::gait_speeds`).
+    gait_fallbacks: [bool; 2],
     /// `Balance.bin`'s `GameSpeed` factor applied alongside [`Self::pace`] in [`Self::speeds`].
     game_speed: f32,
     /// The factor of its walk and run speeds and of their clips' rate, its pace's
@@ -205,6 +208,7 @@ impl Hero {
         Self {
             speeds: [70.0, 180.0],
             base_speeds: [70, 180],
+            gait_fallbacks: [false; 2],
             game_speed: 1.0,
             pace: 1.0,
             model,
@@ -256,6 +260,7 @@ impl Hero {
         self.size = form.size;
         self.model.clone_from(&form.model);
         [self.idle, self.walk, self.run] = form.clips.moving.clone();
+        self.gait_fallbacks = form.clips.gait_fallbacks;
         self.stance.clone_from(&form.clips.stance);
         self.attacks.clone_from(&form.clips.attacks);
         self.bolts.clone_from(&form.clips.bolts);
@@ -314,22 +319,39 @@ impl Hero {
         (!shown.is_empty()).then(|| crate::npcs::equipment(assets, &shown))
     }
 
+    /// Sets the hero's gait fallbacks (`[walk_runs, run_walks]`, `0x5467A0`) and recomputes
+    /// [`Self::speeds`].
+    pub(crate) fn set_gait_fallbacks(&mut self, gait_fallbacks: [bool; 2]) {
+        self.gait_fallbacks = gait_fallbacks;
+        let effective =
+            crate::motions::gait_speeds(self.base_speeds, gait_fallbacks[0], gait_fallbacks[1]);
+        self.speeds = effective.map(|s| f32::from(s) * self.pace * self.game_speed);
+    }
+
     /// Sets the hero's base walk/run speeds, `GameSpeed`, and `pace`, updating [`Self::speeds`]
     /// (`0x4F75F0`; docs/decisions/movement.md, "Walk and run speeds kept as floats").
     pub(crate) fn set_speeds(&mut self, base_speeds: [u16; 2], game_speed: f32, pace: f32) {
         self.base_speeds = base_speeds;
         self.game_speed = game_speed;
         self.pace = pace;
-        self.speeds = base_speeds.map(|s| f32::from(s) * pace * game_speed);
+        let effective = crate::motions::gait_speeds(
+            base_speeds,
+            self.gait_fallbacks[0],
+            self.gait_fallbacks[1],
+        );
+        self.speeds = effective.map(|s| f32::from(s) * pace * game_speed);
     }
 
     /// Updates [`Self::pace`] and recomputes [`Self::speeds`] from the stored base speeds and
     /// `GameSpeed` (`0x4F75F0`, #6119, #6118).
     pub(crate) fn set_pace(&mut self, pace: f32) {
         self.pace = pace;
-        self.speeds = self
-            .base_speeds
-            .map(|s| f32::from(s) * pace * self.game_speed);
+        let effective = crate::motions::gait_speeds(
+            self.base_speeds,
+            self.gait_fallbacks[0],
+            self.gait_fallbacks[1],
+        );
+        self.speeds = effective.map(|s| f32::from(s) * pace * self.game_speed);
     }
 
     /// The handle of the hero's glTF asset once loading, for on-demand script clips.
@@ -866,6 +888,17 @@ impl Clips {
         self
     }
 
+    /// Attaches a riding idle/ride node and clip, for tests of mounted standing clips.
+    #[cfg(test)]
+    pub(crate) fn with_riding(
+        mut self,
+        node: AnimationNodeIndex,
+        clip: Handle<AnimationClip>,
+    ) -> Self {
+        self.riding[1] = Some((node, clip));
+        self
+    }
+
     /// The hero's fight stance node and clip (`motions::Slots::stance`), where the model has one.
     pub(crate) fn fight_stance(&self) -> Option<(AnimationNodeIndex, Handle<AnimationClip>)> {
         self.stance.clone()
@@ -959,15 +992,19 @@ impl Clips {
     }
 
     /// The clip the hero stands in, as [`run`] plays it: its stance while the last look found a
-    /// hostile near ([`in_fight`]), else idle; riding, its ride; in the Daemon's form, her form's
-    /// standing clip.
+    /// hostile near or a child shooed it ([`in_stance`]), else idle; riding, its ride; in the
+    /// Daemon's form, her form's standing clip.
     pub(crate) fn standing(
         &self,
         nearest: &crate::crowd::Nearest,
         holding: Option<&crate::fight::Holding>,
-        (riding, effects): (bool, Option<&crate::effects::Effects>),
+        (riding, effects, shooed): (bool, Option<&crate::effects::Effects>, bool),
     ) -> AnimationNodeIndex {
-        self.node(None, in_fight(nearest, holding), (riding, soaring(effects)))
+        self.node(
+            None,
+            in_stance(nearest, holding, shooed),
+            (riding, soaring(effects)),
+        )
     }
 
     /// The Daemon's form's standing clip's node, where the model has her form's clips (#3887).

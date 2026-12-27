@@ -1435,3 +1435,146 @@ fn mounted_parry_slot_169_plays_to_completion_without_defending_early_cutoff() {
     }
     assert!(app.world().get::<ScriptClip>(mounted).is_none());
 }
+
+#[test]
+fn ended_plain_and_bolt_shots_blend_standing_clip_over_shot_end_blend() {
+    // `0x4DCB80` sub-state 2 blends the standing clip over `minds::SHOT_END_BLEND` (`0.2 s`)
+    // when any NPC shot ends — plain bow/crossbow/gun and `BoltClip::Plays` alike (#6759).
+    use bevy::asset::AssetApp;
+    use bevy::time::TimeUpdateStrategy;
+
+    let run = |bolt: Option<opensacred_rules::arts::Bolt>| -> (f32, bool) {
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::animation::AnimationPlugin,
+        ))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            50,
+        )))
+        .init_asset::<Gltf>()
+        .insert_resource(bare_npcs())
+        .init_resource::<WorldTick>()
+        .init_resource::<crowd::Nearest>()
+        .insert_resource(hero::GameSpeed(1.0))
+        .init_resource::<crate::motions::Factors>()
+        .init_resource::<crate::motions::Releases>()
+        .add_message::<fight::Hit>()
+        .add_message::<arrows::Loose>()
+        .add_message::<crate::bolts::Fire>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<crate::sfx::Gunfire>()
+        .add_message::<crate::voices::Speak>()
+        .add_systems(Update, (strike, stance).chain());
+
+        let mut anim = AnimationClip::default();
+        anim.set_duration(2.0);
+        let handle = app
+            .world_mut()
+            .resource_mut::<Assets<AnimationClip>>()
+            .add(anim);
+        let mut graph = AnimationGraph::new();
+        let root = graph.root;
+        let [idle, idle_again, shot_node] =
+            [(); 3].map(|()| graph.add_clip(handle.clone(), 1.0, root));
+        let graph_handle = app
+            .world_mut()
+            .resource_mut::<Assets<AnimationGraph>>()
+            .add(graph);
+
+        let mut anim_player = AnimationPlayer::default();
+        let mut transitions = AnimationTransitions::new();
+        transitions.play(&mut anim_player, shot_node, Duration::ZERO);
+        let player = app
+            .world_mut()
+            .spawn((
+                anim_player,
+                transitions,
+                AnimationGraphHandle(graph_handle.clone()),
+            ))
+            .id();
+        let clips = Clips {
+            graph: graph_handle,
+            idle,
+            walk: None,
+            run: None,
+            fly: None,
+            stance: None,
+            idle_again,
+            stance_again: None,
+            talk: None,
+            fun: [None; 4],
+            attacks: vec![(shot_node, handle, [0.5, 0.0])],
+            dying: Vec::new(),
+            scripted: HashMap::new(),
+            layered: None,
+        };
+        let target = app.world_mut().spawn(GlobalTransform::default()).id();
+        let mut strikes = Strikes::shot(target, 0, 1.0);
+        strikes.bolt = bolt;
+        strikes.fires = bolt;
+        strikes.playing = Some((shot_node, 2.0, [0.5, 0.0]));
+        strikes.struck = 1;
+        strikes.loosed = true;
+        strikes.after = bolt.map_or(opensacred_rules::minds::SHOT_ENDS_AFTER - 1, |b| {
+            b.ends_after() - 1
+        });
+        let npc = app
+            .world_mut()
+            .spawn((
+                Npc {
+                    gltf: Handle::default(),
+                    model: String::new(),
+                    names: ClipNames::default(),
+                    graph: Some(clips),
+                    player: Some(player),
+                    hands_empty: true,
+                    instrument: None,
+                    hits: Hits {
+                        class: 0,
+                        share: 1.0,
+                    },
+                    pace: 1.0,
+                    time: 1.0,
+                    stilled: None,
+                },
+                strikes,
+                GlobalTransform::default(),
+            ))
+            .id();
+
+        // Update 1 (`dt = 0`): `strike` ends the shot and inserts `ShotClipEnded`, then chained
+        // `stance` flushes commands, consumes `ShotClipEnded`, and starts blending `idle` over
+        // `0.2 s`.
+        app.world_mut().resource_mut::<WorldTick>().gather(0.2);
+        app.update();
+        assert!(app.world().get::<Strikes>(npc).is_none());
+        assert!(app.world().get::<ShotClipEnded>(npc).is_none());
+        assert_eq!(
+            app.world()
+                .get::<AnimationTransitions>(player)
+                .and_then(AnimationTransitions::get_main_animation),
+            Some(idle)
+        );
+        // Updates 2 & 3 (`+0.10 s` total into the `0.20 s` blend -> weight `0.50`, not `0.667`).
+        app.update();
+        app.update();
+        let weight = app
+            .world()
+            .get::<AnimationPlayer>(player)
+            .and_then(|p| p.animation(idle))
+            .map(ActiveAnimation::weight)
+            .unwrap_or_default();
+        (weight, app.world().get::<ShotClipEnded>(npc).is_some())
+    };
+
+    for bolt in [None, Some(opensacred_rules::arts::Bolt::Bfg)] {
+        let (weight, kept) = run(bolt);
+        assert!(
+            (weight - 0.5).abs() < 0.03,
+            "bolt={bolt:?}: expected ~0.50 weight over 0.2 s SHOT_END_BLEND, got {weight}"
+        );
+        assert!(!kept);
+    }
+}

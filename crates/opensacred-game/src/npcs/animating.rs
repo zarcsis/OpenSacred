@@ -19,6 +19,14 @@ pub(super) struct ClipNames {
     pub(super) stand: Option<String>,
     pub(super) walk: Option<String>,
     pub(super) run: Option<String>,
+    /// Whether `0x5467A0(1)` fell back from walk to run slots 40 to 42, overwriting gait `+0x1F8`
+    /// to 2 (`motions::gait_speeds`).
+    #[serde(default)]
+    pub(super) walk_runs: bool,
+    /// Whether `0x5467A0(2)` fell back from run to walk slots 27 to 29, overwriting gait `+0x1F8`
+    /// to 1 (`motions::gait_speeds`).
+    #[serde(default)]
+    pub(super) run_walks: bool,
     /// A flyer's clip aloft, the slot 179 (`*_FLY_LOOP`, `0x546ABF`, #2250).
     pub(super) fly: Option<String>,
     pub(super) stance: Option<String>,
@@ -77,6 +85,8 @@ impl ClipNames {
             return Self {
                 stand: Some(walk.clone()),
                 run: Some(walk.clone()),
+                walk_runs: false,
+                run_walks: false,
                 stance: Some(walk.clone()),
                 attacks: vec![walk.clone()],
                 stand_in: false,
@@ -134,6 +144,8 @@ impl ClipNames {
             stand: ride.clone(),
             walk: ride.clone(),
             run: ride,
+            walk_runs: false,
+            run_walks: false,
             stance: None,
             attacks: slots
                 .riding_attack(class)
@@ -156,12 +168,17 @@ impl ClipNames {
 
     /// The clips of a model of `slots` that holds what is of `class` (`motions::class`).
     pub(super) fn of(slots: &motions::Slots, class: u8) -> Self {
-        let clip = |action| slots.clip(action, class).map(|(name, _)| name.to_owned());
+        let walk = slots.clip(motions::Action::Walk, class);
+        let run = slots.clip(motions::Action::Run, class);
         let attacks = slots.attacks(class);
         Self {
-            stand: clip(motions::Action::Stand),
-            walk: clip(motions::Action::Walk),
-            run: clip(motions::Action::Run),
+            stand: slots
+                .clip(motions::Action::Stand, class)
+                .map(|(name, _)| name.to_owned()),
+            walk: walk.map(|(name, _)| name.to_owned()),
+            run: run.map(|(name, _)| name.to_owned()),
+            walk_runs: walk.is_some_and(|(_, gait)| gait == motions::Action::Run),
+            run_walks: run.is_some_and(|(_, gait)| gait == motions::Action::Walk),
             fly: slots.slot(FLY).map(str::to_owned),
             stance: slots.stance(class).map(str::to_owned),
             attacks: attacks.clips,
@@ -189,6 +206,12 @@ impl ClipNames {
                     .collect(),
             ),
         }
+    }
+
+    /// `[walk, run]` speeds adjusted for `0x5467A0`'s walk/run gait fallback
+    /// (`motions::gait_speeds`).
+    pub(super) fn speeds<T: Copy>(&self, speeds: [T; 2]) -> [T; 2] {
+        motions::gait_speeds(speeds, self.walk_runs, self.run_walks)
     }
 }
 
@@ -1129,5 +1152,31 @@ mod tests {
         }
         let bat = ClipNames::of(&slots, 0).of_creature(514);
         assert_eq!(bat.fly.as_deref(), Some("FLY_LOOP"));
+    }
+
+    #[test]
+    fn gait_fallback_speeds_substitute_walk_and_run_but_spare_small_spider() {
+        // `0x5467A0` walk->run (`40..=42`) and run->walk (`27..=29`) fallbacks overwrite `+0x1F8`
+        // gait speed, while small spider `71` returns `27` before any fallback (#6757).
+        let run_only = motions::Slots::of([(1, "IDLE"), (40, "RUN")]);
+        let clips = ClipNames::of(&run_only, 0).of_creature(76);
+        assert!(clips.walk_runs && !clips.run_walks);
+        assert_eq!(clips.speeds([70.0, 180.0]), [180.0, 180.0]);
+
+        let walk_only = motions::Slots::of([(1, "IDLE"), (27, "WALK")]);
+        let clips = ClipNames::of(&walk_only, 0).of_creature(76);
+        assert!(!clips.walk_runs && clips.run_walks);
+        assert_eq!(clips.speeds([70.0, 180.0]), [70.0, 70.0]);
+
+        // Small spider `71` has only slot `27` (`SMSP_WALK_BH`), yet keeps `[30, 200]`.
+        let spider = ClipNames::of(&walk_only, 0).of_creature(SMALL_SPIDER);
+        assert!(!spider.walk_runs && !spider.run_walks);
+        assert_eq!(spider.speeds([30.0, 200.0]), [30.0, 200.0]);
+
+        // Mounted rider `169`/`166` clears gait fallbacks as well.
+        let mounted = motions::Slots::of([(27, "WALK"), (RIDE_IDLE, "RIDE")]);
+        let rider = ClipNames::riding(&mounted, 0);
+        assert!(!rider.walk_runs && !rider.run_walks);
+        assert_eq!(rider.speeds([100.0, 200.0]), [100.0, 200.0]);
     }
 }
