@@ -54,17 +54,17 @@ impl Placed {
     /// Whether it covers the cell `(column, row)`.
     fn covers(&self, (column, row): (u8, u8)) -> bool {
         column >= self.at.0
-            && column < self.at.0 + self.size.0
+            && u16::from(column) < u16::from(self.at.0) + u16::from(self.size.0)
             && row >= self.at.1
-            && row < self.at.1 + self.size.1
+            && u16::from(row) < u16::from(self.at.1) + u16::from(self.size.1)
     }
 
     /// Whether it overlaps the rectangle of `size` from `at`.
     fn overlaps(&self, at: (u8, u8), size: (u8, u8)) -> bool {
-        at.0 < self.at.0 + self.size.0
-            && self.at.0 < at.0 + size.0
-            && at.1 < self.at.1 + self.size.1
-            && self.at.1 < at.1 + size.1
+        u16::from(at.0) < u16::from(self.at.0) + u16::from(self.size.0)
+            && u16::from(self.at.0) < u16::from(at.0) + u16::from(size.0)
+            && u16::from(at.1) < u16::from(self.at.1) + u16::from(self.size.1)
+            && u16::from(self.at.1) < u16::from(at.1) + u16::from(size.1)
     }
 }
 
@@ -734,5 +734,36 @@ mod tests {
         // By rows the small ones take the first row, grouped or not, and the sword no place: none,
         // the grid kept by its caller.
         assert_eq!(grid.sorted(category, true), None);
+    }
+
+    #[test]
+    fn placed_bounds_near_u8_max_do_not_overflow_or_wrap() {
+        let item = Placed {
+            key: 1,
+            at: (250, 250),
+            size: (10, 10),
+        };
+        assert!(!item.covers((249, 250)));
+        assert!(!item.covers((250, 249)));
+        assert!(item.covers((250, 250)));
+        assert!(item.covers((255, 255)));
+
+        let exact = Placed {
+            key: 2,
+            at: (250, 250),
+            size: (5, 5),
+        };
+        assert!(exact.covers((254, 254)));
+        assert!(!exact.covers((255, 254)));
+        assert!(!exact.covers((254, 255)));
+
+        // Near-max rectangles overlap without overflowing u8 addition, while touching edges do not.
+        assert!(item.overlaps((254, 254), (10, 10)));
+        assert!(item.overlaps((245, 250), (10, 10)));
+        assert!(item.overlaps((250, 245), (10, 10)));
+        assert!(!item.overlaps((240, 250), (10, 10)));
+        assert!(!item.overlaps((250, 240), (10, 10)));
+        assert!(!exact.overlaps((255, 250), (10, 10)));
+        assert!(!exact.overlaps((250, 255), (10, 10)));
     }
 }

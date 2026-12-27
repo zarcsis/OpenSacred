@@ -381,8 +381,10 @@ fn pick(
         held.0 = Some(art);
     } else if right && !refused_press(art, night, mastered, false) {
         let slot = slots.selected;
-        if slots.arts[slot] != Some(art) {
-            slots.arts[slot] = Some(art);
+        if let Some(entry) = slots.arts.get_mut(slot)
+            && *entry != Some(art)
+        {
+            *entry = Some(art);
         }
     }
 }
@@ -525,8 +527,10 @@ fn press(
         }
         Keying::Selected(art) if !refused(art, night) => {
             let slot = slots.selected;
-            if slots.arts[slot] != Some(art) {
-                slots.arts[slot] = Some(art);
+            if let Some(entry) = slots.arts.get_mut(slot)
+                && *entry != Some(art)
+            {
+                *entry = Some(art);
                 info!("spells page: F{key} puts {art} into the slot {}", slot + 1);
             }
         }
