@@ -441,7 +441,8 @@ struct PinMark;
 
 /// The pin's button starts the pin's mode; in it a left release off the bar places the pin, its
 /// world point kept as the compass's outer pin's (`0x4A63B0`, the marker 2); a right press within
-/// the pin's mark takes it away, elsewhere in the mode it ends the mode (`0x6C8140`).
+/// the pin's mark takes it away, elsewhere in the mode it ends the mode (`0x6C8140`;
+/// docs/decisions/interface.md, "Unset world-map pin leaves marker 3 alone").
 fn place_pin(
     mut map: ResMut<Map>,
     buttons: Res<ButtonInput<MouseButton>>,
@@ -486,7 +487,8 @@ fn place_pin(
     }
 }
 
-/// The pin's mark, its picture 64 × 64 about its place on the map.
+/// The pin's mark, its picture 64 × 64 about its place on the map (docs/decisions/interface.md,
+/// "Unset world-map pin leaves marker 3 alone").
 fn show_pin(
     mut commands: Commands,
     map: Res<Map>,

@@ -35,8 +35,7 @@ const DEAD: u32 = 0xFFA0_A0A0;
 const TALKS: u32 = 0xFFFF_FFFF;
 const HOSTILE: u32 = 0xFFFF_0000;
 const MERCHANT: u32 = 0xFFFF_FF00;
-/// A ridden horse's under a hero (`0x6CEAB9`: yellow, **hypothesis** for its shade, the
-/// merchants').
+/// A ridden horse's under a hero (`0x6CEAB9`: `0xFFFFFF00`, the merchants' yellow).
 const RIDDEN: u32 = 0xFFFF_FF00;
 /// The creature records' classes: the heroes' and the animals' (docs/re/fight.md).
 const HEROES: u8 = 1;

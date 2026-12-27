@@ -109,7 +109,7 @@ address crates/opensacred-game/src/undead.rs 2
 address crates/opensacred-game/src/under_cursor.rs 1
 address crates/opensacred-game/src/voices.rs 3
 address crates/opensacred-game/src/waterfalls.rs 3
-address crates/opensacred-game/src/world_map.rs 5
+address crates/opensacred-game/src/world_map.rs 4
 address crates/opensacred-game/src/zhadums.rs 2
 address crates/opensacred-oracle/src/machine.rs 13
 address crates/opensacred-rules/src/arts.rs 9

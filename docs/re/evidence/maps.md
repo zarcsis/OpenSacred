@@ -87,3 +87,25 @@ The claims it bears: docs/re/maps.md, "The overview map (`UI_WND_OVERVIEWMAP`, `
 - at the Seraphim's start it showed on the bottom edge at (366, 632) to (376, 642), with the direction (−188, 341) probed at `0x6CFB56`.
 
 The claims it bears: docs/re/maps.md, "The overview map (`UI_WND_OVERVIEWMAP`, `cUI_OverviewMap`)".
+
+## World map key and taskbar button over a dialogue
+
+**Seen** 2026-12-27 for #6874 under the driver (`--mute`, docs/03 §3.8): a Seraphim's new game on bronze started with `exec "new-game --class seraphim --leave-open"` so `UI_WND_TOOLTIP` (`Pre_Tutorial`, `(192, 130)`, `640 × 508`, links `Tutorial_Trigger` and `TT_KEINEMEHR`) stayed open.
+
+- `key M`: `exec ui` listed `UI_WND_TASKBAR`, `UI_WND_MERC`, and `UI_WND_TOOLTIP`, with `UI_WND_MEGAMAP` still hidden.
+- `exec "ui press UI_WND_TASKBAR UI_TB_MAP"` (click at `575, 746`, outside `UI_WND_TOOLTIP`): `exec ui` listed `UI_WND_MEGAMAP` (`0, 0`, `1024 × 768`, `+0x94`) shown alongside `UI_WND_TOOLTIP`.
+- A second `key M`: `exec ui` showed `UI_WND_MEGAMAP` hidden again while `UI_WND_TOOLTIP` remained shown.
+- `key I`: `exec ui` showed `UI_WND_INVENTORY`, `UI_WND_EQUIPMENT`, and `UI_WND_STATS_CHAR` open while `UI_WND_TOOLTIP` remained shown.
+
+The claims it bears: docs/re/maps.md, "The window"; docs/re/netscript.md, "The talk's own end, and the world meanwhile".
+
+## Region kill counts across loads
+
+**Seen** 2026-12-27 for #6874 under the driver (`--mute`, docs/03 §3.8): a Seraphim's new game on bronze, tutorial dismissed, saved by `key F9` and `exec "save q8-test"`, then `exec "god on"`, `exec "spawn 313 --at +2,+0 --count 3 --hostile"`, and `exec "kill 10"` (3 kills in region 1, southern core, total `7500`).
+
+- Traces: `0x6C707B` (`--stack int@eax,int@0x14`, logging `(remaining, total)` returned by `0x425430` in `cUI_OverviewMap::render` while holding `Tab`), `0x61B6F0` (in-game load), and `0x4252F0` (`cEngine::~cEngine` stats teardown).
+- `key F8` (quick load): `0x61B6F0` ran at frame `12649`, `0x4252F0` did not run, and `key Tab --hold 3` logged `(7497, 7500)` at `0x6C707B` (frames `13280`–`13281`).
+- `exec "load q8-test"` (in-game Esc menu `UI_WND_SAVEGAME` load): `0x61B6F0` ran at frame `14483`, `0x4252F0` did not run, and `key Tab --hold 3` logged `(7497, 7500)` at `0x6C707B` (frames `14578`–`14579`).
+- `exec main-menu` followed by `exec "load q8-test"` (main-menu load): `0x4252F0` ran during `main-menu` at frame `15715`, `0x61B6F0` ran at frame `17492`, and `key Tab --hold 3` logged `(7500, 7500)` at `0x6C707B` (frames `17510`–`17511`).
+
+The claims it bears: docs/re/maps.md, "The overview map (`UI_WND_OVERVIEWMAP`, `cUI_OverviewMap`)".
