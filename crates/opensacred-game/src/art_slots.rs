@@ -150,8 +150,10 @@ fn sync(mut slots: ResMut<ArtSlots>, mut selected: ResMut<Selected>, arts: Optio
     } else if selected.is_changed() && !slots.is_changed() {
         // The console's `arts select` names an art: it goes into the selected slot.
         let slot = slots.selected;
-        if slots.arts[slot] != selected.0 {
-            slots.arts[slot] = selected.0;
+        if let Some(entry) = slots.arts.get_mut(slot)
+            && *entry != selected.0
+        {
+            *entry = selected.0;
         }
     }
     // A combo's slot runs it (`combos`, #1531).
@@ -512,5 +514,21 @@ mod tests {
         assert_eq!(slots.selected, 1);
         assert_eq!(slots.arts[1], Some(20));
         assert_eq!(held, HeldArt(None));
+    }
+
+    #[test]
+    fn sync_ignores_out_of_range_selected_slot() {
+        let mut app = App::new();
+        let mut slots = ArtSlots::carried([Some(13), None, None, None, None], [None; SLOTS], 0);
+        slots.selected = SLOTS + 3;
+        app.insert_resource(slots);
+        app.insert_resource(Selected(Some(20)));
+        app.add_systems(Update, sync);
+
+        app.update();
+        app.world_mut().resource_mut::<Selected>().0 = Some(25);
+        app.update();
+
+        assert_eq!(app.world().resource::<Selected>().0, None);
     }
 }

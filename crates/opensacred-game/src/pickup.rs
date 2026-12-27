@@ -1575,12 +1575,14 @@ fn put_on(
         let Some(sets) = sets else {
             return false;
         };
-        let half = into_hands(&sets.halves[sets.selected], &wearer, &asks);
+        let Some(halves) = sets.halves.get_mut(sets.selected) else {
+            return false;
+        };
+        let half = into_hands(halves, &wearer, &asks);
         let Some(half) = half else {
             return false;
         };
-        let selected = sets.selected;
-        sets.halves[selected][half] = Some(dropped.clone());
+        halves[half] = Some(dropped.clone());
         info!("pickup: the hero takes {} into its hand", dropped.item);
         let (id, rate) = crate::held::put_sound(asks.category);
         sounds.write(sfx::Play {

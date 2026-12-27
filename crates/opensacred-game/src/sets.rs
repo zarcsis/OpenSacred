@@ -773,7 +773,9 @@ fn send(
         return;
     }
     let set = sets.selected;
-    let halves = sets.halves[set].clone();
+    let Some(halves) = sets.halves.get(set).cloned() else {
+        return;
+    };
     let made = dropped_into(&tables, &halves, 0, dropped.clone(), wearer.two_weapons());
     let Some((made, replaced)) = made else {
         remarks.write(crate::remarks::Remark::CantCarry);
@@ -793,7 +795,9 @@ fn send(
         pack.take(replaced, size);
     }
     let item = dropped.item;
-    sets.halves[set] = made;
+    if let Some(slot) = sets.halves.get_mut(set) {
+        *slot = made;
+    }
     if let Some(mut reequip) = reequip {
         reequip.0 = Some(Mode::Select);
     }
@@ -945,15 +949,18 @@ fn arm(
         return;
     };
     let selected = sets.selected;
+    let Some(selected_halves) = sets.halves.get(selected) else {
+        return;
+    };
     let mode = reequip.as_deref().and_then(|r| r.0);
     let swap_allowed = match mode {
         Some(Mode::Select) => true,
-        Some(Mode::Loaded) => sets.halves[selected][1].is_none(),
+        Some(Mode::Loaded) => selected_halves[1].is_none(),
         None => state.held.as_ref().is_some_and(|(before, _, before_sel)| {
-            *before_sel != selected || before != &sets.halves[selected]
+            *before_sel != selected || before != selected_halves
         }),
     };
-    if let Some(left) = sets.halves[selected][0].as_ref().map(|left| left.item)
+    if let Some(left) = selected_halves[0].as_ref().map(|left| left.item)
         && swap_allowed
         && npcs.moves_right(left)
         && let Some(model) = npcs.model_of(left)
@@ -968,7 +975,9 @@ fn arm(
             Some(gltf) => {
                 if !crate::npcs::has_left_socket(gltf, &nodes) {
                     info!("sets: the half 0's {left} lacks its socket; the set's halves swap");
-                    sets.halves[selected].swap(0, 1);
+                    if let Some(halves) = sets.halves.get_mut(selected) {
+                        halves.swap(0, 1);
+                    }
                 }
             }
             // Its model still loading, the set waits for it.
@@ -982,7 +991,9 @@ fn arm(
     if let Some(mut reequip) = reequip {
         reequip.0 = None;
     }
-    let hands = sets.halves[selected].clone();
+    let Some(hands) = sets.halves.get(selected).cloned() else {
+        return;
+    };
     // An item with its sockets filled holds its values with theirs (#1661); each in its half's
     // hand (#3964).
     let items: Vec<(u8, u32, Option<fight::ItemValues>)> = hands
@@ -2009,5 +2020,55 @@ mod tests {
         assert_eq!(pack.held.as_ref().map(|h| h.dropped.item), Some(8000));
         assert_eq!(sets.halves[0][1].as_ref().map(|d| d.item), Some(1711));
         assert_eq!(refusals, [crate::voices::NotMine { level: false }]);
+    }
+
+    #[test]
+    fn arm_ignores_out_of_range_selected_set() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<bevy::gltf::GltfNode>()
+            .add_message::<crate::arsenal::Rearm>()
+            .add_message::<Hurled>();
+        let sets = WeaponSets {
+            selected: SETS + 3,
+            ..Default::default()
+        };
+        app.insert_resource(sets);
+        app.insert_resource(ArmState::default());
+        app.insert_resource(crate::npcs::Npcs::with_test_weapons(&[]));
+        app.insert_resource(crate::arsenal::Maker {
+            assets: std::path::PathBuf::new(),
+            model: String::new(),
+            presets: ["", "", ""],
+            kind: 4,
+            record: opensacred_data::tables::Creature {
+                id: 4,
+                class: 0,
+                flags: 0,
+                experience: [0, 0],
+                base: [0; 6],
+                skills: [0; 2],
+                skills_extra: [0; 16],
+                speed: [100, 200],
+                bonus: [[0; 2]; 6],
+                bonus_value: [0; 6],
+                bonus_class: [0; 6],
+                damping: [[0; 5]; 4],
+            },
+            hits: std::collections::HashMap::new(),
+            points: std::collections::HashMap::new(),
+            worn: Vec::new(),
+            words: std::collections::HashMap::new(),
+        });
+        app.add_systems(Update, arm);
+
+        app.update();
+        assert_eq!(
+            app.world()
+                .resource::<Messages<crate::arsenal::Rearm>>()
+                .len(),
+            0
+        );
     }
 }

@@ -2146,8 +2146,12 @@ fn put_character(
     if let Some(mut arts) = world.get_resource_mut::<arts::HeroArts>() {
         arts.arts = hero.arts.clone();
     }
-    // The day's bank of the art slots, as the hero's form loads (`0x6058A0` at `0x60618E`).
+    // The day's bank of the art slots, as the hero's form loads (`0x6058A0` at `0x60618E`), with
+    // an out-of-range selected slot from a hand-edited or corrupt save clamped to slot 0.
     let mut slots = hero.slots.clone();
+    if slots.selected >= crate::art_slots::SLOTS {
+        slots.selected = 0;
+    }
     slots.turn(false);
     world.insert_resource(slots);
     world.insert_resource(making::Selected(hero.selected));
@@ -2162,10 +2166,15 @@ fn put_character(
     }
     world.insert_resource(PruneUnknown);
     // Saved weapon sets are kept as written (including a musket beside a shield until the player
-    // changes the set; docs/decisions/items.md, "Muskets held in both hands"). Save loads
+    // changes the set; docs/decisions/items.md, "Muskets held in both hands"), with an
+    // out-of-range selected set from a hand-edited or corrupt save clamped to set 0. Save loads
     // (`0x6058A0`) preserve both occupied hands without running `0x6E1690`, whereas an imported
     // hero's taskbar (`0x6E0070`) runs `0x6E1690` and swaps a socketless left-hand weapon.
-    world.insert_resource(hero.sets.clone());
+    let mut sets = hero.sets.clone();
+    if sets.selected >= crate::sets::SETS {
+        sets.selected = 0;
+    }
+    world.insert_resource(sets);
     world.insert_resource(crate::sets::Reequip::of(if health.is_some() {
         crate::sets::Mode::Loaded
     } else {
@@ -4767,5 +4776,28 @@ pub(crate) mod tests {
         let v169 = read(&path).unwrap();
         assert_eq!(v169.hero.effects.timed()[0].source, Some(mapped_hero));
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn put_character_clamps_out_of_range_weapon_set_and_art_slot_indices() {
+        let mut world = bevy::prelude::World::new();
+        let hero_ent = world
+            .spawn((
+                crate::fight::Base(opensacred_rules::fight::Base::default()),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        let mut ch = character();
+        ch.sets.selected = crate::sets::SETS + 4;
+        ch.slots.selected = crate::art_slots::SLOTS + 4;
+
+        put_character(&mut world, hero_ent, &ch, Some(50));
+
+        assert_eq!(world.resource::<WeaponSets>().selected, 0);
+        assert_eq!(world.resource::<ArtSlots>().selected, 0);
     }
 }

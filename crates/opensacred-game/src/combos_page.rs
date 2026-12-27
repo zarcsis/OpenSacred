@@ -124,8 +124,10 @@ fn pick(
         }
         if right {
             let slot = slots.selected;
-            if slots.arts[slot] != Some(combo.id) {
-                slots.arts[slot] = Some(combo.id);
+            if let Some(entry) = slots.arts.get_mut(slot)
+                && *entry != Some(combo.id)
+            {
+                *entry = Some(combo.id);
             }
             return;
         }
