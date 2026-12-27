@@ -1361,7 +1361,7 @@ fn art_damage(
 /// The share in per cent by which the survival bonus raises the hero's damages after `minutes`
 /// played, with `factor` (`LongivityCombatFactor`, `0xAD56B0`) and its sets' part `set`, as the
 /// fight takes it (`fight::survival_share`; docs/decisions/interface.md, "Art damage's survival
-/// share as the fight takes it").
+/// share as the fight takes it", "Weapon damage's survival share as the fight takes it").
 fn survival_share(minutes: u32, set: f32, factor: f32) -> f64 {
     opensacred_rules::fight::survival_share(minutes, set, factor)
 }
@@ -1495,7 +1495,8 @@ fn sheet(
         .collect();
     let sb = survival_share(minutes, holds.sets.survival, longevity_combat);
     // A hit's damage, a half of the strike's with two weapons, as the strike deals it (`0x563FD0`
-    // to `0x5641B0`, `Holds::share`, #3279).
+    // to `0x5641B0`, `Holds::share`; docs/decisions/interface.md, "Damage whole where a strike
+    // deals it whole", "Weapon damage's survival share as the fight takes it").
     let share = holds.share();
     let per_hit = |d: f32| raised(d * share, sb);
     let (least, most) = combat.damage.iter().fold((0, 0), |(l, m), &[least, most]| {
@@ -2094,6 +2095,8 @@ fn show(
     };
     if !panel && !learning {
         write(header, Vec2::new(28.0, 49.0), 180.0, (0xA000_0000, centre));
+        // Not followed (#6827): header bar text colour changes from 0xFFFFFF80 to 0xFFFFFF10 under
+        // the mouse (0x6A9F20).
         write(header, Vec2::new(26.0, 47.0), 180.0, (HEADER_TEXT, centre));
         write(
             &points.to_string(),
@@ -2187,8 +2190,8 @@ fn show(
         }
     }
     // A skill's level's panel in the box, in font 7 where it does not fit font 1 by height or
-    // width (`0x6ABEA3`–`0x6AC0D0`); font 7 wraps at word boundaries if a line still exceeds the
-    // panel's width.
+    // width (`0x6ABEA3`–`0x6AC0D0`); font 7 wraps at word boundaries up to `EFFECTS_MAX_WIDTH`
+    // (docs/decisions/interface.md, "Skill-level effects panel wrapped in font 7").
     if let Some(lines) = &sheet.effects {
         let small = sheet.effects_small.unwrap_or(false);
         let (step, size) = effects_lettering(small);

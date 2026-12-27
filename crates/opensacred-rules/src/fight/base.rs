@@ -96,8 +96,9 @@ pub struct Base {
     /// The hero's attribute points spent on each attribute (`e_i`, the stats' `+0x1C`…,
     /// `0x580E90`), which its attributes and its multipliers take; 0 for an NPC.
     pub extras: [u8; 6],
-    /// The hero's skills' base levels by slot (the stats' `+0x2C`…, `0x5824A0`), 0 for a slot
-    /// at its first level (1).
+    /// The hero's skills' base levels by slot (the stats' `+0x2C`…, `0x5824A0`): 0 means level 1
+    /// in the two starting slots (`0..2`) and an unraised slot in `2..SLOTS` (used by plain
+    /// non-hero creatures' `0x586C00` extra skill slots).
     #[serde(with = "slots")]
     pub levels: [u8; SLOTS],
     /// The class's skills to learn, in their order (`Creature.pak +0x16`, `0x581070`).
