@@ -19,6 +19,7 @@ Implemented in `opensacred-game` (`attack`, `cursors`, `foe_panel`, `hover`, `hu
 ## The chooser's tests, in order (`0x611E70`)
 
 1. It clears `cMouse +0x6C`; over an interface window (`cUI_Manager_isCursorOverUi`, `0x75AA90`) or without the local hero (`0x603E30`) it does nothing more, so the stack's top shows (**seen**: over the bottom panel nothing was chosen, docs/re/evidence/cursor.md, "Chooser looks in Seraphim's new game").
+   When `0x75AA90` returns non-zero it skips steps 2 to 8 including the glow, while omitting `+0xCC` `cUI_NetPortrait`, `+0x9C` `cUI_Mercenary` and `+0x98` `cUI_OverviewMap`.
 2. The view turns the cursor into a point of the world (its virtual `+0x18`, `0x629F30`: the pixel's offset from the window's centre times the zoom, plus the view's origin `+0x14`, `+0x18`, taken back through the isometric plane by `0x622660`; a point on the ground's plane at height 0, docs/re/objects.md, "The view and the zoom").
 3. While the cursor carries an item (`0x655560(1)`) it does nothing more: the item's image, which `0x655580` pushed with flag 2, stays the cursor.
 4. **The pick** (`0x626C50`): every object drawn in the last frame left its screen rectangle in a list of the view (`+0x96B24`, entries of 28 bytes: the id, the rectangle and a second one for its label; filled as `cObject3D`s and `cObjectFX`s are drawn, `0x62E410`, and swapped in at the frame's end, `0x62FF60`).
@@ -34,11 +35,13 @@ Implemented in `opensacred-game` (`attack`, `cursors`, `foe_panel`, `hover`, `hu
    Each side shorter than 35 is widened to 35 about its middle (`0x44D3BB`), and a ridden horse (`+0x14` bit `0x80`) halves both sides about its middle (`0x44D3FF`).
    At zoom 2 the projection's units double and every side halves down to the minimum of 35.
    So the big demon's head, 200 pixels above its rectangle's middle, picks nothing, and a small creature is picked within 35 pixels of its feet (**seen**: docs/re/evidence/cursor.md, "Creature pick rectangles at 50,40").
-5. A picked id with bit 31: **the hand** (`mouse_action.tga`) at once — the scripts' mouse events with a box, which the world view lays into the pick list at their statics' points (`0x62CF20`, docs/re/containers.md, "The mouse events").
+5. A picked id with bit 31 (`0x611FB8` → `0x612CBC`): **the hand** (`mouse_action.tga`) at once, without writing `cMouse +0x6C`, drawing `+0x10` text or testing `+0x18` (**seen**, docs/re/evidence/cursor.md, "Boxed mouse event shows hand without text").
+   These are the scripts' mouse events with a box, which the world view lays into the pick list at their statics' points (`0x62CF20`, docs/re/containers.md, "The mouse events").
 6. An object: its id goes to `cMouse +0x6C`, then:
-   - **A horse** (its creature record's `+0x04` is 4, `0x4266F0`) that the hero does not take for a foe: "The horses' looks" below.
-   - **A creature** (category 2, 3 or `0x20`, `0x426610`), considered only where the hero stands on the ground or the first floor (its byte `+0x24` below 2) or on the creature's floor.
-     Where the local player's object is a horse with a rider (`+0x1EC`), the rider stands for the hero in these tests (**hypothesis** for the meaning).
+   - **A horse** (its creature record's `+0x04` is 4, `0x4266F0`) that the hero does not take for a foe (`0x548F60`): "The horses' looks" below, without testing the hero's floor (`0x61200D`; **seen**, docs/re/evidence/cursor.md, "Floor-2+ creature gate and mounted hero lookup").
+   - **A creature** (category 2, 3 or `0x20`, `0x426610`, including hostile horses and corpses), whose id is stored for step 8's glow (`0x61227F`) before testing the raw unsigned floor byte `+0x24` (`0x612289`–`0x612293`).
+     It proceeds only where `hero.+0x24 < 2 || hero.+0x24 == target.+0x24`, else it jumps to step 8 with the default cursor (**seen**, docs/re/evidence/cursor.md, "Floor-2+ creature gate and mounted hero lookup").
+     A defensive check (`0x612299`–`0x6122DC`) substitutes the rider (`+0x1EC`) if the local hero object is a horse (`0x4266F0`), though `0x603E30` always returns the local hero from `sdk_CTX + 0x14` even while mounted (**seen**, docs/re/evidence/cursor.md, "Floor-2+ creature gate and mounted hero lookup").
      - In a network game (`0x182EBEC`) with Shift held over another player's hero (`+0x200` bit `0x40`) hostile neither way (`0x548FB0`): the hover's highlight alone.
      - **A living foe** (the hero takes it for one, `0x548F60`: AI state not 9, action not 6, health not 0, sides hostile; and alive, `0x549080`): a horse whose rider (`+0x1EC`) is not the hero gives way to its rider.
        The enemy's panel goes to the interface (`0x75C760`) while `Settings.cfg`'s `SHOW_ENEMYINFO` is on (`0x81CDD0`; "The foe's panel" below).
@@ -48,6 +51,7 @@ Implemented in `opensacred-game` (`attack`, `cursors`, `foe_panel`, `hover`, `hu
        else a weapon of kind 7, 12, 13 or 14 (bows and crossbows) in either hand (`0x54A2A0`), with the hero not in the Vampiress's night form (`+0x14` bit `0x2000`), shows **`MOUSE_ATTACKA.TGA`** (a bow);
        else **`MOUSE_ATTACK.TGA`** (a sword).
        `MOUSE_MAGIC.TGA` is looked up while the engine's art of the right button (`+0x5A`) is below 14, but its handle is dropped (`0x6125BA` to `0x6125C6`): it never shows (**seen**: docs/re/evidence/cursor.md, "Cursor glow with Seraphim's 1071").
+       Neither `0x611E70` nor right-click art aiming (`0x52FE40`, `0x51D840` case 1) checks `0x549920` on a living foe, so a living hostile with a dialogue still takes the foe cursor, panel, highlight and art glow even though a left click enters talk (`0x53A170`, docs/re/netscript.md, "The talk's start").
      - **Any other creature** (peaceful, dead, or no hero), by its `+0x200`, with no highlight: bit `0x2000` (merchants) **`MOUSE_TRADER.TGA`** (a bag of money); `0x4000` (combat masters) **`MOUSE_COMBO.TGA`**; `0x1000` (smiths) **`MOUSE_BLACKSMITH.TGA`** (a hammer); `0x4000000` (horse trader, `CreateNPC`'s `0x64`) **`MOUSE_HORSETRADER.TGA`**.
        Else **`MOUSE_DIALOG04.TGA`** (a speech bubble) where `0x549920` answers above 0, the creature is in no talk (`+0x200` bit `0x10`), has no `+0x1F4` bit `0x40000` and its id is above 16 (no player's hero); else the default.
        `0x549920` answers the creature's dialogue (`+0x245`) where it has one.
@@ -64,13 +68,16 @@ Implemented in `opensacred-game` (`attack`, `cursors`, `foe_panel`, `hover`, `hu
    - Any other object: the default.
 7. Nothing picked: the cell of step 2's point on the ground's plane at height 0 (`0x6224E0`), on the hero's layer (`0x634C50` with `0x449930`), taking the hero's floor byte (`+0x24`) as the point's floor:
    - A cell with `+0x1E` bit `0x80`, the mark of a scripts' mouse event's cell (set by `0x4AB160` and the records — a hidden stash of `MachVersteck` or a `MouseEvent` record, docs/re/containers.md, "The mark of an event's cell"), is looked up by cell and hero floor in the script manager's table (`0xAACF80`, `0x4A6770`, records of `0x58` bytes at `0xAB45B8`), skipping events with a box.
-     Its text (`+0x10`) is drawn beside the cursor in font 3 on a `0x7F7F7F7F` quad (`0x612973`–`0x612A6C`), and where its function's name (`+0x18`, a string in the entry; docs/re/containers.md, "The mouse events") is not empty, **the hand** (`0x612A6F`–`0x612A88`).
+     On the draw pass (`0x612973`–`0x612A6C`, gated at `0x6129B1`), its text (`+0x10`) is measured in interface font 3 (`0x649BE0(3)`, width `w` via `0x650F70`, height `h` of `'A'` = 25 px via `0x651780`).
+     An untextured alpha-blended `0x7F7F7F7F` quad (`0x612A4E` → `0x646580`) is drawn from `(cx + 38, cy − 2)` to `(cx + 42 + w, cy + h + 2)`, followed by the text at `(cx + 40, cy)` in white (`0xFFFFFFFF`, `flags = 0`, no wrapping or screen clamping; `0x612A6C` → `0x64E9C0`; **seen**, docs/re/evidence/cursor.md, "Unboxed mouse-event label geometry and alpha quad").
+     Where its function's name (`+0x18`, a string in the entry; docs/re/containers.md, "The mouse events") is not empty, it also shows **the hand** (`0x612A6F`–`0x612A88`).
      An event on a floor therefore shows only to a hero on that floor, and one on the ground only to a hero on the ground, each over its cell's rhombus at height 0 (**seen**: docs/re/evidence/containers.md, "Cursor hand edges on sloped ground and upper floors").
      `TRIGGER_INSERT_MOUSEOVER` is the network packet that carries an event, not a name of the mark (docs/re/containers.md, "The mark of an event's cell").
    - Else the walkable cell under the cursor (`0x616AD0`, docs/re/movement.md) of low nibble 3 (a teleport) or 5 to 8 (stairs), or one held in the map `0xAB4498` (`bin/treppe.bin`): **the hand** (**seen**: docs/re/evidence/cursor.md, "Dark Elf cave mouth treppe.bin cursor").
    - Else the default.
 8. **The glow**, whatever was chosen: the engine's art of the right button (`+0x5A`, `0x51D830`) and its launch type (a spell's record `0x4D2310 +0x3C`, a weapon art's `0x4D1AF0 +0x4C`).
-   The target is the interface's chosen object (`0x75B360`) if any, else the cell under the cursor and the creature picked.
+   In a network game (`0x182EBEC`), `cUI_Manager::0x75B360` queries `cUI_NetPortrait::0x6D90E0` (`+0xCC`, omitted from `0x75AA90`) for a hovered party member's portrait and, if any, uses that creature's id and coordinates (`+0x18..+0x24`) as the target (`0x612D41`).
+   In single player `0x75B360` always returns 0, never reading `+0x9C` (`cUI_Mercenary`), so the target is the cell under the cursor and the creature picked (`0x61227F`).
    Where the art is ready (`0x580DF0` on the hero's stats `+0x3A8`), `0x51D840` with the target and the launch type sets the glow (**seen**: docs/re/evidence/cursor.md, "Cursor glow with Seraphim's 1071").
 
 ### The horses' looks
@@ -78,13 +85,16 @@ Implemented in `opensacred-game` (`attack`, `cursors`, `foe_panel`, `hover`, `hu
 For a horse that the hero does not take for a foe, its owner is the creature of id `+0x570` (**seen**: docs/re/evidence/cursor.md, "Unowned horse cursor for Seraphim and Dwarf"):
 
 - It may be ridden (`0x4267D0`) unless the hero is the Dwarf (type 8), where the hero's skill 22, riding (`0x582450`; docs/re/horses.md, "The price and the horse data"), reaches what the horse's query `0xD` asks and the horse's `+0x1F4` has none of the bits `0xF0`.
-- Where the owner is none or no player's hero (`0x426650`) and the horse is alive (its query 5, `0x549080`), its description (`0x55C9F0`: class, price, level, pace, trample values, health bonus, resistances and riding needed, docs/re/horses.md) is drawn 32 pixels above the cursor.
-- The description's panel uses style `0x20B` (`0x61212B`–`0x612165`): borderless, top-left at `(cursor.x + ⌊0.75 · cursor_w⌋, cursor.y − 32)` (`0.75` at `0x89090C`), kept 16 pixels within the screen.
+- Where the owner is none or no player's hero (`0x426650`) and the horse is alive (its query 5, `0x549080`), its description (`0x55C9F0`: class, price, level, pace, trample values, health bonus, resistances and riding needed, docs/re/horses.md) is shown via `0x75B390` in style `0x20B` (`0x61212B`–`0x612165`).
+- The description's panel is borderless, top-left at `(⌊pick_rect.x + 0.75 · pick_rect.w⌋, pick_rect.y − 32)` (`0.75` at `0x89090C`), where `pick_rect` is the horse's screen pick rectangle from `0x626C50`, kept 16 pixels within the screen (docs/re/interface.md, "The tooltip (`cUI_Tooltip`)"; **seen**, docs/re/evidence/cursor.md, "Horse description anchored to pick rectangle").
+  Because the anchor uses `pick_rect` rather than `cMouse`, the panel stays fixed as the cursor moves across the horse's pick box; on an Alt-label pick (`0x6270A0`, leaving the zeroed out-rectangle untouched), `(0, −32)` clamps to `(16, 16)`.
 - Not to be ridden: **`MOUSE_STEALHORSEFAIL.TGA`** where it has an owner and that owner is no horse trader (`+0x200` bit `0x4000000` clear) in a single-player game, else **`MOUSE_CANTRIDE.TGA`**.
 - To be ridden: the horse trader's horse shows **`MOUSE_HORSETRADER.TGA`**; another's horse (an owner other than the local player) shows **`MOUSE_STEALHORSE.TGA`**.
   A horse of no owner or the hero's own shows **`MOUSE_RIDE.TGA`** where its query 5 is not 0, but while the hero rides (`0x54FC20`: `+0x14` bit 2 and a mount) only with Shift held; else the default.
   In a stable, only the last horse keeps its link to the trader (docs/re/horses.md, "The stables and the horse traders"), so the stable's other horses have no owner and show **`MOUSE_RIDE.TGA`**.
   A Dwarf check for `MOUSE_CANTRIDE.TGA` (`0x6121DF`) sits inside this branch and is unreachable because `0x4267D0` already sends the Dwarf to the branch above.
+- A slain horse still enters the horse branch while its corpse lasts, because only the description (`0x6120CA`) and `MOUSE_RIDE.TGA` (`0x612234`) test query 5.
+  It shows no description and `MOUSE_MAIN.TGA` when unowned and ridable, but still shows `MOUSE_CANTRIDE.TGA`, `MOUSE_STEALHORSEFAIL.TGA`, `MOUSE_HORSETRADER.TGA` or `MOUSE_STEALHORSE.TGA` in the other arms (`0x612189`–`0x6121F8`; **seen**, docs/re/evidence/cursor.md, "Dead horse cursor for Seraphim and Dwarf").
 - A horse that the hero takes for a foe is a creature as any other.
 
 ### The stargates (`FX_STARGATE`, `FX_STARGATE_UW`)

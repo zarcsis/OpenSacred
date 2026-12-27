@@ -582,7 +582,9 @@ fn choose(
                 };
             let foe = foe_under.map(|_| foe_look(holding.map(|holding| &holding.0), by_night));
             // A horse that is no foe, by its owner and whether the hero may ride it; its
-            // description beside the cursor unless it is the hero's own (#2936).
+            // description beside the cursor unless it is the hero's own (#2936). Slain horses stay
+            // out of this branch (docs/decisions/interface.md, "Dead horses show default arrow
+            // cursor").
             let horse = creature
                 .filter(|_| foe.is_none())
                 .and_then(|(entity, ..)| Some((entity, owners.of(entity)?)));
@@ -680,6 +682,9 @@ fn choose(
     foe_shown.set_if_neq(Foe(foe_under));
     highlit.set_if_neq(Highlit(foe_under.or(container_under)));
     described.set_if_neq(Described(described_horse));
+    // Not followed (#6975): in a network game (0x182EBEC), hovering a party portrait in
+    // cUI_NetPortrait (+0xCC, omitted from 0x75AA90) supplies that party member's creature id via
+    // 0x75B360 -> 0x6D90E0 as the step-8 glow target (0x612D41).
     let in_world = ray.is_some() && in_game && window.is_none() && !over_interface;
     let glows = in_world
         && pack.as_ref().is_none_or(|pack| pack.held.is_none())
