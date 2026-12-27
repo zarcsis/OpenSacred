@@ -195,6 +195,9 @@ mod tests {
     fn highlit_pulses_both_mounted_foe_and_ridden_horse_and_doors() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::ZERO,
+            ))
             .init_asset::<bevy::render::storage::ShaderBuffer>()
             .init_resource::<Anchors>()
             .init_resource::<Highlit>()
