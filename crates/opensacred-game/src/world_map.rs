@@ -297,6 +297,35 @@ type Writing<'w, 's> = (
     Query<'w, 's, &'static Window>,
 );
 
+/// Computes the world map's frontier sectors (`0x6331D0`, `0x6333F0`), excluding dungeon sectors
+/// (`0x622E20`) and non-existent neighbour sectors when `world.ron` data is loaded.
+fn map_frontier(
+    sectors: &opensacred_rules::explored::Sectors,
+    data: Option<&crate::game::Data>,
+    dungeons: Option<&crate::daynight::Dungeons>,
+) -> Vec<((u16, u16), u8)> {
+    let mut existing = std::collections::HashSet::new();
+    let mut data_dungeons = std::collections::HashSet::new();
+    if let Some(data) = data {
+        for entry in &data.0.world.sectors {
+            if let (Ok(x), Ok(y)) = (u16::try_from(entry.x), u16::try_from(entry.y)) {
+                existing.insert((x, y));
+                if entry.dungeon {
+                    data_dungeons.insert((x, y));
+                }
+            }
+        }
+    }
+    let has_world = data.is_some();
+    sectors.frontier_filtered(
+        |s| {
+            dungeons.is_some_and(|d| d.sector((u32::from(s.0), u32::from(s.1))))
+                || data_dungeons.contains(&s)
+        },
+        |s| !has_world || existing.contains(&s),
+    )
+}
+
 /// Lays the map's layers on it as it shows, in the original's order: the places' names, the
 /// people's icons and the portals (`0x6C8A40`), the frontier's dots (`0x6C8800`) and the pacified
 /// areas (`0x6C9330`).
@@ -310,7 +339,10 @@ fn show_layers(
     sectors: Res<crate::explored::MapSectors>,
     streamer: Option<Res<crate::sectors::Streamer>>,
     live: Option<NonSend<crate::scripts::Live>>,
-    data: Option<Res<crate::game::Data>>,
+    (data, dungeons): (
+        Option<Res<crate::game::Data>>,
+        Option<Res<crate::daynight::Dungeons>>,
+    ),
     scrolled: Query<Entity, Added<Scrolled>>,
     (texts, mut pictures, ui_scale, windows): Writing,
     mut names: ResMut<Names>,
@@ -422,7 +454,11 @@ fn show_layers(
             icon(&mut commands, image, cell_pixel(cell));
         }
     }
-    for at in frontier_dots(&sectors.frontier()) {
+    for at in frontier_dots(&map_frontier(
+        &sectors,
+        data.as_deref(),
+        dungeons.as_deref(),
+    )) {
         let dot = commands
             .spawn((
                 FrontierDot,
@@ -2656,6 +2692,53 @@ mod tests {
             hero_world_point(one_way, Some(&live), Some(&dungeons), None),
             one_way
         );
+    }
+
+    #[test]
+    fn map_frontier_excludes_dungeons_and_missing_world_sectors() {
+        let mut sectors = opensacred_rules::explored::Sectors::default();
+        sectors.enter((40, 2)); // dungeon sector
+        sectors.enter((50, 39)); // overworld sector
+        let dungeons = crate::daynight::Dungeons::with_sectors([(40, 2)]);
+        let without_world = map_frontier(&sectors, None, Some(&dungeons));
+        assert!(!without_world.iter().any(|(s, _)| s.0 == 40 || s.0 == 41));
+        assert!(without_world.iter().any(|(s, _)| *s == (51, 39)));
+        assert!(without_world.iter().any(|(s, _)| *s == (49, 39)));
+
+        // With `game::Data` present, non-existent neighbour sectors are excluded too.
+        let entry = |x, y, dungeon| opensacred_data::world::SectorEntry {
+            x,
+            y,
+            id: 1,
+            file: String::new(),
+            music: 0,
+            area: 0,
+            dungeon,
+            weather: Vec::new(),
+            nature: 0,
+            reach: None,
+        };
+        let world = opensacred_data::world::World {
+            sectors: vec![
+                entry(40, 2, true),
+                entry(50, 39, false),
+                entry(51, 39, false),
+            ],
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        };
+        let data = crate::game::Data(std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::new(),
+            world,
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(std::path::Path::new("")),
+            shadows: None,
+        }));
+        let with_world = map_frontier(&sectors, Some(&data), Some(&dungeons));
+        assert_eq!(with_world, vec![((51, 39), 1 << 3)]);
     }
 
     #[test]

@@ -692,7 +692,11 @@ pub fn stream(
         Option<Res<crate::waterfalls::Types>>,
     ),
     (glow, fixed): (Option<Res<statics::Glow>>, Option<Res<Fixed>>),
-    shadows: Option<Res<statics::StaticShadows>>,
+    (shadows, settings, clock): (
+        Option<Res<statics::StaticShadows>>,
+        Option<Res<crate::settings::Settings>>,
+        Option<Res<daynight::Clock>>,
+    ),
     (fade, cameras, windows): (
         Res<statics::Fade>,
         Query<&Projection, iso::Eye>,
@@ -804,6 +808,8 @@ pub fn stream(
             &assets,
             &mut meshes,
             &mut materials,
+            crate::settings::detail(settings.as_deref()),
+            clock.as_deref(),
         ));
         let glows = std::mem::take(&mut built.statics.glows);
         if let Some(glow) = &glow {

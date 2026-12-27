@@ -136,7 +136,7 @@ impl Rank {
         match tag {
             0 => None,
             BOSS_TAG => Some(1),
-            level if horse => Some(level.min(HORSES_MOST)),
+            level if horse => Some(level.min(MOST_LEVEL)),
             level => {
                 let scaled = if matches!(self, Self::Boss | Self::Champion) && level == 1 {
                     1

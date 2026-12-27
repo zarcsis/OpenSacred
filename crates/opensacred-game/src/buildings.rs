@@ -306,9 +306,16 @@ impl Buildings {
         buildings
     }
 
-    /// A building's state.
+    /// A building's state, including a script's pending state waiting for an unloaded sector
+    /// (`0x634340`, `0x62B4A1`–`0x62B550`).
     pub fn state(&self, building: Anchor) -> u8 {
-        self.states.get(&building).copied().unwrap_or(OUTSIDE)
+        i32::try_from(building.0)
+            .ok()
+            .zip(i32::try_from(building.1).ok())
+            .and_then(|cell| self.waiting.get(&cell))
+            .or_else(|| self.states.get(&building))
+            .copied()
+            .unwrap_or(OUTSIDE)
     }
 
     /// Gives a building a state.
