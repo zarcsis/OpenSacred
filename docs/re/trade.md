@@ -1,7 +1,7 @@
 # The trade: the merchant's window, its stock, buying and selling
 
 Status: **confirmed** by code in GOG `Sacred.exe` 2.28 unless marked otherwise.
-Implemented in `opensacred-data` (`tables`), `opensacred-formats` (`bin_tables`), `opensacred-game` (`merchant`, `npcs`, `purchase`, `trade_frame`) and `opensacred-rules` (`drops`, `drops/sockets`, `trade/stock`) (generated from the code's citations of this note).
+Implemented in `opensacred-data` (`tables`), `opensacred-formats` (`bin_tables`), `opensacred-game` (`merchant`, `npcs`, `purchase`, `trade_frame`) and `opensacred-rules` (`drops`, `drops/sockets`, `drops/tables`, `trade/stock`) (generated from the code's citations of this note).
 
 The prices are docs/re/inventory.md, §9 "The item's tooltip" (the price, `0x43C350`).
 The talk that opens the traders' windows is docs/re/arts.md, "The combat master" (`0x52AB70`): a creature of `+0x200` bit `0x2000` without a dialogue opens the inventory and `UI_WND_MERCHANT` and sends the window the UI event `0x2E` of the sub-kind 8 with its level (`+0x3FE`) and its id.

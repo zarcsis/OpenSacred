@@ -17,14 +17,18 @@
 //! merchants and the smith read too.
 
 use std::collections::HashMap;
+use std::ops::Deref;
 
 use anyhow::Result;
 use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 use opensacred_rules::drops::{
-    self, Catalogue, Dead, Death, Dropped, Flight, Hero, Kill, Kind, Rules,
+    self, Dead, Death, Dropped, Flight, Hero, ItemRecord, ItemTables, ItemTablesInput, Kill, Kind,
+    PLAIN_KEY, RUNE_CATEGORY,
 };
+#[cfg(test)]
+use opensacred_rules::drops::{Catalogue, Rules};
 use opensacred_rules::spawning::Rng;
 
 use crate::fixed_step::HoldsSteps;
@@ -36,117 +40,40 @@ use crate::npcs::{Dies, Retexture};
 use crate::terrain::{Heights, Level};
 use crate::{ai, crowd, fight, iso, models, npcs, sectors};
 
-/// What the drops read: the balance's values, the item types to choose from, the templates that
-/// make the items, each item type's model and texture, relative to the asset directory, its size
-/// in the backpack's cells and its inventory's transform (#1268), and its category (#1269).
+/// What the drops read: the engine-free item tables ([`ItemTables`]) composed with each item
+/// type's rendering data (model, texture, backpack pose, bar-slot offset, ground glitter, and
+/// model glow effect).
 #[derive(Resource)]
 pub struct Tables {
-    rules: Rules,
-    catalogue: Catalogue,
-    templates: fight::Templates,
+    items: ItemTables,
     looks: HashMap<u32, (String, Option<String>)>,
-    sizes: HashMap<u32, (u8, u8)>,
     poses: HashMap<u32, Pose>,
     /// Where each type's model lies in a weapon set's slot of the bar, from the slot's corner
     /// (`0x434480`, #1347).
     in_slot: HashMap<u32, Vec2>,
-    categories: HashMap<u32, u8>,
-    /// The combat art that each rune teaches (`items.pak +0x6A`, `0x43AF10`; #1315).
-    rune_arts: HashMap<u32, u16>,
-    /// Each slot's `items.pak +0x20` name key (`Item::words_14[3]`, `0x428830`), stored verbatim
-    /// including explicit `0` entries (such as upgrades `8000..=8047`) so they stay blank in smith
-    /// views rather than falling back to a parent key.
-    name_keys: HashMap<u32, u32>,
-    /// Each type's record's classes' bits (`+0x04`), weapon's kind (`+0x1E`) and values, which
-    /// the use's test asks (#1288).
-    records: HashMap<u32, (u32, u8, fight::ItemValues)>,
-    /// Each type's base price from `Weapon.pak +0x88` (note: a container's run of items at
-    /// `0x4A0C42` subtracts the made item's `+0x08` worth via [`Self::worth`]).
-    prices: HashMap<u32, i64>,
     /// The types that glitter lying on the ground: their `items.pak` record's first word's bit
     /// 19, the byte `+0x02` bit 3 (`0x428460`; #1382, `glitter`).
     glittering: std::collections::HashSet<u32>,
-    /// The item slots that pass the element-stone predicate (`0x428680`,
-    /// [`opensacred_data::tables::Item::is_element_stone`]), routing into main quest items on
-    /// pick-up and passing every collect mode.
-    element_stones: std::collections::HashSet<u32>,
-    /// Each weapon's record's parent (`Weapon.pak +0x24`) and each slot's effect of the second
-    /// model renderer (`Item::model_effect`'s kind), by which an item's model draws its own glows
-    /// (`own_glows`, #2091).
-    parents: HashMap<u32, u32>,
+    /// Each slot's effect of the second model renderer (`Item::model_effect`'s kind), by which an
+    /// item's model draws its own glows (`own_glows`, #2091).
     effects: HashMap<u32, u8>,
-    /// Each type's record's bytes `+0x14` to `+0x1B` as the file holds them: the level it asks,
-    /// the strength, the dexterity, the charisma and the endurance it asks, its own level, and its
-    /// skill and the skill's level, which the tooltip names (#1273).
-    requirements: HashMap<u32, [u8; 8]>,
-    /// The balance's prices of the items' values, by which a made item's worth goes (#1621).
-    worths: opensacred_rules::trade::worth::Prices,
-    /// The balance's lists of the weapon skills' weapons (its tail's sixth table), of which a
-    /// merchant offers one (#1618).
-    weapon_lists: Vec<(u32, Vec<u32>)>,
-    /// The `global.res` id of the name of each set's piece's set, by the piece's type (`sets.bin`,
-    /// its hash's low 31 bits; #1700).
-    set_names: HashMap<u32, u32>,
-    /// The `global.res` id of each set's name, by its set number (`sets.bin`, its hash's low 31
-    /// bits).
-    set_hashes: HashMap<u8, u32>,
-    /// The number of each set's piece's set, by the piece's type (`sets.bin`'s byte 1, which the
-    /// loader `0x42C3E0` writes to the piece's `Weapon.pak +0x23`; #1727).
-    set_numbers: HashMap<u32, u8>,
-    /// The groups of the items' classes' variants (`bin/Rust.bin`, #1516), and each variant's
-    /// group, the last that lists it, as the loader gives it `+0x74` (`0x42FAB0`).
-    switches: Vec<Vec<[u32; 2]>>,
-    switch_of: HashMap<u32, u16>,
-    /// Each set's pieces' types by its number, in its record's order, which the list of the sets
-    /// worn names (`0x571710`'s text, #1670).
-    set_pieces: HashMap<u8, Vec<u32>>,
 }
 
-/// The classes' bits of a record's word `+0x04`, which a made item keeps of its type's except for
-/// weapons, shields and rings (`0x5D5080`, docs/re/items.md, "The item maker `0x5D5080`").
-const CLASS_BITS: u32 = 0x00C0_003F;
+impl Deref for Tables {
+    type Target = ItemTables;
 
-/// The bits of a record's word `+0x04` of the family (`Weapon.pak +0x85`, `0x5D5080`).
-const FAMILY_BITS: u32 = 0x0000_FF00;
-
-/// The bits of a record's word `+0x04` of the quality (`0x5D2E40`, `0x5D5080`).
-const QUALITY_BITS: u32 = 0x000F_0000;
-
-/// The bits of a record's word `+0x04` of the difficulty plus one that a made item was made on
-/// (`0x5D5080`).
-const DIFFICULTY_BITS: u32 = 0x0F00_0000;
-
-/// The bits of a record's word `+0x04` that a made item holds of its own: the classes' and the bit
-/// `0x40`, no class (`opensacred_rules::fight::ItemValues::classes`).
-const OWN_CLASSES: u32 = CLASS_BITS | opensacred_rules::equipment::NO_CLASS;
-
-/// What a tooltip tells of an item's type (#1273): its record's word `+0x04` (its classes, its
-/// quality and its difficulty), its weapon's kind and its record's parent, the level it asks and
-/// its own (`+0x14`, `+0x19`, as the file holds them), its other requirements (the strength, the
-/// dexterity, the charisma, the endurance, the skill and its level) and its price.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Record {
-    pub word: u32,
-    pub kind: u8,
-    /// Its weapon's record's parent (`Weapon.pak +0x24`), 0 for none, by which a fist weapon of
-    /// a derived type is told ([`opensacred_rules::sets::grip_type`]).
-    pub parent: u32,
-    pub asked: u8,
-    pub level: u8,
-    pub requirements: [u8; 6],
-    pub price: i64,
+    fn deref(&self) -> &Self::Target {
+        &self.items
+    }
 }
+
+/// Alias for [`ItemRecord`] kept for callers inside `opensacred-game`.
+pub(crate) type Record = ItemRecord;
 
 /// The bit of an `items.pak` record's byte `+0x02` of a type that glitters on the ground, its
 /// first word's bit 19 (`0x428460`).
 const GLITTERS: u8 = 0x08;
 
-/// The price of a type without a record (`0x5D3D36`).
-const DEFAULT_PRICE: i64 = 600;
-
-/// The combat arts' runes' category (`items.pak +0x2E`), whose items the hero carries weigh
-/// against a rune's drop (`0x5598B0`).
-const RUNE_CATEGORY: u8 = 28;
 /// `DROPRUNE`, a rune's drop's sound (docs/re/sound.md, "Items, gold and levels").
 const DROP_RUNE: u32 = 7028;
 
@@ -165,15 +92,7 @@ impl Tables {
     /// as a rune (none for 0), for the other modules' tests.
     #[cfg(test)]
     pub(crate) fn of_items(items: &[(u32, u8, u16)]) -> Self {
-        let templates = fight::Templates::new(&[], &[]);
-        Self {
-            rules: Rules::of(None),
-            catalogue: Catalogue::new(&[], &[], &[], &templates),
-            templates,
-            looks: HashMap::new(),
-            sizes: HashMap::new(),
-            poses: HashMap::new(),
-            in_slot: HashMap::new(),
+        let inner = ItemTables {
             categories: items
                 .iter()
                 .map(|&(item, category, _)| (item, category))
@@ -183,23 +102,54 @@ impl Tables {
                 .filter(|&&(.., art)| art != 0)
                 .map(|&(item, _, art)| (item, art))
                 .collect(),
-            name_keys: HashMap::new(),
-            records: HashMap::new(),
-            prices: HashMap::new(),
+            ..ItemTables::default()
+        };
+        Self {
+            items: inner,
+            looks: HashMap::new(),
+            poses: HashMap::new(),
+            in_slot: HashMap::new(),
             glittering: std::collections::HashSet::new(),
-            element_stones: std::collections::HashSet::new(),
-            parents: HashMap::new(),
             effects: HashMap::new(),
-            requirements: HashMap::new(),
-            worths: opensacred_rules::trade::worth::Prices::of(None),
-            weapon_lists: Vec::new(),
-            set_names: HashMap::new(),
-            set_hashes: HashMap::new(),
-            set_numbers: HashMap::new(),
-            switches: Vec::new(),
-            switch_of: HashMap::new(),
-            set_pieces: HashMap::new(),
         }
+    }
+
+    /// Forwards [`ItemTables::item_level`].
+    pub(crate) fn item_level(
+        &self,
+        dropped: &Dropped,
+        rules: &opensacred_rules::fight::Rules,
+    ) -> u32 {
+        self.items.item_level(dropped, rules)
+    }
+
+    /// Forwards [`ItemTables::asked_level`].
+    pub(crate) fn asked_level(
+        &self,
+        dropped: &Dropped,
+        rules: &opensacred_rules::fight::Rules,
+    ) -> u32 {
+        self.items.asked_level(dropped, rules)
+    }
+
+    /// Forwards [`ItemTables::record_of`].
+    pub(crate) fn record_of(&self, dropped: &Dropped) -> Record {
+        self.items.record_of(dropped)
+    }
+
+    /// Forwards [`ItemTables::set_name`].
+    pub(crate) fn set_name(&self, item: u32) -> Option<u32> {
+        self.items.set_name(item)
+    }
+
+    /// Forwards [`ItemTables::set_name_of`].
+    pub(crate) fn set_name_of(&self, set: u8) -> Option<u32> {
+        self.items.set_name_of(set)
+    }
+
+    /// Forwards [`ItemTables::plain`].
+    pub(crate) fn plain(&self, item: u32) -> Option<Dropped> {
+        self.items.plain(item)
     }
 
     /// Sets each `(item, model)`'s model look, for tests that exercise [`Self::look`].
@@ -214,7 +164,7 @@ impl Tables {
     /// Replaces the catalogue from `items`, for tests that exercise `catalogue()` directly.
     #[cfg(test)]
     pub(crate) fn with_catalogue(mut self, items: &[opensacred_data::tables::Item]) -> Self {
-        self.catalogue = Catalogue::new(items, &[], &[], &self.templates);
+        self.items.catalogue = Catalogue::new(items, &[], &[], &self.items.templates);
         self
     }
 
@@ -222,7 +172,8 @@ impl Tables {
     #[cfg(test)]
     pub(crate) fn with_weapon_kinds(mut self, kinds: &[(u32, u8)]) -> Self {
         for &(item, kind) in kinds {
-            self.records
+            self.items
+                .records
                 .insert(item, (0, kind, fight::ItemValues::default()));
         }
         self
@@ -231,7 +182,7 @@ impl Tables {
     /// Sets each `(item, size)`'s backpack grid footprint (`0x428D60`), for other modules' tests.
     #[cfg(test)]
     pub(crate) fn with_sizes(mut self, sizes: &[(u32, (u8, u8))]) -> Self {
-        self.sizes.extend(sizes.iter().copied());
+        self.items.sizes.extend(sizes.iter().copied());
         self
     }
 
@@ -239,7 +190,7 @@ impl Tables {
     #[cfg(test)]
     pub(crate) fn with_sets(mut self, sets: &[(u32, u8)]) -> Self {
         for &(item, set) in sets {
-            self.set_numbers.insert(item, set);
+            self.items.set_numbers.insert(item, set);
         }
         self
     }
@@ -249,6 +200,7 @@ impl Tables {
     pub(crate) fn with_record_values(mut self, values: &[(u32, fight::ItemValues)]) -> Self {
         for &(item, item_values) in values {
             let entry = self
+                .items
                 .records
                 .entry(item)
                 .or_insert_with(|| (0, 0, fight::ItemValues::default()));
@@ -261,7 +213,8 @@ impl Tables {
     #[cfg(test)]
     pub(crate) fn with_record_words(mut self, words: &[(u32, u32)]) -> Self {
         for &(item, word) in words {
-            self.records
+            self.items
+                .records
                 .insert(item, (word, 0, fight::ItemValues::default()));
         }
         self
@@ -278,7 +231,7 @@ impl Tables {
     #[cfg(test)]
     pub(crate) fn with_set_items(mut self, items: &[u32]) -> Self {
         for &item in items {
-            self.set_names.insert(item, 1);
+            self.items.set_names.insert(item, 1);
         }
         self
     }
@@ -287,74 +240,39 @@ impl Tables {
     /// other modules' tests.
     #[cfg(test)]
     pub(crate) fn with_item_sets(mut self, sets: &[opensacred_data::tables::ItemSet]) -> Self {
-        let (set_names, set_hashes, set_numbers, set_pieces) = Self::set_maps(sets);
-        self.set_names.extend(set_names);
-        self.set_hashes.extend(set_hashes);
-        self.set_numbers.extend(set_numbers);
-        self.set_pieces.extend(set_pieces);
+        let (set_names, set_hashes, set_numbers, set_pieces) = ItemTables::set_maps(sets);
+        self.items.set_names.extend(set_names);
+        self.items.set_hashes.extend(set_hashes);
+        self.items.set_numbers.extend(set_numbers);
+        self.items.set_pieces.extend(set_pieces);
         self
-    }
-
-    /// Extracts the four set lookup maps (`set_names`, `set_hashes`, `set_numbers`, `set_pieces`)
-    /// from `sets` (`tables/item_sets.ron`), using `ItemSet::hash & 0x7FFF_FFFF` for every name id.
-    #[expect(
-        clippy::type_complexity,
-        reason = "the four maps read once from `sets` by `read` and `with_item_sets`"
-    )]
-    fn set_maps(
-        sets: &[opensacred_data::tables::ItemSet],
-    ) -> (
-        HashMap<u32, u32>,
-        HashMap<u8, u32>,
-        HashMap<u32, u8>,
-        HashMap<u8, Vec<u32>>,
-    ) {
-        let set_names = sets
-            .iter()
-            .flat_map(|set| {
-                set.items
-                    .iter()
-                    .copied()
-                    .filter(|&item| item != 0)
-                    .map(move |item| (item, set.hash & 0x7FFF_FFFF))
-            })
-            .collect();
-        let set_hashes = sets
-            .iter()
-            .filter(|set| set.bytes[1] != 0)
-            .map(|set| (set.bytes[1], set.hash & 0x7FFF_FFFF))
-            .collect();
-        let set_numbers = sets
-            .iter()
-            .filter(|set| set.bytes[1] != 0)
-            .flat_map(|set| {
-                set.items
-                    .iter()
-                    .copied()
-                    .filter(|&item| item != 0)
-                    .map(move |item| (item, set.bytes[1]))
-            })
-            .collect();
-        let set_pieces = sets
-            .iter()
-            .filter(|set| set.bytes[1] != 0)
-            .map(|set| {
-                let pieces = set
-                    .items
-                    .iter()
-                    .copied()
-                    .filter(|&item| item != 0)
-                    .collect();
-                (set.bytes[1], pieces)
-            })
-            .collect();
-        (set_names, set_hashes, set_numbers, set_pieces)
     }
 
     /// Marks each `item` as an element stone (`0x428680`), for other modules' tests.
     #[cfg(test)]
     pub(crate) fn with_element_stones(mut self, stones: &[u32]) -> Self {
-        self.element_stones.extend(stones.iter().copied());
+        self.items.element_stones.extend(stones.iter().copied());
+        self
+    }
+
+    /// Sets explicit `items.pak +0x20` name keys for unit tests.
+    #[cfg(test)]
+    pub(crate) fn with_name_keys(mut self, keys: &[(u32, u32)]) -> Self {
+        self.items.name_keys.extend(keys.iter().copied());
+        self
+    }
+
+    /// Sets explicit `Weapon.pak +0x14..=+0x1B` requirement bytes for unit tests.
+    #[cfg(test)]
+    pub(crate) fn with_requirements(mut self, reqs: &[(u32, [u8; 8])]) -> Self {
+        self.items.requirements.extend(reqs.iter().copied());
+        self
+    }
+
+    /// Sets explicit item prices for unit tests.
+    #[cfg(test)]
+    pub(crate) fn with_prices(mut self, prices: &[(u32, i64)]) -> Self {
+        self.items.prices.extend(prices.iter().copied());
         self
     }
 
@@ -367,88 +285,39 @@ impl Tables {
         let sets = shared.tables.item_sets()?;
         let modifiers = shared.tables.weapon_modifiers()?;
         let balance = shared.tables.balance().ok();
-        let worths = opensacred_rules::trade::worth::Prices::of(balance);
-        let weapon_lists = balance
-            .map(|balance| {
-                balance
-                    .item_lists
-                    .iter()
-                    .map(|list| (list.key, list.items.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let templates = fight::Templates::new(modifiers, weapons)
-            .with_balance(balance)
-            .with_items(items);
         // The runes that the drops draw from (#1183), none from assets made before them.
-        let runes: Vec<u32> = shared
-            .tables
-            .runes()
-            .map(<[u32]>::to_vec)
-            .unwrap_or_else(|e| {
-                warn!("drops: {e}; no runes drop");
-                Vec::new()
-            });
+        let runes: &[u32] = shared.tables.runes().unwrap_or_else(|e| {
+            warn!("drops: {e}; no runes drop");
+            &[]
+        });
         let type_names = shared.tables.type_names().unwrap_or_else(|e| {
             warn!("drops: {e}; using items.pak model names");
             &[]
         });
-        let catalogue = Catalogue::new(items, weapons, sets, &templates)
-            .with_type_names(type_names)
-            .with_runes(runes);
-        let (set_names, set_hashes, set_numbers, set_pieces) = Self::set_maps(sets);
         // The classes' variants (#1516), none from assets made before them.
-        let switches: Vec<Vec<[u32; 2]>> = shared
-            .tables
-            .armour_switches()
-            .map(<[Vec<[u32; 2]>]>::to_vec)
-            .unwrap_or_else(|e| {
-                warn!("drops: {e}; no item has a class's variant");
-                Vec::new()
-            });
-        let switch_of: HashMap<u32, u16> = switches
-            .iter()
-            .enumerate()
-            .flat_map(|(group, pairs)| {
-                let group = u16::try_from(group).unwrap_or(0);
-                pairs.iter().map(move |&[_, variant]| (variant, group))
-            })
-            .collect();
-        // Each type's group of the classes' variants, a fixed item's its root's (`0x43CA20`, as
-        // `Self::asks` finds it), which the drops' use's test asks (#3091).
-        let takers = weapons
-            .iter()
-            .filter_map(|weapon| {
-                let item = weapon.id;
-                let fixed = (2000..=2999).contains(&item) || (6500..=7999).contains(&item);
-                let switched = if fixed {
-                    catalogue.slot(item).unwrap_or(item)
-                } else {
-                    item
-                };
-                let group = switch_of.get(&switched).copied()?;
-                let category = catalogue.category(item)?;
-                let takers = opensacred_rules::equipment::takers_of(category, group, &switches)?;
-                Some((item, takers))
-            })
-            .collect();
-        let catalogue = catalogue.with_takers(takers);
+        let switches: &[Vec<[u32; 2]>] = shared.tables.armour_switches().unwrap_or_else(|e| {
+            warn!("drops: {e}; no item has a class's variant");
+            &[]
+        });
+        // The bosses' drops by their type (#2269), none from assets converted before them.
+        let boss_drops = shared.tables.boss_drops().unwrap_or_default();
+        let inner = ItemTables::new(ItemTablesInput {
+            items,
+            weapons,
+            sets,
+            modifiers,
+            balance,
+            runes,
+            type_names,
+            switches,
+            boss_drops,
+        });
         let models = npcs::model_files(assets)?;
         let textures = npcs::texture_files(assets)?;
         let glittering = items
             .iter()
             .filter(|item| item.subclass & GLITTERS != 0)
             .map(|item| item.slot)
-            .collect();
-        let element_stones = items
-            .iter()
-            .filter(|item| item.is_element_stone())
-            .map(|item| item.slot)
-            .collect();
-        let parents = weapons
-            .iter()
-            .filter(|weapon| weapon.parent != 0)
-            .map(|weapon| (weapon.id, weapon.parent))
             .collect();
         let effects = items
             .iter()
@@ -465,104 +334,12 @@ impl Tables {
                 Some((item.slot, (model, texture)))
             })
             .collect();
-        // The items' sizes and poses in the backpack by their types' `Weapon.pak` records
-        // (`0x428D60`, `0x434270`).
-        let records: HashMap<u32, &opensacred_data::tables::Weapon> =
-            weapons.iter().map(|weapon| (weapon.id, weapon)).collect();
-        let recategorised = |slot: u32, raw: u8| {
-            if slot == opensacred_rules::drops::RECATEGORISED.0 {
-                opensacred_rules::drops::RECATEGORISED.1
-            } else {
-                raw
-            }
-        };
-        let sizes = items
+        let poses = weapons
             .iter()
-            .map(|item| {
-                let record = records
-                    .get(&item.slot)
-                    .map_or([0; 2], |weapon| [weapon.bytes_1c[0], weapon.bytes_1c[1]]);
-                let category = recategorised(item.slot, item.words_14[6].to_le_bytes()[2]);
-                (
-                    item.slot,
-                    opensacred_rules::inventory::size(item.slot, record, category),
-                )
-            })
-            .collect();
-        // Each record's price its worth, as the client works it out anew as it loads the types
-        // (`0x5D3AB0` at `0x425B2C`, #1621): the file's but for 8 records.
-        let prices = records
-            .iter()
-            .map(|(&id, weapon)| {
-                let word = |k: usize| u32::from(weapon.words_84.get(k).copied().unwrap_or(0));
-                let values = fight::ItemValues::of_record(&weapon.words_84);
-                let item = opensacred_rules::trade::worth::Item {
-                    item: id,
-                    category: catalogue.category(id).unwrap_or(0),
-                    values: &values,
-                    flags: word(0) | word(1) << 16,
-                    price: i64::from(word(2) | word(3) << 16),
-                };
-                (id, opensacred_rules::trade::worth::worth(&worths, &item))
-            })
-            .collect();
-        // Each record's values at its template's scale (`0x42CA70`, after the chain of parents),
-        // by which the client works out its level as it loads the types (`0x5D3AB0` at
-        // `0x425AEB`, #2743) and the pace's slowing reads.
-        let used = records
-            .iter()
-            .map(|(&id, weapon)| {
-                let word = |k: usize| u32::from(weapon.words_84.get(k).copied().unwrap_or(0));
-                (
-                    id,
-                    (
-                        word(0) | word(1) << 16,
-                        weapon.bytes_1c[2],
-                        fight::ItemValues {
-                            scale: templates.scale(id),
-                            ..fight::ItemValues::of_record(&weapon.words_84)
-                        },
-                    ),
-                )
-            })
-            .collect();
-        let requirements = records
-            .iter()
-            .map(|(&id, weapon)| {
-                let bytes = |k: usize| weapon.words_84.get(k).copied().unwrap_or(0).to_le_bytes();
-                let [a, b] = bytes(8);
-                let [c, d] = bytes(9);
-                let [e, f] = bytes(10);
-                let [g, h] = bytes(11);
-                (id, [a, b, c, d, e, f, g, h])
-            })
-            .collect();
-        let rune_arts = items
-            .iter()
-            .filter_map(|item| {
-                let art = u16::try_from(item.words_58[4] >> 16).ok()?;
-                (art != 0).then_some((item.slot, art))
-            })
-            .collect();
-        let categories = items
-            .iter()
-            .map(|item| {
-                (
-                    item.slot,
-                    recategorised(item.slot, item.words_14[6].to_le_bytes()[2]),
-                )
-            })
-            .collect();
-        let name_keys = items
-            .iter()
-            .map(|item| (item.slot, item.words_14[3]))
-            .collect();
-        let poses = records
-            .iter()
-            .map(|(&id, weapon)| {
+            .map(|weapon| {
                 let [scale, a, b, c, first] = weapon.floats_00;
                 (
-                    id,
+                    weapon.id,
                     Pose {
                         scale,
                         turns: [a, b, c],
@@ -573,13 +350,13 @@ impl Tables {
             .collect();
         // A model in a weapon set's slot (`0x434480`): the record's cells' half sizes (`+0x1C`,
         // `+0x1D`, 16 pixels a cell) less its signed bytes `+0x14` and `+0x15`, and 2 and 5.
-        let in_slot = records
+        let in_slot = weapons
             .iter()
-            .map(|(&id, weapon)| {
+            .map(|weapon| {
                 let [width, height, ..] = weapon.bytes_1c;
                 let [x, y, ..] = weapon.bytes_14.map(|byte| f32::from(byte.cast_signed()));
                 (
-                    id,
+                    weapon.id,
                     Vec2::new(
                         f32::from(width) * 16.0 - x + 2.0,
                         f32::from(height) * 16.0 - y + 5.0,
@@ -588,510 +365,48 @@ impl Tables {
             })
             .collect();
         Ok(Self {
-            // The bosses' drops by their type (#2269), none from assets converted before them.
-            rules: Rules::of(balance)
-                .with_bosses(shared.tables.boss_drops().unwrap_or_default(), balance),
-            catalogue,
-            templates,
+            items: inner,
             looks,
-            sizes,
             poses,
             in_slot,
-            categories,
-            rune_arts,
-            name_keys,
-            records: used,
-            requirements,
-            worths,
-            set_names,
-            set_hashes,
-            set_numbers,
-            switches,
-            switch_of,
-            set_pieces,
-            weapon_lists,
-            prices,
             glittering,
-            element_stones,
-            parents,
             effects,
         })
-    }
-
-    /// The `items.pak +0x20` name key (`Item::words_14[3]`, `0x428830`) of `item`, keeping
-    /// explicit `0` entries (all 36 upgrades) without falling back to a parent.
-    pub fn name_key(&self, item: u32) -> u32 {
-        if let Some(&key) = self.name_keys.get(&item) {
-            return key;
-        }
-        let slot = self.catalogue.slot(item).unwrap_or(item);
-        if let Some(&key) = self.name_keys.get(&slot) {
-            return key;
-        }
-        if self.categories.get(&item) == Some(&opensacred_rules::smith::UPGRADES) {
-            0
-        } else {
-            item
-        }
-    }
-
-    /// Sets explicit `items.pak +0x20` name keys for unit tests.
-    #[cfg(test)]
-    pub(crate) fn with_name_keys(mut self, keys: &[(u32, u32)]) -> Self {
-        self.name_keys.extend(keys.iter().copied());
-        self
-    }
-
-    /// Sets explicit `Weapon.pak +0x14..=+0x1B` requirement bytes for unit tests.
-    #[cfg(test)]
-    pub(crate) fn with_requirements(mut self, reqs: &[(u32, [u8; 8])]) -> Self {
-        self.requirements.extend(reqs.iter().copied());
-        self
-    }
-
-    /// Sets explicit item prices for unit tests.
-    #[cfg(test)]
-    pub(crate) fn with_prices(mut self, prices: &[(u32, i64)]) -> Self {
-        self.prices.extend(prices.iter().copied());
-        self
     }
 
     /// The key of the name that the item maker gave `dropped`, where it made it, of the names
     /// that `texts` holds a text for (`opensacred_rules::drops::name`, `0x5C3130`; #1424): the
     /// words of its quality, its element, its class and its bonuses, else its family's.
     pub fn made_name(&self, texts: &Texts, dropped: &Dropped) -> Option<String> {
-        drops::name(
-            dropped,
-            (&self.rules, &self.catalogue, &self.templates),
-            |key| texts.named(key).is_some_and(|text| !text.is_empty()),
-        )
+        self.items.made_name(dropped, |key| {
+            texts.named(key).is_some_and(|t| !t.is_empty())
+        })
     }
 
     /// Whether an item of the type `item` glitters lying on the ground, by its derived type's
     /// root's record.
     pub fn glitters(&self, item: u32) -> bool {
-        let slot = self.catalogue.slot(item).unwrap_or(item);
+        let slot = self.items.catalogue.slot(item).unwrap_or(item);
         self.glittering.contains(&item) || self.glittering.contains(&slot)
-    }
-
-    /// Whether an item of the type `item` is an element stone (`0x428680`), by its own or its
-    /// derived type's root `items.pak` record.
-    pub fn is_element_stone(&self, item: u32) -> bool {
-        let slot = self.catalogue.slot(item).unwrap_or(item);
-        self.element_stones.contains(&item) || self.element_stones.contains(&slot)
     }
 
     /// What the model of an item of the type `item` draws of its own
     /// (`opensacred_rules::particles::own_glows`, `0x5BEE90`): by its own weapon record's parent,
     /// and by the effect of its entry, its derived type's root's.
     pub fn own_glows(&self, item: u32) -> opensacred_rules::particles::OwnGlows {
-        let slot = self.catalogue.slot(item).unwrap_or(item);
+        let slot = self.items.catalogue.slot(item).unwrap_or(item);
         opensacred_rules::particles::own_glows(
             item,
-            self.parents.get(&item).copied().unwrap_or(0),
+            self.items.parent(item),
             self.effects.get(&slot).copied(),
         )
-    }
-
-    /// The values of `dropped` of its own, its sockets' items' shares left out: its maker's where
-    /// it gave it some, else its type's record's, of its type's category.
-    pub fn own_values(&self, dropped: &Dropped) -> fight::ItemValues {
-        let slot = self.catalogue.slot(dropped.item).unwrap_or(dropped.item);
-        let record = self
-            .records
-            .get(&dropped.item)
-            .or_else(|| self.records.get(&slot))
-            .map(|&(_, _, values)| values)
-            .unwrap_or_default();
-        fight::ItemValues {
-            class: self.category(dropped.item),
-            ..dropped.values.unwrap_or(record)
-        }
-    }
-
-    /// An item of the type `item` that a creature held in its hand, its values `values` made at
-    /// its level `level` (`npcs::Arms`), as the cursor takes it off a hireling (#1771): of its
-    /// kind, at that level by the item maker's key 0 where it has values, else as its type is.
-    pub fn held_item(&self, item: u32, level: u32, values: Option<fight::ItemValues>) -> Dropped {
-        let made = values.is_some();
-        Dropped {
-            kind: self.catalogue.kind(item).unwrap_or(Kind::Other),
-            item,
-            level: if made { level.max(1) } else { 0 },
-            key: 0,
-            quality: values.map_or(0, |values| values.quality),
-            amount: 1,
-            values,
-            named: None,
-            socketed: Vec::new(),
-            name_key: 0,
-            script: None,
-        }
-    }
-
-    /// An item of the type `item` as its type's record holds it, made by no item maker: a
-    /// script's item (#2743), as the commands `item --plain` and `wear` make one (#4110); none
-    /// where the tables know no such type.
-    pub fn plain(&self, item: u32) -> Option<Dropped> {
-        let known = self.catalogue.kind(item).is_some() || self.categories.contains_key(&item);
-        known.then(|| Dropped {
-            key: PLAIN_KEY,
-            ..self.held_item(item, 0, None)
-        })
-    }
-
-    /// The values of `dropped` that its wearer's fight takes (#1290): its own
-    /// ([`Self::own_values`]) with what the items in its sockets add (#1661, `0x5BFB60`).
-    pub fn values(&self, dropped: &Dropped) -> fight::ItemValues {
-        opensacred_rules::smith::with_sockets(&self.own_values(dropped), &dropped.socketed)
-    }
-
-    /// Puts `socket` into the next empty socket of `item` by a smith of tier `tier` (`0x5BFF60`,
-    /// #1661): `socket` given back where it is refused, `item`'s sockets all filled or `socket`
-    /// going into none.
-    pub fn fill(&self, item: &mut Dropped, socket: Dropped, tier: u8) -> Option<Dropped> {
-        let kinds = self.own_values(item).sockets;
-        let values = self.values(&socket);
-        let category = self.category(socket.item);
-        opensacred_rules::smith::fill(item, &kinds, (socket, values, category), tier)
-    }
-
-    /// How many sockets `dropped` has, of a kind other than 0 among its eight (`0x5BE9C0`).
-    pub fn sockets(&self, dropped: &Dropped) -> usize {
-        self.own_values(dropped)
-            .sockets
-            .iter()
-            .filter(|&&kind| kind != 0)
-            .count()
-    }
-
-    /// The highest level of the items in the sockets of `dropped`, each of its values as it went
-    /// in (`0x5D3AB0` with the item's object, which works them out anew of their records and
-    /// forces category-28 runes to level 1); 0 with its sockets empty. An item's level is at least
-    /// it (#1661).
-    pub fn sockets_level(&self, dropped: &Dropped, rules: &opensacred_rules::fight::Rules) -> u32 {
-        dropped
-            .socketed
-            .iter()
-            .map(|socket| {
-                if self.category(socket.item.item) == RUNE_CATEGORY {
-                    1
-                } else {
-                    opensacred_rules::fight::item_level(&socket.values, rules)
-                }
-            })
-            .max()
-            .unwrap_or(0)
-    }
-
-    /// Whether the level of `dropped` and the level it asks are worked out of its values: a made
-    /// item's or one whose sockets hold items, else every type's that the client works out as it
-    /// loads the types (`opensacred_rules::equipment::worked_out`, #2743).
-    fn worked_out(&self, dropped: &Dropped) -> bool {
-        dropped.values.is_some()
-            || !dropped.socketed.is_empty()
-            || opensacred_rules::equipment::worked_out(dropped.item, self.category(dropped.item))
-    }
-
-    /// The level of `dropped`, its object's `+0x131` (its record's `+0x19`), which its tooltip
-    /// tells and the Dwarf's check of the smithing takes (`0x5C8E90`): a made item's by its own
-    /// values (`0x5D3AB0` at `0x5D56FA`), another's by its record's values at its template's
-    /// scale, as the client works them out as it loads the types (seen: the set 1's arm
-    /// protectors 4050 of the level 9, #1701; the sword 1712 of the level 30, #1709; the sword
-    /// 1764 of 29 and the shield 1202 of 10, #2743), a potion's, a book's and a gold pile's as its
-    /// file holds it; with its sockets filled, at least theirs (`0x5C0810`, #1661), and when
-    /// emptied, its own level again rather than `0x5C0430`'s lossy level inverse
-    /// (docs/decisions/items.md, "Emptied sockets keep their item's level").
-    pub(crate) fn item_level(
-        &self,
-        dropped: &Dropped,
-        rules: &opensacred_rules::fight::Rules,
-    ) -> u32 {
-        if self.category(dropped.item) == RUNE_CATEGORY {
-            return 1;
-        }
-        let own = if self.worked_out(dropped) {
-            opensacred_rules::fight::item_level(&self.own_values(dropped), rules)
-        } else {
-            u32::from(self.record_of(dropped).level)
-        };
-        own.max(self.sockets_level(dropped, rules))
-    }
-
-    /// The level that `dropped` asks of the hero that would use it, its object's `+0x14`, which the
-    /// use's test weighs (`0x5BEB30`) and its tooltip tells, the one of the other (#2742): of its
-    /// level ([`Self::item_level`], `0x5D3AB0`, #1303; seen: the sword 1712 of the level 30 asked
-    /// 22, #1709; the sword 1764 asked 21 and the shield 1202 asked 6 where their files hold 5 and
-    /// 1, #2743), a rune's forced to 1, and a potion's, a book's and a gold pile's as its file
-    /// holds it.
-    pub(crate) fn asked_level(
-        &self,
-        dropped: &Dropped,
-        rules: &opensacred_rules::fight::Rules,
-    ) -> u32 {
-        if self.category(dropped.item) == RUNE_CATEGORY {
-            return 1;
-        }
-        if self.worked_out(dropped) {
-            opensacred_rules::equipment::asked_level(
-                self.item_level(dropped, rules),
-                rules.min_level_factor(),
-            )
-        } else {
-            u32::from(self.record_of(dropped).asked)
-        }
-    }
-
-    /// What `dropped` asks of the hero that would use it (#1288): the classes' bits of its record
-    /// as the tooltip tells them, a made item's its maker's ([`Self::record_of`], #2266), its
-    /// type's weapon's kind, its category, the level it asks as its tooltip tells it
-    /// ([`Self::asked_level`], #2742), the attributes that its type's record asks (cleared by
-    /// `0x5D3AB0` on every worked-out item), the skill that the tooltip tells at its level
-    /// (#2410, cleared on types 1820 and 3268 by `0x5D3AB0`), and the group of its class's
-    /// variants (#1516), a fixed item's (the types 2000 to 2999 and 6500 to 7999) its root's
-    /// (`0x43CA20`).
-    pub fn asks(
-        &self,
-        dropped: &Dropped,
-        rules: &opensacred_rules::fight::Rules,
-    ) -> opensacred_rules::equipment::Asks {
-        let slot = self.catalogue.slot(dropped.item).unwrap_or(dropped.item);
-        let kind = self
-            .records
-            .get(&dropped.item)
-            .or_else(|| self.records.get(&slot))
-            .map_or(0, |&(_, kind, _)| kind);
-        let record = self.record_of(dropped);
-        let [strength, dexterity, charisma, endurance, skill, skill_level] = record.requirements;
-        let fixed = (2000..=2999).contains(&dropped.item) || (6500..=7999).contains(&dropped.item);
-        let switched = if fixed { slot } else { dropped.item };
-        opensacred_rules::equipment::Asks {
-            item: dropped.item,
-            category: self.category(dropped.item),
-            kind,
-            classes: record.word,
-            level: self.asked_level(dropped, rules),
-            attributes: [strength, dexterity, charisma, endurance],
-            skill: [skill, skill_level],
-            takers: opensacred_rules::equipment::takers_of(
-                self.category(dropped.item),
-                self.switch_of.get(&switched).copied().unwrap_or(0),
-                &self.switches,
-            ),
-        }
-    }
-
-    /// The price of `dropped` that the trade goes by (`0x5BEC70`, #1621): its record's `+0x08`
-    /// ([`Self::worth`]) and its sockets' items' (#1661).
-    pub fn trade_price(&self, dropped: &Dropped) -> i64 {
-        let sockets: i64 = dropped
-            .socketed
-            .iter()
-            .map(|socket| self.trade_price(&socket.item))
-            .sum();
-        self.worth(dropped) + sockets
-    }
-
-    /// The worth of `dropped` that its record keeps (`+0x08`), which the smith's price takes
-    /// (`0x6A2B20`, #1662): the worth of its values with its sockets' (`0x5D3AB0` as the item
-    /// maker or the socket's filling `0x5C0810` calls it), a made item's quality its maker's
-    /// quality pass's (#2267) and its difficulty its maker's (#2807); its type's price otherwise,
-    /// its record's worth. Emptied sockets price by the item's own values again rather than keeping
-    /// the last filled price (docs/decisions/items.md, "Emptied sockets priced anew").
-    pub fn worth(&self, dropped: &Dropped) -> i64 {
-        let record = self.record(dropped.item);
-        if dropped.values.is_none() && dropped.socketed.is_empty() {
-            if record.price == 0 && self.category(dropped.item) == 16 {
-                return DEFAULT_PRICE;
-            }
-            return record.price;
-        }
-        let values = self.values(dropped);
-        opensacred_rules::trade::worth::worth(
-            &self.worths,
-            &opensacred_rules::trade::worth::Item {
-                item: dropped.item,
-                category: self.category(dropped.item),
-                values: &values,
-                // A made item's quality as its maker's quality pass gave it (#2267), and the
-                // difficulty it was made on (#2807).
-                flags: (record.word & CLASS_BITS)
-                    | (u32::from(values.quality) << 16)
-                    | (u32::from(values.difficulty) << 24),
-                price: record.price,
-            },
-        )
-    }
-
-    /// The scale of the type `item`'s template, 0 without one, which the estimate of its level
-    /// takes (`fight::item_level`, #1701).
-    pub(crate) fn template_scale(&self, item: u32) -> u32 {
-        self.templates.scale(item)
-    }
-
-    /// The `global.res` id of the name of the set whose piece the type `item` is, none of a type
-    /// of no set (`ItemSet::hash`'s low 31 bits from `tables/item_sets.ron`;
-    /// docs/decisions/interface.md, "Set names resolved from item_sets.ron hash").
-    pub(crate) fn set_name(&self, item: u32) -> Option<u32> {
-        self.set_names.get(&item).copied()
-    }
-
-    /// The `global.res` id of the name of the set `set` (`ItemSet::hash`'s low 31 bits from
-    /// `tables/item_sets.ron`; docs/decisions/interface.md, "Set names resolved from
-    /// item_sets.ron hash"), none where no set record has that number.
-    pub(crate) fn set_name_of(&self, set: u8) -> Option<u32> {
-        self.set_hashes.get(&set).copied()
-    }
-
-    /// The number of the set whose piece `item` is, none for an item of no set (#1727).
-    pub(crate) fn set_of(&self, item: u32) -> Option<u8> {
-        self.set_numbers.get(&item).copied()
-    }
-
-    /// The types of the set `set`'s pieces, in its record's order, none of a set of no record
-    /// (#1670).
-    pub(crate) fn set_pieces(&self, set: u8) -> Vec<u32> {
-        self.set_pieces.get(&set).cloned().unwrap_or_default()
-    }
-
-    /// What a tooltip tells of `dropped`'s record, and what the use's test weighs (#2410): its
-    /// type's ([`Self::record`]) with a made item's own classes (the item's `+0x04` that its
-    /// maker worked out, #2266), the difficulty it was made on (its bits 24 to 27, #2807) and the
-    /// skill it asks of its own values (`+0x1A`, `+0x1B`: its record's, or what its maker's
-    /// triples wrote), as the original's tooltip (`0x5C12F0`,
-    /// `0x5C14C0`) and its test (`0x54ABE0`) read the item's own record at `+0x118`; the skill
-    /// with its level raised to the highest of its sockets' items' (`0x5BFF60`, #1661), and each
-    /// attribute it asks to the highest of theirs, as the tooltip merges their records into its
-    /// own (`0x5C4220`, #1691). The attributes' bytes that `0x5BFF60` raises too, `0x5D3AB0`
-    /// clears again as the filling ends (`0x5C0810`), and the level asked follows the levels
-    /// ([`Self::asks`]).
-    pub(crate) fn record_of(&self, dropped: &Dropped) -> Record {
-        let mut record = self.record(dropped.item);
-        if let Some(values) = dropped.values {
-            // `0x5D5080` step 3 clears the item's record before writing the made item's flags,
-            // family, quality, difficulty and skill triple (while `ItemValues::of_record`
-            // preserves static skill, quality and family on raised uniques and set pieces).
-            record.requirements = [0, 0, 0, 0, values.skill[0], values.skill[1]];
-            // An old save's value of none keeps its type's record's (#2266).
-            if values.classes != 0 {
-                record.word = (record.word & !OWN_CLASSES) | (values.classes & OWN_CLASSES);
-            }
-            record.word = (record.word & !FAMILY_BITS) | (u32::from(values.family) << 8);
-            record.word = (record.word & !QUALITY_BITS) | (u32::from(values.quality & 0xF) << 16);
-            // The difficulty it was made on, whose icon its tooltip shows (#2807).
-            if values.difficulty != 0 {
-                record.word = (record.word & !DIFFICULTY_BITS)
-                    | (u32::from(values.difficulty) << 24 & DIFFICULTY_BITS);
-            }
-        }
-        for socket in &dropped.socketed {
-            let asked = self.record_of(&socket.item).requirements;
-            for (own, other) in record.requirements.iter_mut().zip(asked).take(4) {
-                *own = (*own).max(other);
-            }
-            let [.., skill, level] = asked;
-            if level > record.requirements[5] {
-                record.requirements[4] = skill;
-                record.requirements[5] = level;
-            }
-        }
-        // `0x5D3AB0` clears static attribute requirements (and types 1820/3268's skill) on every
-        // worked-out item, after socket merging (`0x5C0810`), so tooltips and `asks` agree.
-        if self.worked_out(dropped) {
-            record.requirements[..4].fill(0);
-            if matches!(dropped.item, 1820 | 3268) {
-                record.requirements[4] = 0;
-            }
-        }
-        record
-    }
-
-    /// What a tooltip tells of the type `item`'s record, of its derived type's root (#1273).
-    pub(crate) fn record(&self, item: u32) -> Record {
-        let slot = self.catalogue.slot(item).unwrap_or(item);
-        let of = |item: u32| {
-            let (word, kind, _) = self.records.get(&item)?;
-            let [
-                asked,
-                strength,
-                dexterity,
-                charisma,
-                endurance,
-                level,
-                skill,
-                skill_level,
-            ] = self.requirements.get(&item).copied().unwrap_or_default();
-            Some(Record {
-                word: *word,
-                kind: *kind,
-                parent: self.parents.get(&item).copied().unwrap_or(0),
-                asked,
-                level,
-                requirements: [strength, dexterity, charisma, endurance, skill, skill_level],
-                price: self.prices.get(&item).copied().unwrap_or_default(),
-            })
-        };
-        of(item).or_else(|| of(slot)).unwrap_or_default()
-    }
-
-    /// The category of an item of the type `item` (`items.pak +0x2E`, `0x426220`, with `0x434100`'s
-    /// recategorisation of 4053 from 21 to 6), of its derived type's root; 0 for a type of none.
-    pub fn category(&self, item: u32) -> u8 {
-        let slot = self.catalogue.slot(item).unwrap_or(item);
-        if item == opensacred_rules::drops::RECATEGORISED.0
-            || slot == opensacred_rules::drops::RECATEGORISED.0
-        {
-            return opensacred_rules::drops::RECATEGORISED.1;
-        }
-        self.categories
-            .get(&item)
-            .or_else(|| self.categories.get(&slot))
-            .copied()
-            .unwrap_or(0)
-    }
-
-    /// The combat art that a rune of the type `item` teaches, of its derived type's root
-    /// (`0x43AF10`); none for a type of no art.
-    pub fn rune_art(&self, item: u32) -> Option<u16> {
-        let slot = self.catalogue.slot(item).unwrap_or(item);
-        self.rune_arts
-            .get(&item)
-            .or_else(|| self.rune_arts.get(&slot))
-            .copied()
-    }
-
-    /// The size in the backpack's cells of an item of the type `item` (`0x428D60`), of its
-    /// derived type's root (#596); 1 × 1 for a type of none.
-    pub fn size(&self, item: u32) -> (u8, u8) {
-        let slot = self.catalogue.slot(item).unwrap_or(item);
-        self.sizes
-            .get(&item)
-            .or_else(|| self.sizes.get(&slot))
-            .copied()
-            .unwrap_or((1, 1))
-    }
-
-    /// The weapon's kind of an item of the type `item` (`Weapon.pak +0x1E`), by which its hands go
-    /// (`0x5CEC00`, #1349), of its derived type's root; 0 for a type of no record.
-    pub fn weapon_kind(&self, item: u32) -> u8 {
-        let slot = self.catalogue.slot(item).unwrap_or(item);
-        self.records
-            .get(&item)
-            .or_else(|| self.records.get(&slot))
-            .map_or(0, |&(_, kind, _)| kind)
-    }
-
-    /// The type by which a weapon of the type `item` is told a fist weapon: its record's parent
-    /// where it has one, else `item` ([`opensacred_rules::sets::grip_type`]).
-    pub fn grip_type(&self, item: u32) -> u32 {
-        opensacred_rules::sets::grip_type(item, self.parents.get(&item).copied().unwrap_or(0))
     }
 
     /// Where the model of an item of the type `item` lies in a weapon set's slot of the bar, from
     /// the slot's corner (`0x434480`), of its derived type's root; the corner for a type of no
     /// record.
     pub fn in_slot(&self, item: u32) -> Vec2 {
-        let slot = self.catalogue.slot(item).unwrap_or(item);
+        let slot = self.items.catalogue.slot(item).unwrap_or(item);
         self.in_slot
             .get(&item)
             .or_else(|| self.in_slot.get(&slot))
@@ -1102,7 +417,7 @@ impl Tables {
     /// The model, the texture and the backpack's pose of an item of the type `item`, of its
     /// derived type's root.
     pub fn look(&self, item: u32) -> Option<(&str, Option<&str>, Pose)> {
-        let slot = self.catalogue.slot(item).unwrap_or(item);
+        let slot = self.items.catalogue.slot(item).unwrap_or(item);
         let (model, texture) = self.looks.get(&slot)?;
         let pose = self
             .poses
@@ -1114,43 +429,6 @@ impl Tables {
                 ..Pose::default()
             });
         Some((model.as_str(), texture.as_deref(), pose))
-    }
-
-    /// The item types to choose from, which the creatures' weapons are chosen anew from too
-    /// (`npcs`, #1217).
-    pub(crate) fn catalogue(&self) -> &Catalogue {
-        &self.catalogue
-    }
-
-    /// The price of an item of type `item`, its record's (`+0x08`); 600 (`0x5D3D36`, the default
-    /// of `0x5D3AB0` for books of category 16) when absent from the table.
-    pub(crate) fn price(&self, item: u32) -> i64 {
-        self.prices.get(&item).copied().unwrap_or(DEFAULT_PRICE)
-    }
-
-    /// The items' tables as a merchant's stock takes them (#1618): the catalogue, the templates
-    /// and the items' sizes, and the sockets' rules with the difficulty `difficulty` (#1660).
-    pub(crate) fn supply(
-        &self,
-        difficulty: drops::Difficulty,
-    ) -> opensacred_rules::trade::stock::Tables<'_, impl Fn(u32) -> (u8, u8) + '_> {
-        opensacred_rules::trade::stock::Tables {
-            catalogue: &self.catalogue,
-            templates: &self.templates,
-            size: |item| self.size(item),
-            sockets: self.rules.sockets(),
-            difficulty,
-        }
-    }
-
-    /// The balance's lists of the weapon skills' weapons, by their skills.
-    pub(crate) fn weapon_lists(&self) -> &[(u32, Vec<u32>)] {
-        &self.weapon_lists
-    }
-
-    /// The drops' balance's values, which the quests' rewards take too (`rewards`, #1386).
-    pub(crate) fn rules(&self) -> &Rules {
-        &self.rules
     }
 }
 
@@ -1669,9 +947,6 @@ pub(crate) fn hero_forced(
     throw(commands, assets, tables, &mut dice.0, (at, level), made);
     types
 }
-
-/// The quality key of a plain item, of no pass (docs/re/items.md).
-const PLAIN_KEY: u8 = 16;
 
 /// Throws off a skeleton warrior's head (`opensacred_rules::undead::HEAD`) from `at` on `level`,
 /// the warrior of the level `grade` (`0x550580`, [`Flight::flung`]): a plain item of no level
@@ -2928,37 +2203,24 @@ mod tests {
             words,
             entries: Vec::new(),
         }];
-        let templates = fight::Templates::new(&modifiers, &[]);
+        let mut inner = ItemTables::new(ItemTablesInput {
+            modifiers: &modifiers,
+            ..ItemTablesInput::default()
+        });
         let values = fight::ItemValues {
-            scale: templates.scale(item),
+            scale: inner.templates.scale(item),
             ..values
         };
+        inner.categories.insert(item, category);
+        inner.records.insert(item, (word, 0, values));
+        inner.requirements.insert(item, bytes);
         Tables {
-            rules: Rules::of(None),
-            catalogue: Catalogue::new(&[], &[], &[], &templates),
-            templates,
+            items: inner,
             looks: HashMap::new(),
-            sizes: HashMap::new(),
             poses: HashMap::new(),
             in_slot: HashMap::new(),
-            categories: HashMap::from([(item, category)]),
-            rune_arts: HashMap::new(),
-            name_keys: HashMap::new(),
-            records: HashMap::from([(item, (word, 0, values))]),
-            prices: HashMap::new(),
             glittering: std::collections::HashSet::new(),
-            element_stones: std::collections::HashSet::new(),
-            parents: HashMap::new(),
             effects: HashMap::new(),
-            requirements: HashMap::from([(item, bytes)]),
-            worths: opensacred_rules::trade::worth::Prices::of(None),
-            weapon_lists: Vec::new(),
-            set_names: HashMap::new(),
-            set_hashes: HashMap::new(),
-            set_numbers: HashMap::new(),
-            switches: Vec::new(),
-            switch_of: HashMap::new(),
-            set_pieces: HashMap::new(),
         }
     }
 
@@ -3170,7 +2432,7 @@ mod tests {
             [0; 8],
             0,
         );
-        tables.categories.insert(DAGGER, 5);
+        tables.items.categories.insert(DAGGER, 5);
         let dropped = |item, kind| Dropped {
             kind,
             item,
@@ -3287,7 +2549,7 @@ mod tests {
     #[test]
     fn worth_defaults_recordless_book_to_600() {
         let mut tables = tables_of((4097, 0, 16), fight::ItemValues::default(), [0; 8], 0);
-        tables.records.clear();
+        tables.items.records.clear();
         let book = Dropped {
             kind: Kind::Other,
             item: 4097,
@@ -3301,7 +2563,7 @@ mod tests {
             name_key: 0,
             script: None,
         };
-        assert_eq!(tables.worth(&book), DEFAULT_PRICE);
+        assert_eq!(tables.worth(&book), opensacred_rules::drops::DEFAULT_PRICE);
     }
 
     #[test]
@@ -3371,8 +2633,14 @@ mod tests {
         let rules = fight::Rules::default();
         let mut tables = Tables::of_items(&[(1712, 5, 0), (3500, 8, 0), (3501, 8, 0)]);
         // Ring 3500 has no static skill; ring 3501 has static skill [7, 15].
-        tables.requirements.insert(3500, [0, 0, 0, 0, 0, 1, 0, 0]);
-        tables.requirements.insert(3501, [0, 0, 0, 0, 0, 1, 7, 15]);
+        tables
+            .items
+            .requirements
+            .insert(3500, [0, 0, 0, 0, 0, 1, 0, 0]);
+        tables
+            .items
+            .requirements
+            .insert(3501, [0, 0, 0, 0, 0, 1, 7, 15]);
 
         // 1. Socketed made ring with `values.skill = [11, 5]` propagates into host `record_of` and
         // `asks`.
@@ -3510,7 +2778,7 @@ mod tests {
         let mut tables = tables_of((4053, 0, 21), fight::ItemValues::default(), [0; 8], 0);
         assert_eq!(tables.category(4053), 6);
         // Also verify Tables::read's fallback size uses category 6 (2x3) rather than 21 (2x2).
-        tables.sizes.insert(
+        tables.items.sizes.insert(
             4053,
             opensacred_rules::inventory::size(
                 raw_4053.slot,
@@ -3610,7 +2878,7 @@ mod tests {
             [20, 0, 0, 0, 0, 30, 0, 0],
             50,
         );
-        tables.categories.insert(1712, 5);
+        tables.items.categories.insert(1712, 5);
         let rune = tables.held_item(5400, 0, None);
         assert_eq!(tables.item_level(&rune, &high_rules), 1);
         assert_eq!(tables.asked_level(&rune, &high_rules), 1);
@@ -3658,7 +2926,7 @@ mod tests {
                 });
             let mut tables =
                 Tables::of_items(&[(1712, 5, 0), (1200, 13, 0), (4001, 6, 0), (4002, 17, 0)]);
-            tables.rules = Rules::of(Some(&bal));
+            tables.items.rules = Rules::of(Some(&bal));
             let items = [
                 opensacred_data::tables::Item {
                     slot: 1712,
@@ -3721,7 +2989,7 @@ mod tests {
                     words_58: [0; 10],
                 },
             ];
-            tables.catalogue = Catalogue::new(&items, &[], &[], &tables.templates);
+            tables.items.catalogue = Catalogue::new(&items, &[], &[], &tables.items.templates);
             app.insert_resource(tables)
                 .insert_resource(Dice(Rng::of(1, 2, 3)))
                 .init_resource::<LastJewel>()
