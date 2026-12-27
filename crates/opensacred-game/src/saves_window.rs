@@ -1116,7 +1116,8 @@ fn pressed(
 
 /// Spawns a busy dialog with `line` and `choices`, despawned when the active saves window exits
 /// (`Screen::Load` in the main menu; in a game [`busy_dialog::spawn`] already attaches
-/// `DespawnOnExit(Play::Paused)`).
+/// `DespawnOnExit(Play::Paused)`; docs/decisions/interface.md, "Action buttons fire on pointer
+/// release").
 fn spawn_question(
     commands: &mut Commands,
     ui: (&UiImages, &AssetServer, Option<&Texts>),
@@ -1233,8 +1234,8 @@ fn save_selected(world: &mut World) {
     let pending_picture = world
         .get_resource::<crate::save_picture::Taken>()
         .is_some_and(crate::save_picture::Taken::pending);
-    // Not followed (#6895): saving hides `UI_WND_SAVEGAME` and writes behind `PAK\SAVEGAME.BMP`
-    // (`0x619BF0`).
+    // Saving writes directly without the original's splash screen (docs/decisions/saves.md,
+    // "Saving splash screen omitted").
     if pending_picture || saves::saving(world) {
         saves::wait_for_picture(world, stem, name);
     } else if let Err(e) = saves::save_in(world, &stem, &name) {
@@ -1251,6 +1252,22 @@ fn selected_stem(world: &World) -> Option<String> {
     listing
         .save_of(listing.selected)
         .map(|save| save.stem.clone())
+}
+
+/// Esc dismisses an open confirmation dialog ([`Question`]) as Cancel without leaving the saves
+/// window or toggling the pause (docs/decisions/interface.md, "Esc dismisses confirmation
+/// dialogs").
+fn question_keys(
+    mut commands: Commands,
+    mut keys: crate::controls::KeysMut,
+    questions: Query<Entity, With<Question>>,
+) {
+    if questions.is_empty() || !keys.take(crate::controls::Action::Back) {
+        return;
+    }
+    for question in &questions {
+        commands.entity(question).despawn();
+    }
 }
 
 /// Enter (`0x71D890`'s action 11): in a game, Save for a list's row whose name was typed and
@@ -1453,6 +1470,10 @@ impl Plugin for SavesWindowPlugin {
             .add_systems(
                 Update,
                 (
+                    question_keys
+                        .before(crate::menu::MenuKeys)
+                        .before(crate::pause::toggle)
+                        .run_if(resource_exists::<Listing>),
                     s_key
                         .in_set(crate::frame::Menus)
                         .run_if(in_state(Play::Running)),
@@ -2031,5 +2052,105 @@ mod tests {
             Some(Vec2::new(UP.1.x + 10.0, THUMB_RUN.1));
         app.update();
         assert_eq!(app.world().resource::<Listing>().place, 19);
+    }
+
+    #[test]
+    fn esc_dismisses_saves_question_without_leaving_load_screen() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            AssetPlugin::default(),
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .init_resource::<UiImages>()
+        .init_resource::<Images>()
+        .init_resource::<Lit>()
+        .init_state::<AppState>()
+        .add_plugins((crate::menu::MenuPlugin, SavesWindowPlugin))
+        .add_message::<KeyboardInput>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<crate::game::Request>();
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<Screen>>()
+            .set(Screen::Load);
+        app.update();
+        app.insert_resource(listing(1));
+        app.world_mut().spawn(Question);
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&Question>()
+                .iter(app.world())
+                .count(),
+            1
+        );
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Escape);
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&Question>()
+                .iter(app.world())
+                .count(),
+            0
+        );
+        assert_eq!(*app.world().resource::<State<Screen>>().get(), Screen::Load);
+    }
+
+    #[test]
+    fn esc_dismisses_saves_question_without_unpausing_game() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            AssetPlugin::default(),
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .init_resource::<UiImages>()
+        .init_resource::<Images>()
+        .init_resource::<Lit>()
+        .insert_state(AppState::InGame)
+        .add_plugins((crate::pause::PausePlugin, SavesWindowPlugin))
+        .add_message::<KeyboardInput>()
+        .init_resource::<ButtonInput<KeyCode>>();
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<Play>>()
+            .set(Play::Paused);
+        app.update();
+        app.insert_resource(Listing {
+            mode: Mode::Save,
+            ..listing(1)
+        });
+        app.world_mut().spawn(Question);
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&Question>()
+                .iter(app.world())
+                .count(),
+            1
+        );
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Escape);
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&Question>()
+                .iter(app.world())
+                .count(),
+            0
+        );
+        assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Paused);
     }
 }

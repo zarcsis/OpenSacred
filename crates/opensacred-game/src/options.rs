@@ -8,7 +8,8 @@
 //! Options and the key O show the game's ([`Mode::Game`]), the game paused under it. Each show
 //! sets the controls from the settings (`0x718660`); OK writes the window's keys into
 //! `settings.toml` (`0x717C20`), while Cancel, Esc and the key O again write nothing; each goes
-//! back to the main menu, or on with the game.
+//! back to the main menu, or on with the game (docs/decisions/interface.md, "Action buttons fire
+//! on pointer release").
 
 use bevy::picking::events::{PointerClick, PointerOut, PointerOver, PointerPress, PointerScroll};
 use bevy::prelude::*;

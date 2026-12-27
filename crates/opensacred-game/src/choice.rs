@@ -2411,7 +2411,8 @@ fn leave_export(export: &mut NextState<Exporting>) {
 }
 
 /// Esc on Underworld or Import choice dismisses an open confirmation dialog ([`Question`])
-/// instead of leaving the screen (pending `#6893`).
+/// instead of leaving the screen (docs/decisions/interface.md, "Esc dismisses confirmation
+/// dialogs").
 fn question_keys(
     mut commands: Commands,
     mut keys: crate::controls::KeysMut,
@@ -2425,8 +2426,9 @@ fn question_keys(
     }
 }
 
-/// Esc in the export closes its question as Cancel does, else leaves the export for the menu
-/// over the game, which pauses it (`pause::Play`; seen), before the pause takes the key.
+/// Esc in the export closes its question as Cancel does (docs/decisions/interface.md, "Esc
+/// dismisses confirmation dialogs"), else leaves the export for the menu over the game, which
+/// pauses it (`pause::Play`; seen), before the pause takes the key.
 fn export_keys(
     mut commands: Commands,
     mut keys: crate::controls::KeysMut,

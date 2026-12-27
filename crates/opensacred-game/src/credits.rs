@@ -1,4 +1,5 @@
-//! The credits of the main menu's Extras (#2929; docs/re/menus.md, "The credits"): the main
+//! The credits of the main menu's Extras (#2929; docs/re/menus.md, "The credits";
+//! docs/decisions/interface.md, "Action buttons fire on pointer release"): the main
 //! menu's state 3 (`cUI_MainMenu +0x154`), its picture and water with no items, the lines of
 //! `credits2.txt` (`0x715F10`) climbing over them from the screen's foot at 50 pixels a second in
 //! the font 3, centred, 25 pixels apart, a heading white and a name `0xFFFFFF80`, each line's
