@@ -1,7 +1,7 @@
 # The containers: chests, barrels, vases, coffins, graves, cabinets
 
 Status: **confirmed** by code and the Seraphim's script tree (Sacred Gold 2.28) unless marked otherwise; the opening of a chest and a barrel **seen**: docs/re/evidence/containers.md, "Opening a chest and a barrel in start-seraphim".
-Implemented in `opensacred-game` (`containers`, `npcs/objects`, `scripts`, `stashes`, `town_stash`) and `opensacred-rules` (`containers`, `drops`, `fight/rules`, `particles/glitter`, `quests`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`containers`, `npcs/added`, `npcs/objects`, `scripts`, `scripts/tags`, `stashes`, `town_stash`) and `opensacred-rules` (`containers`, `drops`, `fight/rules`, `particles/glitter`, `quests`, `ways`) (generated from the code's citations of this note).
 
 The containers are the `CreateObj` objects of the `items.pak` category 4 (`+0x2E`), the client's `cChest3D`: the chests, the barrels, the vases, the coffins, the graves, the cabinets, the book stands and the shrines.
 A click sends the hero to one; at it the container's own trigger opens with its model's clip and sound, its `Take:` function runs and fills it, and it throws everything it holds to the hero's feet at once.

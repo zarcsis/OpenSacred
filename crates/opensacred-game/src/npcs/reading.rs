@@ -518,6 +518,8 @@ impl Npcs {
             opened,
             marked: HashSet::new(),
             locked,
+            latching: HashSet::new(),
+            latched: HashMap::new(),
             registered,
             named,
             pending_obj_states: HashMap::new(),

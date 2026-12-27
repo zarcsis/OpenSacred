@@ -321,6 +321,7 @@ impl Npcs {
             opened: self.opened.clone(),
             marked: self.marked.clone(),
             locked: self.locked.clone(),
+            latching: self.latching.clone(),
             taken: self.taken.clone(),
             emptied: self.emptied.clone(),
             laid: self.laid.clone(),
@@ -363,6 +364,8 @@ impl Npcs {
         self.opened = saved.opened;
         self.marked = saved.marked;
         self.locked = saved.locked;
+        self.latching = saved.latching;
+        self.latched.clear();
         self.taken = saved.taken;
         self.emptied = saved.emptied;
         self.laid = saved.laid;
@@ -1139,6 +1142,28 @@ impl Npcs {
         door.trigger
             .as_ref()
             .is_some_and(|name| self.locked.contains(name))
+    }
+
+    /// Lower-cased script names of objects for which `IF` test `0x81` (`IsLocked`, `0x4987B0`;
+    /// docs/re/containers.md, "The triggers and the locks") holds: every registered named object
+    /// ([`Self::named`]) whose trigger carries bar bit `0x8000` ([`Self::locked`]), plus every
+    /// live `ObjectName` entity that has no trigger.
+    pub fn locked_objects<'a>(
+        &self,
+        live_objects: impl IntoIterator<Item = &'a str>,
+    ) -> HashSet<String> {
+        let mut out: HashSet<String> = self
+            .named
+            .iter()
+            .filter(|(_, trigger)| self.locked.contains(*trigger))
+            .map(|(object, _)| object.clone())
+            .collect();
+        for object in live_objects {
+            if !self.named.contains_key(object) {
+                out.insert(object.to_owned());
+            }
+        }
+        out
     }
 
     /// The cells and levels that `door`'s trigger closes ([`spot_levels`]); none for a door that

@@ -497,6 +497,13 @@ pub struct Npcs {
     marked: HashSet<String>,
     /// The triggers locked (`0x8000` of their state, #1006), whose doors open to nobody.
     locked: HashSet<String>,
+    /// Triggers whose flag `0x44` (`0x04` or `0x40`) is set (`0x48B079`: palisade gates
+    /// `5676..=5679` touched by `SetObjState`), causing `0x415F00` / `0x416280` to arm the
+    /// 1,000 ms `0x4000` latch on bit-0 state changes.
+    latching: HashSet<String>,
+    /// Triggers currently holding state bit `0x4000` with remaining cooldown in seconds
+    /// (`0x415F00`, `0x416280`, `cEvent_trigger` mode 2 `0x8092F0`), counted down by [`tick`].
+    latched: HashMap<String, f32>,
     /// All trigger names registered in the script interpreter's trigger list (`+0x765C`,
     /// `0x464760`), lower-cased: populated by `CreateTrigger` (`0x496520`), `CreateObj` (`0x29`,
     /// `0x487FA5`) and sector `Enter` (`0x495155`), gating `SetTriggerState` (`0x4968A0`).

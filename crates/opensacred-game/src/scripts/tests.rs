@@ -3811,3 +3811,69 @@ fn teleporter_record_unlocks_bits_and_picks_dialog_mode() {
         }]
     );
 }
+
+#[test]
+fn if_test_0x81_checks_locked_objects_and_ands_repeated_operands() {
+    let mut live = live_of(&[(
+        "locks.luau",
+        "local F = {}\n\
+         F[\"check_single\"] = function()\n\
+           if test { _81 = \"Gate_A\" } then\n\
+             set_var { _01 = \"a_locked\", _0B = 1 }\n\
+           end\n\
+           if test { _81 = \"Gate_B\" } then\n\
+             set_var { _01 = \"b_locked\", _0B = 1 }\n\
+           end\n\
+           if test { _81 = \"Missing\" } then\n\
+             set_var { _01 = \"missing_locked\", _0B = 1 }\n\
+           end\n\
+           if test { _81 = { \"Gate_A\", \"BareObj\" } } then\n\
+             set_var { _01 = \"both_locked\", _0B = 1 }\n\
+           end\n\
+           if test { _81 = { \"Gate_A\", \"Gate_B\" } } then\n\
+             set_var { _01 = \"mixed_locked\", _0B = 1 }\n\
+           end\n\
+           return true\n\
+         end\n\
+         return F",
+    )]);
+    live.locked_objects = ["gate_a".to_owned(), "bareobj".to_owned()].into();
+    live.run_named("check_single");
+    assert_eq!(live.state.variables.get("a_locked"), Some(1));
+    assert_eq!(live.state.variables.get("b_locked"), None);
+    assert_eq!(live.state.variables.get("missing_locked"), None);
+    assert_eq!(live.state.variables.get("both_locked"), Some(1));
+    assert_eq!(live.state.variables.get("mixed_locked"), None);
+}
+
+#[test]
+fn make_hiding_place_accepts_1d_1e_slots_and_var_fallback_count() {
+    let mut live = live_of(&[(
+        "stashes.luau",
+        "local F = {}\n\
+         F[\"setup\"] = function()\n\
+           add_pool_pos { _01 = \"Pool_A\", _0B = { 10, 20 } }\n\
+           add_pool_pos { _01 = \"Pool_B\", _0B = { 30, 40 } }\n\
+           set_var { _01 = \"VCount\", _0B = 1 }\n\
+           -- 3 names across `_1E`, `_01`, `_1D` in `order` (`[text, pool, fn]`), explicit `_0B = 1`:\n\
+           make_hiding_place { _1E = \"res:label_one\", _01 = \"Pool_A\", _1D = \"Fn_One\", _0B = 1, order = { 30, 1, 29, 11 } }\n\
+           -- 4 names with missing `_0B` (`-1`): reads 4th name as variable `VCount` (= 1):\n\
+           make_hiding_place { _1E = \"res:label_two\", _01 = { \"Pool_B\", \"VCount\" }, _1D = \"Fn_Two\", order = { 30, 1, 29, 1 } }\n\
+           -- 4 names with explicit positive `_0B` fails `0x4B0C00`'s `name_count == 3` guard:\n\
+           make_hiding_place { _01 = { \"res:bad\", \"Pool_A\", \"Fn_Bad\", \"Extra\" }, _0B = 1, order = { 1, 1, 1, 1, 11 } }\n\
+           return true\n\
+         end\n\
+         return F",
+    )]);
+    live.run_named("setup");
+    let fns: Vec<&str> = live
+        .state
+        .stashes
+        .0
+        .iter()
+        .map(|s| s.function.as_str())
+        .collect();
+    assert_eq!(fns, vec!["Fn_One", "Fn_Two"]);
+    assert_eq!(live.state.stashes.0[0].text, "label_one");
+    assert_eq!(live.state.stashes.0[1].text, "label_two");
+}
