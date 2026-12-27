@@ -9,7 +9,6 @@ address crates/opensacred-convert/src/netscript.rs 1
 address crates/opensacred-convert/src/tables.rs 2
 address crates/opensacred-convert/src/ui.rs 1
 address crates/opensacred-convert/src/voices.rs 2
-address crates/opensacred-data/src/tables.rs 1
 address crates/opensacred-formats/src/bin_tables.rs 1
 address crates/opensacred-formats/src/netscript/vectoren.rs 2
 address crates/opensacred-game/src/ai.rs 2

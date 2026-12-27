@@ -92,3 +92,62 @@ The claims it bears: docs/re/cursor.md, "The chooser's tests, in order (`0x611E7
 **Seen** for #2933 under the driver (docs/03 §3.8): on the world map's north, east, south-east and west edges, each edge arrow (`MOUSE_DIRN`, `MOUSE_DIRE`, `MOUSE_DIRSE`, `MOUSE_DIRW`) stood with its tip at the pointer pixel.
 
 The claims it bears: docs/re/cursor.md, "The point, the size, the tint and the buttons".
+
+## Floor-2+ creature gate and mounted hero lookup
+
+**Seen** 2026-12-27 for #6947 under the driver (`--mute`, docs/03 §3.8) in two new games of the Ancaria campaign on bronze (`god on`).
+
+- **Mounted hero lookup (Seraphim, `3242,2534`).**
+  Spawned unowned horse `1360` (type `550`) at `(3242, 2534)` and hostile goblin warrior `1374` (type `76`, held) at `(3240, 2536)`, mounted `1360`, moved the cursor over `1374` at `(363, 384)`, and traced `0x611EAA` (result of `0x603E30`), `0x612299` (post-floor hero pointer), and `0x6122B6` (rider-substitution body).
+  Both `0x611EAA` and `0x612299` logged `(id = 1, type = 1, +0x1EC = 1360)` every frame while mounted, and `0x6122B6` was never reached.
+- **Floor 2 vs floor 0 and floor 1 vs floor 0 (Dwarf, building `104900` in sector `13,27`).**
+  Spawned ground-floor (`+0x24 = 0`) hostile goblin warrior `1443` (type `76`, held) at `(861, 1756)` and ground-floor peaceful horse `1444` (type `550`, held) at `(859, 1757)`.
+  Placed the Dwarf on floor 2 at `(861, 1757)` (`inside 13,27:2`, `+0x24 = 2`) and traced `0x611FB8`, `0x61200D`, `0x612289`, `0x612299`, `0x75C760`, and `0x612CC1`:
+  - Over goblin `1443` at `(561, 500)`: `0x611FB8` picked `1443` and `0x612289` read `(hero_floor = 0x2, target_floor = 0x0)`; `0x612299`, `0x75C760`, and `0x612CC1` were never reached, and the screen showed `MOUSE_MAIN.TGA` with no foe panel.
+  - Over peaceful horse `1444` at `(417, 480)`: `0x611FB8` picked `1444`, `0x61200D` entered the horse branch with `(1444, target_floor = 0x0)`, and `0x612CC1` loaded `MOUSE_CANTRIDE.TGA` while displaying the horse description panel.
+  Moved the Dwarf to floor 1 at `(862, 1758)` (`inside 13,27:1`, `+0x24 = 1`) and hovered the same floor-0 goblin `1443` at `(559, 260)`: `0x611FB8` picked `1443`, `0x612289` read `(0x1, 0x0)`, `0x612299` and `0x75C760` ran, `0x612CC1` loaded `MOUSE_ATTACK.TGA`, and the foe panel showed.
+
+The claims it bears: docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)".
+
+## Boxed mouse event shows hand without text
+
+**Seen** 2026-12-27 for #6947 under the driver (`--mute`, docs/03 §3.8) in a Seraphim's new game of the Ancaria campaign on bronze at the chapel start (`god on`).
+
+- Moved the cursor to `(560, 250)` over the boxed `MouseEvent` statue at `(3236, 2529)` (box `(-48, -17)` to `(50, 185)`, text key `MOUSEOVER_STEIN_0010`, function `F_Stein_0010`) and traced `0x657360`.
+- The screen showed `mouse_action.tga` (the open hand) over the statue with no text label drawn anywhere on screen.
+
+The claims it bears: docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)"; docs/re/containers.md, "The mouse events".
+
+## Unboxed mouse-event label geometry and alpha quad
+
+**Seen** 2026-12-27 for #6947 under the driver (`--mute`, docs/03 §3.8) in a Seraphim's new game of the Ancaria campaign on bronze (`god on`).
+
+- Teleported the hero to `(3212, 2527)` beside the unboxed hidden stash at `(3210, 2528)` (text key `VERSTECKMOUSEOVER`, ground flags `0x80`, height-0 screen point `(368, 361)`).
+- Moved the cursor to `(368, 361)`, traced `0x612A4E` (`dxDriver7_drawTexturedQuad`), captured a frame, then moved off the stash and captured a baseline frame.
+- `0x612A4E` logged `(406, 359, 603, 388, 0x7f7f7f7f, 1)` on every draw pass, matching `(cx + 38, cy − 2, cx + 42 + w, cy + h + 2)` with `w = 193` and `h = 25`.
+- Pixel comparison of the two frames confirmed the tinted quad spans `x = 406..=602` (`197` px) and `y = 359..=387` (`29` px), with unoccluded quad pixels matching `round((127 · 127 + 128 · bg) / 255)` (standard alpha blend of `0x7F7F7F7F`) and white font-3 glyphs spanning `x = 409..=599`, `y = 367..=387`.
+
+The claims it bears: docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)".
+
+## Dead horse cursor for Seraphim and Dwarf
+
+**Seen** 2026-12-27 for #6947 under the driver (`--mute`, docs/03 §3.8) in Seraphim and Dwarf new games of the Ancaria campaign on bronze (`god on`).
+
+- **Seraphim (`3240,2534`).**
+  Spawned hostile horse `1368` (type `550`) at `(3237, 2532)`, killed it (`health 0/53`, `ai 9.1 action 6.2`), paused, hovered its corpse at `(464, 266)`, and traced `0x611FB8`, `0x61200D`, `0x612189`, and `0x612CC1`.
+  `0x611FB8` picked `1368`, `0x61200D` entered the horse branch, `0x612189` read `(may = 1, owner = 0)`, `0x612CC1` was not called, and the screen showed `MOUSE_MAIN.TGA` with no horse description.
+- **Dwarf (`3473,2779`).**
+  Spawned hostile horse `1307` (type `550`) at `(3473, 2779)`, killed it (`health 0/53`, `ai 9.1 action 6.2`), paused, hovered its corpse at `(656, 440)`, and traced the same addresses.
+  `0x611FB8` picked `1307`, `0x61200D` entered the horse branch, `0x612189` read `(may = 0, owner = 0)`, and `0x612CC1` loaded `MOUSE_CANTRIDE.TGA` with no horse description.
+
+The claims it bears: docs/re/cursor.md, "The horses' looks".
+
+## Horse description anchored to pick rectangle
+
+**Seen** 2026-12-27 for #6947 under the driver (`--mute`, docs/03 §3.8) in a Seraphim's new game of the Ancaria campaign on bronze at `(3240, 2534)` (`god on`).
+
+- Spawned peaceful unowned horse `1360` (type `550`, held) at `(3242, 2534)` and traced `0x61212B` (pick out-rectangle `[esp+0x58..+0x62]`) and `0x612165` (`0x75B390` arguments) while hovering two cursor positions 80 pixels apart across the horse: `(570, 380)` and `(650, 380)`.
+- At both cursor positions, `0x61212B` logged `pick_rect = (492, 295, w = 230, h = 159)` and `0x612165` logged `(664, 263, 0, 0x20b, 1)`, matching `trunc(492 + 0.75 · 230) = 664` and `295 − 32 = 263`.
+- Screenshots at `(570, 380)` and `(650, 380)` showed the borderless horse description panel stationary at `(664, 263)` while the `MOUSE_RIDE.TGA` cursor shifted 80 pixels right.
+
+The claims it bears: docs/re/cursor.md, "The horses' looks".
