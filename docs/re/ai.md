@@ -152,7 +152,7 @@ The creatures of the last two rows come at the hero only once a blow gives them 
 | the type 53 | `0x544EEA`, `0x54605A` | a creature of the type 53 (not read further) |
 | the summoning | `0x5B46BF` in `0x5B4680` | the summoned, before the hire's mask `0xEFF62000` clears it ("Followers") |
 | the event 7 | `0x52FCB8` | a player's hero, at its own left click's order |
-| the event `0x214` | `0x531D88` | the creature that a disarming blow (`0x4E9900` at `0x4EA7D0`) sends it 2 s later through the kernel (`0x4EA7E7`–`0x4EA855`), taking the AI's state 13 with the thrown item its target (**hypothesis**: the disarmed one) |
+| the event `0x214` | `0x531D88` in `0x531D23` | sent by a melee disarm (`0x4E9900` at `0x4EA7D0`, slot 12 or 13) from the disarmed target to itself 2,000 ms later via the kernel (`0x4EA7DD`–`0x4EA855`, **confirmed**): moves slot 13 to empty slot 12 (AI state 13 sub-state 4), or sets `+0x1F4` bit 0 and enters AI state 13 sub-state 0 with thrown item `+0x18` as target `+0x104` |
 | the AI's states 12 and 13 | `0x4EAB3A`, `0x4EAC32` | the whole word 1, after `0x200` at `0x4EAAB3` (not read further; docs/re/items.md, "The automatic pick-up (the AI's state 12)") |
 
 `0x56F25E` gives a creature the bits `0x201` and the side of the stats' owner (not read further).

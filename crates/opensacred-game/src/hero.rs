@@ -736,6 +736,9 @@ impl Body {
     /// (`sdk_ENGINE_TP`, `0x54D9D0`; docs/decisions/netscript.md, "Hero's script teleports land on
     /// their cell").
     pub fn put(&mut self, transform: &mut Transform, position: Vec3, arrival: Arrival) {
+        // Not followed (#7026): ensuring Shaddar (res:17548, type 700) stands at (6287, 1437)
+        // floor 0 with OnDeath GAMEFINALWIN81 when a hero teleports to (6300, 1425)
+        // (sdk_ENGINE_TP, 0x54D9E3–0x54DBA5).
         self.teleport(transform, position);
         self.engine_puts = self.engine_puts.wrapping_add(1);
         self.landing = Some((paths::cell_of(position.x, position.z), arrival));

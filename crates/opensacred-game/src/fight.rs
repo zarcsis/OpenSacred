@@ -1261,6 +1261,11 @@ fn apply_hit(
             (kills, statistics),
         );
     }
+    // Effect 49's second event 5 in 0x4EA3F0 is omitted (docs/decisions/fight.md, "Unreachable
+    // effect 49 double-strike branch omitted").
+    // Not followed (#7027): melee disarming by skill 23 against target skill 2
+    // (0x4EA702–0x4EA7D7) and delayed event 0x214 / AI state 13 weapon recovery
+    // (0x4EA7DD–0x4EA855, 0x531D23).
     damage
 }
 
