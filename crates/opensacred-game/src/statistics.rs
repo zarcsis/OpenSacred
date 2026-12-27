@@ -2797,7 +2797,8 @@ fn leave_learning(
 }
 
 /// A left click on the header bar turns the upper panel between the skills and the attributes
-/// (its flag `0x10`, `0x72B560`), with the bar's click (seen, #1671).
+/// (its flag `0x10`, `0x72B560`; docs/decisions/interface.md, "Header bar toggled by left click
+/// alone"), with the bar's click.
 fn toggle(
     buttons: Res<ButtonInput<MouseButton>>,
     (shown, modals): (Option<Res<Shown>>, crate::inventory::Modals),
