@@ -1305,6 +1305,7 @@ pub(crate) fn toggle(
         }
         map.shown = true;
         map.pin_mode = false;
+        map.edge = None;
         // Centre on the hero (`0x6C7BB0`; docs/re/maps.md, "The window"), or on the dungeon's
         // overworld entrance in hidden sectors (docs/decisions/interface.md, "World map centres on
         // dungeon entrance in hidden sectors").
@@ -1343,6 +1344,7 @@ pub(crate) fn toggle(
     }
     map.shown = false;
     map.pin_mode = false;
+    map.edge = None;
     next.set(Play::Running);
     info!("world map: hidden");
 }
@@ -1355,14 +1357,23 @@ fn scroll(
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
 ) {
     if !map.shown {
+        if map.edge.is_some() {
+            map.edge = None;
+        }
         return;
     }
     let Some(at) = screen_point(&pointer, &ui_scale, &windows) else {
+        if map.edge.is_some() {
+            map.edge = None;
+        }
         return;
     };
     // The edges scroll while no button is held, neither in the pin's mode (`0x6C9F60`); off
     // the bar their arrow shows, which a button held leaves as it was (`0x6CA0C4`).
     let step = if map.pin_mode {
+        if map.edge.is_some() {
+            map.edge = None;
+        }
         Vec2::ZERO
     } else if buttons.pressed(MouseButton::Right) {
         -motion.delta / ui_scale.0.max(0.01)
@@ -2648,5 +2659,77 @@ mod tests {
             hero_world_point(one_way, Some(&live), Some(&dungeons), None),
             one_way
         );
+    }
+
+    #[test]
+    fn edge_arrow_clears_when_pointer_leaves_pin_mode_sets_or_map_toggles() {
+        use crate::cursors::Edge;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_sub_state::<Play>()
+            .init_resource::<Map>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<AccumulatedMouseMotion>()
+            .init_resource::<Pointer>()
+            .init_resource::<UiScale>()
+            .init_resource::<UiImages>()
+            .init_resource::<crate::inventory::Shown>()
+            .init_resource::<crate::quest_book::Book>()
+            .init_resource::<Still>()
+            .add_message::<crate::sfx::Play>()
+            .add_systems(Update, (toggle, scroll).chain());
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+
+        // Pointer off window clears a stale edge arrow.
+        {
+            let mut map = app.world_mut().resource_mut::<Map>();
+            map.shown = true;
+            map.edge = Some(Edge::North);
+        }
+        app.world_mut().resource_mut::<Pointer>().0 = None;
+        app.update();
+        assert_eq!(app.world().resource::<Map>().edge(), None);
+
+        // Pin mode clears any edge arrow even with a live pointer.
+        {
+            let mut map = app.world_mut().resource_mut::<Map>();
+            map.shown = true;
+            map.pin_mode = true;
+            map.edge = Some(Edge::West);
+        }
+        app.world_mut().resource_mut::<Pointer>().0 = Some(Vec2::new(500.0, 400.0));
+        app.update();
+        assert_eq!(app.world().resource::<Map>().edge(), None);
+
+        // Toggling the map off and back on clears any stale edge arrow.
+        {
+            let mut map = app.world_mut().resource_mut::<Map>();
+            map.shown = true;
+            map.pin_mode = false;
+            map.edge = Some(Edge::East);
+        }
+        app.world_mut().resource_mut::<Pointer>().0 = None;
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyM);
+        app.update();
+        assert!(!app.world().resource::<Map>().shown);
+        assert_eq!(app.world().resource::<Map>().edge(), None);
+
+        app.world_mut().resource_mut::<Map>().edge = Some(Edge::South);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyM);
+        app.update();
+        assert!(app.world().resource::<Map>().shown);
+        assert_eq!(app.world().resource::<Map>().edge(), None);
     }
 }

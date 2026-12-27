@@ -134,8 +134,9 @@ pub struct Stash {
     pub cell: (i32, i32),
     /// Its floor, 0 the ground's, from which alone it is found (`opensacred_rules::quests::Stash`).
     pub floor: i32,
-    /// Whether the event carries a function (`+0x18` non-empty; `0x62CF12`, `0x612A6F`): text-only
-    /// events neither blink, spark, nor turn the cursor to the hand.
+    /// Whether the event carries a function (`+0x18` non-empty; `0x62CF12`, `0x612A6F`): unboxed
+    /// text-only events neither blink, spark, nor turn the cursor to the hand, whereas boxed
+    /// events always show the hand alone (`0x611FB8`, `0x612CBC`).
     pub has_function: bool,
     pub text: String,
     pub look: Look,
