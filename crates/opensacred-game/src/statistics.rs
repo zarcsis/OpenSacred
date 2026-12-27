@@ -710,7 +710,7 @@ type Icons = (u32, Vec2, [u32; 4]);
 fn upper_panel(
     sheet: &Sheet,
     block: Option<Block>,
-    write: &mut impl FnMut(&str, Vec2, f32, (u32, JustifyContent)),
+    write: &mut impl FnMut(&str, Vec2, f32, (u32, JustifyContent), bool),
     icons: &mut Vec<Icons>,
 ) {
     let (left, right) = (JustifyContent::FlexStart, JustifyContent::FlexEnd);
@@ -722,33 +722,45 @@ fn upper_panel(
             write(
                 said(sheet, "1120"),
                 Vec2::new(78.0, row(0)),
-                240.0,
+                170.0,
                 (PANEL_HEADER, left),
+                false,
             );
-            write(&foe.name, Vec2::new(78.0, row(1)), 170.0, (WHITE, left));
+            // Clipped to its 170 px box (`78 + 170 = 248 < SIDE_X.1`, `0x6A7390`).
+            write(
+                &foe.name,
+                Vec2::new(78.0, row(1)),
+                170.0,
+                (WHITE, left),
+                true,
+            );
             write(
                 said(sheet, "1070"),
                 Vec2::new(78.0, row(2)),
                 170.0,
                 (WHITE, left),
+                false,
             );
             write(
                 &foe.level.to_string(),
                 Vec2::new(78.0, row(2)),
                 170.0,
                 (WHITE, right),
+                false,
             );
             write(
                 said(sheet, "1073"),
                 Vec2::new(78.0, row(3)),
                 170.0,
                 (WHITE, left),
+                false,
             );
             write(
                 &foe.health.to_string(),
                 Vec2::new(78.0, row(3)),
                 170.0,
                 (WHITE, right),
+                false,
             );
             for (i, name, chance) in [(4, "1121", foe.hit), (5, "1122", foe.its_hit)] {
                 write(
@@ -756,12 +768,14 @@ fn upper_panel(
                     Vec2::new(8.0, row(i)),
                     240.0,
                     (WHITE, left),
+                    false,
                 );
                 write(
                     &format!("{chance}%"),
                     Vec2::new(8.0, row(i)),
                     240.0,
                     (WHITE, right),
+                    false,
                 );
             }
             write(
@@ -769,12 +783,14 @@ fn upper_panel(
                 Vec2::new(8.0, row(7)),
                 240.0,
                 (WHITE, left),
+                false,
             );
             write(
                 &foe.damage.to_string(),
                 Vec2::new(8.0, row(7)),
                 240.0,
                 (WHITE, right),
+                false,
             );
             icons.push((
                 DAMAGE_ICONS.0,
@@ -786,12 +802,14 @@ fn upper_panel(
                 Vec2::new(8.0, row(8)),
                 240.0,
                 (WHITE, left),
+                false,
             );
             write(
                 &foe.resistance.to_string(),
                 Vec2::new(8.0, row(8)),
                 240.0,
                 (WHITE, right),
+                false,
             );
             icons.push((
                 RESISTANCE_ICONS.0,
@@ -805,21 +823,30 @@ fn upper_panel(
                 Vec2::new(8.0, row(0)),
                 240.0,
                 (WHITE, left),
+                false,
             );
             let total = format!("{}-{}", sheet.weapon.0, sheet.weapon.1);
-            write(&total, Vec2::new(8.0, row(0)), 240.0, (WHITE, right));
+            write(&total, Vec2::new(8.0, row(0)), 240.0, (WHITE, right), false);
             for (k, (name, ends)) in (0_u8..).zip(kind_texts.iter().zip(sheet.kinds)) {
                 let y = row(k + 1);
-                write(said(sheet, name), Vec2::new(24.0, y), 216.0, (WHITE, left));
+                write(
+                    said(sheet, name),
+                    Vec2::new(24.0, y),
+                    216.0,
+                    (WHITE, left),
+                    false,
+                );
                 let value = format!("{}-{}", ends.0, ends.1);
-                write(&value, Vec2::new(8.0, y), 240.0, (WHITE, right));
+                write(&value, Vec2::new(8.0, y), 240.0, (WHITE, right), false);
                 icons.push((
                     DAMAGE_ICONS.0 + u32::from(k),
                     Vec2::new(4.0, y + 2.0),
                     [255, 0, 0, 0],
                 ));
             }
-            more_lines(sheet, sheet.bonuses.0, "1152", write);
+            more_lines(sheet, sheet.bonuses.0, "1152", &mut |t, a, w, s| {
+                write(t, a, w, s, false);
+            });
         }
         // The selected art's panel (`0x6A82F0`): its total, each kind's least and most raised by
         // half the survival curve plus set 28's `10·D` whole (`survival_share`), `-` for none,
@@ -833,24 +860,40 @@ fn upper_panel(
                 Vec2::new(8.0, row(0)),
                 240.0,
                 (WHITE, left),
+                false,
             );
             write(
                 &ends(sheet.art.total),
                 Vec2::new(8.0, row(0)),
                 240.0,
                 (WHITE, right),
+                false,
             );
             for (k, (name, value)) in (0_u8..).zip(kind_texts.iter().zip(sheet.art.rows)) {
                 let y = row(k + 1);
-                write(said(sheet, name), Vec2::new(24.0, y), 216.0, (WHITE, left));
-                write(&ends(value), Vec2::new(8.0, y), 240.0, (WHITE, right));
+                write(
+                    said(sheet, name),
+                    Vec2::new(24.0, y),
+                    216.0,
+                    (WHITE, left),
+                    false,
+                );
+                write(
+                    &ends(value),
+                    Vec2::new(8.0, y),
+                    240.0,
+                    (WHITE, right),
+                    false,
+                );
                 icons.push((
                     DAMAGE_ICONS.0 + u32::from(k),
                     Vec2::new(4.0, y + 2.0),
                     [255, 0, 0, 0],
                 ));
             }
-            more_lines(sheet, sheet.bonuses.0, "1152", write);
+            more_lines(sheet, sheet.bonuses.0, "1152", &mut |t, a, w, s| {
+                write(t, a, w, s, false);
+            });
         }
         // Resistances' rows use the final per-kind values after their factors
         // (docs/decisions/interface.md, "Resistances' rows after their factors").
@@ -860,6 +903,7 @@ fn upper_panel(
                 Vec2::new(8.0, row(0)),
                 240.0,
                 (WHITE, left),
+                false,
             );
             let total: i64 = sheet.resistances.iter().sum();
             write(
@@ -867,18 +911,33 @@ fn upper_panel(
                 Vec2::new(8.0, row(0)),
                 240.0,
                 (WHITE, right),
+                false,
             );
             for (k, (name, value)) in (0_u8..).zip(kind_texts.iter().zip(sheet.resistances)) {
                 let y = row(k + 1);
-                write(said(sheet, name), Vec2::new(24.0, y), 216.0, (WHITE, left));
-                write(&value.to_string(), Vec2::new(8.0, y), 240.0, (WHITE, right));
+                write(
+                    said(sheet, name),
+                    Vec2::new(24.0, y),
+                    216.0,
+                    (WHITE, left),
+                    false,
+                );
+                write(
+                    &value.to_string(),
+                    Vec2::new(8.0, y),
+                    240.0,
+                    (WHITE, right),
+                    false,
+                );
                 icons.push((
                     RESISTANCE_ICONS.0 + u32::from(k),
                     Vec2::new(4.0, y + 2.0),
                     [255, 0, 0, 0],
                 ));
             }
-            more_lines(sheet, sheet.bonuses.1, "1153", write);
+            more_lines(sheet, sheet.bonuses.1, "1153", &mut |t, a, w, s| {
+                write(t, a, w, s, false);
+            });
         }
         _ => {}
     }
@@ -956,14 +1015,14 @@ fn resistance_bonus(combat: &Combat) -> i64 {
     bonus(plain, raised)
 }
 
-/// The survival bonus's whole per cent, truncated (`%d`).
+/// The survival bonus's whole per cent, truncated (`%d`, `0x6AAA6E`).
 fn per_cent(sb: f64) -> u32 {
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
-        reason = "a per cent of 0 to 100"
+        reason = "a non-negative per cent, far below u32::MAX"
     )]
-    let whole = sb.clamp(0.0, 100.0) as u32;
+    let whole = sb.max(0.0) as u32;
     whole
 }
 
@@ -1352,6 +1411,39 @@ fn whole(value: f32) -> u32 {
     whole
 }
 
+/// The creature's live movement pace (`0x585070`): a mounted hero reads its horse's pace
+/// (`+0x40`, `0x585155`–`0x585181`), and the Daemon (type 9) holding Battle Form 1097 truncates by
+/// `Kampfdaemonbremse` (`0x585181`–`0x5851CD`).
+fn live_pace(
+    combat: &Combat,
+    mount: Option<&Combat>,
+    (kind, effects, rules): (u32, Option<&Effects>, &Rules),
+) -> u32 {
+    let source = mount.unwrap_or(combat);
+    let holds_form =
+        effects.is_some_and(|effects| effects.holds_any(&[opensacred_rules::arts::BATTLE_FORM]));
+    let brake = opensacred_rules::arts::daemon_brake(kind, holds_form, rules.daemon_brake());
+    let pace = match brake {
+        Some(factor) => (source.pace * factor).trunc(),
+        None => source.pace,
+    };
+    whole(pace)
+}
+
+/// The creature's live attack speed (`0x584FE0`), quickened by Dwarf frenzy and scaled by Daemon
+/// `Kampfdaemonbremse`, capped at [`opensacred_rules::fight::SPEED_MOST`].
+fn live_speed(
+    combat: &Combat,
+    frenzy: Option<&crate::fight::Frenzy>,
+    (kind, effects, rules): (u32, Option<&Effects>, &Rules),
+) -> u32 {
+    whole(crate::fight::attack_speed(
+        Some(combat),
+        frenzy,
+        (kind, effects, Some(rules)),
+    ))
+}
+
 /// What the window shows of the hero now, its learning mode offering offered skills
 /// (`opensacred_rules::fight::Rules::offered`).
 fn sheet(
@@ -1590,8 +1682,19 @@ fn show(
         Option<Res<crate::drops::Tables>>,
         Option<Res<crate::sets::WeaponSets>>,
     ),
-    heroes: Query<(&Base, &Combat, &Health, Option<&Holding>), With<Body>>,
-    (followers, entries, data, request): (
+    heroes: Query<
+        (
+            &Base,
+            &Combat,
+            &Health,
+            Option<&Holding>,
+            Option<&crate::riding::Seat>,
+            Option<&crate::fight::Frenzy>,
+            Option<&Effects>,
+        ),
+        With<Body>,
+    >,
+    (followers, mounts, entries, data, request): (
         Query<
             (
                 &Combat,
@@ -1601,6 +1704,7 @@ fn show(
             ),
             Without<Body>,
         >,
+        Query<&Combat, Without<Body>>,
         Option<Res<bar::Entries>>,
         Option<Res<crate::game::Data>>,
         Option<Res<crate::game::Request>>,
@@ -1654,49 +1758,60 @@ fn show(
                 .as_deref()
                 .zip(heroes.iter().next())
                 .filter(|_| on)
-                .map(|(texts, (base, combat, health, holding))| {
-                    // The hero's name: the player's own, typed at the choice of the hero, else
-                    // its class's, as its label's (the creature's key `+0x3C`; **seen** in the
-                    // original, #2934).
-                    let class = arts.as_deref().map_or(1, |arts| arts.kind);
-                    let name = crate::labels::hero_name(texts, request.as_deref(), class)
-                        .unwrap_or_default();
-                    let holds = holding.map(|holding| holding.0.clone()).unwrap_or_default();
-                    let shield = holding.is_some_and(|holding| holding.0.shield);
-                    let mut sheet = sheet(
-                        texts,
-                        &name,
-                        (&experience.0, rules.offered()),
-                        (base, combat, health),
-                        (&pack, &holds),
-                        (last_foe, played.minutes(), rules.longevity_combat()),
-                        (attributes.0, learning.0, true),
-                    );
-                    sheet.shield = shield;
-                    if portrait == Some(0) {
-                        sheet.portrait = Some(true);
-                    }
-                    let halved = clips
-                        .as_deref()
-                        .is_some_and(|clips| clips.arts.iter().any(|art| art.halved));
-                    let thrown =
-                        crate::tooltip::thrown(holding, combat, tables.as_deref(), sets.as_deref());
-                    let damage = arts.as_deref().and_then(|arts| {
-                        art_damage(
-                            (arts, selected.0),
-                            (combat, holding, base.extras),
-                            (halved, thrown),
-                            experience.0.level,
-                            &rules,
-                        )
-                    });
-                    let set = holding.map_or(0.0, |holding| holding.0.sets.survival);
-                    sheet.art = art_values(
-                        damage.unwrap_or_default(),
-                        survival_share(played.minutes(), set, rules.longevity_combat()),
-                    );
-                    sheet
-                })
+                .map(
+                    |(texts, (base, combat, health, holding, seat, frenzy, effects))| {
+                        // The hero's name: the player's own, typed at the choice of the hero, else
+                        // its class's, as its label's (the creature's key `+0x3C`; **seen** in the
+                        // original, #2934).
+                        let class = arts.as_deref().map_or(1, |arts| arts.kind);
+                        let name = crate::labels::hero_name(texts, request.as_deref(), class)
+                            .unwrap_or_default();
+                        let holds = holding.map(|holding| holding.0.clone()).unwrap_or_default();
+                        let shield = holding.is_some_and(|holding| holding.0.shield);
+                        let mut sheet = sheet(
+                            texts,
+                            &name,
+                            (&experience.0, rules.offered()),
+                            (base, combat, health),
+                            (&pack, &holds),
+                            (last_foe, played.minutes(), rules.longevity_combat()),
+                            (attributes.0, learning.0, true),
+                        );
+                        let mount = seat
+                            .and_then(crate::riding::Seat::ridden)
+                            .and_then(|horse| mounts.get(horse).ok());
+                        sheet.pace = live_pace(combat, mount, (class, effects, &rules));
+                        sheet.speed = live_speed(combat, frenzy, (class, effects, &rules));
+                        sheet.shield = shield;
+                        if portrait == Some(0) {
+                            sheet.portrait = Some(true);
+                        }
+                        let halved = clips
+                            .as_deref()
+                            .is_some_and(|clips| clips.arts.iter().any(|art| art.halved));
+                        let thrown = crate::tooltip::thrown(
+                            holding,
+                            combat,
+                            tables.as_deref(),
+                            sets.as_deref(),
+                        );
+                        let damage = arts.as_deref().and_then(|arts| {
+                            art_damage(
+                                (arts, selected.0),
+                                (combat, holding, base.extras),
+                                (halved, thrown),
+                                experience.0.level,
+                                &rules,
+                            )
+                        });
+                        let set = holding.map_or(0.0, |holding| holding.0.sets.survival);
+                        sheet.art = art_values(
+                            damage.unwrap_or_default(),
+                            survival_share(played.minutes(), set, rules.longevity_combat()),
+                        );
+                        sheet
+                    },
+                )
         })
         .map(|mut sheet| {
             let at = screen_point(&pointer, &ui_scale, &screens).map(|at| at - WINDOW.min);
@@ -1902,10 +2017,17 @@ fn show(
         commands.entity(window).add_child(child);
     }
     // A text in its box, at its left, its right or its middle (the font's flags 0, 4 and 1).
-    let mut write = |text: &str, at: Vec2, width: f32, (colour, justify): (u32, JustifyContent)| {
+    let mut write_box = |text: &str,
+                         at: Vec2,
+                         width: f32,
+                         (colour, justify): (u32, JustifyContent),
+                         clip_x: bool| {
         let mut boxed = bar::placed(at, Vec2::new(width, 18.0));
         boxed.flex_direction = FlexDirection::Row;
         boxed.justify_content = justify;
+        if clip_x {
+            boxed.overflow = Overflow::clip_x();
+        }
         let child = commands
             .spawn((boxed, Pickable::IGNORE))
             .with_child((
@@ -1930,18 +2052,26 @@ fn show(
         JustifyContent::FlexEnd,
         JustifyContent::Center,
     );
-    write(&sheet.name, Vec2::new(8.0, 24.0), 180.0, (NAME, left));
-    write(
+    write_box(
+        &sheet.name,
+        Vec2::new(8.0, 24.0),
+        180.0,
+        (NAME, left),
+        false,
+    );
+    write_box(
         said(&sheet, "1070"),
         Vec2::new(8.0, 24.0),
         188.0,
         (WHITE, right),
+        false,
     );
-    write(
+    write_box(
         &sheet.level.to_string(),
         Vec2::new(8.0, 24.0),
         220.0,
         (WHITE, right),
+        false,
     );
     // The upper panel: the header and its points, then the list; under the health's and the next
     // level's lines and under a portrait the list that the header did not choose, out of the
@@ -1957,8 +2087,12 @@ fn show(
     let panel = matches!(block, Some(Block::D | Block::E | Block::F | Block::G));
     let mut panel_icons: Vec<Icons> = Vec::new();
     if panel {
-        upper_panel(&sheet, block, &mut write, &mut panel_icons);
-    } else if !learning {
+        upper_panel(&sheet, block, &mut write_box, &mut panel_icons);
+    }
+    let mut write = |text: &str, at: Vec2, width: f32, style: (u32, JustifyContent)| {
+        write_box(text, at, width, style, false);
+    };
+    if !panel && !learning {
         write(header, Vec2::new(28.0, 49.0), 180.0, (0xA000_0000, centre));
         write(header, Vec2::new(26.0, 47.0), 180.0, (HEADER_TEXT, centre));
         write(
@@ -2396,7 +2530,7 @@ pub(crate) fn refit(
 )]
 fn spend(
     buttons: Res<ButtonInput<MouseButton>>,
-    shown: Option<Res<Shown>>,
+    (shown, modals): (Option<Res<Shown>>, crate::inventory::Modals),
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     (mut experience, mut learning, attributes, rules, scroll): (
         ResMut<Experience>,
@@ -2423,7 +2557,10 @@ fn spend(
         With<Body>,
     >,
 ) {
-    if !shown.is_some_and(|shown| shown.0) || !buttons.just_pressed(MouseButton::Left) {
+    if modals.blocks()
+        || !shown.is_some_and(|shown| shown.0)
+        || !buttons.just_pressed(MouseButton::Left)
+    {
         return;
     }
     let points = experience.attribute_points > 0 || experience.skill_points > 0;
@@ -2660,12 +2797,15 @@ fn leave_learning(
 /// (its flag `0x10`, `0x72B560`), with the bar's click (seen, #1671).
 fn toggle(
     buttons: Res<ButtonInput<MouseButton>>,
-    shown: Option<Res<Shown>>,
+    (shown, modals): (Option<Res<Shown>>, crate::inventory::Modals),
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     mut attributes: ResMut<Attributes>,
     mut sounds: MessageWriter<crate::sfx::Play>,
 ) {
-    if !shown.is_some_and(|shown| shown.0) || !buttons.just_pressed(MouseButton::Left) {
+    if modals.blocks()
+        || !shown.is_some_and(|shown| shown.0)
+        || !buttons.just_pressed(MouseButton::Left)
+    {
         return;
     }
     let Some(at) = screen_point(&pointer, &ui_scale, &windows) else {
@@ -2806,8 +2946,12 @@ impl Plugin for StatisticsPlugin {
                     (
                         leave_learning,
                         close.in_set(crate::frame::Unpaused),
-                        toggle.run_if(crate::cinema::free),
-                        spend,
+                        toggle
+                            .in_set(crate::frame::Unpaused)
+                            .run_if(crate::cinema::free),
+                        spend
+                            .in_set(crate::frame::Unpaused)
+                            .run_if(crate::cinema::free),
                         drop_gold.in_set(crate::frame::Unpaused),
                         show,
                     )
@@ -3585,5 +3729,270 @@ mod tests {
         };
         let listed: Vec<u32> = kills.latest().map(|foe| foe.creature).collect();
         assert_eq!(listed, [40]);
+    }
+
+    #[test]
+    fn modals_and_pause_block_spend_and_toggle() {
+        let mut experience = opensacred_rules::fight::Experience::default();
+        experience.attribute_points = 1;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_message::<crate::sfx::Play>()
+            .init_resource::<UiScale>()
+            .insert_resource(Shown(true))
+            .insert_resource(Experience(experience))
+            .insert_resource(Attributes(true))
+            .init_resource::<Learning>()
+            .init_resource::<Rules>()
+            .init_resource::<Scroll>()
+            .insert_resource(crate::points::Plus {
+                shown: true,
+                glowing: true,
+            })
+            .add_systems(Update, (toggle, spend));
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+        let base = opensacred_rules::fight::Base::default();
+        let rules = opensacred_rules::fight::Rules::default();
+        let combat = opensacred_rules::fight::combat(&base, 1, Default::default(), &[], &rules);
+        app.world_mut().spawn((
+            Body::standing(),
+            Base(base),
+            Combat(combat),
+            Regenerates(opensacred_rules::fight::Regenerates::new(0.0)),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ));
+        let header_at = WINDOW.min + HEADER.min + Vec2::splat(4.0);
+        let plus0_at = WINDOW.min + plus_at(0) + Vec2::splat(4.0);
+        let click_at = |app: &mut App, at: Vec2| {
+            let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            buttons.clear();
+            buttons.reset(MouseButton::Left);
+            buttons.press(MouseButton::Left);
+            app.insert_resource(Pointer(Some(at)));
+            app.update();
+        };
+
+        // Covering modal (`purchase::Asking`) blocks both header toggle and point spend.
+        app.insert_resource(crate::purchase::Asking {
+            ask: crate::purchase::Ask::Sell,
+            price: 10,
+        });
+        click_at(&mut app, header_at);
+        assert!(app.world().resource::<Attributes>().0);
+        click_at(&mut app, plus0_at);
+        assert_eq!(app.world().resource::<Experience>().attribute_points, 1);
+        app.world_mut().remove_resource::<crate::purchase::Asking>();
+
+        // Paused play state also blocks both toggle and spend.
+        app.insert_resource(State::new(crate::pause::Play::Paused));
+        click_at(&mut app, header_at);
+        assert!(app.world().resource::<Attributes>().0);
+        click_at(&mut app, plus0_at);
+        assert_eq!(app.world().resource::<Experience>().attribute_points, 1);
+        app.world_mut()
+            .remove_resource::<State<crate::pause::Play>>();
+
+        // Once clear, clicking `+` spends the point and clicking header flips `Attributes`.
+        click_at(&mut app, plus0_at);
+        assert_eq!(app.world().resource::<Experience>().attribute_points, 0);
+        click_at(&mut app, header_at);
+        assert!(!app.world().resource::<Attributes>().0);
+    }
+
+    #[test]
+    fn live_pace_and_speed_follow_mount_frenzy_and_daemon_brake() {
+        use opensacred_data::tables::{Balance, BalanceValue, BalanceVariable};
+        use opensacred_rules::drops::Difficulty;
+
+        let balance = Balance {
+            variables: vec![BalanceVariable {
+                name: "Kampfdaemonbremse".to_owned(),
+                offset: 0,
+                value: BalanceValue::F32(0.8),
+            }],
+            ..Balance::default()
+        };
+        let rules = Rules(opensacred_rules::fight::Rules::at(
+            Some(&balance),
+            Difficulty::Bronze,
+        ));
+        let base = opensacred_rules::fight::Base::default();
+        let mut hero = opensacred_rules::fight::combat(&base, 1, Default::default(), &[], &rules);
+        hero.pace = 132.0;
+        hero.speed = 140.0;
+        let hero = Combat(hero);
+        let mut horse = opensacred_rules::fight::combat(&base, 1, Default::default(), &[], &rules);
+        horse.pace = 200.0;
+        let horse = Combat(horse);
+
+        // Mounted hero shows its horse's pace instead of its own.
+        assert_eq!(live_pace(&hero, None, (1, None, &rules)), 132);
+        assert_eq!(live_pace(&hero, Some(&horse), (1, None, &rules)), 200);
+
+        // Dwarf frenzy quickens attack speed and caps at SPEED_MOST (220).
+        let frenzy = crate::fight::Frenzy(25.0);
+        let huge = crate::fight::Frenzy(100.0);
+        assert_eq!(live_speed(&hero, Some(&frenzy), (8, None, &rules)), 165);
+        assert_eq!(live_speed(&hero, Some(&huge), (8, None, &rules)), 220);
+
+        // Daemon (type 9) holding Battle Form 1097 applies Kampfdaemonbremse to pace and speed.
+        let mut effects = Effects::default();
+        effects.add(
+            opensacred_rules::fight::Effect {
+                art: u32::from(opensacred_rules::arts::BATTLE_FORM),
+                ..opensacred_rules::fight::Effect::new(0, 0.0)
+            },
+            10.0,
+        );
+        // 132 * 0.8 = 105.6 -> truncated 105; 140 * 0.8 = 112.
+        assert_eq!(live_pace(&hero, None, (9, Some(&effects), &rules)), 105);
+        assert_eq!(live_speed(&hero, None, (9, Some(&effects), &rules)), 112);
+        // Mounted Daemon in Battle Form brakes its horse's pace too (`0x585181`).
+        assert_eq!(
+            live_pace(&hero, Some(&horse), (9, Some(&effects), &rules)),
+            160
+        );
+        // Non-Daemon with the same effect is unaffected.
+        assert_eq!(live_pace(&hero, None, (1, Some(&effects), &rules)), 132);
+        assert_eq!(live_speed(&hero, None, (1, Some(&effects), &rules)), 140);
+    }
+
+    #[test]
+    fn show_renders_live_pace_speed_and_clips_long_foe_name() {
+        use opensacred_data::text::{message, sacred_hash};
+
+        let long_name = "Arch-Commander of the Endless Obsidian Citadel";
+        let ftl = format!(
+            "{} = Hero\n{} = {long_name}\n",
+            message("1"),
+            message("LONG_FOE"),
+        );
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_resource::<UiImages>()
+            .init_resource::<UiScale>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .insert_resource(Shown(true))
+            .insert_resource(Texts::of(&ftl))
+            .init_resource::<Experience>()
+            .init_resource::<Pack>()
+            .init_resource::<crate::drops::Survival>()
+            .init_resource::<Attributes>()
+            .init_resource::<Learning>()
+            .init_resource::<crate::talk::Portraits>()
+            .init_resource::<Rules>()
+            .init_resource::<crate::making::Selected>()
+            .init_resource::<Scroll>()
+            .add_systems(Update, show);
+        let mut kills = Kills::default();
+        kills.record(
+            Foe {
+                creature: 76,
+                name: sacred_hash(b"LONG_FOE"),
+                level: 10,
+                health: 250,
+                ..Foe::default()
+            },
+            (75, 25),
+        );
+        app.insert_resource(kills);
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+        let base = opensacred_rules::fight::Base::default();
+        let default_rules = opensacred_rules::fight::Rules::default();
+        let mut horse_combat =
+            opensacred_rules::fight::combat(&base, 1, Default::default(), &[], &default_rules);
+        horse_combat.pace = 204.0;
+        let horse = app.world_mut().spawn(Combat(horse_combat)).id();
+        let mut hero_combat =
+            opensacred_rules::fight::combat(&base, 1, Default::default(), &[], &default_rules);
+        hero_combat.pace = 130.0;
+        hero_combat.speed = 140.0;
+        app.world_mut().spawn((
+            Body::standing(),
+            Base(base),
+            Combat(hero_combat),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+            crate::riding::Seat::Riding {
+                horse,
+                speeds: [0.0; 2],
+                offset: Vec3::ZERO,
+            },
+            crate::fight::Frenzy(25.0),
+        ));
+
+        // Hover Block::D: long foe name box clips horizontally inside SIDE_X.1 (255).
+        app.insert_resource(Pointer(Some(WINDOW.min + Vec2::new(40.0, 275.0))));
+        app.update();
+        let mut clipped = None;
+        for (text, child_of) in app
+            .world_mut()
+            .query::<(&Text, &ChildOf)>()
+            .iter(app.world())
+        {
+            if text.0 == long_name {
+                let parent = app.world().get::<Node>(child_of.parent()).unwrap();
+                clipped = Some((parent.left, parent.width, parent.overflow));
+            }
+        }
+        assert_eq!(
+            clipped,
+            Some((Val::Px(78.0), Val::Px(170.0), Overflow::clip_x()))
+        );
+        assert!(78.0 + 170.0 < SIDE_X.1);
+
+        // Hover Block::E: rendered pace and attack speed reflect horse pace (204) and frenzy (165).
+        app.insert_resource(Pointer(Some(WINDOW.min + Vec2::new(40.0, 315.0))));
+        app.update();
+        let texts: Vec<String> = app
+            .world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .map(|t| t.0.clone())
+            .collect();
+        assert!(texts.iter().any(|t| t == "204"), "texts: {texts:?}");
+        assert!(texts.iter().any(|t| t == "165"), "texts: {texts:?}");
+    }
+
+    #[test]
+    fn per_cent_and_sheet_do_not_clamp_survival_bonus_at_100() {
+        assert_eq!(per_cent(115.7), 115);
+        assert_eq!(per_cent(-3.0), 0);
+        let texts = Texts::of("");
+        let base = opensacred_rules::fight::Base::default();
+        let rules = opensacred_rules::fight::Rules::default();
+        let combat = opensacred_rules::fight::combat(&base, 1, Default::default(), &[], &rules);
+        let health = Health {
+            current: 100,
+            most: 100,
+            level: 1,
+        };
+        let mut holds = opensacred_rules::fight::Holds::default();
+        holds.sets.survival = 10.0;
+        let built = sheet(
+            &texts,
+            "Hero",
+            (&opensacred_rules::fight::Experience::default(), 0),
+            (&Base(base), &Combat(combat), &health),
+            (&Pack::default(), &holds),
+            (None, 10_000, 1.0),
+            (false, false, true),
+        );
+        assert_eq!(built.survival, 108);
     }
 }

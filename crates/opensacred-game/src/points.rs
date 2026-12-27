@@ -166,16 +166,23 @@ fn draw(
 }
 
 /// A left click on the shown "+" plays `UI_CLICK01` (`7000`; `0x6E1ECE`, `0x72B560`) and opens
-/// the inventory's windows (`inventory`).
+/// the inventory's windows (`inventory`), ignored while a covering modal, pause, or the world map
+/// holds input (`0x75893C`–`0x758A9D`, `0x757840`, `0x6E1BC0`).
 fn click(
     buttons: Res<ButtonInput<MouseButton>>,
+    (modals, map): (crate::inventory::Modals, Option<Res<crate::world_map::Map>>),
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     images: Res<UiImages>,
     plus: Res<Plus>,
     mut shown: ResMut<Shown>,
     mut sounds: MessageWriter<crate::sfx::Play>,
 ) {
-    if !plus.shown || !buttons.just_pressed(MouseButton::Left) || shown.0 {
+    if modals.blocks()
+        || map.is_some_and(|map| map.shown)
+        || !plus.shown
+        || !buttons.just_pressed(MouseButton::Left)
+        || shown.0
+    {
         return;
     }
     let Some(at) = bar::column_point(&pointer, &ui_scale, &windows) else {
@@ -201,7 +208,13 @@ impl Plugin for PointsPlugin {
             .add_systems(OnEnter(AppState::InGame), spawn.after(bar::spawn))
             .add_systems(
                 Update,
-                (follow, click, draw)
+                (
+                    follow,
+                    click
+                        .in_set(crate::frame::Unpaused)
+                        .run_if(crate::cinema::free),
+                    draw,
+                )
                     .chain()
                     .run_if(in_state(AppState::InGame)),
             );
@@ -320,5 +333,64 @@ mod tests {
 
         // Clicking again while inventory is already open plays nothing.
         assert!(press_at(&mut world, inside).is_empty());
+    }
+
+    #[test]
+    fn modals_pause_and_world_map_block_plus_click() {
+        let mut world = World::new();
+        world.insert_resource(UiScale(1.0));
+        world.insert_resource(UiImages::for_test_entry(
+            usize::try_from(PLUS.0).unwrap(),
+            [34, 34],
+        ));
+        world.insert_resource(Plus {
+            shown: true,
+            glowing: true,
+        });
+        world.insert_resource(Shown(false));
+        world.init_resource::<Messages<crate::sfx::Play>>();
+        world.spawn(Window {
+            resolution: (1024, 768).into(),
+            ..Window::default()
+        });
+        let inside = PLUS.1 + Vec2::splat(4.0);
+        let press = |world: &mut World| {
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            world.insert_resource(buttons);
+            world.insert_resource(Pointer(Some(inside)));
+            world.run_system_cached(click).unwrap();
+            world
+                .resource_mut::<Messages<crate::sfx::Play>>()
+                .drain()
+                .count()
+        };
+
+        // Covering modal (`purchase::Asking`) blocks `+` click.
+        world.insert_resource(crate::purchase::Asking {
+            ask: crate::purchase::Ask::Sell,
+            price: 10,
+        });
+        assert_eq!(press(&mut world), 0);
+        assert!(!world.resource::<Shown>().0);
+        world.remove_resource::<crate::purchase::Asking>();
+
+        // Paused play state blocks `+` click.
+        world.insert_resource(State::new(crate::pause::Play::Paused));
+        assert_eq!(press(&mut world), 0);
+        assert!(!world.resource::<Shown>().0);
+        world.remove_resource::<State<crate::pause::Play>>();
+
+        // Open world map blocks `+` click.
+        let mut map = crate::world_map::Map::default();
+        map.shown = true;
+        world.insert_resource(map);
+        assert_eq!(press(&mut world), 0);
+        assert!(!world.resource::<Shown>().0);
+        world.resource_mut::<crate::world_map::Map>().shown = false;
+
+        // Once clear, clicking opens inventory and plays UI_CLICK01.
+        assert_eq!(press(&mut world), 1);
+        assert!(world.resource::<Shown>().0);
     }
 }
