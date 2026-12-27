@@ -6,7 +6,9 @@
 //!
 //! The map of 2,048 × 2,816 pixels, the Underworld's three rows of 256 × 256 pictures above
 //! Ancaria's eight (`ui_worldMapUW<row><column>`, `ui_worldMapX<row><column>`), shown from its
-//! scroll, which its show puts so that the hero stands at the screen's middle; the pointer at the
+//! scroll, which its show puts so that the hero stands at the screen's middle (or the dungeon's
+//! overworld entrance when inside a hidden sector; docs/decisions/interface.md, "World map centres
+//! on dungeon entrance in hidden sectors"); the pointer at the
 //! screen's edge, off the buttons' bar, scrolls it 4 pixels a frame, and the right button held
 //! drags it, within the map. A world point's pixel is its iso point's, scaled and moved
 //! (`0x6CB3B0`). Over the map: each quest log entry's icon at its compass's cell (`0x6C9A60`), a
@@ -140,6 +142,10 @@ pub struct Map {
     /// The edge of the screen that the pointer touches off the buttons' bar, whose arrow the
     /// cursor shows (`0x6C7920`, #2933).
     edge: Option<crate::cursors::Edge>,
+    /// The last non-hidden world point where the hero stood during this game, used as a fallback
+    /// when the hero stands in a hidden sector with no reachable exit or entrance trigger
+    /// (docs/decisions/interface.md, "World map centres on dungeon entrance in hidden sectors").
+    last_overworld: Option<Vec2>,
 }
 
 impl Map {
@@ -1195,6 +1201,54 @@ fn times(length: f32, step: f32) -> u16 {
     times
 }
 
+/// Where the world map centres and draws the hero's white cross for the hero standing at `hero`
+/// (`x`, `z`): `hero` itself outside hidden sectors, or the dungeon's overworld exit
+/// (`scripts::Live::surface_exit`), falling back to `last_overworld` and then `hero`
+/// (docs/decisions/interface.md, "World map centres on dungeon entrance in hidden sectors").
+fn hero_world_point(
+    hero: Vec2,
+    live: Option<&crate::scripts::Live>,
+    dungeons: Option<&crate::daynight::Dungeons>,
+    last_overworld: Option<Vec2>,
+) -> Vec2 {
+    let Some(dungeons) = dungeons else {
+        return hero;
+    };
+    let cell = crate::paths::cell_of(hero.x, hero.y);
+    if !dungeons.hides(opensacred_rules::mouths::sector_of(cell)) {
+        return hero;
+    }
+    live.and_then(|live| live.surface_exit(cell, dungeons))
+        .map(crate::paths::centre)
+        .or(last_overworld)
+        .unwrap_or(hero)
+}
+
+/// Records the hero's world position while standing outside hidden sectors, as a fallback for
+/// one-way hidden rooms without an exit or entrance trigger ([`hero_world_point`]).
+fn track_overworld(
+    mut map: ResMut<Map>,
+    heroes: Query<&GlobalTransform, With<crate::hero::Body>>,
+    dungeons: Option<Res<crate::daynight::Dungeons>>,
+) {
+    let (Some(hero), Some(dungeons)) = (heroes.iter().next(), dungeons.as_deref()) else {
+        return;
+    };
+    let at = hero.translation().xz();
+    let cell = crate::paths::cell_of(at.x, at.y);
+    if !dungeons.hides(opensacred_rules::mouths::sector_of(cell)) {
+        map.last_overworld = Some(at);
+    }
+}
+
+/// What [`toggle`] needs to place the hero on the world map: its body, the scripts and the
+/// dungeons.
+type HeroLook<'w, 's> = (
+    Query<'w, 's, &'static GlobalTransform, With<crate::hero::Body>>,
+    Option<NonSend<'w, crate::scripts::Live>>,
+    Option<Res<'w, crate::daynight::Dungeons>>,
+);
+
 /// `M` shows and hides the map, the bar's map button (`UI_TB_MAP`) shows it, and its close button
 /// and Esc hide it; its show pauses the game and hides the inventory and the book, its hide goes
 /// on (`0x757840`, `0x6E4DF0`; docs/re/maps.md, "The window").
@@ -1221,11 +1275,12 @@ pub(crate) fn toggle(
         ResMut<crate::inventory::Shown>,
         ResMut<crate::quest_book::Book>,
     ),
-    (heroes, mut sounds): (
-        Query<&GlobalTransform, With<crate::hero::Body>>,
+    (heroes, live, dungeons): HeroLook,
+    (mut still, mut next, mut sounds): (
+        ResMut<Still>,
+        ResMut<NextState<Play>>,
         MessageWriter<crate::sfx::Play>,
     ),
-    (mut still, mut next): (ResMut<Still>, ResMut<NextState<Play>>),
 ) {
     if !map.shown {
         if modals.blocks() || portals.is_some_and(|portals| portals.0.is_some()) {
@@ -1250,9 +1305,16 @@ pub(crate) fn toggle(
         }
         map.shown = true;
         map.pin_mode = false;
-        // The hero at the screen's middle (`0x6C7BB0`; docs/re/maps.md, "The window").
+        // Centre on the hero (`0x6C7BB0`; docs/re/maps.md, "The window"), or on the dungeon's
+        // overworld entrance in hidden sectors (docs/decisions/interface.md, "World map centres on
+        // dungeon entrance in hidden sectors").
         if let Some(hero) = heroes.iter().next() {
-            let at = pixel(hero.translation().xz());
+            let at = pixel(hero_world_point(
+                hero.translation().xz(),
+                live.as_deref(),
+                dungeons.as_deref(),
+                map.last_overworld,
+            ));
             map.scroll = clamped(at - bar::SCREEN / 2.0);
         }
         inventory.0 = false;
@@ -1577,8 +1639,9 @@ type IconNodes<'w, 's> = Query<
     (Without<Scrolled>, Without<Cross>),
 >;
 
-/// Moves the map by its scroll, the hero's cross to the hero, and the quests' icons to their
-/// compasses' cells.
+/// Moves the map by its scroll, the hero's cross to the hero (or the dungeon's overworld entrance
+/// in hidden sectors; docs/decisions/interface.md, "World map centres on dungeon entrance in
+/// hidden sectors"), and the quests' icons to their compasses' cells.
 #[expect(
     clippy::too_many_arguments,
     reason = "the map, its pieces, the hero, the quests and their places"
@@ -1591,9 +1654,15 @@ fn follow(
     mut crosses: CrossNodes,
     mut icons: IconNodes,
     heroes: Query<&GlobalTransform, With<crate::hero::Body>>,
-    (live, seek): (Option<NonSend<crate::scripts::Live>>, crate::compass::Seek),
+    (live, seek, dungeons): (
+        Option<NonSend<crate::scripts::Live>>,
+        crate::compass::Seek,
+        Option<Res<crate::daynight::Dungeons>>,
+    ),
+    mut cached_hero: Local<Option<(Vec2, Vec2)>>,
 ) {
     if !map.shown {
+        *cached_hero = None;
         return;
     }
     let Ok((container, mut node)) = scrolled.single_mut() else {
@@ -1602,7 +1671,21 @@ fn follow(
     node.left = Val::Px(-map.shown_scroll().x);
     node.top = Val::Px(-map.shown_scroll().y);
     if let (Some(hero), Ok(mut cross)) = (heroes.iter().next(), crosses.single_mut()) {
-        let at = pixel(hero.translation().xz()) - Vec2::splat(CROSS / 2.0);
+        let raw = hero.translation().xz();
+        let shown = match *cached_hero {
+            Some((cached_raw, cached_point)) if cached_raw == raw => cached_point,
+            _ => {
+                let point = hero_world_point(
+                    raw,
+                    live.as_deref(),
+                    dungeons.as_deref(),
+                    map.last_overworld,
+                );
+                *cached_hero = Some((raw, point));
+                point
+            }
+        };
+        let at = pixel(shown) - Vec2::splat(CROSS / 2.0);
         cross.left = Val::Px(at.x);
         cross.top = Val::Px(at.y);
     }
@@ -1836,6 +1919,7 @@ impl Plugin for WorldMapPlugin {
             .add_systems(
                 Update,
                 (
+                    track_overworld,
                     place_pin,
                     scroll,
                     show,
@@ -2495,5 +2579,74 @@ mod tests {
             .single(tip_app.world())
             .unwrap();
         assert_eq!(tip.centre().x, PIN_BUTTON.1.x + 24.0);
+    }
+
+    #[test]
+    fn hero_world_point_redirects_hidden_dungeon_to_surface_exit_and_falls_back() {
+        use opensacred_data::luau::{Index, Lead};
+
+        let mut index = Index {
+            triggers: vec![
+                ("tpraus_cave".into(), "OMO-1tpraus_cave".into()),
+                ("tpraus_other".into(), "OMO-1tpraus_other".into()),
+            ],
+            ..Index::default()
+        };
+        index
+            .leads
+            .insert("OMO-1tpraus_cave".into(), Lead::Cell(2846, 2990, 0));
+        index
+            .leads
+            .insert("OMO-1tpraus_other".into(), Lead::Cell(1200, 1500, 0));
+        let live = crate::scripts::live_of_index(
+            &[(
+                "start.luau",
+                "local F = {}\n\
+                 F[\"StartCode\"] = function()\n\
+                   set_base_trigger { _01 = \"tpraus_cave\", _0C = { 5658, 4669, 0 } }\n\
+                   set_base_trigger { _01 = \"tpraus_other\", _0C = { 5658, 4737, 0 } }\n\
+                   return true\n\
+                 end\n\
+                 return F",
+            )],
+            index,
+        );
+        // Hidden dungeon sector (88, 72) in area 2 touches unrelated dungeon (88, 73)..(88, 74)
+        // in area 34; (46, 4) is a non-hidden SHOWN_BLOCKS dungeon sector; (98, 22) is an isolated
+        // hidden room with no exit trigger.
+        let dungeons = crate::daynight::Dungeons::with_areas([
+            ((88, 72), 2),
+            ((88, 73), 34),
+            ((88, 74), 34),
+            ((46, 4), 56),
+            ((98, 22), 25),
+        ]);
+        let last = Vec2::new(1000.0, 2000.0);
+
+        // Hidden dungeon with exit: resolves to (2846, 2990)'s centre, ignoring area 34.
+        let in_cave = crate::paths::centre((5658, 4665));
+        assert_eq!(
+            hero_world_point(in_cave, Some(&live), Some(&dungeons), Some(last)),
+            crate::paths::centre((2846, 2990))
+        );
+
+        // Non-hidden dungeon sector in SHOWN_BLOCKS: stays at hero's own position.
+        let shown_dungeon = crate::paths::centre((46 * 64 + 10, 4 * 64 + 10));
+        assert_eq!(
+            hero_world_point(shown_dungeon, Some(&live), Some(&dungeons), Some(last)),
+            shown_dungeon
+        );
+
+        // Isolated one-way hidden room with no exit trigger: falls back to last_overworld, else
+        // raw hero position.
+        let one_way = crate::paths::centre((98 * 64 + 10, 22 * 64 + 10));
+        assert_eq!(
+            hero_world_point(one_way, Some(&live), Some(&dungeons), Some(last)),
+            last
+        );
+        assert_eq!(
+            hero_world_point(one_way, Some(&live), Some(&dungeons), None),
+            one_way
+        );
     }
 }
