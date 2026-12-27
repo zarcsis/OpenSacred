@@ -510,7 +510,7 @@ fn fill(
             .items
             .iter()
             .any(|(_, dropped)| (5101..=5106).contains(&dropped.item));
-    // The seed of the hero and the container (`0x4A0705`).
+    // The seed of the hero and the container (`0x4A0705`), re-seeded fresh per `FillChest` record.
     let seed = opensacred_rules::containers::seed(
         (base.id, HERO_ID, experience.0.points),
         (
@@ -519,11 +519,8 @@ fn fill(
             u32::try_from(container.index).unwrap_or(u32::MAX),
         ),
     );
-    let mut rolls = opensacred_rules::spawning::Rng::of(
-        u32::try_from(seed & 0xFFFF_FFFF).unwrap_or(0),
-        u32::try_from(seed >> 32).unwrap_or(0),
-        FILL_ROLL,
-    );
+    let seed_lo = u32::try_from(seed & 0xFFFF_FFFF).unwrap_or(0);
+    let seed_hi = u32::try_from(seed >> 32).unwrap_or(0);
     // The levels of the container's sector, which hold its items' (`0x5D57C0`), and of the
     // hero's, which hold its gold's (`0x4A0CE5`).
     let (sector, levels) = npcs.levels_at(at.at);
@@ -535,33 +532,61 @@ fn fill(
         base.id,
         (holding, combat),
     );
-    let mut opening = Opening {
-        hero: &opener,
-        gold_level: npcs.gold_level(level, hero_at.translation),
-        sector,
-        levels,
-        bonus,
-        rules: tables.rules(),
-        raises: Opening::raising(container.kind),
-        icon_in_world,
-        given: &mut given.0,
-    };
+    enum Built {
+        Drop(Box<opensacred_rules::drops::Dropped>),
+        Creature(u32),
+    }
     let mut made = Vec::new();
-    for record in &fills {
-        made.extend(opensacred_rules::containers::fill(
-            &fill_of(record),
-            &mut opening,
-            tables.catalogue(),
-            |item| tables.price(item),
-            &mut rolls,
-        ));
+    {
+        let mut opening = Opening {
+            hero: &opener,
+            gold_level: npcs.gold_level(level, hero_at.translation),
+            sector,
+            levels,
+            bonus,
+            rules: tables.rules(),
+            raises: Opening::raising(container.kind),
+            icon_in_world,
+            given: &mut given.0,
+        };
+        for record in &fills {
+            let mut rolls = opensacred_rules::spawning::Rng::of(seed_lo, seed_hi, FILL_ROLL);
+            made.extend(opensacred_rules::containers::fill(
+                &fill_of(record),
+                &mut opening,
+                tables.catalogue(),
+                (&mut rolls, &mut dice.0),
+                |item| tables.price(item),
+                |content, rolls| match content {
+                    Content::Creature(creature) => Some((Built::Creature(creature), 0)),
+                    Content::Item { item, level, key } => {
+                        let dropped = crate::drops::contained_with(
+                            tables,
+                            (rolls, difficulty),
+                            (item, level, key),
+                        )?;
+                        let worth = tables.worth(&dropped);
+                        Some((Built::Drop(Box::new(dropped)), worth))
+                    }
+                    Content::Gold { pile, amount } => {
+                        let mut dropped = crate::drops::contained_with(
+                            tables,
+                            (rolls, difficulty),
+                            (pile, 0, 0),
+                        )?;
+                        dropped.amount = amount.max(1);
+                        let worth = tables.worth(&dropped);
+                        Some((Built::Drop(Box::new(dropped)), worth))
+                    }
+                },
+            ));
+        }
     }
     let hero_point = hero_at.translation;
     for content in made {
-        let (item, made_at, key, amount) = match content {
-            Content::Item { item, level, key } => (item, level, key, None),
-            Content::Gold { pile, amount } => (pile, 0, 0, Some(amount)),
-            Content::Creature(creature) => {
+        let dropped = match content {
+            Built::Drop(dropped) => *dropped,
+            Built::Creature(creature) => {
                 // The point that `FillChest` asks for is two of its own values, which no test
                 // passes (`0x4A07D0`): the first free point about the hero.
                 let place = crate::paths::about_hero(
@@ -573,23 +598,21 @@ fn fill(
                 continue;
             }
         };
-        let Some(mut dropped) =
-            crate::drops::contained(tables, (&mut dice, difficulty), (item, made_at, key))
-        else {
-            continue;
-        };
-        if let Some(amount) = amount {
-            dropped.amount = amount.max(1);
+        // `cChest3D::dropItems` (`0x5C9F2A`–`0x5C9F51`): every thrown category-28 rune increments
+        // player statistics `+0x5710` (`0x424690`).
+        if dropped.kind == opensacred_rules::drops::Kind::Rune {
+            given.one_more();
         }
+        // `0x4A1439` re-seeds from time before `0x5C9BA0` draws the landing offsets.
         let mut aside = || {
-            let along = rolls.below(LANDS_TO - LANDS_FROM + 1) + LANDS_FROM;
+            let along = dice.0.below(LANDS_TO - LANDS_FROM + 1) + LANDS_FROM;
             let along = f32::from(u16::try_from(along).unwrap_or(0));
-            if rolls.below(2) == 0 { along } else { -along }
+            if dice.0.below(2) == 0 { along } else { -along }
         };
         let to = hero_point + Vec3::new(aside(), 0.0, aside());
         debug!(
-            "containers: {opened} throws {item} at {made_at} of the key {key} ({})",
-            dropped.amount
+            "containers: {opened} throws {} at {} of the key {} ({})",
+            dropped.item, dropped.level, dropped.key, dropped.amount
         );
         crate::drops::throw_to(
             &mut commands,
@@ -1200,5 +1223,179 @@ mod tests {
                 "kind {kind}: actual {actual:?} vs expected {expected:?}"
             );
         }
+    }
+
+    #[test]
+    fn fill_reseeds_per_record_uses_chest_rolls_for_items_and_global_dice_for_throws() {
+        // `0x4A0705`, `0x5D57C0`, `0x4A1439`, `0x5C9BA0` (#6787):
+        // Two identical `FillChest` records re-seed fresh per record (so record 2 yields the same
+        // `Dropped` item as record 1), item making uses chest-seeded rolls (so two runs with
+        // different global `Dice` seeds yield identical `Dropped` items), while `0x5C9BA0` throw
+        // landing targets (`aside`) vary with global `Dice`.
+        use bevy::ecs::system::RunSystemOnce;
+        use opensacred_data::tables::Item;
+        use opensacred_rules::fight::Base;
+
+        let item_row = |slot, category: u8| Item {
+            slot,
+            kind: 0,
+            class: 0,
+            subclass: 0,
+            name: String::new(),
+            texture: 0,
+            sprite: 0,
+            byte_03: 0,
+            words_08: [0; 2],
+            words_14: [0, 0, 0, 0, 0, 0, u32::from(category) << 16, 0],
+            bytes_34: [0; 3],
+            byte_57: 0,
+            words_58: [0; 10],
+        };
+        let record = || Record {
+            kind: FILL_CHEST,
+            body: RecordBody::Operands(vec![opensacred_data::netscript::Operand {
+                tag: ITEM,
+                value: Value::I32(2149),
+            }]),
+        };
+
+        let run_fill = |global_seed: usize| {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+                .insert_resource(
+                    crate::drops::Tables::of_items(&[(2149, 5, 0)])
+                        .with_catalogue(&[item_row(2149, 5)]),
+                )
+                .insert_resource(crate::drops::Dice(opensacred_rules::spawning::Rng::of(
+                    11,
+                    22,
+                    global_seed,
+                )))
+                .insert_resource(Npcs::bare(&[]))
+                .insert_resource(crate::fight::Experience(
+                    opensacred_rules::fight::Experience::default(),
+                ))
+                .init_resource::<crate::pickup::Pack>()
+                .init_resource::<crate::rewards::RunesGiven>()
+                .insert_resource(Heights::row(&[0x40; 8]));
+
+            let chest_pos = crate::iso::ground(2.5, 0.5);
+            let hero_pos = crate::iso::ground(1.5, 0.5);
+            let chest = app
+                .world_mut()
+                .spawn((
+                    Object {
+                        at: chest_pos,
+                        level: None,
+                    },
+                    Container::new(5201, Handle::default(), (None, None), 7, false),
+                ))
+                .id();
+            app.world_mut().spawn((
+                Transform::from_translation(hero_pos),
+                crate::fight::Base(Base::default()),
+                Body::standing(),
+            ));
+            app.world_mut()
+                .run_system_once_with(fill, (chest, vec![record(), record()]))
+                .unwrap();
+
+            let mut q = app
+                .world_mut()
+                .query::<(&crate::drops::Lying, &crate::drops::Flying)>();
+            let out: Vec<_> = q
+                .iter(app.world())
+                .map(|(lying, flying)| (lying.dropped.clone(), flying.arc_to().expect("arc")))
+                .collect();
+            out
+        };
+
+        let run_a = run_fill(1);
+        let run_b = run_fill(999);
+        assert_eq!(run_a.len(), 2);
+        assert_eq!(run_b.len(), 2);
+        // Record 1 and record 2 inside a run produce identical `Dropped` items (per-record re-seed).
+        assert_eq!(run_a[0].0, run_a[1].0);
+        // Changing global `Dice` keeps `Dropped` items identical while changing throw targets.
+        assert_eq!(run_a[0].0, run_b[0].0);
+        assert_eq!(run_a[1].0, run_b[1].0);
+        assert_ne!((run_a[0].1, run_a[1].1), (run_b[0].1, run_b[1].1));
+    }
+
+    #[test]
+    fn fill_increments_runes_given_for_thrown_runes_only_and_saturates() {
+        // `0x5C9F2A`–`0x5C9F51`, `0x424690` (#6807): throwing a category-28 rune increments
+        // `RunesGiven` once (non-runes do not), saturating at `65_534` (`0xFFFE`).
+        use bevy::ecs::system::RunSystemOnce;
+        use opensacred_data::tables::Item;
+        use opensacred_rules::fight::Base;
+
+        let item_row = |slot, category: u8| Item {
+            slot,
+            kind: 0,
+            class: 0,
+            subclass: 0,
+            name: String::new(),
+            texture: 0,
+            sprite: 0,
+            byte_03: 0,
+            words_08: [0; 2],
+            words_14: [0, 0, 0, 0, 0, 0, u32::from(category) << 16, 0],
+            bytes_34: [0; 3],
+            byte_57: 0,
+            words_58: [0; 10],
+        };
+        let record_of = |id: i32| Record {
+            kind: FILL_CHEST,
+            body: RecordBody::Operands(vec![opensacred_data::netscript::Operand {
+                tag: ITEM,
+                value: Value::I32(id),
+            }]),
+        };
+
+        let run_with = |start_given: u32| {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+                .insert_resource(
+                    crate::drops::Tables::of_items(&[(5394, 28, 0), (2149, 5, 0)])
+                        .with_catalogue(&[item_row(5394, 28), item_row(2149, 5)]),
+                )
+                .insert_resource(crate::drops::Dice(opensacred_rules::spawning::Rng::of(
+                    1, 2, 3,
+                )))
+                .insert_resource(Npcs::bare(&[]))
+                // Hero level 1 (<= 2) so `replaced_rune` never replaces rune 5394.
+                .insert_resource(crate::fight::Experience(
+                    opensacred_rules::fight::Experience::default(),
+                ))
+                .init_resource::<crate::pickup::Pack>()
+                .insert_resource(crate::rewards::RunesGiven(start_given))
+                .insert_resource(Heights::row(&[0x40; 8]));
+
+            let chest_pos = crate::iso::ground(2.5, 0.5);
+            let hero_pos = crate::iso::ground(1.5, 0.5);
+            let chest = app
+                .world_mut()
+                .spawn((
+                    Object {
+                        at: chest_pos,
+                        level: None,
+                    },
+                    Container::new(5201, Handle::default(), (None, None), 3, false),
+                ))
+                .id();
+            app.world_mut().spawn((
+                Transform::from_translation(hero_pos),
+                crate::fight::Base(Base::default()),
+                Body::standing(),
+            ));
+            app.world_mut()
+                .run_system_once_with(fill, (chest, vec![record_of(5394), record_of(2149)]))
+                .unwrap();
+            app.world().resource::<crate::rewards::RunesGiven>().0
+        };
+
+        assert_eq!(run_with(5), 6);
+        assert_eq!(run_with(65_534), 65_534);
     }
 }

@@ -89,7 +89,9 @@ fn start(mut given: ResMut<RunesGiven>, mut counts: ResMut<QuestCounts>) {
 }
 
 impl RunesGiven {
-    fn one_more(&mut self) {
+    /// Increments the player's runes-given counter (`+0x5710`, `0x424690`), saturating at
+    /// [`MOST_GIVEN`].
+    pub(crate) fn one_more(&mut self) {
         self.0 = (self.0 + 1).min(MOST_GIVEN);
     }
 }
