@@ -226,6 +226,9 @@ pub(super) const ROOT_BONE: &str = "__Root";
 /// record, of no ranged kind ([`RANGED`], `0x427ED0`), its kind left as its record gives it
 /// (docs/decisions/items.md, "Left hand's weapon moved without the kind's write").
 pub(super) fn moves_right(kind: Option<u8>) -> bool {
+    // Not followed (#6733): fist weapons 4067..=4072 and their derived types are worn on the
+    // skeleton via GrannyWearSequence (0x43EE30, 0x44C980, 0x6F3E90) and skipped by move-right
+    // (0x555300), rather than rigidly attached in a hand.
     kind.is_some_and(|kind| !RANGED.contains(&kind))
 }
 
@@ -247,6 +250,9 @@ pub(super) fn bones(
     let own = Some("Bone_weapon_01");
     Some(match (hand, mount) {
         (_, Mount::Back) => ("Bone_spine", None, "Bip01 Spine2"),
+        // Not followed (#6732): Dwarf (creature 8) attaches left-hand shields (and moved
+        // left-hand items without Bone_weapon_01) to Shildbone when his skeleton has it
+        // (0x555300).
         (Hand::Left, Mount::Forearm) => ("Bone_weapon_02", None, "Bip01 L Forearm"),
         (Hand::Right, Mount::Forearm) => ("Bone_weapon_01", None, "Bip01 R Forearm"),
         (Hand::Left, _) => ("Bone_weapon_02", Some("Bone_weapon_02"), "Bip01 L Hand"),
@@ -472,9 +478,11 @@ pub fn equip(
                 );
                 item.piece.hand = Hand::Right;
             }
+            // Not followed (#6732): equip reads creature type from ai::Mind alone (absent on
+            // heroes), so Dwarf heroes do not receive Shildbone attachment.
             let creature = minds.get(npc).ok().map(|mind| mind.creature);
-            // Without the game's tables, a figure of the hero's choice holds its template's
-            // weapon, of the category [`WEAPON`].
+            // Without the game's tables, a figure of the hero's choice holds its showcase
+            // weapon (`tables/figures.ron`), of the category [`WEAPON`].
             let right = data.as_deref().map_or_else(
                 || right_bone(item.piece.item, Some(WEAPON), false, creature),
                 |data| data.right_bone(item.piece.item, creature),

@@ -46,3 +46,36 @@ The claims it bears: docs/re/equipment.md, "The bones" and "The move into the ri
   - their holders' skeletons: `Bone_weapon_01` in every model of 187, 204 to 206, 208, 253 to 255, 330 to 332 and 350, and none in `Fuerstengarde_var1.grn` (207), which has `Bone_weapon_02` and `Bip01 R Hand`.
 
 The claims it bears: docs/re/equipment.md, "The right hand's bone"; docs/02 §6.9, the names that hold `_OGRE`.
+
+## The shipped Dwarf's sets and heavy hammer 1848 in slot 12
+
+**Seen**: the shipped Dwarf's `save/hero06.pax` holds in its set 0 the heavy hammer 1848 in the half 0 alone (in its set 1 the items 3014 and 7692, in its set 2 the musket 1853 in the half 1, in its set 3 the shield 3096 and the pistol 1856, which the load chose; `tools/analysis/formats/amh_dump.py --saves --sets`), and the key 1 choosing that set equipped the hammer into the slot 12, the slot 13 left empty.
+
+The claims it bears: docs/re/equipment.md, "The hand an item goes in".
+
+## The Dwarf's heavy hammer 1848 and rings attached by 0x555300
+
+**Seen** 2026-11-28 for #3964 under the driver of #448 (the shipped Dwarf at the Underworld's start; probes of `0x555300`, of `0x44C670`, of Granny's attach at `0x44C93E` with the two bones' indices and its mask, and of its answer at `0x44C944`):
+- the key 1 chose the set 0: the hammer 1848 into the slot 12, joined by its `Bone_weapon_02` (its bone 7) onto the Dwarf's own `Bone_weapon_02` (his bone 107), the mask `0x3F`, the attach answering 0; in the frames the golden hammer lies across his body, its head before his legs, its haft rising to his hands at his right side;
+- a second hammer put into the slot 13 by the driver's `wear 1848 --slot 13`: the `Bone_weapon_01` that its model lacks came as its bone 0, joined onto his `Bone_weapon_01` (his bone 109), the attach answering 0; in the frames it hung by its head from his right hand, its haft reaching down to the ground before him;
+- the rings of the slots 8 and 9 joined by their `Bone_weapon_01` (their bone 2) onto his `Bip01 L Finger31` and `Bip01 R Finger31` (24 and 50).
+
+The claims it bears: docs/re/equipment.md, "The bones".
+
+## New-game item model and attach trace across all classes
+
+**Seen** 2026-10-26 for #1132 in the original under the driver of #448: the model loader `0x412590` and the slot's attach `0x555300` traced through a new game of each class.
+
+- Fixed starter weapons: the Daemon's 7908 drew `ORCHIDEE.GRN` (7908 → 7803 → 1773) with texture 8578, a golden clawed hand in her right hand; the Vampiress's 7906 drew the long `SWORD.GRN` with texture 8639 on her `Bip01 R Hand`, her skeleton having no `Bone_weapon_01`.
+- Starting worn cosmetic models: the Seraphim wore `SeraHair01.grn` (texture 7363), the Gladiator his white kilt and belt `Gladiator_belt.grn` (7204), the Battle Mage his hood `magician_cowl.grn` (7319), the Vampiress her white hair `vlady_d_hair.grn` (7372) and the Dwarf `dwarf_goggles.grn` (7178); the Daemon wore nothing but her model.
+
+The claims it bears: docs/re/equipment.md, "The item's model" and "Worn items and the classes' defaults".
+
+## The Seraphim's worn armour, wings, brooch and rings
+
+**Seen** 2026-10-28 for #1307 and #1334 in two runs of the original on the Seraphim, comparing worn equipment slots against `opensacred-game`.
+
+- Equipped black helmet 3005 (slot 0), armour 3003 and wings 3111 (slot 17): the helmet, armour and wings all showed on the Seraphim, with her default hair absent beneath the helmet.
+- Equipped brooch 4776 (amulet) and rings 4876 in slots 8 and 9 (attached to `Bip01 L Finger31` and `Bip01 R Finger31` by `0x401AE0`): the brooch showed on her chest, while the rings showed nothing on her hands even at the closest zoom.
+
+The claims it bears: docs/re/equipment.md, "The bones" and "Worn items and the classes' defaults"; docs/decisions/items.md, "Rings not drawn on hands".

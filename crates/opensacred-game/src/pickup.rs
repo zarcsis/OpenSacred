@@ -1520,9 +1520,9 @@ type Wearing<'w, 's> = (
 
 /// Puts `dropped` on where the hero may use it (`0x558080`'s branch before the cursor and the
 /// grid), with its category's sound (the event `(9, 5)`): a weapon into the half of the selected
-/// weapon set of the hand its kind gives (`0x54ACC0`: the bows and the crossbows the left, any
-/// other the right) where both halves are empty (#1608), which the sets' `arm` puts into the
-/// hero's hands; another item in the first empty slot of the hero's class that takes it
+/// weapon set of the hand its kind gives (`0x54ACC0`: the bows, the crossbows and the torches
+/// `5632` and `5633` the left, any other the right) where both halves are empty (#1608), which
+/// the sets' `arm` puts into the hero's hands; another item in the first empty slot of the hero's class that takes it
 /// (`opensacred_rules::equipment::slot_on_pickup`, #1601), whose put-on the equipment's `refit`
 /// and `dress` make the hero's values and look anew with. Whether it went.
 fn put_on(
