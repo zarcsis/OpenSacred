@@ -4,12 +4,14 @@
 //! bars away (#2413; docs/decisions/interface.md, "Movies by their content"), where the original
 //! fills its 4:3 screen with the whole 640 × 480 frame; until the movie ends or Escape, Space (the
 //! controls' `skip` of `[movie]`) or either mouse button held stops it (`0x6A0EA0`).
-//! As the original's player (`0x6A16E0`), it waits half a second before a movie, and a quarter of
-//! a second after it and then while Escape or Space is still held; the keys and the clicks of the
-//! whole while are thrown away, and a movie whose file is not there is skipped.
-//! A game stands under a movie, its time and its sound, as under the pause without its menu
-//! (`pause::Still`; **hypothesis**: the player's event `(0xC, 8, 1)` stops the music); in the
-//! menus their music and sounds pause.
+//! Waits `BEFORE` before a request's first movie (`0x6A16E0`), waits for frame despawn and
+//! `Action::SkipMovie` release before advancing queued movies, and after the last waits until
+//! both `AFTER` has elapsed since stop and `Action::SkipMovie` is released; keys and mouse
+//! clicks are discarded throughout (docs/decisions/interface.md, "Movies swallow mouse clicks as
+//! well as keys"), and a movie whose file is not there is skipped.
+//! A game stands under a movie, its time and its sound paused and faded at request
+//! (`pause::Still`; docs/decisions/sound.md, "Movies pause and fade game audio at request"); in
+//! the menus their music and sounds pause.
 //! The movies play where the original's do (#1946): the start's logos before the main menu, the
 //! scripts' `InfoPlayer`s and `GameEnd`, unless the settings' `[movies] show` is off, and the
 //! Extras' and the console's `movie` whatever it says; an extro played is kept in the settings,
@@ -713,7 +715,8 @@ fn extros_seen(
 }
 
 /// Starts the movies asked for, unless one plays: the first's thread, the others queued, its
-/// screen, and what it stands.
+/// screen, and what it stands (docs/decisions/sound.md, "Movies pause and fade game audio at
+/// request").
 fn start(
     mut shows: MessageReader<Show>,
     movie: Option<Res<Movie>>,
@@ -818,8 +821,8 @@ fn stop(
     }
 }
 
-/// Takes the keys and the buttons pressed while a movie plays from the game and the menus, as
-/// the original's player throws their messages away.
+/// Takes the keys and the buttons pressed while a movie plays from the game and the menus
+/// (docs/decisions/interface.md, "Movies swallow mouse clicks as well as keys").
 fn swallow(
     movie: Option<Res<Movie>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -991,8 +994,9 @@ fn fit(windows: Query<&Window>, ui_scale: Res<UiScale>, mut frames: Query<(&Fram
 
 /// Once the keys of `Action::SkipMovie` are up after a movie and `advance` has taken its frame
 /// away: the request's next movie, or, a quarter of a second after the last, the end, its screen
-/// gone and what it stood going on. A movie that ends by itself does so in `advance` of the same
-/// frame, whose next frame takes its frame and its sound away (#2416).
+/// gone and what it stood going on (docs/decisions/sound.md, "Movies pause and fade game audio at
+/// request"). A movie that ends by itself does so in `advance` of the same frame, whose next frame
+/// takes its frame and its sound away.
 fn end(
     mut commands: Commands,
     mut movie: ResMut<Movie>,
