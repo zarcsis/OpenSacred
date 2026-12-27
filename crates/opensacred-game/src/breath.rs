@@ -71,7 +71,9 @@ pub struct Breath {
     level: Level,
     #[serde(with = "crate::names::many")]
     touched: Vec<Entity>,
+    #[serde(with = "crate::saves::fixed::index")]
     bounces: usize,
+    #[serde(with = "crate::saves::fixed::opt_index")]
     laid: Option<usize>,
 }
 

@@ -44,6 +44,7 @@ struct Shown {
 pub struct SavedLook {
     #[serde(with = "crate::names::required")]
     bearer: Entity,
+    #[serde(with = "crate::saves::fixed::index")]
     variant: usize,
     look: SpeedSight,
 }

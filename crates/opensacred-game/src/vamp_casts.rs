@@ -353,6 +353,7 @@ pub struct SavedSights {
 pub struct SavedClaw {
     #[serde(with = "crate::names::required")]
     caster: Entity,
+    #[serde(with = "crate::saves::fixed::index")]
     claw: usize,
     look: VampClaw,
     place: Vec3,

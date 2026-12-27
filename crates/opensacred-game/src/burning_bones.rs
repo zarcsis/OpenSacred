@@ -88,6 +88,7 @@ struct Burning {
 pub struct SavedLook {
     #[serde(with = "crate::names::required")]
     target: Entity,
+    #[serde(with = "crate::saves::fixed::index")]
     index: usize,
     bone: BurningBone,
 }

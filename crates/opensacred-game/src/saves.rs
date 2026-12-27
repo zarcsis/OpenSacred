@@ -111,7 +111,11 @@ use crate::{arts, drops, making};
 /// save is a ZIP of RON parts read by field name, and a load refuses one only where a part does
 /// not read, never for its version alone (docs/decisions/saves.md, "A save of any version
 /// loaded").
-pub const VERSION: u32 = 169;
+pub const VERSION: u32 = 170;
+
+/// The first save version whose entity references use version-independent 1-based [`Refs`]
+/// indices rather than opaque Bevy 0.20 `Entity::to_bits()` values.
+const REFS_INDICES: u32 = 170;
 
 /// Whether a save or exported hero written by layout `version` is newer than this game's
 /// ([`VERSION`]; docs/decisions/saves.md, "A save of any version loaded").
@@ -867,25 +871,28 @@ pub fn read(path: &Path) -> Result<Parts> {
     let archive = Archive::open(path).with_context(|| format!("reading {}", path.display()))?;
     let parts = || -> Result<_> {
         let header: Header = part_of(&archive, HEADER)?;
-        let character = if archive.contains(CHARACTER) {
-            part_of(&archive, CHARACTER)?
-        } else {
-            let bytes = archive
-                .read(HERO)
-                .with_context(|| format!("no {HERO}"))?
-                .with_context(|| format!("reading {HERO}"))?;
-            let text = String::from_utf8(bytes).with_context(|| format!("reading {HERO}"))?;
-            Character::older(&text, (&header.hero, header.class))
-                .with_context(|| format!("reading the character of {HERO}"))?
-        };
-        let mut parts = Parts {
-            header,
-            character,
-            hero: part_of(&archive, HERO)?,
-            scripts: part_of(&archive, SCRIPTS)?,
-            world: part_of(&archive, WORLD)?,
-            live: part_of(&archive, LIVE)?,
-        };
+        let legacy = header.version < REFS_INDICES;
+        let mut parts = crate::names::with_legacy_bits(legacy, || -> Result<_> {
+            let character = if archive.contains(CHARACTER) {
+                part_of(&archive, CHARACTER)?
+            } else {
+                let bytes = archive
+                    .read(HERO)
+                    .with_context(|| format!("no {HERO}"))?
+                    .with_context(|| format!("reading {HERO}"))?;
+                let text = String::from_utf8(bytes).with_context(|| format!("reading {HERO}"))?;
+                Character::older(&text, (&header.hero, header.class))
+                    .with_context(|| format!("reading the character of {HERO}"))?
+            };
+            Ok(Parts {
+                header,
+                character,
+                hero: part_of(&archive, HERO)?,
+                scripts: part_of(&archive, SCRIPTS)?,
+                world: part_of(&archive, WORLD)?,
+                live: part_of(&archive, LIVE)?,
+            })
+        })?;
         if parts.header.version < QUEST_BITS_KEPT {
             parts.character.quest_bits = older_quest_bits(&parts.scripts.scripts.state);
         }
@@ -1053,6 +1060,141 @@ pub(crate) mod sorted {
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
         serializer.collect_map(map.iter().collect::<BTreeMap<_, _>>())
+    }
+}
+
+/// Fixed-width `u32` serialization adapters for `usize` fields in saved structures (`PLAN.md`
+/// ADR-08), keeping save layouts identical across 32-bit, 64-bit, and WebAssembly targets.
+pub(crate) mod fixed {
+    use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+    use std::hash::BuildHasher;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    fn to_u32(value: usize) -> u32 {
+        u32::try_from(value).unwrap_or(u32::MAX)
+    }
+
+    fn from_u32<E: serde::de::Error>(value: u32) -> Result<usize, E> {
+        usize::try_from(value).map_err(E::custom)
+    }
+
+    /// A `usize` serialized as a fixed-width `u32`.
+    pub mod index {
+        use super::*;
+
+        pub fn serialize<S: Serializer>(value: &usize, to: S) -> Result<S::Ok, S::Error> {
+            to_u32(*value).serialize(to)
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<usize, D::Error> {
+            from_u32(u32::deserialize(from)?)
+        }
+    }
+
+    /// An `Option<usize>` serialized as `Option<u32>`.
+    pub mod opt_index {
+        use super::*;
+
+        pub fn serialize<S: Serializer>(value: &Option<usize>, to: S) -> Result<S::Ok, S::Error> {
+            value.map(to_u32).serialize(to)
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Option<usize>, D::Error> {
+            Option::<u32>::deserialize(from)?.map(from_u32).transpose()
+        }
+    }
+
+    /// An `Option<(f32, usize)>` serialized as `Option<(f32, u32)>`.
+    pub mod opt_f32_index {
+        use super::*;
+
+        pub fn serialize<S: Serializer>(
+            value: &Option<(f32, usize)>,
+            to: S,
+        ) -> Result<S::Ok, S::Error> {
+            value.map(|(a, b)| (a, to_u32(b))).serialize(to)
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(
+            from: D,
+        ) -> Result<Option<(f32, usize)>, D::Error> {
+            Option::<(f32, u32)>::deserialize(from)?
+                .map(|(a, b)| Ok((a, from_u32(b)?)))
+                .transpose()
+        }
+    }
+
+    /// A `Vec<(usize, V)>` serialized as `Vec<(u32, V)>`.
+    pub mod pairs {
+        use super::*;
+
+        pub fn serialize<V: Serialize, S: Serializer>(
+            entries: &[(usize, V)],
+            to: S,
+        ) -> Result<S::Ok, S::Error> {
+            to.collect_seq(entries.iter().map(|(k, v)| (to_u32(*k), v)))
+        }
+
+        pub fn deserialize<'de, V: Deserialize<'de>, D: Deserializer<'de>>(
+            from: D,
+        ) -> Result<Vec<(usize, V)>, D::Error> {
+            Vec::<(u32, V)>::deserialize(from)?
+                .into_iter()
+                .map(|(k, v)| Ok((from_u32(k)?, v)))
+                .collect()
+        }
+    }
+
+    /// A `HashSet<usize>` serialized in sorted order as `u32` elements.
+    pub mod sorted_set {
+        use super::*;
+
+        pub fn serialize<H: BuildHasher, S: Serializer>(
+            set: &HashSet<usize, H>,
+            to: S,
+        ) -> Result<S::Ok, S::Error> {
+            to.collect_seq(set.iter().map(|&v| to_u32(v)).collect::<BTreeSet<_>>())
+        }
+
+        pub fn deserialize<'de, H: BuildHasher + Default, D: Deserializer<'de>>(
+            from: D,
+        ) -> Result<HashSet<usize, H>, D::Error> {
+            Vec::<u32>::deserialize(from)?
+                .into_iter()
+                .map(from_u32)
+                .collect()
+        }
+    }
+
+    /// A `HashMap<usize, V>` serialized in sorted key order with `u32` keys.
+    pub mod sorted_map {
+        use super::*;
+
+        pub fn serialize<V: Serialize, H: BuildHasher, S: Serializer>(
+            map: &HashMap<usize, V, H>,
+            to: S,
+        ) -> Result<S::Ok, S::Error> {
+            to.collect_map(
+                map.iter()
+                    .map(|(&k, v)| (to_u32(k), v))
+                    .collect::<BTreeMap<_, _>>(),
+            )
+        }
+
+        pub fn deserialize<
+            'de,
+            V: Deserialize<'de>,
+            H: BuildHasher + Default,
+            D: Deserializer<'de>,
+        >(
+            from: D,
+        ) -> Result<HashMap<usize, V, H>, D::Error> {
+            BTreeMap::<u32, V>::deserialize(from)?
+                .into_iter()
+                .map(|(k, v)| Ok((from_u32(k)?, v)))
+                .collect()
+        }
     }
 }
 
@@ -4545,5 +4687,85 @@ pub(crate) mod tests {
                 entry.art
             );
         }
+    }
+
+    #[test]
+    fn reads_pre_170_save_with_legacy_bevy_0_20_entity_bits() {
+        let dir =
+            std::env::temp_dir().join(format!("opensacred-legacy-bits-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("legacy169.sav");
+
+        let mut refs = Refs::default();
+        let mut world = bevy::prelude::World::new();
+        let hero_ent = world
+            .spawn(crate::names::Named(crate::names::Id::Hero))
+            .id();
+        let mapped_hero = {
+            let mut saving = Saving {
+                world: &world,
+                refs: &mut refs,
+            };
+            crate::names::mapped(hero_ent, &mut saving)
+        };
+        let mut effects = Effects::default();
+        effects.add_from(
+            opensacred_rules::fight::Effect::new(1, 1.0),
+            10.0,
+            mapped_hero,
+        );
+        let mut header = header("legacy", 1);
+        let ch = character();
+        let mut hero = hero();
+        hero.effects = effects;
+        let scripts = Scripts {
+            seed: 1,
+            scripts: crate::scripts::Saved {
+                state: opensacred_rules::quests::Scripts::default(),
+                done: Vec::new(),
+                rng: opensacred_rules::spawning::Rng::of(1, 2, 3),
+                mode: crate::scripts::Mode::default(),
+            },
+            npcs: crate::npcs::Saved::default(),
+        };
+        let world_part = World::default();
+        let live = Live {
+            refs,
+            ..Live::default()
+        };
+
+        // Write a v170 save first and confirm clean 1-based Refs index (`Some(1)`).
+        write(
+            &path,
+            (&header, None),
+            (&ch, &hero),
+            (&scripts, &world_part, &live),
+        )
+        .unwrap();
+        let v170 = read(&path).unwrap();
+        assert_eq!(v170.hero.effects.timed()[0].source, Some(mapped_hero));
+
+        // Rewrite header as version 169 and hero.ron's source as legacy Bevy 0.20 `to_bits()`.
+        header.version = 169;
+        let hero_ron = text_of(&hero).unwrap().replace(
+            "source: Some(1)",
+            &format!("source: Some({})", mapped_hero.to_bits()),
+        );
+        assert!(hero_ron.contains(&mapped_hero.to_bits().to_string()));
+        let entries = [
+            (HEADER, text_of(&header).unwrap().into_bytes()),
+            (CHARACTER, text_of(&ch).unwrap().into_bytes()),
+            (HERO, hero_ron.into_bytes()),
+            (SCRIPTS, text_of(&scripts).unwrap().into_bytes()),
+            (WORLD, text_of(&world_part).unwrap().into_bytes()),
+            (LIVE, text_of(&live).unwrap().into_bytes()),
+        ];
+        let borrowed: Vec<(&str, &[u8])> =
+            entries.iter().map(|(n, b)| (*n, b.as_slice())).collect();
+        write_parts(&path, &borrowed).unwrap();
+
+        let v169 = read(&path).unwrap();
+        assert_eq!(v169.hero.effects.timed()[0].source, Some(mapped_hero));
+        fs::remove_dir_all(&dir).ok();
     }
 }

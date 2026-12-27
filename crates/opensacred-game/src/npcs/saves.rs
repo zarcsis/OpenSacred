@@ -20,14 +20,17 @@ use super::*;
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Creatures {
     pub(super) kept: Kept,
+    #[serde(with = "crate::saves::fixed::pairs")]
     pub(super) placements: Vec<(usize, Placement)>,
+    #[serde(with = "crate::saves::fixed::pairs")]
     pub(super) queues: Vec<(usize, SavedQueue)>,
-    #[serde(default)]
+    #[serde(default, with = "crate::saves::fixed::pairs")]
     pub(super) left: Vec<(usize, Left)>,
     /// The `Enter` creatures of the sectors in the world, by their placements: where each stood,
     /// or none where it was killed (#3761), as the original's sectors of the bit `0x800` run no
     /// `Enter` at a load and their creatures come back from the save as they stood (docs/re/
     /// saves.md, "The file").
+    #[serde(with = "crate::saves::fixed::pairs")]
     pub(super) entered: Vec<(usize, Option<Stood>)>,
 }
 
@@ -297,7 +300,10 @@ impl Following {
 /// one, `followers`).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Made {
-    Kept((u32, u32), usize),
+    Kept(
+        (u32, u32),
+        #[serde(with = "crate::saves::fixed::index")] usize,
+    ),
     Filled((u32, u32), Box<Placement>),
     RegionFilled((u32, u32), Box<Placement>),
     Roams {

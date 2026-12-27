@@ -213,7 +213,9 @@ fn regenerate(
 /// playing.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Run {
+    #[serde(with = "crate::saves::fixed::index")]
     pub index: usize,
+    #[serde(with = "crate::saves::fixed::index")]
     pub step: usize,
     #[serde(with = "crate::names::optional")]
     target: Option<Entity>,

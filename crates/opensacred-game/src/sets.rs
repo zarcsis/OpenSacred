@@ -72,6 +72,7 @@ pub struct Starting(pub [Option<Worn>; HALVES]);
 #[derive(Resource, Default, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct WeaponSets {
     pub halves: [[Option<Dropped>; HALVES]; SETS],
+    #[serde(with = "crate::saves::fixed::index")]
     pub selected: usize,
 }
 

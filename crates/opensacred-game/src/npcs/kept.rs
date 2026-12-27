@@ -57,10 +57,10 @@ pub(super) struct RegionCreature {
 pub(super) struct Kept {
     /// The kept placements that went, by index: where each stood or its held body lies, or
     /// `None` once killed.
-    #[serde(serialize_with = "crate::saves::sorted::map")]
+    #[serde(with = "crate::saves::fixed::sorted_map")]
     pub(super) went: HashMap<usize, Option<Stood>>,
     /// The kept placements spawned, living somewhere: not placed again while they are.
-    #[serde(serialize_with = "crate::saves::sorted::set")]
+    #[serde(with = "crate::saves::fixed::sorted_set")]
     pub(super) out: HashSet<usize>,
     /// The living creatures of the fills that stood in each sector as it went.
     #[serde(serialize_with = "crate::saves::sorted::map")]

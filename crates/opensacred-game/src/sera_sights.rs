@@ -101,6 +101,7 @@ pub(crate) fn bolts(commands: &mut Commands, bearer: Entity, seconds: f32) {
 pub struct SavedSight {
     #[serde(with = "crate::names::required")]
     bearer: Entity,
+    #[serde(with = "crate::saves::fixed::opt_f32_index")]
     bolts: Option<(f32, usize)>,
     look: Look,
     lit: bool,
