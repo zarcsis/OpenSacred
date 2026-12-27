@@ -648,7 +648,8 @@ impl Plugin for RidingPlugin {
                 Update,
                 (press_horse, unbridle)
                     .before(hero::steer)
-                    .in_set(crate::frame::Unpaused),
+                    .in_set(crate::frame::Unpaused)
+                    .run_if(crate::cinema::free),
             )
             .add_systems(Update, bridle.run_if(in_state(AppState::InGame)))
             .add_systems(
@@ -1403,8 +1404,9 @@ fn calls(far: f32, riding: bool, upstairs: bool, in_dungeon: bool) -> bool {
 /// the hero on foot on the ground outside a dungeon, comes to him ([`called`], [`calls`]), and
 /// the hero goes to mount it, with one of its whistles (#1180).
 #[expect(
+    clippy::too_many_arguments,
     clippy::type_complexity,
-    reason = "a Bevy system takes its resources and queries as arguments"
+    reason = "a Bevy system takes its resources, queries and system params as arguments"
 )]
 fn press_horse(
     mut commands: Commands,
@@ -1416,6 +1418,7 @@ fn press_horse(
         Res<crate::bar::UiImages>,
     ),
     (owned, mut dice): (Res<Owned>, ResMut<crate::drops::Dice>),
+    (modals, cinema): (crate::inventory::Modals, Option<Res<crate::cinema::Look>>),
     (heroes, mut horses): (
         Query<(Entity, &Transform, &Body, Option<&Seat>), (Without<Horse>, Without<Dies>)>,
         Query<
@@ -1436,7 +1439,10 @@ fn press_horse(
     ),
     mut sounds: MessageWriter<crate::sfx::Play>,
 ) {
-    if !buttons.just_pressed(MouseButton::Left) {
+    if modals.blocks()
+        || cinema.is_some_and(|cinema| cinema.shown())
+        || !buttons.just_pressed(MouseButton::Left)
+    {
         return;
     }
     let Some(horse) = owned.0 else {
@@ -1569,14 +1575,21 @@ fn unbridle(
         Query<&Window>,
         Res<crate::bar::UiImages>,
     ),
-    owned: Res<Owned>,
+    (owned, modals, cinema): (
+        Res<Owned>,
+        crate::inventory::Modals,
+        Option<Res<crate::cinema::Look>>,
+    ),
     (mut pack, tables): (
         ResMut<crate::pickup::Pack>,
         Option<Res<crate::drops::Tables>>,
     ),
     horses: Query<&Bridle, With<Horse>>,
 ) {
-    if !buttons.just_pressed(MouseButton::Right) {
+    if modals.blocks()
+        || cinema.is_some_and(|cinema| cinema.shown())
+        || !buttons.just_pressed(MouseButton::Right)
+    {
         return;
     }
     let (Some(horse), Some(tables)) = (owned.0, tables) else {
@@ -3376,5 +3389,147 @@ mod tests {
             app.world().get::<Seat>(me),
             Some(Seat::Approaching { tries: 0, .. })
         ));
+    }
+
+    #[test]
+    fn horse_button_press_and_unbridle_block_under_modals_and_cinema() {
+        type Case = (&'static str, fn(&mut World));
+        let cases: [Case; 5] = [
+            ("portals", |w| {
+                w.insert_resource(crate::portals::Menu(Some(
+                    opensacred_rules::portals::Mode::Ancaria,
+                )));
+            }),
+            ("purchase", |w| {
+                w.insert_resource(crate::purchase::Asking {
+                    ask: crate::purchase::Ask::Buy,
+                    price: 10,
+                });
+            }),
+            ("stables", |w| {
+                w.insert_resource(crate::stables::Opened::for_test(
+                    Entity::PLACEHOLDER,
+                    Entity::PLACEHOLDER,
+                ));
+            }),
+            ("exporting", |w| {
+                w.insert_resource(State::new(crate::pause::Exporting::Shown));
+            }),
+            ("cinema", |w| {
+                w.insert_resource(crate::cinema::Look::for_test_shown());
+            }),
+        ];
+
+        let (btn_idx, btn_corner) = crate::bar::HORSE_BUTTON;
+        let run_left = |setup: fn(&mut World)| -> bool {
+            let mut app = App::new();
+            let mut hero_res = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+            hero_res.creature = 2;
+            app.add_plugins(MinimalPlugins)
+                .add_message::<crate::sfx::Play>()
+                .insert_resource(hero_res)
+                .insert_resource(crate::bar::UiImages::for_test_entries(&[(
+                    usize::try_from(btn_idx).unwrap(),
+                    [0, 0, 34, 34],
+                    [false; 2],
+                )]))
+                .insert_resource(open())
+                .insert_resource(crate::drops::Dice(crate::spawning::Rng::of(1, 2, 3)))
+                .insert_resource(UiScale(1.0))
+                .insert_resource(crate::hud::Pointer(Some(
+                    btn_corner + Vec2::new(10.0, 10.0),
+                )))
+                .add_systems(Update, press_horse);
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            app.insert_resource(buttons);
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..Window::default()
+            });
+            let at = Vec3::new(200.0, 0.0, 200.0);
+            let me = app
+                .world_mut()
+                .spawn((Transform::from_translation(at), Body::standing()))
+                .id();
+            let horse = app
+                .world_mut()
+                .spawn((
+                    Horse { class: 1 },
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 1,
+                    },
+                    Transform::from_translation(at + Vec3::new(60.0, 0.0, 0.0)),
+                    GlobalTransform::from_translation(at + Vec3::new(60.0, 0.0, 0.0)),
+                    Mind::new(at, 0, (false, false), None, [70.0, 180.0], (551, 4)),
+                    InTheWay::of(0, 0, None),
+                    crate::buildings::Layered {
+                        building: None,
+                        layer: 0,
+                        open: false,
+                    },
+                ))
+                .id();
+            app.insert_resource(Owned(Some(horse)));
+            setup(app.world_mut());
+            app.update();
+            app.world().get::<Seat>(me).is_some()
+        };
+
+        let run_right = |setup: fn(&mut World)| -> bool {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(crate::bar::UiImages::for_test_entries(&[(
+                    usize::try_from(btn_idx).unwrap(),
+                    [0, 0, 34, 34],
+                    [false; 2],
+                )]))
+                .insert_resource(crate::pickup::Pack::default())
+                .insert_resource(crate::drops::Tables::of_items(&[(5500, 14, 0)]))
+                .insert_resource(UiScale(1.0))
+                .insert_resource(crate::hud::Pointer(Some(
+                    btn_corner + Vec2::new(10.0, 10.0),
+                )))
+                .add_systems(Update, unbridle);
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Right);
+            app.insert_resource(buttons);
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..Window::default()
+            });
+            let horse = app
+                .world_mut()
+                .spawn((
+                    Horse { class: 0 },
+                    Bridle(opensacred_rules::drops::Dropped {
+                        kind: opensacred_rules::drops::Kind::Other,
+                        item: 5500,
+                        level: 1,
+                        key: 16,
+                        quality: 0,
+                        amount: 1,
+                        values: None,
+                        named: None,
+                        socketed: Vec::new(),
+                        name_key: 0,
+                        script: None,
+                    }),
+                ))
+                .id();
+            app.insert_resource(Owned(Some(horse)));
+            setup(app.world_mut());
+            app.update();
+            app.world().get::<Bridle>(horse).is_none()
+        };
+
+        for (name, setup) in cases {
+            assert!(!run_left(setup), "{name} must block press_horse");
+            assert!(!run_right(setup), "{name} must block unbridle");
+        }
+        assert!(run_left(|_| {}));
+        assert!(run_right(|_| {}));
     }
 }

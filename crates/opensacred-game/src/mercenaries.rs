@@ -313,8 +313,12 @@ fn press(
         MessageWriter<crate::pickup::Spent>,
         Local<Option<Rng>>,
     ),
+    (modals, cinema): (crate::inventory::Modals, Option<Res<crate::cinema::Look>>),
 ) {
-    if !buttons.just_pressed(MouseButton::Left) {
+    if modals.blocks()
+        || cinema.is_some_and(|cinema| cinema.shown())
+        || !buttons.just_pressed(MouseButton::Left)
+    {
         return;
     }
     let (Some(entries), Some(npcs), Some(tables)) = (entries, npcs, tables) else {
@@ -466,10 +470,14 @@ pub struct MercenariesPlugin;
 
 impl Plugin for MercenariesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<crate::pickup::Spent>().add_systems(
-            Update,
-            (press, dismiss_dead).run_if(in_state(AppState::InGame)),
-        );
+        app.add_message::<crate::pickup::Spent>()
+            .add_systems(
+                Update,
+                press
+                    .run_if(in_state(AppState::InGame))
+                    .run_if(crate::cinema::free),
+            )
+            .add_systems(Update, dismiss_dead.run_if(in_state(AppState::InGame)));
     }
 }
 
@@ -785,5 +793,105 @@ mod tests {
             assert_eq!(result, (false, 10, false));
         }
         assert_eq!(world.resource::<Messages<crate::sfx::Play>>().len(), 0);
+    }
+
+    #[test]
+    fn covering_modals_and_cinema_block_mercenaries_press() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let run = |setup: fn(&mut World)| -> u32 {
+            let mut world = World::new();
+            world.init_resource::<Messages<Remark>>();
+            world.init_resource::<Messages<crate::sfx::Play>>();
+            world.init_resource::<Messages<crate::pickup::Spent>>();
+            world.insert_resource(Rules::default());
+            world.insert_resource(Npcs::bare(&[]));
+            world.insert_resource(Tables::of_items(&[(5171, 9, 0)]));
+            world.insert_resource(crate::belt::Potions(potions::Potions::new(
+                [30, 60, 100],
+                1,
+            )));
+            let mut pack = Pack::default();
+            assert!(pack.hold(dropped(5171), (1, 1)));
+            world.insert_resource(pack);
+            let follower = world
+                .spawn((
+                    Follower::of(Entity::PLACEHOLDER),
+                    Arms::for_test(opensacred_rules::fight::Base::default(), &[], &[]),
+                    Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 140.0], (76, 1)),
+                    Health {
+                        current: 10,
+                        most: 100,
+                        level: 1,
+                    },
+                    crate::fight::Combat(opensacred_rules::fight::combat(
+                        &opensacred_rules::fight::Base::default(),
+                        1,
+                        Default::default(),
+                        &[],
+                        &opensacred_rules::fight::Rules::default(),
+                    )),
+                ))
+                .id();
+            world.insert_resource(Entries(vec![follower]));
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            world.insert_resource(buttons);
+            world.spawn(Window {
+                resolution: (1024, 768).into(),
+                ..Window::default()
+            });
+            world.insert_resource(UiScale(1.0));
+            // Entry 1 (first follower) sits in the portraits column below entry 0.
+            world.insert_resource(Pointer(Some(
+                bar::PORTRAIT_AT + Vec2::new(32.0, bar::ENTRY_STEP + 32.0),
+            )));
+            setup(&mut world);
+            world.run_system_once(press).unwrap();
+            world.get::<Health>(follower).unwrap().current
+        };
+
+        type Case = (&'static str, fn(&mut World));
+        let cases: [Case; 9] = [
+            ("paused", |w| {
+                w.insert_resource(State::new(crate::pause::Play::Paused));
+            }),
+            ("esc_menu", |w| {
+                w.spawn(crate::esc_menu::Window);
+            }),
+            ("busy", |w| {
+                w.insert_resource(crate::pause::Busy(true));
+            }),
+            ("portals", |w| {
+                w.insert_resource(crate::portals::Menu(Some(
+                    opensacred_rules::portals::Mode::Ancaria,
+                )));
+            }),
+            ("purchase", |w| {
+                w.insert_resource(crate::purchase::Asking {
+                    ask: crate::purchase::Ask::Buy,
+                    price: 10,
+                });
+            }),
+            ("stables", |w| {
+                w.insert_resource(crate::stables::Opened::for_test(
+                    Entity::PLACEHOLDER,
+                    Entity::PLACEHOLDER,
+                ));
+            }),
+            ("exporting", |w| {
+                w.insert_resource(State::new(crate::pause::Exporting::Shown));
+            }),
+            ("halt", |w| {
+                w.insert_resource(crate::pause::Halt::for_test_held());
+            }),
+            ("cinema", |w| {
+                w.insert_resource(crate::cinema::Look::for_test_shown());
+            }),
+        ];
+        for (name, setup) in cases {
+            assert_eq!(run(setup), 10, "{name} must block mercenaries::press");
+        }
+        assert!(run(|_| {}) > 10, "unblocked click heals follower");
     }
 }

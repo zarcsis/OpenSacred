@@ -476,12 +476,15 @@ fn press(
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     master: Option<ResMut<Master>>,
-    mut held: ResMut<HeldArt>,
-    mut page: ResMut<Page>,
+    (mut held, mut page): (ResMut<HeldArt>, ResMut<Page>),
     (arts, mut combos): (Option<Res<HeroArts>>, ResMut<HeroCombos>),
     mut pack: ResMut<Pack>,
+    modals: crate::inventory::Modals,
     mut sounds: MessageWriter<crate::sfx::Play>,
 ) {
+    if modals.blocks() {
+        return;
+    }
     let (left, right) = (
         buttons.just_pressed(MouseButton::Left),
         buttons.just_pressed(MouseButton::Right),
@@ -575,8 +578,12 @@ fn select_tab(
     (pointer, windows): (Res<Pointer>, Query<&Window>),
     (master, mut page): (Option<ResMut<Master>>, ResMut<Page>),
     tabs: Query<(&MasterTab, &ComputedNode, &UiGlobalTransform)>,
+    modals: crate::inventory::Modals,
     mut sounds: MessageWriter<crate::sfx::Play>,
 ) {
+    if modals.blocks() {
+        return;
+    }
     let Some(mut master) = master else {
         return;
     };
@@ -639,8 +646,12 @@ fn press_exchange(
         Res<crate::fight::Rules>,
         Res<UiImages>,
     ),
+    modals: crate::inventory::Modals,
     (mut choice, mut dice): (ResMut<RuneChoice>, ResMut<crate::drops::Dice>),
 ) {
+    if modals.blocks() {
+        return;
+    }
     let (Some(mut master), Some(tables), Some(arts)) = (master, tables, arts) else {
         return;
     };
@@ -2250,5 +2261,159 @@ mod tests {
         app.world_mut().run_system_cached(select_tab).unwrap();
         assert_eq!(app.world().resource::<Master>().page, EXCHANGE_PAGE);
         assert_eq!(app.world().resource::<Page>().0, 0);
+    }
+
+    #[test]
+    fn covering_modals_block_master_press_tab_and_exchange() {
+        type Case = (&'static str, fn(&mut World));
+        let cases: [Case; 8] = [
+            ("paused", |w| {
+                w.insert_resource(State::new(crate::pause::Play::Paused));
+            }),
+            ("esc_menu", |w| {
+                w.spawn(crate::esc_menu::Window);
+            }),
+            ("busy", |w| {
+                w.insert_resource(crate::pause::Busy(true));
+            }),
+            ("portals", |w| {
+                w.insert_resource(crate::portals::Menu(Some(
+                    opensacred_rules::portals::Mode::Ancaria,
+                )));
+            }),
+            ("purchase", |w| {
+                w.insert_resource(crate::purchase::Asking {
+                    ask: crate::purchase::Ask::Buy,
+                    price: 10,
+                });
+            }),
+            ("stables", |w| {
+                w.insert_resource(crate::stables::Opened::for_test(
+                    Entity::PLACEHOLDER,
+                    Entity::PLACEHOLDER,
+                ));
+            }),
+            ("exporting", |w| {
+                w.insert_resource(State::new(crate::pause::Exporting::Shown));
+            }),
+            ("halt", |w| {
+                w.insert_resource(crate::pause::Halt::for_test_held());
+            }),
+        ];
+
+        // 1. `select_tab`
+        let run_tab = |setup: fn(&mut World)| -> u8 {
+            let mut app = App::new();
+            app.add_message::<crate::sfx::Play>()
+                .insert_resource(Master::showing(Entity::PLACEHOLDER))
+                .insert_resource(Page(crate::combos_page::PAGE))
+                .insert_resource(Pointer(Some(Vec2::new(200.0, 78.0))));
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            app.insert_resource(buttons);
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..Window::default()
+            });
+            app.world_mut().spawn((
+                MasterTab(EXCHANGE_PAGE),
+                ComputedNode {
+                    size: Vec2::new(128.0, 19.0),
+                    inverse_scale_factor: 1.0,
+                    ..ComputedNode::DEFAULT
+                },
+                UiGlobalTransform::from_xy(208.0, 66.5),
+            ));
+            setup(app.world_mut());
+            app.world_mut().run_system_cached(select_tab).unwrap();
+            app.world().resource::<Master>().page
+        };
+        for (name, setup) in cases {
+            assert_eq!(run_tab(setup), COMBO_PAGE, "{name} must block select_tab");
+        }
+        assert_eq!(run_tab(|_| {}), EXCHANGE_PAGE);
+
+        // 2. `press` (dropping held combo onto SYMBOL_FRAME)
+        let run_press = |setup: fn(&mut World)| -> Option<u16> {
+            let mut app = App::new();
+            app.add_message::<crate::sfx::Play>()
+                .insert_resource(Master::showing(Entity::PLACEHOLDER))
+                .insert_resource(HeldArt(Some(0x200)))
+                .insert_resource(Page(crate::combos_page::PAGE))
+                .insert_resource(HeroArts::default())
+                .insert_resource(HeroCombos::default())
+                .insert_resource(Pack::default())
+                .insert_resource(UiScale(1.0))
+                .insert_resource(Pointer(Some(SYMBOL_FRAME.center())));
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            app.insert_resource(buttons);
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..Window::default()
+            });
+            setup(app.world_mut());
+            app.world_mut().run_system_cached(press).unwrap();
+            app.world().resource::<Master>().combo
+        };
+        for (name, setup) in cases {
+            assert_eq!(run_press(setup), None, "{name} must block master::press");
+        }
+        assert_eq!(run_press(|_| {}), Some(0x200));
+
+        // 3. `press_exchange` (dropping held rune into slot 0)
+        let run_exchange = |setup: fn(&mut World)| -> bool {
+            let mut app = App::new();
+            let mut master = Master::showing(Entity::PLACEHOLDER);
+            master.page = EXCHANGE_PAGE;
+            let images = UiImages::for_test_entries(&[(
+                usize::try_from(SLOT_FILLED).unwrap(),
+                [0, 0, 32, 32],
+                [false; 2],
+            )]);
+            let slot0 = control(&images, SLOT_FILLED, slot_at(0, 32.0));
+            let mut pack = Pack::default();
+            assert!(pack.hold(
+                opensacred_rules::drops::Dropped {
+                    kind: opensacred_rules::drops::Kind::Other,
+                    item: 5600,
+                    level: 1,
+                    key: 16,
+                    quality: 0,
+                    amount: 1,
+                    values: None,
+                    named: None,
+                    socketed: Vec::new(),
+                    name_key: 0,
+                    script: None,
+                },
+                (1, 1),
+            ));
+            app.insert_resource(master)
+                .insert_resource(pack)
+                .insert_resource(HeldArt::default())
+                .insert_resource(Tables::of_items(&[(5600, RUNES, 1071)]))
+                .insert_resource(HeroArts::default())
+                .insert_resource(crate::fight::Rules::default())
+                .insert_resource(images)
+                .insert_resource(RuneChoice::default())
+                .insert_resource(crate::drops::Dice(crate::spawning::Rng::of(1, 2, 3)))
+                .insert_resource(UiScale(1.0))
+                .insert_resource(Pointer(Some(slot0.center())));
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            app.insert_resource(buttons);
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..Window::default()
+            });
+            setup(app.world_mut());
+            app.world_mut().run_system_cached(press_exchange).unwrap();
+            app.world().resource::<Master>().exchange.slots[0].is_some()
+        };
+        for (name, setup) in cases {
+            assert!(!run_exchange(setup), "{name} must block press_exchange");
+        }
+        assert!(run_exchange(|_| {}));
     }
 }

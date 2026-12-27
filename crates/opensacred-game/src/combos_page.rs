@@ -102,12 +102,13 @@ fn pick(
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     (combos, pack): (Res<HeroCombos>, Res<crate::pickup::Pack>),
     (mut held, mut slots): (ResMut<HeldArt>, ResMut<ArtSlots>),
+    modals: crate::inventory::Modals,
 ) {
     let (left, right) = (
         buttons.just_pressed(MouseButton::Left),
         buttons.just_pressed(MouseButton::Right),
     );
-    if !shown.0 || page.0 != PAGE || !(left || right) {
+    if modals.blocks() || !shown.0 || page.0 != PAGE || !(left || right) {
         return;
     }
     let Some(at) = crate::inventory::screen_point(&pointer, &ui_scale, &windows) else {
@@ -474,5 +475,65 @@ mod tests {
             .map(|span| span.0.clone())
             .collect();
         assert_eq!(spans, "Put symbol at master");
+    }
+
+    #[test]
+    fn covering_modals_block_combos_page_pick() {
+        use bevy::ecs::system::RunSystemOnce;
+        let run = |setup: fn(&mut World)| -> Option<u16> {
+            let mut world = World::new();
+            world.insert_resource(Shown(true));
+            world.insert_resource(Page(PAGE));
+            world.insert_resource(HeroCombos::default());
+            world.insert_resource(crate::pickup::Pack::default());
+            world.insert_resource(HeldArt::default());
+            world.insert_resource(ArtSlots::default());
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            world.insert_resource(buttons);
+            pointed(&mut world, symbol(0));
+            setup(&mut world);
+            world.run_system_once(pick).unwrap();
+            world.resource::<HeldArt>().0
+        };
+        type Case = (&'static str, fn(&mut World));
+        let cases: [Case; 8] = [
+            ("paused", |w| {
+                w.insert_resource(State::new(crate::pause::Play::Paused));
+            }),
+            ("esc_menu", |w| {
+                w.spawn(crate::esc_menu::Window);
+            }),
+            ("busy", |w| {
+                w.insert_resource(crate::pause::Busy(true));
+            }),
+            ("portals", |w| {
+                w.insert_resource(crate::portals::Menu(Some(
+                    opensacred_rules::portals::Mode::Ancaria,
+                )));
+            }),
+            ("purchase", |w| {
+                w.insert_resource(crate::purchase::Asking {
+                    ask: crate::purchase::Ask::Buy,
+                    price: 10,
+                });
+            }),
+            ("stables", |w| {
+                w.insert_resource(crate::stables::Opened::for_test(
+                    Entity::PLACEHOLDER,
+                    Entity::PLACEHOLDER,
+                ));
+            }),
+            ("exporting", |w| {
+                w.insert_resource(State::new(crate::pause::Exporting::Shown));
+            }),
+            ("halt", |w| {
+                w.insert_resource(crate::pause::Halt::for_test_held());
+            }),
+        ];
+        for (name, setup) in cases {
+            assert_eq!(run(setup), None, "{name} must block combos_page::pick");
+        }
+        assert_eq!(run(|_| {}), Some(0x200), "unblocked click picks combo 0");
     }
 }
