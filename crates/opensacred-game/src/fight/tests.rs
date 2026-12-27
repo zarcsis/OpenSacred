@@ -3814,7 +3814,6 @@ fn set_28_ranged_defence_checks_held_ranged_weapon_and_struck_crossbow_or_musket
                         hero: false,
                         mind: Some(&mind),
                         from: Vec3::ZERO,
-                        facing: Vec3::X,
                         ranked: None,
                         follower: None,
                         holding: None,
@@ -3827,6 +3826,8 @@ fn set_28_ranged_defence_checks_held_ranged_weapon_and_struck_crossbow_or_musket
                     struck: StruckOne {
                         combat: &base_combat,
                         at: Vec3::ZERO,
+                        facing: Vec3::X,
+                        on: None,
                         worth: None,
                         hero: true,
                         rank: None,
@@ -4429,4 +4430,157 @@ fn level_up_records_pre_level_up_combat_into_history() {
         .resource::<crate::statistics::History>()
         .points(now);
     assert_eq!(points, [expected_pre, expected_pre, now]);
+}
+
+#[test]
+fn split_place_searches_around_the_struck_creature_and_skips_own_and_blocked_cells() {
+    use opensacred_rules::{fight::split, minds::Spot};
+
+    let heights = crate::terrain::Heights::row(&[]);
+    let struck = Entity::from_bits(10);
+    let blocker = Entity::from_bits(11);
+    let at = Vec3::new(10.5 * crate::iso::CELL, 7.5, 10.5 * crate::iso::CELL);
+    let facing = Vec3::new(1.0, 0.0, -1.0);
+    let size = opensacred_rules::minds::SIZE;
+    let heading = split::screen_heading(Spot::new(facing.x, facing.z));
+    let reach = opensacred_rules::minds::reach_f32(size, size);
+    let mut tried = split::places(Spot::new(at.x, at.z), heading, reach);
+    let first = tried.next().unwrap();
+    let second = tried.next().unwrap();
+    let first_cell = crate::paths::cell_of(first.x, first.y);
+    let second_cell = crate::paths::cell_of(second.x, second.y);
+    assert_ne!(first_cell, second_cell);
+
+    // Unblocked: picks the first candidate beside the struck creature and keeps its height.
+    let mut crowd = crate::crowd::Crowd::default();
+    let placed = split_place(struck, (at, facing, size, None), (&heights, &crowd))
+        .expect("open ground beside struck creature");
+    assert_eq!(placed, Vec3::new(first.x, at.y, first.y));
+
+    // Blocking the first candidate cell advances to the second candidate beside the struck creature.
+    crowd.add(first_cell, blocker, crate::crowd::InTheWay::of(0, 0, None));
+    let next = split_place(struck, (at, facing, size, None), (&heights, &crowd))
+        .expect("second candidate beside struck creature");
+    assert_eq!(next, Vec3::new(second.x, at.y, second.y));
+
+    // A small reach that lands inside the struck creature's own cell is skipped (never stacked on own cell).
+    let tiny = split_place(struck, (at, facing, 10, None), (&heights, &crowd));
+    assert_eq!(
+        tiny, None,
+        "points that stay inside the struck creature's own cell must be rejected"
+    );
+}
+
+#[test]
+fn split_place_uses_the_struck_creatures_building_floor() {
+    let heights = crate::terrain::Heights::built_house();
+    let crowd = crate::crowd::Crowd::default();
+    let struck = Entity::from_bits(20);
+    let floor = Some((0, 0, 1));
+    // Cell (5, 5) lies inside floor 1 of `Heights::built_house()` (`(4..=7, 4..=7)`).
+    let at = Vec3::new(5.5 * crate::iso::CELL, 12.0, 5.5 * crate::iso::CELL);
+    let placed = split_place(struck, (at, Vec3::X, 70, floor), (&heights, &crowd))
+        .expect("walkable neighbour on floor 1");
+    let cell = crate::paths::cell_of(placed.x, placed.z);
+    assert_ne!(cell, (5, 5));
+    assert!(
+        heights.walkable_on(cell, floor),
+        "chosen cell {cell:?} must be walkable on the struck creature's floor"
+    );
+    assert_eq!(placed.y, at.y);
+}
+
+#[test]
+fn ranged_split_checks_room_beside_the_struck_creature_not_the_hero() {
+    use opensacred_data::world::{Cell, SIDE, Sector};
+
+    fn make_sector(walkable: impl Fn(usize, usize) -> bool) -> crate::terrain::Heights {
+        let cells = (0..SIDE * SIDE)
+            .map(|i| {
+                let (x, y) = (i % SIDE, i / SIDE);
+                Cell {
+                    tile: 0,
+                    overlays: Vec::new(),
+                    heights: [0; 4],
+                    light: [255; 4],
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: if walkable(x, y) { 0x40 } else { 0xD1 },
+                }
+            })
+            .collect();
+        let mut heights = crate::terrain::Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        heights
+    }
+
+    let run = |heights: crate::terrain::Heights| -> u32 {
+        let mut app = resolving();
+        app.insert_resource(heights)
+            .insert_resource(crate::crowd::Crowd::default());
+        let world = app.world_mut();
+        // Hero stands at cell (5, 5) wearing bonus 846 at 101% so `splits` always succeeds.
+        let holding = Holding(opensacred_rules::fight::Holds {
+            items: vec![item_of((0, opensacred_rules::fight::split::SPLIT, 101))],
+            ..Default::default()
+        });
+        let hero_pos = Vec3::new(5.5 * crate::iso::CELL, 0.0, 5.5 * crate::iso::CELL);
+        let hero = world
+            .spawn((
+                Body::standing(),
+                fighter(200.0, 10.0, 20.0),
+                holding,
+                GlobalTransform::from_translation(hero_pos),
+            ))
+            .id();
+        // Struck goblin stands at cell (18, 18), within `SENT_WITHIN` but far from the hero.
+        let foe_pos = Vec3::new(18.5 * crate::iso::CELL, 0.0, 18.5 * crate::iso::CELL);
+        let mut mind =
+            crate::ai::Mind::new(foe_pos, 0x1, (false, false), None, [70.0, 180.0], (76, 8));
+        mind.side = 8;
+        let foe = world
+            .spawn((
+                fighter(200.0, 10.0, 20.0),
+                Health {
+                    current: 1_000,
+                    most: 1_000,
+                    level: 1,
+                },
+                mind,
+                crate::crowd::InTheWay::of(0, 0, None),
+                GlobalTransform::from_translation(foe_pos),
+            ))
+            .id();
+        let mut hit = hit_of(hero, foe, Some([10.0, 0.0, 0.0, 0.0]));
+        hit.ranged = true;
+        world.write_message(hit);
+        app.update();
+        app.world().get::<Health>(foe).unwrap().current
+    };
+
+    // Only the struck creature's side (x >= 12) is walkable; hero's side (x < 12) is blocked:
+    // split MUST trigger and halve the struck creature's health before damage falls.
+    let hp_foe_open = run(make_sector(|x, _| x >= 12));
+    assert!(
+        hp_foe_open <= 501,
+        "split must trigger when room exists beside the struck creature (hp={hp_foe_open})"
+    );
+
+    // Only the hero's side (x < 12) is walkable; struck creature's side (x >= 12) is blocked:
+    // split must NOT trigger even though open cells surround the hero.
+    let hp_hero_open = run(make_sector(|x, _| x < 12));
+    assert!(
+        hp_hero_open > 900,
+        "split must not place beside the hero when the struck creature has no room (hp={hp_hero_open})"
+    );
 }
