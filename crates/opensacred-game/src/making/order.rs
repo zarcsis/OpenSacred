@@ -800,7 +800,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             ))
         })
     };
-    // The art's clip, or one of the attack's at random for the Seraphim's `Hardhit`.
+    // The art's clip, or the class's first attack clip four times in five, else one of the others
+    // (`0x5467A0(4)`).
     let (node, clip, mut points) = match (action.node, &action.clip) {
         _ if let Some((node, clip, points, ..)) = &saddle => (*node, clip.clone(), points.clone()),
         // The Daemon's charge plays her running clip, her form's while it holds
@@ -811,11 +812,14 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         }
         (Some(node), Some(clip)) => (node, clip.clone(), action.points.clone()),
         _ => {
-            let count = u32::try_from(clips.attacks.len()).unwrap_or(0);
-            let Some((node, clip, fractions)) = usize::try_from(dice.0.below(count))
-                .ok()
-                .and_then(|index| clips.attacks.get(index))
-            else {
+            let count = clips.attacks.len();
+            let index = if count < 2 {
+                0
+            } else {
+                let first = dice.0.unit();
+                opensacred_rules::minds::hero_attack(count, first, || dice.0.unit())
+            };
+            let Some((node, clip, fractions)) = clips.attacks.get(index) else {
                 end(commands);
                 return;
             };

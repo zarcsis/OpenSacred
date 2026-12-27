@@ -996,8 +996,6 @@ fn engage(
             // With the button held, the next strike starts before this one's clip ends, the one
             // fading into the other over what is left (`0x5491F0`, #707); a shot goes on instead.
             let rate = rate(striking.bolt);
-            let left = (striking.length - active.seek_time()).max(0.0)
-                / (speed.0 * rate * striking.factor);
             if attack.held
                 && !ranged
                 && !attack.at_once

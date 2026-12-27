@@ -186,6 +186,8 @@ pub(super) struct Around<'w, 's> {
     /// The hero's creature kind and trampling horses for `0x4F7E10`/`0x54A6D0` step checks.
     pub(super) hero: Option<Res<'w, crate::hero::Hero>>,
     pub(super) tramplers: Query<'w, 's, (), With<crate::trample::Trampling>>,
+    /// The loaded game tables (`tables/items.ron` for [`arts::RING_ITEM`]'s reach).
+    pub(super) data: Option<Res<'w, crate::game::Data>>,
 }
 
 impl Around<'_, '_> {

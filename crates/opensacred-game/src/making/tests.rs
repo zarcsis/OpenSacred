@@ -2615,12 +2615,43 @@ fn the_daemons_charge_lands_into_her_fight_stance_once_away_from_a_fight() {
 #[test]
 fn the_daemons_ring_of_poison_burns_the_hostiles_within_its_reach_once_at_her_acts_part() {
     // docs/re/arts.md, "The Daemon's", 1101: once `left` is below her act's part
-    // ([`arts::DAEMON_ACTS`]), each hostile creature alive within the ring's reach and its size
-    // takes her burn of the ring's poison for its seconds; once.
+    // ([`arts::DAEMON_ACTS`]), each hostile creature alive within item 1008's `items.pak +0x14`
+    // reach and its size takes her burn of the ring's poison for its seconds; once.
+    let ring_data = |size_word: u32| {
+        crate::game::Data(std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::from("no assets"),
+            world: opensacred_data::world::World {
+                sectors: Vec::new(),
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::with_items(vec![opensacred_data::tables::Item {
+                slot: arts::RING_ITEM,
+                kind: 2,
+                class: 0,
+                subclass: 0,
+                name: "FX_RINGOFPOISON".into(),
+                texture: 0,
+                sprite: 0,
+                byte_03: 0,
+                words_08: [0; 2],
+                words_14: [size_word, 0, 0, 0, 0, 0, 0, 0],
+                bytes_34: [0; 3],
+                byte_57: 0,
+                words_58: [0; 10],
+            }]),
+            shadows: None,
+        }))
+    };
     let record = weapon_art(1101, [10.0, 10.0], [0.0; 2], ([3, 0], [1, 0]));
     let level = 2;
     let mut stage = Stage::new(9, record.clone());
-    let reach = arts::RING_REACH + crate::arrows::size(0);
+    stage.app.insert_resource(ring_data(350));
+    let reach = 350.0 + crate::arrows::size(0);
     let near = stage.creature(Vec3::X * (reach - 10.0), true, 40);
     // Beyond its reach, peaceful, dead, or on another floor: none burns (#5391).
     stage.creature(Vec3::Z * (reach + 10.0), true, 40);
@@ -2662,6 +2693,31 @@ fn the_daemons_ring_of_poison_burns_the_hostiles_within_its_reach_once_at_her_ac
     // Once.
     stage.run(0.9, true);
     assert!(stage.drain::<crate::poison_rings::Made>().is_empty());
+
+    // Custom item 1008 size (420) in `tables/items.ron` expands the ring's reach (#6769).
+    let mut modded = Stage::new(9, record.clone());
+    modded.app.insert_resource(ring_data(420));
+    let modded_reach = 420.0 + crate::arrows::size(0);
+    let reached = modded.creature(Vec3::X * (modded_reach - 10.0), true, 40);
+    modded.creature(Vec3::Z * (modded_reach + 10.0), true, 40);
+    modded.play(Playing {
+        style: Style::Ring,
+        level,
+        ..Playing::stand_in(reached)
+    });
+    modded.run(1.05 - arts::DAEMON_ACTS, true);
+    assert_eq!(burns(&modded), Some(vec![(reached, poison, 3, seconds)]));
+
+    // Absent item 1008 falls back to `arrows::size(0)` (50.0) rather than hardcoded 350.0.
+    let mut fallback = Stage::new(9, record);
+    let beyond_fallback = fallback.creature(Vec3::X * 200.0, true, 40);
+    fallback.play(Playing {
+        style: Style::Ring,
+        level,
+        ..Playing::stand_in(beyond_fallback)
+    });
+    fallback.run(1.05 - arts::DAEMON_ACTS, true);
+    assert_eq!(burns(&fallback), Some(vec![]));
 }
 
 #[test]
@@ -4960,4 +5016,69 @@ fn leap_and_thrown_knocked_keep_shadow_plane_on_ground_and_clear_on_landing() {
     assert!(app.world().get::<crate::shadows::Plane>(leaper).is_none());
     assert!(app.world().get::<Knocked>(thrown).is_none());
     assert!(app.world().get::<crate::shadows::Plane>(thrown).is_none());
+}
+
+#[test]
+fn art_clip_attack_picks_first_clip_four_times_in_five() {
+    // Generic `Hardhit` (art 1001) on Seraphim (kind 1) has `ArtClip::Attack` (`action.node ==
+    // None`); `0x5467A0(4)` picks the class's first attack slot four times in five
+    // (`minds::hero_attack`, #6754), not uniformly.
+    let record = weapon_art(1001, [10.0, 5.0], [0.0; 2], ([0, 0], [0, 0]));
+    let mut stage = Stage::new(1, record);
+    let node0 = AnimationNodeIndex::new(20);
+    let node1 = AnimationNodeIndex::new(21);
+    let clip0 = stage
+        .app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(AnimationClip::default());
+    let clip1 = stage
+        .app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(AnimationClip::default());
+    {
+        let mut clips = stage.app.world_mut().resource_mut::<Clips>();
+        clips.attacks = vec![(node0, clip0, [0.4, 0.0]), (node1, clip1, [0.5, 0.0])];
+        clips.arts = vec![crate::hero::ArtNode {
+            style: Style::Hardhit,
+            node: None,
+            clip: None,
+            points: Vec::new(),
+            rate: 1.0,
+            fixed: false,
+            cast: false,
+            halved: false,
+            blend: 0.15,
+        }];
+    }
+    let foe = stage.creature(Vec3::X * 50.0, true, 100);
+    let mut first = 0usize;
+    let mut second = 0usize;
+    for _ in 0..200 {
+        stage.app.world_mut().entity_mut(stage.hero).insert(Making {
+            art: 1001,
+            target: foe,
+            point: Some(Vec3::X * 50.0),
+            level: Some(1),
+        });
+        stage.app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+        stage.app.update();
+        let played = stage.app.world().get::<Playing>(stage.hero).unwrap().node;
+        if played == node0 {
+            first += 1;
+        } else if played == node1 {
+            second += 1;
+        }
+        stage
+            .app
+            .world_mut()
+            .entity_mut(stage.hero)
+            .remove::<(Making, Playing, OnTheWay)>();
+    }
+    assert_eq!(first + second, 200);
+    assert!(
+        (140..=180).contains(&first),
+        "expected ~80% first slot (140..=180), got {first}/200 (second={second})"
+    );
 }

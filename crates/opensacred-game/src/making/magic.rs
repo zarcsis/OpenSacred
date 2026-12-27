@@ -170,6 +170,7 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
         heights,
         rings,
         points,
+        data,
         ..
     } = around;
     let Parts {
@@ -224,6 +225,10 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
             let seconds = to_f32(arts::daemon_ratio(record, playing.level));
             let poison = arts::ring_poison(record, playing.level, multipliers[3]);
             let level = body.level();
+            let ring_reach = data
+                .as_deref()
+                .and_then(|data| data.0.tables.item_size(arts::RING_ITEM))
+                .unwrap_or_else(|| crate::arrows::size(0));
             let burned: Vec<Entity> = creatures
                 .iter()
                 .filter(|&(entity, at, mind, health)| {
@@ -231,7 +236,7 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
                     mind.hostile()
                         && health.current > 0
                         && ways.get(entity).ok().and_then(|way| way.level) == level
-                        && (at.translation() - here).xz().length() < arts::RING_REACH + size
+                        && (at.translation() - here).xz().length() < ring_reach + size
                 })
                 .map(|(entity, ..)| entity)
                 .collect();
