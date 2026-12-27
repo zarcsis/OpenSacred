@@ -715,6 +715,8 @@ type TargetData = (
             Has<crate::npcs::Talk>,
             Option<&'static crate::npcs::OnDeath>,
             Has<crate::undead::Marked>,
+            Option<&'static crate::npcs::ScriptName>,
+            Option<&'static crate::npcs::Called>,
         ),
     ),
 );
@@ -919,6 +921,8 @@ struct StruckOne<'a> {
     functions: bool,
     /// Whether it bears the mark of a bonus against the undead.
     undead_marked: bool,
+    /// Its custom `sdk_REFKEY` text hash (`0x44A1C0`), or `0` to fall back to creature type.
+    name: u32,
     /// Its level.
     level: u32,
 }
@@ -1083,7 +1087,7 @@ fn apply_hit(
                 struck_arms,
                 seat,
                 (downed, knock_marks, clip, hero_defends, knock_held),
-                (followed, rises, talks, on_death, undead_marked),
+                (followed, rises, talks, on_death, undead_marked, script_name, called),
             ),
         )),
     ) = (attackers.get(hit.attacker), targets.get_mut(hit.target))
@@ -1137,6 +1141,7 @@ fn apply_hit(
             talks,
             functions: on_death.is_some_and(|on_death| on_death.0.holds()),
             undead_marked,
+            name: crate::statistics::Foe::refkey(script_name, called),
             level: health.level,
         },
         side: match (hero, hero_hit) {
@@ -1245,7 +1250,7 @@ fn apply_hit(
             commands,
             &strike,
             (&landed, damage, undead_marked),
-            (&health, &attacker, striker_attributes),
+            (&health, striker_attributes),
             (around, attackers),
             (dice, experience),
             (kills, statistics),
@@ -2682,13 +2687,13 @@ fn show(
 /// (`0x532BD6`, #1199); and the kill's gains (`0x534763`–`0x534D71`, `0x57D860`; docs/re/fight.md,
 /// "Who is sent the experience"): a hero that killed it earns its experience, the hero's
 /// follower's kill too, a creature that killed it through a [`Kill`], and the hero's or its
-/// follower's kill makes the player's statistics' record. `attacker` is the attacker's values as
-/// the strike weighed them, `striker_attributes` its stored attributes.
+/// follower's kill makes the player's statistics' record. `striker_attributes` holds the
+/// attacker's stored attributes.
 fn death(
     commands: &mut Commands,
     strike: &Strike,
     (landed, damage, undead_marked): (&opensacred_rules::fight::Landed, u32, bool),
-    (health, attacker, striker_attributes): (&Health, &opensacred_rules::fight::Combat, [f32; 6]),
+    (health, striker_attributes): (&Health, [f32; 6]),
     (around, attackers): (&Around, &Query<StrikerData>),
     (dice, experience): (&mut Dice, &mut Experience),
     (kills, statistics): (&mut MessageWriter<Kill>, &mut Statistics),
@@ -2838,19 +2843,26 @@ fn death(
     let recorder = if !gains.records {
         None
     } else if striker.hero {
-        Some(*attacker)
+        // `0x424250` always computes hit-chance snapshots from unweighed getters (`0x56AA10`,
+        // `0x56AA90`), never strike-weighed values.
+        Some(striker.combat.0)
     } else {
         heros_follower.map(|(combat, ..)| combat.0)
     };
     if let Some(hero_combat) = recorder {
         // The kills' records, which also supply the last foe, with the hero's chances of the
-        // kill's moment (#1612).
-        if let Some(records) = statistics.records.as_deref_mut() {
+        // kill's moment (`0x424250`; creature 0 is an unpopulated-slot sentinel in `0x6DDCC0`).
+        let creature = struck.mind.map_or(0, |mind| mind.creature);
+        if creature != 0
+            && let Some(records) = statistics.records.as_deref_mut()
+        {
             let foe = crate::statistics::Foe::of(
-                struck.mind.map_or(0, |mind| mind.creature),
+                creature,
+                struck.name,
                 health,
                 &struck.combat.0,
                 rules.getters(rank_of),
+                rules,
             );
             let chances = (
                 crate::statistics::chance(hero_combat.attack, foe.defence),
@@ -3457,7 +3469,13 @@ pub fn kill(
             &mut Health,
             &crate::ai::Mind,
             Option<&Worth>,
-            (Option<&Ranked>, &Combat, Has<crate::undead::Marked>),
+            (
+                Option<&Ranked>,
+                &Combat,
+                Has<crate::undead::Marked>,
+                Option<&crate::npcs::ScriptName>,
+                Option<&crate::npcs::Called>,
+            ),
         ),
         (Without<Dies>, Without<Body>),
     >,
@@ -3477,17 +3495,20 @@ pub fn kill(
     let home = crate::paths::cell_of(at.x, at.z);
     let radius = i32::try_from(radius).unwrap_or(i32::MAX);
     let mut lines = Vec::new();
-    for (entity, transform, mut health, mind, worth, (rank, combat, marked)) in &mut creatures {
+    for (entity, transform, mut health, mind, worth, (rank, combat, marked, script_name, called)) in
+        &mut creatures
+    {
         let here = transform.translation;
         let cell = crate::paths::cell_of(here.x, here.z);
         if !mind.hostile() || (cell.0 - home.0).abs() > radius || (cell.1 - home.1).abs() > radius {
             continue;
         }
+        let name = crate::statistics::Foe::refkey(script_name, called);
         let earned = slayer.slay(
             &mut commands,
             (&mut dice, &mut experience, &rules),
             (tally.as_deref_mut(), records.as_deref_mut()),
-            (entity, &mut health, mind, marked),
+            (entity, &mut health, mind, marked, name),
             (worth, rank, combat),
         );
         lines.push(format!(
@@ -3604,7 +3625,7 @@ impl<'a> Slayer<'a> {
             Option<&mut crate::statistics::Tally>,
             Option<&mut crate::statistics::Kills>,
         ),
-        (entity, health, mind, marked): (Entity, &mut Health, &crate::ai::Mind, bool),
+        (entity, health, mind, marked, name): (Entity, &mut Health, &crate::ai::Mind, bool, u32),
         (worth, rank, combat): (Option<&Worth>, Option<&Ranked>, &Combat),
     ) -> u32 {
         health.current = 0;
@@ -3652,12 +3673,16 @@ impl<'a> Slayer<'a> {
         if let Some(tally) = tally {
             tally.killed();
         }
-        if let (Some(records), Some(hero)) = (records, self.combat) {
+        if mind.creature != 0
+            && let (Some(records), Some(hero)) = (records, self.combat)
+        {
             let foe = crate::statistics::Foe::of(
                 mind.creature,
+                name,
                 health,
                 combat,
                 rules.getters(rank.map_or(Rank::Common, |rank| rank.0)),
+                rules,
             );
             let chances = (
                 crate::statistics::chance(hero.attack, foe.defence),
@@ -3710,7 +3735,13 @@ pub fn terrify(
             &mut Health,
             &crate::ai::Mind,
             Option<&Worth>,
-            (Option<&Ranked>, &Combat, Has<crate::undead::Marked>),
+            (
+                Option<&Ranked>,
+                &Combat,
+                Has<crate::undead::Marked>,
+                Option<&crate::npcs::ScriptName>,
+                Option<&crate::npcs::Called>,
+            ),
             Has<crate::npcs::ScriptQueue>,
         ),
         (Without<Dies>, Without<Body>),
@@ -3748,8 +3779,14 @@ pub fn terrify(
     };
     let walks = nearest.hero_moves;
     for &entity in &nearest.hostiles {
-        let Ok((transform, mut health, mind, worth, (rank, combat, marked), queued)) =
-            creatures.get_mut(entity)
+        let Ok((
+            transform,
+            mut health,
+            mind,
+            worth,
+            (rank, combat, marked, script_name, called),
+            queued,
+        )) = creatures.get_mut(entity)
         else {
             continue;
         };
@@ -3773,11 +3810,12 @@ pub fn terrify(
             health.level,
             dice.0.below(101),
         );
+        let name = crate::statistics::Foe::refkey(script_name, called);
         slayer.slay(
             &mut commands,
             (&mut dice, &mut experience, &rules),
             (tally.as_deref_mut(), records.as_deref_mut()),
-            (entity, &mut health, mind, marked),
+            (entity, &mut health, mind, marked, name),
             (worth, rank, combat),
         );
         if disarms {
@@ -3843,10 +3881,12 @@ fn regenerate(
     }
 }
 
-/// The hero's level-up (`0x564D60` from `0x57E160`): its attack, defence, damage, resistances,
-/// most health and regeneration by its new level, with what it holds and wears and its effects,
-/// its pace and its arts' skills with them, as every other recomputation makes them (`0x5796A0`,
-/// `statistics::refit`, #2821), its health refilled; a rise sounds `LEVELUP01` in the middle (`0x57E160` at `0x57EE84`, the event
+/// The hero's level-up (`0x564D60` from `0x57E160`): records the hero's pre-level-up values into
+/// [`crate::statistics::History`] for each level passed (`0x424CA0`, `0x57F150`–`0x57F3AF`), then
+/// recomputes its attack, defence, damage, resistances, most health and regeneration by its new
+/// level, with what it holds and wears and its effects, its pace and its arts' skills with them,
+/// as every other recomputation makes them (`0x5796A0`, `statistics::refit`, #2821), its health
+/// refilled; a rise sounds `LEVELUP01` in the middle (`0x57E160` at `0x57EE84`, the event
 /// `(9, 0x10)`; #1167) and bursts the hero into its gold sparks (`0x57F4FF`, `level_sparks`,
 /// #2762).
 #[expect(
@@ -3873,9 +3913,11 @@ pub(crate) fn level_up(
         (With<Body>, Without<Dies>),
     >,
     mut sounds: Option<MessageWriter<crate::sfx::Play>>,
-    (mut pace, mut arts): (
+    (mut pace, mut arts, mut history, pack): (
         Option<ResMut<crate::hero::Hero>>,
         Option<ResMut<crate::arts::HeroArts>>,
+        Option<ResMut<crate::statistics::History>>,
+        Option<Res<crate::pickup::Pack>>,
     ),
 ) {
     for (hero, base, holding, mut values, mut health, mut regenerates, (saddle, effects)) in
@@ -3892,6 +3934,20 @@ pub(crate) fn level_up(
                     at: None,
                     rate: (0.5, crate::sfx::Roll::None),
                 });
+            }
+            if let Some(history) = history.as_deref_mut() {
+                let gold = pack.as_deref().map_or(0, |pack| pack.gold);
+                let share = holding.map_or(1.0, |holding| holding.0.share());
+                history.rise(
+                    health.level,
+                    level,
+                    crate::statistics::LevelRecord::of(
+                        values.damage,
+                        values.resistance,
+                        gold,
+                        share,
+                    ),
+                );
             }
             commands.entity(hero).insert(crate::level_sparks::Rises);
             // The followers it keeps rise with it (`0x564D60` at its end, #2896).

@@ -3822,6 +3822,7 @@ fn set_28_ranged_defence_checks_held_ranged_weapon_and_struck_crossbow_or_musket
                         talks: false,
                         functions: false,
                         undead_marked: false,
+                        name: 0,
                         level: 1,
                     },
                     side: Some(Side::Defender),
@@ -4175,4 +4176,230 @@ fn carry_applies_effect_38_formulas_discards_same_source_and_merges_other_source
     assert_eq!(timed[0].source, Some(attacker_b));
     assert!((timed[0].left - 18.0).abs() < 1e-4);
     assert!(timed[0].effect.value > first.effect.value);
+}
+
+#[test]
+fn death_records_unweighed_hero_combat_custom_name_and_skips_creature_zero() {
+    use opensacred_data::tables::{Balance, BalanceValue, BalanceVariable};
+    use opensacred_data::text::sacred_hash;
+    use opensacred_rules::drops::Difficulty;
+
+    let balance = Balance {
+        variables: vec![
+            BalanceVariable {
+                name: "BaseOffLevel".to_owned(),
+                offset: 0,
+                value: BalanceValue::I32(0),
+            },
+            BalanceVariable {
+                name: "OffLevelProz".to_owned(),
+                offset: 24,
+                value: BalanceValue::I32(0),
+            },
+        ],
+        image: vec![1, 3, 5, 8, 8, 0, 9, 14, 20, 25, 25, 0],
+        ..Balance::default()
+    };
+    let silver = opensacred_rules::fight::Rules::at(Some(&balance), Difficulty::Silver);
+    assert_eq!(silver.on_bronze(5), 4);
+
+    let mut app = resolving();
+    app.insert_resource(Rules(silver.clone()))
+        .init_resource::<crate::statistics::Tally>()
+        .init_resource::<crate::statistics::Kills>();
+
+    let hero_combat = opensacred_rules::fight::Combat {
+        attack: 200.0,
+        defence: 120.0,
+        damage: [[100.0, 100.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 120.0,
+    };
+    let foe_combat = opensacred_rules::fight::Combat {
+        attack: 120.0,
+        defence: 200.0,
+        ..hero_combat
+    };
+
+    let world = app.world_mut();
+    let hero = world
+        .spawn((
+            Body::standing(),
+            Combat(hero_combat),
+            Health {
+                current: 500,
+                most: 500,
+                level: 1,
+            },
+            GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+        ))
+        .id();
+    // Placed 800 units away so a ranged strike weighs `attacker.attack` down via `range_factor`,
+    // proving `death` records unweighed `striker.combat.0` instead of strike-weighed `attacker`.
+    let far = GlobalTransform::from_xyz(800.0, 0.0, 0.0);
+    let boss = world
+        .spawn((
+            crate::ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [0.0, 0.0], (76, 5)),
+            crate::npcs::ScriptName("res:BOSS_CUSTOM".to_owned()),
+            crate::npcs::Called(sacred_hash(b"FALLBACK_CALLED")),
+            Combat(foe_combat),
+            Health {
+                current: 10,
+                most: 10,
+                level: 5,
+            },
+            far,
+        ))
+        .id();
+    let called = world
+        .spawn((
+            crate::ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [0.0, 0.0], (40, 5)),
+            crate::npcs::Called(sacred_hash(b"CALLED_FOE")),
+            Combat(foe_combat),
+            Health {
+                current: 10,
+                most: 10,
+                level: 5,
+            },
+            far,
+        ))
+        .id();
+    // Target with no `Mind` (creature type 0) must not be written into `Kills`.
+    let no_mind = world
+        .spawn((
+            Combat(foe_combat),
+            Health {
+                current: 10,
+                most: 10,
+                level: 5,
+            },
+            far,
+        ))
+        .id();
+
+    for target in [boss, called, no_mind] {
+        world.write_message(Hit {
+            attacker: hero,
+            target,
+            share: 1.0,
+            ranged: true,
+            art: None,
+            fixed: Some([100.0, 0.0, 0.0, 0.0]),
+            kind: Kind::Plain,
+            word: Word::None,
+            ward: false,
+            object: false,
+            weapon: None,
+        });
+    }
+    app.update();
+
+    let kills = app.world().resource::<crate::statistics::Kills>();
+    let latest: Vec<_> = kills.latest().copied().collect();
+    assert_eq!(latest.len(), 2, "creature 0 target must be skipped");
+    assert_eq!(latest[0].creature, 40);
+    assert_eq!(latest[0].name, sacred_hash(b"CALLED_FOE"));
+    assert_eq!(latest[0].level, 4);
+    assert_eq!(latest[1].creature, 76);
+    assert_eq!(latest[1].name, sacred_hash(b"BOSS_CUSTOM"));
+    assert_eq!(latest[1].level, 4);
+
+    let [aw, vw] = silver.getters(Rank::Common);
+    let expected_foe_defence = (foe_combat.defence * vw).trunc();
+    let expected_foe_attack = (foe_combat.attack * aw).trunc();
+    let unweighed_hit = crate::statistics::chance(hero_combat.attack, expected_foe_defence);
+    let weighed_attack = hero_combat.attack * range_factor(800.0, &silver);
+    let weighed_hit = crate::statistics::chance(weighed_attack, expected_foe_defence);
+    assert_ne!(
+        unweighed_hit, weighed_hit,
+        "test setup must separate weighed and unweighed hit chances"
+    );
+    let frequent = kills.frequent();
+    let boss_kind = frequent
+        .iter()
+        .find(|&&(creature, _)| creature == 76)
+        .map(|&(_, kind)| kind)
+        .expect("creature 76 recorded");
+    assert_eq!(boss_kind.level, 4);
+    assert_eq!(boss_kind.hit, unweighed_hit);
+    assert_eq!(
+        boss_kind.its_hit,
+        crate::statistics::chance(expected_foe_attack, hero_combat.defence)
+    );
+}
+
+#[test]
+fn level_up_records_pre_level_up_combat_into_history() {
+    let rules = opensacred_rules::fight::Rules::default();
+    let base = opensacred_rules::fight::Base {
+        attributes: [30, 20, 20, 25, 10, 10],
+        ..opensacred_rules::fight::Base::default()
+    };
+    let mut c1 = opensacred_rules::fight::combat(&base, 1, Holds::default(), &[], &rules);
+    c1.damage = [[12.0, 16.0], [0.0; 2], [0.0; 2], [0.0; 2]];
+    c1.resistance = [4.0, 5.0, 6.0, 7.0];
+
+    let mut pack = crate::pickup::Pack::default();
+    pack.gold = 42;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::sfx::Play>()
+        .insert_resource(Rules(rules.clone()))
+        .init_resource::<Experience>()
+        .init_resource::<crate::statistics::History>()
+        .insert_resource(pack)
+        .add_systems(
+            Update,
+            (
+                |mut experience: ResMut<Experience>| {
+                    if experience.level == 1 {
+                        experience.level = 3;
+                    }
+                },
+                level_up,
+            )
+                .chain(),
+        );
+    let hero = app
+        .world_mut()
+        .spawn((
+            Body::standing(),
+            Base(base),
+            Combat(c1),
+            Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+            Regenerates(opensacred_rules::fight::Regenerates::new(0.0)),
+        ))
+        .id();
+
+    app.update();
+
+    let c2 = app.world().get::<Combat>(hero).unwrap().0;
+    assert_ne!(
+        (c2.damage, c2.resistance),
+        (c1.damage, c1.resistance),
+        "level_up must recompute combat values"
+    );
+    let expected_pre = crate::statistics::LevelRecord::of(c1.damage, c1.resistance, 42, 1.0);
+    let now = crate::statistics::LevelRecord::of(c2.damage, c2.resistance, 42, 1.0);
+    assert_ne!(expected_pre, now);
+    let points = app
+        .world()
+        .resource::<crate::statistics::History>()
+        .points(now);
+    assert_eq!(points, [expected_pre, expected_pre, now]);
 }
