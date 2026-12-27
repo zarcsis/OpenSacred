@@ -283,6 +283,9 @@ pub struct Pack {
     /// The keys of the items that the scripts put into the grid, marked until they are moved (the
     /// cells' mark `0x40`, `0x5D9F00`; [`Pack::give_marked`], #3543).
     marked: Vec<u32>,
+    /// The player's 256-entry keys list (`cInventoryEntry +0xD5C`, `0x5DB030`, `0x558D76`;
+    /// category-14 keys).
+    pub keys: Vec<u32>,
 }
 
 /// What a save keeps of the pack (`saves`, #1957): the gold, the backpack's items and grid and
@@ -355,6 +358,18 @@ impl Pack {
         self.uses = kept.uses;
         self.marked = kept.marked;
         self.used.clear();
+        self.keys.clear();
+    }
+
+    /// Adds a category-14 key type to the player's 256-entry keys list (`+0xD5C`, `0x5DB030`):
+    /// returns `true` if space remained and it was recorded.
+    pub fn add_key(&mut self, item: u32) -> bool {
+        const MAX_KEYS: usize = 256;
+        if self.keys.len() >= MAX_KEYS {
+            return false;
+        }
+        self.keys.push(item);
+        true
     }
 
     /// Removes any item whose type fails `known` from the backpack, cursor and worn slots
@@ -1297,9 +1312,14 @@ impl Taking<'_, '_> {
             .tables
             .as_deref()
             .is_some_and(|tables| tables.is_element_stone(lying.dropped.item));
+        let key_item = self
+            .tables
+            .as_deref()
+            .is_some_and(|tables| tables.category(lying.dropped.item) == CATEGORY_14);
         lying.dropped.kind == Kind::Gold
             || quest.is_some()
             || element_stone
+            || key_item
             || wanted
             || self.pack.grid.first_fit(size).is_some()
     }
@@ -1363,9 +1383,6 @@ impl Taking<'_, '_> {
             self.commands.entity(item).despawn();
             return;
         }
-        // Not followed (#6800): hero pickup omits cCreature::pickupItem branch 8 (0x558D76) for
-        // category-14 keys (256-entry keys list +0xD5C and object destruction; no shipped item has
-        // category 14).
         // Branch 2 sets `+0x14` bit `0x4000` before testing `0x8E` or room, so an item left on the
         // ground when the backpack is full never triggers `SetOnCollect` on a later pickup.
         self.commands.entity(item).insert(Counted);
@@ -1424,9 +1441,23 @@ impl Taking<'_, '_> {
                 && self.shown.as_deref().is_some_and(|shown| shown.0)
                 && self.page.as_deref().is_none_or(|page| page.0 == 0)
                 && self.pack.hold(lying.dropped.clone(), size);
-            // Without room it jumps where it lies (`0x5592B0`, `drops::Jump`, #3093), the hero
-            // saying so (the event (8, 3), #1324).
-            if !onto_the_cursor && !self.pack.take(lying.dropped.clone(), size) {
+            // Branch 8 (`0x558D76`): category-14 keys go to the player's 256-entry keys list
+            // (`+0xD5C`, `0x5DB030`) after their rising line, play no sound (`(9, 0x82)` has no
+            // case in `0x67A7A0`), and destroy the object without touching the backpack grid.
+            let is_key = !onto_the_cursor
+                && self
+                    .tables
+                    .as_deref()
+                    .is_some_and(|tables| tables.category(lying.dropped.item) == CATEGORY_14);
+            if is_key {
+                if let Some((picker, says)) = self.line(picker, name.as_deref(), TAKEN_LINE) {
+                    crate::lines::Says::add(&mut self.commands, picker, says);
+                }
+                self.pack.add_key(lying.dropped.item);
+                self.taken.write(Taken(lying.dropped.item));
+            } else if !onto_the_cursor && !self.pack.take(lying.dropped.clone(), size) {
+                // Without room it jumps where it lies (`0x5592B0`, `drops::Jump`, #3093), the hero
+                // saying so (the event (8, 3), #1324).
                 info!(
                     "pickup: no room in the backpack for {} of {size:?}",
                     lying.dropped.item
@@ -1434,9 +1465,8 @@ impl Taking<'_, '_> {
                 self.remarks.write(crate::remarks::Remark::CantCarry);
                 self.jumps.write(crate::drops::Jump(item));
                 return;
-            }
-            // Gold sounds through the gold's handler (`Pack::add_gold`).
-            if lying.dropped.kind == Kind::Gold {
+            } else if lying.dropped.kind == Kind::Gold {
+                // Gold sounds through the gold's handler (`Pack::add_gold`).
                 let says = crate::lines::Says::gold(
                     i64::from(lying.dropped.amount),
                     self.texts.as_deref(),
@@ -3490,6 +3520,101 @@ mod tests {
             .drain()
             .collect();
         assert!(to_run.is_empty());
+    }
+
+    #[test]
+    fn category_14_key_routes_to_keys_list_bypassing_full_pack_without_sound() {
+        fn take_all(
+            mut taking: Taking,
+            items: Query<Entity, With<Lying>>,
+            heroes: Query<Entity, With<Body>>,
+        ) {
+            let Some(hero) = heroes.iter().next() else {
+                return;
+            };
+            for item in &items {
+                assert!(taking.carries(item));
+                taking.take(item, (hero, None));
+            }
+        }
+        let mut pack = Pack::default();
+        // Fill the backpack completely so a normal item cannot fit.
+        while pack.take(dropped(Kind::Other, 100, 1), (1, 1)) {}
+        let pack_count = pack.items.len();
+        let tables = crate::drops::Tables::of_items(&[(9876, CATEGORY_14, 0)]);
+        let mut app = App::new();
+        app.insert_resource(pack)
+            .insert_resource(tables)
+            .init_resource::<Wanted>()
+            .init_resource::<fight::Experience>()
+            .init_resource::<fight::Rules>()
+            .add_message::<Taken>()
+            .add_message::<sfx::Play>()
+            .add_message::<TakenPlaced>()
+            .add_message::<TakenToRun>()
+            .add_message::<TakenForQuest>()
+            .add_message::<TakenForCollect>()
+            .add_message::<crate::remarks::Remark>()
+            .add_message::<crate::drops::Jump>()
+            .add_systems(Update, take_all);
+        app.world_mut().spawn(Body::standing());
+        let key_ent = app
+            .world_mut()
+            .spawn((
+                Lying {
+                    dropped: dropped(Kind::Other, 9876, 1),
+                    resting: true,
+                    level: None,
+                },
+                crate::npcs::ScriptItem {
+                    index: 7,
+                    uses: None,
+                    take: Some("take_key".into()),
+                },
+            ))
+            .id();
+        app.update();
+
+        assert!(app.world().get_entity(key_ent).is_err());
+        let pack = app.world().resource::<Pack>();
+        assert_eq!(pack.keys, vec![9876]);
+        assert_eq!(pack.items.len(), pack_count);
+        assert!(pack.held.is_none());
+        let taken: Vec<Taken> = app
+            .world_mut()
+            .resource_mut::<Messages<Taken>>()
+            .drain()
+            .collect();
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].0, 9876);
+        let sounds: Vec<sfx::Play> = app
+            .world_mut()
+            .resource_mut::<Messages<sfx::Play>>()
+            .drain()
+            .collect();
+        assert!(sounds.is_empty(), "category-14 key pickup plays no sound");
+        let placed: Vec<TakenPlaced> = app
+            .world_mut()
+            .resource_mut::<Messages<TakenPlaced>>()
+            .drain()
+            .collect();
+        assert_eq!(placed.len(), 1);
+        assert_eq!(placed[0].0, 7);
+        let to_run: Vec<TakenToRun> = app
+            .world_mut()
+            .resource_mut::<Messages<TakenToRun>>()
+            .drain()
+            .collect();
+        assert_eq!(to_run.len(), 1);
+        assert_eq!(to_run[0].0, "take_key");
+
+        // `Pack::add_key` caps at 256 entries (`+0xD5C`, `0x5DB030`).
+        let mut cap = Pack::default();
+        for id in 0..256_u32 {
+            assert!(cap.add_key(id));
+        }
+        assert!(!cap.add_key(999));
+        assert_eq!(cap.keys.len(), 256);
     }
 
     #[test]

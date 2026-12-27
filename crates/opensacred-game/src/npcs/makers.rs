@@ -145,6 +145,8 @@ pub struct Saved {
     pub marked: HashSet<String>,
     #[serde(serialize_with = "crate::saves::sorted::set")]
     pub locked: HashSet<String>,
+    #[serde(default, serialize_with = "crate::saves::sorted::set")]
+    pub latching: HashSet<String>,
     #[serde(serialize_with = "crate::saves::sorted::set")]
     pub taken: HashSet<usize>,
     #[serde(serialize_with = "crate::saves::sorted::set")]

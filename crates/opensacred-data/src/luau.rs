@@ -101,9 +101,10 @@ pub const ORDER: &str = "order";
 /// calls keep it ([`ORDER`]): `SetNPCState` (3, `0x48BB40`, `0x7F`/`0x80` sharing `+0x14C`),
 /// `SetBaseTrigger` (4, `0x4819A0`, mixed `0x0C`/`0x04` corners), `SetTriggerState` (49,
 /// `0x4968A0`, state markers and `0x0B`), `Attack` (92, `0x4A2B40`, whose first `0x01` or
-/// `0x11` is the attacker and the next the target; #1835), and `AutoSave` (121, `0x4AC740`,
-/// `0x16`/`0x1D`/`0x1E` last read).
-pub const ORDERED: [u16; 5] = [3, 4, 49, 92, 121];
+/// `0x11` is the attacker and the next the target; #1835), `AutoSave` (121, `0x4AC740`,
+/// `0x16`/`0x1D`/`0x1E` last read), and `MachVersteck` (140, `0x4B0C00`, `0x01`/`0x1D`/`0x1E`
+/// sharing its 5 name slots).
+pub const ORDERED: [u16; 6] = [3, 4, 49, 92, 121, 140];
 
 /// The record type of the dialogues' table's entries, whose call is [`DIALOG_ENTRY`].
 pub const DIALOG: u16 = 40;
@@ -282,6 +283,7 @@ mod tests {
         assert_eq!(all.get(&125).map(String::as_str), Some("prize"));
         assert_eq!(all.get(&DIALOG).map(String::as_str), Some(DIALOG_ENTRY));
         assert!(ORDERED.contains(&121));
+        assert!(ORDERED.contains(&140));
         assert!(differing_calls(&all, &all).is_empty());
     }
 

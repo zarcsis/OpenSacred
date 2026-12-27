@@ -885,6 +885,10 @@ pub struct Live {
     /// The script names of the items that the hero carries, by which `0x3A` answers besides the
     /// list of the main quest's items ([`carried`], #3147), taken at each frame.
     carried: HashSet<String>,
+    /// Lower-cased script names of objects whose `IF` `0x81` (`IsLocked`) test holds
+    /// (`npcs::Npcs::locked_objects`, [`locked_objects`]), updated when `npcs` or live objects
+    /// change.
+    locked_objects: HashSet<String>,
     /// The world cells and floors of `"hero"`, named creatures (`ScriptName`), and named
     /// non-creature objects (`ObjectName`) for `CPOS:<name>` operands (`0x474222`, `0x474295`),
     /// taken on demand before each script run.
@@ -946,6 +950,7 @@ impl Live {
             living: HashSet::new(),
             party: HashSet::new(),
             carried: HashSet::new(),
+            locked_objects: HashSet::new(),
             spots: HashMap::new(),
             wanted_dirty: false,
             talking: false,
@@ -995,6 +1000,7 @@ impl Live {
             living: HashSet::new(),
             party: HashSet::new(),
             carried: HashSet::new(),
+            locked_objects: HashSet::new(),
             spots: HashMap::new(),
             wanted_dirty: true,
             talking: false,
@@ -1414,6 +1420,7 @@ impl Live {
         recorder.living = Some(&self.living);
         recorder.party = Some(&self.party);
         recorder.carried = Some(&self.carried);
+        recorder.locked_objects = Some(&self.locked_objects);
         recorder.spots = Some(&self.spots);
         recorder.talking = self.talking;
         recorder.mode = self.mode;
@@ -1739,6 +1746,9 @@ struct Recorder<'a> {
     party: Option<&'a HashSet<String>>,
     /// The script names of the items that the hero carries, in the play; at the start, none.
     carried: Option<&'a HashSet<String>>,
+    /// Lower-cased names of objects answering `true` to `IF` `0x81` (`IsLocked`), in play; at the
+    /// start, none.
+    locked_objects: Option<&'a HashSet<String>>,
     /// The cells and floors of `"hero"`, creatures, and non-creature objects for `CPOS:<name>`.
     spots: Option<&'a HashMap<String, (i32, i32, i32)>>,
     window: Window,
@@ -1824,6 +1834,7 @@ impl<'a> Recorder<'a> {
             living: None,
             party: None,
             carried: None,
+            locked_objects: None,
             spots: None,
             window: Window::default(),
             infos: Vec::new(),
@@ -2064,7 +2075,11 @@ impl Host for Recorder<'_> {
         self.mode = self.mode.after(name, &tags);
         // A condition: every test of an `IF` holds (`0x4987B0`).
         if name == "test" {
-            return tags.test(self.tree, self.state, (self.party, self.carried));
+            return tags.test(
+                self.tree,
+                self.state,
+                (self.party, self.carried, self.locked_objects),
+            );
         }
         // A guard: whether no creature of the group lives, wherever it stands (`0x48C860`); a
         // group never made is dead. At the start, before the world, not known.
@@ -2406,23 +2421,58 @@ impl Host for Recorder<'_> {
                 }
                 Handled::Done
             }
-            // The hidden stashes (`MachVersteck`, 140, `0x4B0C00`; #1518): a count, else the
-            // value of the variable of the fourth name, of places drawn from the pool.
-            // Not followed (#6808): MachVersteck (0x4B0C00) also accepts tags 0x1D and 0x1E in its
-            // name slots and falls back to the fourth name's variable when 0x0B is -1 (all 668
-            // shipped records use four 0x01 operands).
+            // The hidden stashes (`MachVersteck`, 140, `0x4B0C00`; #1518): reads up to 5 name
+            // slots from `0x01`, `0x1D`, or `0x1E` in operand order (slot 4 unread) and optional
+            // `_0B` (default −1); when `count == -1 && name_count == 4`, looks up slot 3's
+            // variable and drops `name_count` to 3; runs only when `count > 0 && name_count == 3`.
             "make_hiding_place" => {
-                let names = tags.texts("_01");
-                let count = match (tags.numbers("_0B").first(), names.as_slice()) {
-                    (Some(&count), [_, _, _]) => Some(count),
-                    (None, [_, _, _, variable]) => Some(variables.value(variable)),
+                let to_name = |v: &Operand| match v {
+                    Operand::Text(text) => Some(text.clone()),
+                    Operand::Number(n) => int(*n).map(|v| v.to_string()),
                     _ => None,
                 };
-                if let (Some(count), [text, pool, function, ..]) = (count, names.as_slice()) {
+                let mut names: Vec<String> = Vec::new();
+                if let Some(order) = tags.tag_list(opensacred_data::luau::ORDER) {
+                    let s01: Vec<String> =
+                        tags.values("_01").into_iter().filter_map(to_name).collect();
+                    let s1d: Vec<String> =
+                        tags.values("_1D").into_iter().filter_map(to_name).collect();
+                    let s1e: Vec<String> =
+                        tags.values("_1E").into_iter().filter_map(to_name).collect();
+                    let (mut i01, mut i1d, mut i1e) = (0, 0, 0);
+                    for tag in order {
+                        let next = match tag {
+                            0x01 => s01.get(i01).inspect(|_| i01 += 1),
+                            0x1D => s1d.get(i1d).inspect(|_| i1d += 1),
+                            0x1E => s1e.get(i1e).inspect(|_| i1e += 1),
+                            _ => None,
+                        };
+                        if let Some(name) = next
+                            && names.len() < 5
+                        {
+                            names.push(name.clone());
+                        }
+                    }
+                } else {
+                    for key in ["_01", "_1D", "_1E"] {
+                        for name in tags.values(key).into_iter().filter_map(to_name) {
+                            if names.len() < 5 {
+                                names.push(name);
+                            }
+                        }
+                    }
+                }
+                let mut name_count = names.len();
+                let mut count = tags.numbers("_0B").last().copied().unwrap_or(-1);
+                if count == -1 && name_count == 4 {
+                    count = variables.value(&names[3]);
+                    name_count = 3;
+                }
+                if count > 0 && name_count == 3 {
                     let count = u32::try_from(count).unwrap_or(0);
                     self.state.stashes.lay(
                         &mut self.state.pools,
-                        (text, pool, function),
+                        (&names[0], &names[1], &names[2]),
                         count,
                         &mut *self.rng,
                     );
@@ -3028,410 +3078,6 @@ impl Host for Recorder<'_> {
         self.running.pop();
         self.names.pop();
     }
-}
-
-/// Resolves one cell, `CPOS:<name>`, or `DefPos` operand to `(x, y, layer)`.
-fn spot_of(
-    operand: &Operand,
-    positions: &quests::Positions,
-    spots: Option<&HashMap<String, (i32, i32, i32)>>,
-) -> Option<(i32, i32, i32)> {
-    match operand {
-        Operand::Text(name) => {
-            let lower = name.to_ascii_lowercase();
-            if let Some(target) = lower.strip_prefix("cpos:") {
-                return spots.and_then(|spots| spots.get(target).copied());
-            }
-            let place = positions.place(name)?;
-            Some((place.cell.0, place.cell.1, place.level))
-        }
-        Operand::List(list) => {
-            let numbers: Vec<i32> = list
-                .iter()
-                .map(|v| match v {
-                    Operand::Number(n) => int(*n),
-                    _ => None,
-                })
-                .collect::<Option<_>>()?;
-            match numbers.as_slice() {
-                [x, y] => Some((*x, *y, 0)),
-                [x, y, layer, ..] => Some((*x, *y, *layer)),
-                _ => None,
-            }
-        }
-        _ => None,
-    }
-}
-
-/// A record's operands by their tags, none for a record of none.
-struct Tags<'a>(Option<&'a std::collections::BTreeMap<String, Operand>>);
-
-impl Tags<'_> {
-    /// The values of the tag `key`: one, or each of a tag that repeats.
-    fn values(&self, key: &str) -> Vec<&Operand> {
-        match self.0.and_then(|tags| tags.get(key)) {
-            Some(Operand::List(list))
-                if list
-                    .iter()
-                    .all(|v| matches!(v, Operand::Number(_) | Operand::Text(_))) =>
-            {
-                list.iter().collect()
-            }
-            Some(one) => vec![one],
-            None => Vec::new(),
-        }
-    }
-
-    /// The whole numbers of the tag `key`.
-    fn numbers(&self, key: &str) -> Vec<i32> {
-        self.values(key)
-            .into_iter()
-            .filter_map(|v| match v {
-                Operand::Number(n) => int(*n),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// The numeric tuples of a tuple-valued tag `key` in record order, supporting both a single
-    /// `{ a, b, … }` table and repeated `{ { a, b }, { c, d } }` lists (`0x48BB40`).
-    fn tuples(&self, key: &str) -> Vec<Vec<i32>> {
-        let Some(Operand::List(list)) = self.0.and_then(|tags| tags.get(key)) else {
-            return Vec::new();
-        };
-        let nums = |items: &[Operand]| -> Option<Vec<i32>> {
-            let out: Vec<i32> = items
-                .iter()
-                .filter_map(|v| match v {
-                    Operand::Number(n) => int(*n),
-                    _ => None,
-                })
-                .collect();
-            (!out.is_empty() && out.len() == items.len()).then_some(out)
-        };
-        if let Some(one) = nums(list) {
-            return vec![one];
-        }
-        list.iter()
-            .filter_map(|item| match item {
-                Operand::List(inner) => nums(inner),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// The variables' names of the tag `key`, as the engine expands them ([`expand`]).
-    fn names(&self, key: &str, variables: &quests::Variables) -> Vec<String> {
-        self.texts(key)
-            .into_iter()
-            .map(|name| expand(name, variables))
-            .collect()
-    }
-
-    /// The cell of the tag `key`: its numbers `(x, y)` or `(x, y, layer)`, a `CPOS:<name>`
-    /// creature or object's cell and floor (`0x474222`, `0x474295`), or the cell and the level of
-    /// the place its `DefPos` name names (`quests::Place`), as the operand reader gives a cell
-    /// (`+0xA860` to `+0xA868`), the layer 0 where it is missing. A place's radius is not drawn
-    /// here: a `Teleport` or an `NPC_Goto` to one goes to its cell (docs/decisions/netscript.md,
-    /// "Places' cells drawn by their records").
-    fn spot(
-        &self,
-        key: &str,
-        positions: &quests::Positions,
-        spots: Option<&HashMap<String, (i32, i32, i32)>>,
-    ) -> Option<(i32, i32, i32)> {
-        self.spots(key, positions, spots).into_iter().next()
-    }
-
-    /// Every cell, `CPOS:<name>`, or `DefPos` spot of the tag `key` in record order, keeping one
-    /// entry per operand (`None` for an unresolved name) so callers walking `order` stay aligned.
-    fn raw_spots(
-        &self,
-        key: &str,
-        positions: &quests::Positions,
-        spots: Option<&HashMap<String, (i32, i32, i32)>>,
-    ) -> Vec<Option<(i32, i32, i32)>> {
-        let Some(operand) = self.0.and_then(|tags| tags.get(key)) else {
-            return Vec::new();
-        };
-        if let Some(one) = spot_of(operand, positions, spots) {
-            return vec![Some(one)];
-        }
-        match operand {
-            Operand::List(list) => list
-                .iter()
-                .map(|item| spot_of(item, positions, spots))
-                .collect(),
-            _ => vec![None],
-        }
-    }
-
-    /// Every resolved cell, `CPOS:<name>`, or `DefPos` spot of the tag `key` in record order,
-    /// supporting both single operands and repeated lists of names or `[x, y(, layer)]` tuples
-    /// (#6005).
-    fn spots(
-        &self,
-        key: &str,
-        positions: &quests::Positions,
-        spots: Option<&HashMap<String, (i32, i32, i32)>>,
-    ) -> Vec<(i32, i32, i32)> {
-        self.raw_spots(key, positions, spots)
-            .into_iter()
-            .flatten()
-            .collect()
-    }
-
-    /// A list of tag bytes stored under a metadata key such as `order` or `marks`.
-    fn tag_list(&self, key: &str) -> Option<Vec<u8>> {
-        let Operand::List(list) = self.0.and_then(|tags| tags.get(key))? else {
-            return None;
-        };
-        list.iter()
-            .map(|item| match item {
-                Operand::Number(n) => u8::try_from(int(*n)?).ok(),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// The texts of the tag `key`.
-    fn texts(&self, key: &str) -> Vec<&str> {
-        self.values(key)
-            .into_iter()
-            .filter_map(|v| match v {
-                Operand::Text(text) => Some(text.as_str()),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// An `IF`'s answer, every test of it to hold (`0x4987B0`): `0x48` a variable equal to the
-    /// number, `0x6D` greater, `0x6E` less, `0x49` its bit set and `0x4A` clear, each false for a
-    /// missing variable; `0x52` the hero's tree, `tree`, named (**hypothesis**: the hero's type, by
-    /// the name of its script, `TYPE_NPC_GLADIATOR`, which the quests' `OnEnter` ask before they
-    /// place a class's own NPCs); `0x3A` the hero holding the named object in its list of the main
-    /// quest's items (#1257) or among the items it carries, `carried` (#3147), never another
-    /// creature; `0x96` to `0x9A` the game on bronze to niobium, and `0x9B` and `0x9C` the hero's
-    /// quest bit of the number set and clear, of the difficulty played
-    /// ([`quests::QuestBits::holds`]); `0x40` the named creature among `party`, the hero's followers and its
-    /// horse, not known at the start (#2440); `0xA0` a game of one player, which holds, and `0x91`
-    /// a network game, which does not (`0x182EBEC`, #1946); a test of any other tag has no meaning
-    /// yet.
-    fn test(
-        &self,
-        tree: &str,
-        state: &quests::Scripts,
-        (party, carried): (Option<&HashSet<String>>, Option<&HashSet<String>>),
-    ) -> Handled {
-        let Some(tags) = self.0 else {
-            return Handled::Unknown;
-        };
-        let (variables, difficulty) = (&state.variables, state.difficulty);
-        // Not followed (#6799): IF test 0x81 (IsLocked, trigger bit 0x8000) is not handled in
-        // scripts::Tags::test.
-        for (key, operand) in tags {
-            // `0x40`: the named creature in the hero's list of followers (`+0x39C`) or its horse
-            // (`+0x570`, `0x55C630`); a name that no creature has is false (#2440).
-            if key == "_40" {
-                let (Operand::Text(name), Some(party)) = (operand, party) else {
-                    return Handled::Unknown;
-                };
-                let follows = party.contains(&name.to_lowercase());
-                bevy::log::debug!("scripts: {name} follows the hero: {follows}");
-                if !follows {
-                    return Handled::Answer(false);
-                }
-                continue;
-            }
-            // `0x3A`: the creature holds the named object, the hero by its list of the main
-            // quest's items (#1257) or its 256 slots, the items it carries (#3147); every repeated
-            // `0x3A` pair must hold (`0x4987B0`), and non-hero creatures are omitted
-            // (docs/decisions/netscript.md, "Only a held item answers 0x3A").
-            if key == "_3A" {
-                let pairs: Vec<&Operand> = match operand {
-                    Operand::List(list) if list.iter().all(|t| matches!(t, Operand::List(_))) => {
-                        list.iter().collect()
-                    }
-                    one => vec![one],
-                };
-                for pair in pairs {
-                    let Operand::List(pair) = pair else {
-                        return Handled::Unknown;
-                    };
-                    let [Operand::Text(creature), Operand::Text(name)] = pair.as_slice() else {
-                        return Handled::Unknown;
-                    };
-                    let holds = creature.eq_ignore_ascii_case("hero")
-                        && (state.items.holds(name)
-                            || carried
-                                .is_some_and(|carried| carried.contains(&name.to_lowercase())));
-                    bevy::log::debug!("scripts: {creature} holds {name}: {holds}");
-                    if !holds {
-                        return Handled::Answer(false);
-                    }
-                }
-                continue;
-            }
-            if let Some(on) = DIFFICULTY_TESTS.iter().position(|&tag| tag == key) {
-                if usize::from(difficulty) != on {
-                    return Handled::Answer(false);
-                }
-                continue;
-            }
-            if let Some(wanted) = [("_9B", true), ("_9C", false)]
-                .iter()
-                .find(|&&(tag, _)| tag == key)
-                .map(|&(_, set)| set)
-            {
-                let items: &[Operand] = match operand {
-                    Operand::List(list) if !list.is_empty() => list.as_slice(),
-                    one => std::slice::from_ref(one),
-                };
-                for item in items {
-                    let Operand::Number(n) = item else {
-                        return Handled::Unknown;
-                    };
-                    let Some(n) = int(*n) else {
-                        return Handled::Unknown;
-                    };
-                    if state.quest_bits.holds(difficulty, n) != wanted {
-                        return Handled::Answer(false);
-                    }
-                }
-                continue;
-            }
-            // `0xA0` holds in a game of one player and `0x91` in a network game (`0x182EBEC`), and
-            // the game is one player's (#1946).
-            if key == "_A0" {
-                continue;
-            }
-            if key == "_91" {
-                return Handled::Answer(false);
-            }
-            if key == "_52" {
-                match operand {
-                    Operand::Text(name) if name.eq_ignore_ascii_case(tree) => continue,
-                    Operand::Text(_) => return Handled::Answer(false),
-                    _ => return Handled::Unknown,
-                }
-            }
-            let tests: Vec<&Operand> = match operand {
-                Operand::List(list) if list.iter().all(|t| matches!(t, Operand::List(_))) => {
-                    list.iter().collect()
-                }
-                one => vec![one],
-            };
-            for test in tests {
-                let Operand::List(pair) = test else {
-                    return Handled::Unknown;
-                };
-                let [Operand::Number(n), Operand::Text(name)] = pair.as_slice() else {
-                    return Handled::Unknown;
-                };
-                let expanded = expand(name, variables);
-                // `0x48` with a `LOC_RG*` name (case-insensitive, 6 bytes) looks up `DefPos`
-                // (`+0x334`) instead of `Variables`: holds when missing, else holds when `x == n`
-                // (`0x4987B0`; docs/re/netscript.md, "Variables and groups").
-                if key == "_48"
-                    && expanded
-                        .get(..6)
-                        .is_some_and(|head| head.eq_ignore_ascii_case("loc_rg"))
-                {
-                    let Some(n) = int(*n) else {
-                        return Handled::Answer(false);
-                    };
-                    if let Some(numbers) = state.positions.get(&expanded)
-                        && numbers.first().copied() != Some(n)
-                    {
-                        return Handled::Answer(false);
-                    }
-                    continue;
-                }
-                let (Some(n), Some(value)) = (int(*n), variables.get(&expanded)) else {
-                    return Handled::Answer(false);
-                };
-                let bits = u32::from_ne_bytes(value.to_ne_bytes());
-                let bit = 1_u32 << n.rem_euclid(32);
-                let holds = match key.as_str() {
-                    "_48" => value == n,
-                    "_6D" => value > n,
-                    "_6E" => value < n,
-                    "_49" => bits & bit != 0,
-                    "_4A" => bits & bit == 0,
-                    _ => return Handled::Unknown,
-                };
-                if !holds {
-                    return Handled::Answer(false);
-                }
-            }
-        }
-        Handled::Answer(true)
-    }
-}
-
-/// The `IF`s' tags that hold on bronze to niobium (`0x4987B0`).
-const DIFFICULTY_TESTS: [&str; 5] = ["_96", "_97", "_98", "_99", "_9A"];
-/// The name that sets and clears the hero's quest bits in place of a variable's (`0x94F504`),
-/// and the variable that kept them in a save of the version 98 or older.
-pub(crate) const QUEST_BITS: &str = "HeroQBit";
-
-/// The tags whose strings the engine expands as it reads them, wherever a string holds a `+`
-/// ([`expand`]): the strings' handlers of `01 29 63 68 69 6A 9D` (`0x472C4D`, `ConstructVar`
-/// `0x460720` at `0x472CAC`) and of the texts `1E` (`0x4751C4`, at `0x4751ED`; #2468). The
-/// gravestones' dialogue shows the text `GRAB_+Var(GNr)`, and its `grab_ok` opens
-/// `grabsteintext_+Var(GTO)`.
-const EXPANDED: [&str; 8] = ["_01", "_1E", "_29", "_63", "_68", "_69", "_6A", "_9D"];
-
-/// A record's tags `tags` with their strings of [`EXPANDED`] expanded by `variables`; none where
-/// no such string holds a `+`, the record's own tags serving then.
-fn expanded_tags(
-    tags: &std::collections::BTreeMap<String, Operand>,
-    variables: &quests::Variables,
-) -> Option<std::collections::BTreeMap<String, Operand>> {
-    fn holds(operand: &Operand) -> bool {
-        match operand {
-            Operand::Text(text) => text.contains('+'),
-            Operand::List(items) => items.iter().any(holds),
-            _ => false,
-        }
-    }
-    fn expand_in(operand: &mut Operand, variables: &quests::Variables) {
-        match operand {
-            Operand::Text(text) => *text = expand(text, variables),
-            Operand::List(items) => {
-                for item in items {
-                    expand_in(item, variables);
-                }
-            }
-            _ => {}
-        }
-    }
-    if !EXPANDED.iter().any(|key| tags.get(*key).is_some_and(holds)) {
-        return None;
-    }
-    let mut tags = tags.clone();
-    for key in EXPANDED {
-        if let Some(operand) = tags.get_mut(key) {
-            expand_in(operand, variables);
-        }
-    }
-    Some(tags)
-}
-
-/// A name as the engine expands it as it runs: each `+Var(NAME)` the value of `NAME` when set or
-/// empty when unset (`grabstein_dialog_+Var(grvarNr)`, docs/re/netscript.md, "Operand reader
-/// `FUN_00472BC0`"; `opensacred_scripts::expand`).
-fn expand(name: &str, variables: &quests::Variables) -> String {
-    opensacred_scripts::expand(name, |variable| variables.get(variable))
-}
-
-/// A whole number of the scripts, if it is one an `i32` holds.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "a number of the scripts is whole and within an i32, which the test before it checks"
-)]
-fn int(n: f64) -> Option<i32> {
-    (n.fract() == 0.0 && n >= f64::from(i32::MIN) && n <= f64::from(i32::MAX)).then_some(n as i32)
 }
 
 /// Takes on the scripts' state that the load left, on the main thread, as the play starts.
@@ -4157,6 +3803,35 @@ fn carried(
     }
 }
 
+/// Syncs the lower-cased names of locked objects (`npcs::Npcs::locked_objects`) onto [`Live`] for
+/// `IF` test `0x81` (`IsLocked`, `0x4987B0`) whenever `npcs` or live [`npcs::ObjectName`] entities
+/// change.
+fn locked_objects(
+    live: Option<NonSendMut<Live>>,
+    npcs: Option<Res<npcs::Npcs>>,
+    objects: Query<&npcs::ObjectName>,
+    changed_objects: Query<(), Changed<npcs::ObjectName>>,
+    mut dropped_objects: RemovedComponents<npcs::ObjectName>,
+    mut initialized: Local<bool>,
+) {
+    let (Some(mut live), Some(npcs)) = (live, npcs) else {
+        *initialized = false;
+        return;
+    };
+    let dirty = !*initialized
+        || npcs.is_changed()
+        || !changed_objects.is_empty()
+        || dropped_objects.read().next().is_some();
+    if !dirty {
+        return;
+    }
+    *initialized = true;
+    let locked = npcs.locked_objects(objects.iter().map(|name| name.0.as_str()));
+    if live.locked_objects != locked {
+        live.locked_objects = locked;
+    }
+}
+
 /// Gathers the cells and floors of `"hero"`, named creatures (`ScriptName`), and named
 /// non-creature objects (`ObjectName`) for `CPOS:<name>` operands (`0x474222`, `0x474295`) on
 /// demand right before a script runs, instead of rebuilding the map every frame in `PreUpdate`.
@@ -4592,7 +4267,7 @@ impl Plugin for ScriptsPlugin {
             .add_message::<CinemaFlag>()
             .configure_sets(Update, crate::frame::OnWorld.run_if(no_cinema))
             .add_systems(PostUpdate, hold_mode)
-            .add_systems(PreUpdate, (party, carried, wanted))
+            .add_systems(PreUpdate, (party, carried, locked_objects, wanted))
             .add_systems(
                 Update,
                 run_due
@@ -4631,6 +4306,10 @@ impl Plugin for ScriptsPlugin {
             );
     }
 }
+
+mod tags;
+pub(crate) use tags::QUEST_BITS;
+use tags::*;
 
 #[cfg(test)]
 pub(crate) use tests::live_of;

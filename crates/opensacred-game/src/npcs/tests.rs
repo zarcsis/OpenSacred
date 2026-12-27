@@ -4789,6 +4789,8 @@ pub(super) fn bare_npcs() -> Npcs {
         opened: HashSet::new(),
         marked: HashSet::new(),
         locked: HashSet::new(),
+        latching: HashSet::new(),
+        latched: HashMap::new(),
         registered: HashSet::new(),
         named: HashMap::new(),
         pending_obj_states: HashMap::new(),

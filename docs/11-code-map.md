@@ -458,6 +458,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/script_attacks.rs`: The scripts' `Attack`s without an art
 - `crates/opensacred-game/src/script_particles.rs`: The scripts' `Partikel`s
 - `crates/opensacred-game/src/scripts.rs`: The scripts run in Luau
+- `crates/opensacred-game/src/scripts/tags.rs`: Operand decoding
 - `crates/opensacred-game/src/sectors.rs`: Sector streaming
 - `crates/opensacred-game/src/seed.rs`: The run's seed of the rolls
 - `crates/opensacred-game/src/sent_input.rs`: The player's input sent as if from the system

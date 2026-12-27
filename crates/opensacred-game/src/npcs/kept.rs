@@ -304,10 +304,18 @@ impl Kept {
     }
 }
 
-/// Counts the respawn's gate's clock, on the world's time, which a pause stands (#3786).
+/// Counts the respawn's gate's clock and trigger latch timers, on the world's time, which a pause
+/// stands (#3786; `cEvent_trigger` mode 2 `0x8092F0`).
 pub(super) fn tick(time: Res<Time>, npcs: Option<ResMut<Npcs>>) {
     if let Some(mut npcs) = npcs {
         npcs.kept.clock += time.delta_secs_f64();
+        let dt = time.delta_secs();
+        if !npcs.latched.is_empty() {
+            npcs.latched.retain(|_, left| {
+                *left -= dt;
+                *left > 0.0
+            });
+        }
     }
 }
 

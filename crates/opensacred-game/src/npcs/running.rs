@@ -295,11 +295,11 @@ pub(crate) fn script_records(
             .as_deref()
             .is_some_and(|items| items.category(item) == KEY)
         {
-            if pack
-                .as_deref()
-                .is_some_and(|pack| pack.grid.first_fit(size).is_some())
+            if let Some(pack) = pack.as_deref_mut()
+                && pack.grid.first_fit(size).is_some()
             {
                 bevy::log::info!("npcs: the scripts give the key {item} to the hero's keys");
+                pack.add_key(item);
                 npcs.taken.insert(index);
             } else {
                 bevy::log::info!(
@@ -1548,9 +1548,6 @@ pub(super) fn script_states(
         if state.signal {
             signals.write(crate::forge_elements::Signal(state.name.clone()));
         }
-        if state.barred.is_none() && state.open.is_none() {
-            continue;
-        }
         // A `SetTriggerState` names a registered trigger (`+0x765C`, `0x4968A0`, #2450), a
         // `SetObjState` its object.
         let trigger = if state.trigger {
@@ -1561,6 +1558,9 @@ pub(super) fn script_states(
             npcs.named.get(&state.name).cloned()
         };
         let Some(trigger) = trigger else {
+            if state.barred.is_none() && state.open.is_none() {
+                continue;
+            }
             if !state.trigger {
                 // Keep the first pending state for an object not yet registered (`0x48AE90`,
                 // `this+0x7520`; docs/decisions/netscript.md, "Object states kept for a gone
@@ -1582,15 +1582,26 @@ pub(super) fn script_states(
             }
             continue;
         };
+        // Every `SetObjState` targeting a live palisade gate (`5676..=5679`) with a trigger sets
+        // trigger flag `0x04` and clears `0x08` (`0x48B079`), arming the 1,000 ms `0x4000` latch
+        // on subsequent bit-0 state changes (`0x415F00`, `0x416280`).
+        if !state.trigger
+            && doors.iter().any(|(_, door)| {
+                door.trigger.as_deref() == Some(trigger.as_str())
+                    && PALISADE_GATES.contains(&door.kind)
+            })
+        {
+            npcs.latching.insert(trigger.clone());
+        }
+        if state.barred.is_none() && state.open.is_none() {
+            continue;
+        }
         bevy::log::info!(
             "npcs: the scripts set {}'s trigger {trigger}: barred {:?}, open {:?}",
             state.name,
             state.barred,
             state.open
         );
-        // Not followed (#6801): SetObjState on palisade gates 5676..=5679 (0x48B079) does not set
-        // trigger flag 4 / clear flag 8, and turn_trigger does not enforce 0x415F00/0x416280's
-        // 1,000 ms 0x4000 latch.
         match state.barred {
             Some(true) => {
                 npcs.locked.insert(trigger.clone());
@@ -1603,6 +1614,12 @@ pub(super) fn script_states(
         let Some(open) = state.open else {
             continue;
         };
+        // `SetTriggerState` (`0x4968A0`) resets `cur_state` via `0x416280` before calling
+        // `0x415F00(target, 1)`: when closed (`bit 0 == 0`), passing `0x4000` clears the latch
+        // without re-arming it.
+        if state.trigger && !npcs.opened.contains(&trigger) {
+            npcs.latched.remove(&trigger);
+        }
         let mut turned = false;
         for (entity, door) in &doors {
             if door.trigger.as_deref() == Some(trigger.as_str()) {
@@ -1638,7 +1655,13 @@ pub(super) fn script_states(
                     });
                 }
             }
-            open_trigger(&mut npcs, &mut heights, &trigger, open);
+            if !npcs.latched.contains_key(&trigger) {
+                let was_open = npcs.opened.contains(&trigger);
+                open_trigger(&mut npcs, &mut heights, &trigger, open);
+                if was_open != open && npcs.latching.contains(&trigger) {
+                    npcs.latched.insert(trigger, LATCH_SECONDS);
+                }
+            }
         }
     }
 }
