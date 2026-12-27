@@ -2315,6 +2315,11 @@ pub(crate) fn live_of(sources: &[(&str, &str)]) -> Live {
     live(runtime(sources))
 }
 
+/// The scripts of `sources` with a pre-populated `index`, for tests in sibling modules.
+pub(crate) fn live_of_index(sources: &[(&str, &str)], index: Index) -> Live {
+    live(runtime_of(sources, index))
+}
+
 /// The scripts of `runtime` as they go on after its start script ran.
 fn live(runtime: Runtime) -> Live {
     let mut state = quests::Scripts::default();

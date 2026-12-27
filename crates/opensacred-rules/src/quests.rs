@@ -997,6 +997,11 @@ impl Triggers {
         self.at_in_sector((x.div_euclid(SIDE), y.div_euclid(SIDE)), (x, y), layer)
     }
 
+    /// The base trigger boxes registered in `sector`, in the order they were set.
+    pub fn in_sector(&self, sector: (i32, i32)) -> &[TriggerBox] {
+        self.0.get(&sector).map_or(&[], Vec::as_slice)
+    }
+
     /// Each sector that holds a part of a base trigger's box, and its parts in their order.
     pub fn sectors(&self) -> impl Iterator<Item = ((i32, i32), &[TriggerBox])> {
         self.0

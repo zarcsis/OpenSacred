@@ -10,7 +10,7 @@
 //! dimmed by the faded sprites before them"), and [`shadows`] fades static shadows by the night
 //! level. Registered by [`DayNightPlugin`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use anyhow::Result;
 use bevy::asset::embedded_asset;
@@ -550,13 +550,18 @@ fn radius(item: &Item) -> u16 {
     u16::from_le_bytes([low, high])
 }
 
-/// The dungeons' sectors (`world.ron`).
+/// The dungeons' sectors and their `world.ron` areas (`world.ron`).
 #[derive(Resource, Default)]
-pub struct Dungeons(HashSet<(u32, u32)>);
+pub struct Dungeons(HashMap<(u32, u32), u8>);
 
 impl Dungeons {
     #[cfg(test)]
     pub(crate) fn with_sectors(sectors: impl IntoIterator<Item = (u32, u32)>) -> Self {
+        Self(sectors.into_iter().map(|sector| (sector, 1)).collect())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_areas(sectors: impl IntoIterator<Item = ((u32, u32), u8)>) -> Self {
         Self(sectors.into_iter().collect())
     }
 
@@ -566,19 +571,25 @@ impl Dungeons {
                 .sectors
                 .iter()
                 .filter(|s| s.dungeon)
-                .map(|s| (s.x, s.y))
+                .map(|s| ((s.x, s.y), s.area))
                 .collect(),
         )
     }
 
     /// Whether world `(x, z)` lies in a dungeon's sector.
     pub(crate) fn holds(&self, x: f32, z: f32) -> bool {
-        self.0.contains(&crate::music::sector_of(x, z))
+        self.0.contains_key(&crate::music::sector_of(x, z))
     }
 
     /// Whether sector `at` is a dungeon's.
     pub fn sector(&self, at: (u32, u32)) -> bool {
-        self.0.contains(&at)
+        self.0.contains_key(&at)
+    }
+
+    /// The `world.ron` area of dungeon sector `at`, if `at` is a dungeon sector.
+    pub fn area(&self, (x, y): (i32, i32)) -> Option<u8> {
+        let sector = (u32::try_from(x).ok()?, u32::try_from(y).ok()?);
+        self.0.get(&sector).copied()
     }
 
     /// Whether sector `at`, of the sectors' signed coordinates, is a dungeon's.

@@ -1168,6 +1168,26 @@ impl Live {
         .unwrap_or(target)
     }
 
+    /// The non-hidden overworld cell where the hero's hidden dungeon exits onto the world map
+    /// (`opensacred_rules::mouths::surface_exit`; docs/decisions/interface.md, "World map centres
+    /// on dungeon entrance in hidden sectors"); `None` outside a hidden sector or where no
+    /// reachable exit or entrance trigger exists.
+    pub fn surface_exit(
+        &self,
+        hero: paths::Cell,
+        dungeons: &crate::daynight::Dungeons,
+    ) -> Option<paths::Cell> {
+        opensacred_rules::mouths::surface_exit(
+            &self.state.triggers,
+            hero,
+            (
+                |sector| dungeons.hides(sector),
+                |sector| dungeons.area(sector),
+            ),
+            |trigger| self.lead(trigger),
+        )
+    }
+
     /// The scripts' modes as the last run left them.
     pub fn mode(&self) -> Mode {
         self.mode
@@ -4349,7 +4369,7 @@ pub(crate) use tags::QUEST_BITS;
 use tags::*;
 
 #[cfg(test)]
-pub(crate) use tests::live_of;
+pub(crate) use tests::{live_of, live_of_index};
 
 #[cfg(test)]
 mod tests;
