@@ -608,7 +608,7 @@ Every place above is **confirmed** in `0x718CA0` and agrees with the frame (the 
 ### What the settings change in play
 
 - **`DETAILLEVEL`**: the byte `0x182EE78` is read 118 times in the code (**confirmed** by code):
-  - liquids' animation at 1 or more (`0x62E138`), clear waters' second layer at 2 (`0x62DD56`; docs/re/liquids.md), and water ambient loops updated through `0x690690` at 2 alone (`0x62DD00`; docs/re/sound.md, "Ambience");
+  - liquids' animation at 1 or more (`0x62E138`), clear waters' second layer at 2 (`0x62DD56`; docs/re/liquids.md), and non-zero water ambient-loop updates through `0x690690` at 2 alone (`0x62DD00`, with count 0 still sent whenever no liquid cell is drawn; docs/re/sound.md, "Ambience");
   - statics' shadow list at 1 or more (`0x62BA03`), models' shadows at 1 or more else shadow dots (`0x407960`), arrow (`0x5BAF79`, `0x5BAF00`) and chest (`0x5C97B0`) shadows above 0 with no dots, flagged items' `cGranny::renderComplex` while not 0 (`0x44A8C0`), and orthographic item draw (`0x40E9C0`) flagged-type effects (`0x40F270`) above 0 (`0x40EA06`; docs/re/drawing.md);
   - weather (`0x4190D0`) draws rain, fog and snow above 0 (`0x4191CB`, `0x419325`, `0x419690`; docs/re/weather.md);
   - 30 farm and wild animal types left out of sectors at 0 (types 513 to 516, 520 to 528, 530 to 533, 540, 541, 544, 560 to 563, 565, 566, 589, 590, 592 and 593 by the byte table from 513 at `0x47F774`, removed unless the record has `08` in single-player; docs/re/spawning.md);

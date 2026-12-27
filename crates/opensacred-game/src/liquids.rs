@@ -1,16 +1,12 @@
-//! The surfaces of water, lava and sulphur (docs/re/liquids.md). A cell of ground nature `0x90`
-//! (`WATERA`) takes the liquid material of its sector's first slot, one of `0xA0` (`WATERB`) that
-//! of its second. A material is a series of frames of `texture.pak` (`B_WATER00` to `49`) with a
-//! few parameters, the table that the original fills at `0x4189DF`: the clear waters, the opaque
-//! ones (the swamp's `E_WATER`, one kind of `B_WATER`), the lavas and the sulphur.
+//! The surfaces of water, lava and sulphur (docs/re/liquids.md). Nature `0x90` (`WATERA`) takes a
+//! sector's first liquid slot, `0xA0` (`WATERB`) its second. Each material is a `texture.pak`
+//! frame series (`0x4189DF`): clear waters, translucent `B_WATER` without a second layer
+//! (material 13, `+0xD0 = -12`), and opaque `-255` materials (`E_WATER`, lavas, sulphur).
 //!
-//! As the original draws them (`0x62DD00`, `0x62E0E2`): a frame spans 4 × 4 cells along the grid,
-//! and every material runs through its frames once in `CYCLE_MS`, whatever their count; a cell's
-//! surface lies flat at height 0 over its bed, each corner as opaque as the bed is deep there,
-//! the bed's height times the material's factor, and blended by that alpha. Before the
-//! surfaces, the clear waters have a second layer on their beds: the frames again, a frame over
-//! 2 × 2 cells, added to the frame, brighter over the deeper bed and gone by night (#118,
-//! docs/decisions/drawing.md, "Clear waters' second layer per cell").
+//! As drawn (`0x62DD00`, `0x62E0E2`): each surface lies flat at height 0 over 4 × 4 cells, cycling
+//! in `CYCLE_MS`, with corner alpha from bed depth times `+0xD0`. Clear waters add a 2 × 2 bed
+//! layer brighter over deeper beds and gone by night (docs/decisions/drawing.md, "Clear waters'
+//! second layer per cell").
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -105,7 +101,7 @@ const SLOTS: [u8; 2] = [0x9, 0xA];
 const CYCLE_MS: u128 = 2048;
 /// Cells a frame spans along each axis of the grid.
 const FRAME_CELLS: f32 = 4.0;
-/// Cells a frame of the second layer spans: its template steps by 0.5 (`0x624AB6`).
+/// Cells a frame of the second layer spans: its template steps by 0.5 (`0x624CA2`).
 const BED_CELLS: f32 = 2.0;
 /// How far back along the line of sight the surfaces lie: in front of the ground and of the
 /// miniatures of the liquid cells, which the original draws before them, behind the underlays
@@ -139,8 +135,9 @@ struct Piece {
     indices: Vec<u32>,
 }
 
-/// Whether the liquid material `material` is a clear water (the byte `+0xCC` of its record),
-/// whose cells the water's sound counts (`0x62DD00`).
+/// Whether the liquid material `material` is a clear water (`+0xCC`), whose cells gate and centre
+/// the water's ambient loops (`0x62DD00`, `0x62E093`; `ambience::waters_seen`), while the loop
+/// count includes every liquid material.
 pub fn clear(material: u8) -> bool {
     MATERIALS
         .get(usize::from(material))
@@ -279,7 +276,8 @@ pub fn build(sector: &Sector) -> Surfaces {
                 // without the bed's heights (`0x62DD00`).
                 let point = iso::ground(gx, gy) + iso::forward() * BACK;
                 positions.push(point.to_array());
-                // A frame spans 4 × 4 cells; which grid axis is u is not verified.
+                // A frame spans 4 × 4 cells with sector column `cx` -> `u` and row `cy` -> `v`
+                // (`0x624A00`, `0x62DD00`).
                 uvs.push([gx / FRAME_CELLS, gy / FRAME_CELLS]);
                 colours.push([1.0, 1.0, 1.0, corner_alpha(spec, cell.heights[k])]);
             }
@@ -582,7 +580,8 @@ fn frame_at(ms: u128, count: usize) -> Option<usize> {
 
 /// Shows each material's frame of the moment, once it has loaded, on its surfaces and its
 /// second layer: a material whose texture is not loaded is not drawn at all. The second layer
-/// takes the night's share by the clock.
+/// takes the night's share by the clock, and frames advance on virtual time
+/// (docs/decisions/drawing.md, "Liquids pause with the game").
 pub fn animate(
     time: Res<Time>,
     clock: Option<Res<Clock>>,
