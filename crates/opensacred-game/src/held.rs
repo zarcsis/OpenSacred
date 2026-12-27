@@ -146,7 +146,8 @@ fn click(
 }
 
 /// Swaps the held item's model as an item comes onto or leaves the cursor, reusing a persistent
-/// camera and full-window render target for the game session.
+/// camera and full-window render target for the game session, and hiding the held view while the
+/// world map shows (`0x6C7BB0`; docs/re/maps.md, "The window").
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"
@@ -154,6 +155,7 @@ fn click(
 fn show(
     mut commands: Commands,
     pack: Res<Pack>,
+    map: Option<Res<crate::world_map::Map>>,
     (tables, assets): (Option<Res<Tables>>, Res<AssetServer>),
     mut view_nodes: Query<&mut Visibility, (With<ViewNode>, Without<Model>)>,
     view_cameras: Query<(), With<ViewCamera>>,
@@ -162,7 +164,9 @@ fn show(
     mut targets: ResMut<Assets<Image>>,
     mut layers: ResMut<Assets<Layer>>,
 ) {
-    if !pack.is_changed() {
+    let map_shown = map.as_deref().is_some_and(|map| map.shown);
+    let map_changed = map.as_ref().is_some_and(DetectChanges::is_changed);
+    if !pack.is_changed() && !map_changed {
         return;
     }
     let wanted = pack
@@ -177,6 +181,14 @@ fn show(
         });
     let key = wanted.as_ref().map(|(key, ..)| *key);
     if models.iter().map(|(_, model)| model.key).next() == key {
+        let shown = if key.is_some() && !map_shown {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        for mut visibility in &mut view_nodes {
+            visibility.set_if_neq(shown);
+        }
         return;
     }
     for (entity, _) in &models {
@@ -187,6 +199,11 @@ fn show(
             visibility.set_if_neq(Visibility::Hidden);
         }
         return;
+    };
+    let view_visibility = if map_shown {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
     };
     if view_nodes.is_empty() || view_cameras.is_empty() {
         let Some(window) = window else {
@@ -205,6 +222,7 @@ fn show(
                 height: Val::Percent(100.0),
                 ..default()
             },
+            view_visibility,
             MaterialNode(layers.add(Layer {
                 figures: target.clone(),
             })),
@@ -222,7 +240,7 @@ fn show(
         ));
     } else {
         for mut visibility in &mut view_nodes {
-            visibility.set_if_neq(Visibility::Inherited);
+            visibility.set_if_neq(view_visibility);
         }
     }
     let mut entity = commands.spawn((
@@ -241,14 +259,16 @@ fn show(
 }
 
 /// Keeps the held item's model at the cursor: its rectangle centred on it, on the window's pixels
-/// of the original's screen; hidden while the cursor is off the window.
+/// of the original's screen; hidden while the cursor is off the window or the world map shows.
 fn follow(
     pointer: Res<Pointer>,
     ui_scale: Res<UiScale>,
+    map: Option<Res<crate::world_map::Map>>,
     mut models: Query<(&Model, &mut Transform, &mut Visibility)>,
 ) {
+    let map_shown = map.as_deref().is_some_and(|map| map.shown);
     for (model, mut transform, mut visibility) in &mut models {
-        let Some(at) = pointer.0 else {
+        let Some(at) = (!map_shown).then_some(pointer.0).flatten() else {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
@@ -261,14 +281,15 @@ fn follow(
     }
 }
 
-/// Hides the system's cursor while an item is held, the item the cursor, and while the stand
-/// stands (`stage`), whose frames show none.
+/// Hides the system's cursor while an item is held (unless the world map shows, `0x6C7BB0`), the
+/// item the cursor, and while the stand stands (`stage`), whose frames show none.
 fn cursor(
     pack: Res<Pack>,
+    map: Option<Res<crate::world_map::Map>>,
     stand: Option<Res<crate::stage::Stand>>,
     mut options: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
-    let visible = pack.held.is_none() && stand.is_none();
+    let visible = (pack.held.is_none() || map.is_some_and(|map| map.shown)) && stand.is_none();
     for mut options in &mut options {
         if options.visible != visible {
             options.visible = visible;
@@ -620,5 +641,112 @@ mod tests {
         let pack = app.world().resource::<Pack>();
         assert!(pack.held.is_none());
         assert!(pack.grid.at((0, 0)).is_some());
+    }
+
+    #[test]
+    fn world_map_hides_held_item_view_and_restores_os_cursor() {
+        let mut pack = Pack::default();
+        let item = opensacred_rules::drops::Dropped {
+            item: 1711,
+            kind: opensacred_rules::drops::Kind::Weapon,
+            level: 1,
+            quality: 0,
+            key: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        assert!(pack.hold(item, (1, 1)));
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Layer>()
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .insert_resource(pack)
+            .insert_resource(Tables::of_items(&[(1711, 5, 0)]).with_looks(&[(1711, "sword.glb")]))
+            .insert_resource(Pointer(Some(Vec2::new(200.0, 200.0))))
+            .insert_resource(UiScale(1.0))
+            .insert_resource(crate::world_map::Map::default())
+            .add_systems(Update, (show, follow, cursor).chain());
+        let window = app
+            .world_mut()
+            .spawn((
+                PrimaryWindow,
+                Window {
+                    resolution: (1024, 768).into(),
+                    ..default()
+                },
+                CursorOptions::default(),
+            ))
+            .id();
+
+        // Frame 1 (map hidden): spawns ViewNode and Model, shows both, hides OS cursor, and
+        // clears Pack's change flag for subsequent frames.
+        app.update();
+        assert_eq!(
+            *app.world_mut()
+                .query_filtered::<&Visibility, With<ViewNode>>()
+                .single(app.world())
+                .unwrap(),
+            Visibility::Inherited
+        );
+        assert_eq!(
+            *app.world_mut()
+                .query_filtered::<&Visibility, With<Model>>()
+                .single(app.world())
+                .unwrap(),
+            Visibility::Inherited
+        );
+        assert!(!app.world().get::<CursorOptions>(window).unwrap().visible);
+
+        // Frame 2: opening the world map without mutating Pack hides both ViewNode and Model and
+        // restores the OS cursor while keeping Pack::held intact.
+        app.world_mut()
+            .resource_mut::<crate::world_map::Map>()
+            .shown = true;
+        app.update();
+        assert_eq!(
+            *app.world_mut()
+                .query_filtered::<&Visibility, With<ViewNode>>()
+                .single(app.world())
+                .unwrap(),
+            Visibility::Hidden
+        );
+        assert_eq!(
+            *app.world_mut()
+                .query_filtered::<&Visibility, With<Model>>()
+                .single(app.world())
+                .unwrap(),
+            Visibility::Hidden
+        );
+        assert!(app.world().get::<CursorOptions>(window).unwrap().visible);
+        assert!(app.world().resource::<Pack>().held.is_some());
+
+        // Frame 3: closing the world map restores ViewNode and Model visibility and hides the OS
+        // cursor again.
+        app.world_mut()
+            .resource_mut::<crate::world_map::Map>()
+            .shown = false;
+        app.update();
+        assert_eq!(
+            *app.world_mut()
+                .query_filtered::<&Visibility, With<ViewNode>>()
+                .single(app.world())
+                .unwrap(),
+            Visibility::Inherited
+        );
+        assert_eq!(
+            *app.world_mut()
+                .query_filtered::<&Visibility, With<Model>>()
+                .single(app.world())
+                .unwrap(),
+            Visibility::Inherited
+        );
+        assert!(!app.world().get::<CursorOptions>(window).unwrap().visible);
     }
 }

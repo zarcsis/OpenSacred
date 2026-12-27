@@ -1167,10 +1167,14 @@ impl Npcs {
         npcs
     }
 
-    /// Bare tables holding only the given dialogue `(name, icon)` entries, for the other modules'
-    /// tests.
+    /// Bare tables holding only the given dialogue `(name, icon)` entries (with the empty
+    /// sentinel at index 0, matching `0x46F9B0`), for the other modules' tests.
     pub(crate) fn with_icons(entries: &[(&str, i32)]) -> Self {
         let mut npcs = tests::bare_npcs();
+        if !entries.is_empty() {
+            npcs.dialogues.push(String::new());
+            npcs.icons.push(0);
+        }
         for &(name, icon) in entries {
             npcs.dialogues.push(name.to_owned());
             npcs.icons.push(icon);

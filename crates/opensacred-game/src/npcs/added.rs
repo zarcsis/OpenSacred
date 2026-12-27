@@ -635,12 +635,19 @@ impl Npcs {
     }
 
     /// The icon of the dialogue `talk`'s entry, the first of its name case aside (`+0x48`,
-    /// #1039), none for a dialogue the table does not hold.
+    /// #1039), none for an empty dialogue or one the table does not hold (index 0 is the empty
+    /// sentinel of `0x46F9B0`, rejected by `0x54FBC0`'s `0 < +0x245`).
     pub fn icon(&self, talk: &str) -> Option<i32> {
+        if talk.is_empty() {
+            return None;
+        }
         let index = self
             .dialogues
             .iter()
-            .position(|name| name.eq_ignore_ascii_case(talk))?;
+            .enumerate()
+            .skip(1)
+            .find(|(_, name)| name.eq_ignore_ascii_case(talk))
+            .map(|(index, _)| index)?;
         self.icons.get(index).copied()
     }
 

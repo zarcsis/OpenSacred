@@ -138,19 +138,31 @@ fn arrow_corner(at: Vec2) -> Vec2 {
 }
 
 /// Tab or the middle button held shows the overview, unless the world map shows, the game is
-/// paused (`cEngine_receiveEvent`) or the console is open.
+/// paused (`cEngine_receiveEvent`), the console, portals, cinema, or a covering modal holds input.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments, grouped"
+)]
 fn hold(
     keys: crate::controls::Keys,
     buttons: Res<ButtonInput<MouseButton>>,
     (map, play): (Res<crate::world_map::Map>, Res<State<Play>>),
-    console: Option<Res<crate::console::Console>>,
+    (console, portals, cinema): (
+        Option<Res<crate::console::Console>>,
+        Option<Res<crate::portals::Menu>>,
+        Option<Res<crate::cinema::Look>>,
+    ),
+    modals: crate::inventory::Modals,
     mut overview: ResMut<Overview>,
 ) {
     let held =
         keys.pressed(crate::controls::Action::Overview) || buttons.pressed(MouseButton::Middle);
     let free = !map.shown
         && *play.get() == Play::Running
-        && !console.is_some_and(|console| console.is_open());
+        && !console.is_some_and(|console| console.is_open())
+        && !modals.blocks()
+        && !portals.is_some_and(|portals| portals.0.is_some())
+        && crate::cinema::free(cinema);
     let shown = held && free;
     if overview.shown != shown {
         overview.shown = shown;
@@ -285,7 +297,7 @@ fn show(
         |live| {
             let quests = crate::world_map::lens_quests(live, &seek, None, point);
             let places = live.map_places();
-            let visible = crate::world_map::visible_places(places, &land, point);
+            let visible = crate::world_map::visible_places(places, &land, None, point);
             (quests, visible, places.len())
         },
     );
@@ -522,7 +534,7 @@ fn refresh(
     if let Ok((entity, mut layer)) = place_layers.single_mut() {
         let places = live.map_places();
         if land_changed || places.len() != layer.total || pin != layer.pin {
-            let visible = crate::world_map::visible_places(places, &land, laid);
+            let visible = crate::world_map::visible_places(places, &land, None, laid);
             layer.total = places.len();
             if visible != layer.visible || pin != layer.pin {
                 commands.entity(entity).despawn_children();
@@ -575,8 +587,7 @@ fn marks(
     else {
         return;
     };
-    let reach = 4.0 * 64.0 * crate::iso::CELL;
-    let marks = creatures.marks(crate::minimap::world(laid), reach, &mut classes);
+    let marks = creatures.marks(laid, false, &mut classes);
     let layer = commands
         .spawn((
             CreatureLayer,
@@ -735,5 +746,101 @@ mod tests {
         // A frame with no new cells explored replaces no fog image.
         app.update();
         assert_eq!(fog_handles(app.world_mut()), after_ids);
+    }
+
+    #[test]
+    fn tab_and_middle_click_do_not_open_over_modals_portals_cinema_or_halt() {
+        let run_case = |setup: fn(&mut App),
+                        start_shown: bool,
+                        key: Option<KeyCode>,
+                        button: Option<MouseButton>|
+         -> bool {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+                .init_state::<AppState>()
+                .add_sub_state::<Play>()
+                .add_sub_state::<crate::pause::Exporting>()
+                .init_resource::<ButtonInput<KeyCode>>()
+                .init_resource::<ButtonInput<MouseButton>>()
+                .insert_resource(crate::controls::Controls::default())
+                .init_resource::<crate::world_map::Map>()
+                .insert_resource(Overview {
+                    shown: start_shown,
+                    laid: None,
+                })
+                .add_systems(Update, hold);
+            app.world_mut()
+                .resource_mut::<NextState<AppState>>()
+                .set(AppState::InGame);
+            app.update();
+            setup(&mut app);
+            if let Some(key) = key {
+                app.world_mut()
+                    .resource_mut::<ButtonInput<KeyCode>>()
+                    .press(key);
+            }
+            if let Some(button) = button {
+                app.world_mut()
+                    .resource_mut::<ButtonInput<MouseButton>>()
+                    .press(button);
+            }
+            app.update();
+            app.world().resource::<Overview>().shown
+        };
+
+        type Setup = fn(&mut App);
+        let blockers: [(&str, Setup); 6] = [
+            ("Exporting::Shown", |app| {
+                app.world_mut()
+                    .resource_mut::<NextState<crate::pause::Exporting>>()
+                    .set(crate::pause::Exporting::Shown);
+                app.update();
+            }),
+            ("purchase::Asking", |app| {
+                app.insert_resource(crate::purchase::Asking {
+                    ask: crate::purchase::Ask::Buy,
+                    price: 100,
+                });
+            }),
+            ("stables::Opened", |app| {
+                let opened = crate::stables::opened(app.world_mut(), None, None);
+                app.insert_resource(opened);
+            }),
+            ("portals::Menu", |app| {
+                app.insert_resource(crate::portals::Menu(Some(
+                    opensacred_rules::portals::Mode::Ancaria,
+                )));
+            }),
+            ("Halt", |app| {
+                app.insert_resource(crate::pause::Halt::for_test_held());
+            }),
+            ("cinema", |app| {
+                app.insert_resource(crate::cinema::Look::for_test_shown());
+            }),
+        ];
+
+        for (label, setup) in blockers {
+            assert!(
+                !run_case(setup, false, Some(KeyCode::Tab), None),
+                "{label} must block Tab"
+            );
+            assert!(
+                !run_case(setup, false, None, Some(MouseButton::Middle)),
+                "{label} must block middle click"
+            );
+        }
+
+        // An already-shown overview hides immediately when cinema starts.
+        assert!(!run_case(
+            |app| {
+                app.insert_resource(crate::cinema::Look::for_test_shown());
+            },
+            true,
+            Some(KeyCode::Tab),
+            None,
+        ));
+
+        // Control: with no blocker, Tab shows the overview.
+        assert!(run_case(|_| {}, false, Some(KeyCode::Tab), None));
     }
 }

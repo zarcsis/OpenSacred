@@ -933,21 +933,37 @@ pub struct Teleport {
 }
 
 impl Live {
-    /// Minimal [`Live`] backed by an empty script runtime and pre-populated quests, for unit
-    /// tests.
+    /// Minimal [`Live`] backed by an empty script runtime, pre-populated quests, and optional
+    /// dungeon-mouth trigger leads `(trigger, cell, function, destination)`, for unit tests.
     #[cfg(test)]
-    pub(crate) fn for_test_quests(quests: quests::Quests) -> Self {
+    pub(crate) fn for_test_quests_with_leads(
+        quests: quests::Quests,
+        leads: &[(&str, paths::Cell, &str, paths::Cell)],
+    ) -> Self {
+        let mut index = Index::default();
+        let mut triggered: HashMap<String, Vec<String>> = HashMap::new();
+        let mut triggers = quests::Triggers::default();
+        for &(trigger, at, function, to) in leads {
+            triggers.set(trigger, (at.0, at.1, 0), None);
+            triggered
+                .entry(trigger.to_lowercase())
+                .or_default()
+                .push(function.to_owned());
+            index
+                .leads
+                .insert(function.to_owned(), Lead::Cell(to.0, to.1, 0));
+        }
         let state = quests::Scripts {
             quests,
+            triggers,
             ..quests::Scripts::default()
         };
         Self {
-            runtime: Runtime::new("test", Index::default(), |_| None)
-                .expect("empty script runtime starts"),
+            runtime: Runtime::new("test", index, |_| None).expect("empty script runtime starts"),
             tree: "test".to_owned(),
             state,
             rng: Rng::of(0, 0, 0),
-            triggered: HashMap::new(),
+            triggered,
             at: None,
             sector: None,
             resumed: false,
@@ -967,6 +983,13 @@ impl Live {
             loaded: Vec::new(),
             ran: Vec::new(),
         }
+    }
+
+    /// Minimal [`Live`] backed by an empty script runtime and pre-populated quests, for unit
+    /// tests.
+    #[cfg(test)]
+    pub(crate) fn for_test_quests(quests: quests::Quests) -> Self {
+        Self::for_test_quests_with_leads(quests, &[])
     }
 
     /// The scripts of `runtime` taking on the state `started` left.

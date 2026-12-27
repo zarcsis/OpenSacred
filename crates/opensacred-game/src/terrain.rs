@@ -1114,6 +1114,14 @@ impl Heights {
         Some(((cell.0 + dx, cell.1 + dy), Some(next)))
     }
 
+    /// Returns heights containing only `lift` for floor `level`, for tests of floor height lifts.
+    #[cfg(test)]
+    pub(crate) fn for_test_lift(level: LayerKey, lift: f32) -> Self {
+        let mut heights = Self::default();
+        heights.lifts.insert(level, lift);
+        heights
+    }
+
     /// How high over its grid's heights a creature at a level stands: a building's floor's height
     /// (`Static.PAK +0x33` of the floor's object, times 28 units of the models' height), 0 on the
     /// ground and on floor 1, as the client adds it (`0x449950`, docs/re/movement.md, "The

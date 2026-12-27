@@ -416,6 +416,12 @@ impl UiImages {
         }
     }
 
+    /// Inserts a texture file mapping for unit tests without touching disk.
+    #[cfg(test)]
+    pub(crate) fn insert_file_for_test(&mut self, name: &str, file: &str) {
+        self.files.insert(name.to_owned(), file.to_owned());
+    }
+
     /// The file of the texture `name`, one of those found beside the images'.
     pub(crate) fn file(&self, name: &str) -> Option<&str> {
         self.files.get(name).map(String::as_str)
