@@ -988,10 +988,9 @@ fn in_game(world: &World) -> Result<(), String> {
 }
 
 /// The console's `setrain`, `setfog`, `setsnow` (`0x614230`) and `setquake`: the weather takes
-/// the event of their kind and value, at most 100.
+/// the event of their kind and value, at most 100 (`setdungeon` is omitted:
+/// docs/decisions/weather.md, "No setdungeon console command").
 fn set_weather(world: &mut World, event: Event) -> Result<Outcome, String> {
-    // Not followed (#6938): 0x614230 also handles setdungeon N (sets the renderer's dungeon byte
-    // +0x9E0C to N == 1).
     in_game(world)?;
     let mut weather = world
         .get_resource_mut::<crate::weather::Weather>()

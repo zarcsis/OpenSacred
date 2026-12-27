@@ -137,8 +137,8 @@ fn begin(mut commands: Commands, data: Option<Res<Data>>) {
     });
 }
 
-/// Sends each flier due, but by night and while the pool has room, over the camera, which follows
-/// the hero.
+/// Sends each flier due, except by night and while the pool has room, over the camera, which
+/// follows the hero (docs/decisions/weather.md, "Fliers are not throttled by low frame rate").
 fn send(
     mut commands: Commands,
     mut due: MessageReader<Due>,
