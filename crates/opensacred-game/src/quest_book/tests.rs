@@ -36,21 +36,54 @@ fn the_statistics_block_is_alike_whatever_its_time() {
 #[test]
 fn the_circles_model_rocks_by_its_two_sines() {
     assert!(rocked(0.0).angle_between(Quat::IDENTITY) < 1e-6);
-    // At a quarter of the turn about x the tilt about x is the whole 0.2, and about the up
-    // axis 0.2·sin(0.9142·t).
+    // At a quarter of the turn about x the tilt about x is `-0.2`, and about the up axis
+    // `+0.2·sin(0.9142·t)`, applied as `Rx(-about_x) * Ry(+about_up)`.
     let t = std::f32::consts::FRAC_PI_2 / ROCK_X;
-    let (about_up, about_x, about_z) = rocked(t).to_euler(EulerRot::YXZ);
+    let (about_x, about_up, about_z) = rocked(t).to_euler(EulerRot::XYZ);
     assert!((about_x + ROCK).abs() < 1e-5, "{about_x}");
     assert!(
-        (about_up + ROCK * (ROCK_UP * t).sin()).abs() < 1e-5,
+        (about_up - ROCK * (ROCK_UP * t).sin()).abs() < 1e-5,
         "{about_up}"
     );
     assert!(about_z.abs() < 1e-5);
     // Never more than 0.2 about either.
-    for k in 0..200 {
-        let (up, x, _) = rocked(k as f32 * 0.37).to_euler(EulerRot::YXZ);
+    for k in 0_u16..200 {
+        let (x, up, _) = rocked(f32::from(k) * 0.37).to_euler(EulerRot::XYZ);
         assert!(up.abs() <= ROCK + 1e-5 && x.abs() <= ROCK + 1e-5);
     }
+}
+
+#[test]
+fn circle_pose_scales_offsets_and_keeps_zero_scale_identity() {
+    // `scale == 0.0` stays unscaled identity `1.0` (`0x434270`).
+    let zero = crate::drops::Pose {
+        turns: [0.5, 0.25, -0.5],
+        scale: 0.0,
+        offsets: [10.0, -5.0],
+    };
+    assert_eq!(circle_pose(zero), Transform::IDENTITY);
+
+    // Default missing-record pose (`scale == 1.0`, zero offsets) scales by `2.5`.
+    let missing = crate::drops::Pose {
+        turns: [0.0; 3],
+        scale: 1.0,
+        offsets: [0.0; 2],
+    };
+    let missing_pose = circle_pose(missing);
+    assert!((missing_pose.scale - Vec3::splat(MODEL_SCALE)).length() < 1e-5);
+    assert!(missing_pose.translation.length() < 1e-5);
+
+    // Non-zero scale scales both linear scale and offsets by `2.5` (`0x434270`).
+    let pose = crate::drops::Pose {
+        turns: [0.3, -0.4, 0.2],
+        scale: 2.0,
+        offsets: [4.0, -6.0],
+    };
+    let base = crate::backpack::posed(Vec3::ZERO, pose);
+    let scaled = circle_pose(pose);
+    assert!((scaled.scale - base.scale * MODEL_SCALE).length() < 1e-5);
+    assert!((scaled.translation - base.translation * MODEL_SCALE).length() < 1e-5);
+    assert!(scaled.translation.length() > 1.0);
 }
 
 #[test]
@@ -240,7 +273,14 @@ fn the_information_book_puts_each_book_read_in_its_records_chapter() {
         books: &[4175, 4100, 4097, 4999, 4125],
     };
     let [heros, infos] = other_books(&reader, (None, &items, None));
-    assert_eq!(heros[0].own, Some((String::new(), 0x5C8)));
+    assert_eq!(
+        heros[0].own,
+        Some(OwnPage {
+            title: String::new(),
+            text: String::new(),
+            picture: 0x5C8,
+        })
+    );
     assert!(heros[1..].iter().all(|chapter| !chapter.holds()));
     let counts: Vec<usize> = infos.iter().map(|chapter| chapter.leaves.len()).collect();
     assert_eq!(counts, [1, 1, 0, 0, 1, 0, 0]);
@@ -1006,4 +1046,381 @@ fn foe_tip_displays_custom_name_over_creature_type() {
     app.insert_resource(Pointer(Some(at(1))));
     app.update();
     assert_eq!(tip_text(&mut app), ["Boss Custom"]);
+}
+
+#[test]
+fn main_tab_tooltip_is_borderless_and_anchored_top_left() {
+    use opensacred_data::text::message;
+
+    let ftl = format!("{} = Hero\n", message(TAB_TIPS[1]));
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Font>()
+        .insert_resource(Book {
+            shown: true,
+            tab: 0,
+            ..Book::default()
+        })
+        .insert_resource(Texts::of(&ftl))
+        .insert_resource(UiScale(1.0))
+        .insert_resource(Pointer(Some(tab_at(1, 0) + Vec2::splat(10.0))))
+        .add_systems(Update, tooltip);
+    app.world_mut().spawn(Window {
+        resolution: (1024, 768).into(),
+        ..Window::default()
+    });
+
+    // Advance past `TIP_AFTER` (1/3 s) so the tooltip spawns on tab 1 at `(236, 96)`.
+    app.update();
+    app.world_mut()
+        .resource_mut::<Time<Real>>()
+        .advance_by(std::time::Duration::from_millis(400));
+    app.update();
+
+    let roots: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<Entity, With<TipRoot>>()
+        .iter(app.world())
+        .collect();
+    assert_eq!(roots.len(), 1);
+    let root_children = app
+        .world()
+        .get::<Children>(roots[0])
+        .expect("TipRoot has panel child");
+    assert_eq!(root_children.len(), 1);
+    let panel = root_children[0];
+    // Borderless (`0x20B`): only the single text body child, zero border `ImageNode` children.
+    let panel_children = app
+        .world()
+        .get::<Children>(panel)
+        .expect("panel has body child");
+    assert_eq!(panel_children.len(), 1);
+    let image_children = panel_children
+        .iter()
+        .filter(|&child| app.world().get::<ImageNode>(child).is_some())
+        .count();
+    assert_eq!(image_children, 0);
+
+    // Seed layout size and run `centre_tips`: top-left lands at `(268, 96)`, not centred `(244, 84)`.
+    app.world_mut().entity_mut(panel).insert(ComputedNode {
+        unrounded_size: Vec2::new(48.0, 24.0),
+        size: Vec2::new(48.0, 24.0),
+        inverse_scale_factor: 1.0,
+        ..ComputedNode::DEFAULT
+    });
+    crate::tooltip::run_centre_tips(app.world_mut());
+    let node = app.world().get::<Node>(panel).expect("panel Node");
+    assert_eq!((node.left, node.top), (Val::Px(268.0), Val::Px(96.0)));
+    assert_eq!(
+        app.world().get::<Visibility>(panel),
+        Some(&Visibility::Inherited)
+    );
+}
+
+#[test]
+fn hero_class_chapter_shows_class_title_on_both_pages_justifies_text_and_places_picture() {
+    use opensacred_data::text::message;
+
+    // `0x6AF250` class title mapping across all hero types and fallbacks.
+    for (creature, expected) in [
+        (1, "9010"),
+        (2, "9011"),
+        (3, "9012"),
+        (4, "9013"),
+        (5, "9014"),
+        (6, "9015"),
+        (7, "9015"),
+        (8, "9017"),
+        (9, "9016"),
+        (0, "9016"),
+        (10, "9016"),
+    ] {
+        assert_eq!(class_title(creature), expected, "creature {creature}");
+        assert_eq!(chapter_title(1, 0, creature), Some(expected));
+    }
+
+    let ftl = format!(
+        "{} = Gladiator\n{} = A fierce warrior of Ancaria.\n",
+        message("9010"),
+        message("1061"),
+    );
+    let texts = Texts::of(&ftl);
+    let reader = Reader {
+        creature: 1,
+        arts: None,
+        quest_items: &[],
+        books: &[],
+    };
+    let others = other_books(&reader, (Some(&texts), &[], None));
+    let book = Book {
+        shown: true,
+        tab: 1,
+        chapter: 0,
+        others,
+        ..Book::default()
+    };
+    let model = Model::of(&book, Some(&texts), &Measures::default(), None);
+    assert_eq!(model.title, "Gladiator");
+    assert_eq!(model.title_lines, 1);
+    assert_eq!(body(model.title_lines).0, 204.0);
+
+    // Run `show` and verify left title, right title, justified left-page text, and picture at y 204.
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .init_asset::<crate::choice::Layer>()
+        .insert_resource(book)
+        .insert_resource(texts)
+        .init_resource::<UiImages>()
+        .init_resource::<Measures>()
+        .init_resource::<crate::minimap::Minimaps>()
+        .init_resource::<crate::explored::MapSectors>()
+        .init_resource::<Pointed>()
+        .insert_resource(UiScale(1.0))
+        .insert_resource(Pointer(None))
+        .add_systems(Update, show);
+    app.world_mut().spawn(Window {
+        resolution: (1024, 768).into(),
+        ..Window::default()
+    });
+    app.update();
+
+    let mut titles = Vec::new();
+    let mut class_justify = None;
+    let mut query = app.world_mut().query::<(&Text, &TextLayout, &Node)>();
+    for (text, layout, node) in query.iter(app.world()) {
+        if text.0 == "Gladiator" {
+            titles.push((node.left, layout.justify));
+        }
+        if text.0 == "A fierce warrior of Ancaria." {
+            class_justify = Some(layout.justify);
+        }
+    }
+    assert_eq!(
+        titles.len(),
+        2,
+        "class title must appear on both left and right pages: {titles:?}"
+    );
+    assert!(
+        titles
+            .iter()
+            .any(|&(left, _)| left == Val::Px(LEFT_TITLE.min.x))
+            && titles
+                .iter()
+                .any(|&(left, _)| left == Val::Px(RIGHT_TITLE.x)),
+        "expected left and right page title positions: {titles:?}"
+    );
+    assert_eq!(
+        class_justify,
+        Some(Justify::Justified),
+        "non-list chapter text must be justified (0x500)"
+    );
+    let picture_top = app
+        .world_mut()
+        .query::<(&ImageNode, &Node)>()
+        .iter(app.world())
+        .find_map(|(_, node)| {
+            (node.width == Val::Px(CLASS_PICTURE) && node.height == Val::Px(CLASS_PICTURE))
+                .then_some(node.top)
+        });
+    assert_eq!(picture_top, Some(Val::Px(204.0)));
+}
+
+#[test]
+fn tab_clicks_sound_only_on_change_and_rebuild_on_tab_3() {
+    use opensacred_rules::quests::Quests;
+
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        bevy::state::app::StatesPlugin,
+    ))
+    .init_state::<crate::pause::Play>()
+    .init_state::<crate::pause::Exporting>()
+    .init_resource::<Measures>()
+    .init_resource::<UiImages>()
+    .insert_resource(Book {
+        shown: true,
+        tab: 0,
+        stale: false,
+        ..Book::default()
+    })
+    .insert_resource(UiScale(1.0))
+    .insert_resource(Pointer(None))
+    .init_resource::<ButtonInput<MouseButton>>()
+    .add_message::<sfx::Play>()
+    .add_systems(Update, (click, build).chain());
+    app.world_mut()
+        .insert_non_send(crate::scripts::Live::for_test_quests(Quests::default()));
+    app.world_mut().spawn(Window {
+        resolution: (1024, 768).into(),
+        ..Window::default()
+    });
+
+    let click_tab = |app: &mut App, target: usize| -> usize {
+        let current = app.world().resource::<Book>().tab;
+        let corner = tab_at(target, current);
+        app.insert_resource(Pointer(Some(corner + Vec2::splat(4.0))));
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(MouseButton::Left);
+        app.insert_resource(buttons);
+        app.world_mut()
+            .resource_mut::<Messages<sfx::Play>>()
+            .clear();
+        app.update();
+        app.world_mut()
+            .resource_mut::<Messages<sfx::Play>>()
+            .drain()
+            .filter(|play| matches!(play.sound, sfx::Of::Id(TURNS)))
+            .count()
+    };
+
+    // Switch 0 -> 3: tab-switch sound + rebuild sound = 2 x TURNS.
+    assert_eq!(click_tab(&mut app, 3), 2);
+    assert_eq!(app.world().resource::<Book>().tab, 3);
+    // Re-click tab 3: no switch sound, rebuild sound only = 1 x TURNS.
+    assert_eq!(click_tab(&mut app, 3), 1);
+    assert_eq!(app.world().resource::<Book>().tab, 3);
+    // Switch 3 -> 0: 2 x TURNS.
+    assert_eq!(click_tab(&mut app, 0), 2);
+    assert_eq!(app.world().resource::<Book>().tab, 0);
+    // Re-click tab 0: 1 x TURNS.
+    assert_eq!(click_tab(&mut app, 0), 1);
+}
+
+#[test]
+fn hero_book_rebuilds_when_hero_creature_changes_while_open() {
+    use opensacred_data::text::message;
+    use opensacred_rules::quests::Quests;
+
+    let ftl = format!(
+        "{} = Vampiress\n{} = Dwarf\n",
+        message("9015"),
+        message("9017"),
+    );
+    let mut hero = crate::hero::Hero::new(
+        String::new(),
+        [String::new(), String::new(), String::new()],
+        Vec3::ZERO,
+    );
+    hero.creature = 6;
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .insert_resource(hero)
+        .insert_resource(Texts::of(&ftl))
+        .init_resource::<Measures>()
+        .init_resource::<UiImages>()
+        .insert_resource(Book {
+            shown: true,
+            tab: 1,
+            stale: true,
+            ..Book::default()
+        })
+        .add_message::<sfx::Play>()
+        .add_systems(Update, build);
+    app.world_mut()
+        .insert_non_send(crate::scripts::Live::for_test_quests(Quests::default()));
+
+    let turns = |app: &mut App| -> usize {
+        app.world_mut()
+            .resource_mut::<Messages<sfx::Play>>()
+            .drain()
+            .filter(|play| matches!(play.sound, sfx::Of::Id(TURNS)))
+            .count()
+    };
+
+    // Initial build records creature 6 and plays TURNS once.
+    app.update();
+    assert_eq!(turns(&mut app), 1);
+    assert_eq!(app.world().resource::<Book>().built_creature, Some(6));
+    assert_eq!(
+        app.world().resource::<Book>().others[0][0]
+            .own
+            .as_ref()
+            .map(|own| (own.title.as_str(), own.picture)),
+        Some(("Vampiress", 0x5CC))
+    );
+
+    // Same creature on next tick: no rebuild, no sound.
+    app.update();
+    assert_eq!(turns(&mut app), 0);
+
+    // Vampiress day (6) -> night (7) while open on tab 1: rebuilds and plays TURNS (`0x6B3E20`).
+    app.world_mut().resource_mut::<crate::hero::Hero>().creature = 7;
+    app.update();
+    assert_eq!(turns(&mut app), 1);
+    assert_eq!(app.world().resource::<Book>().built_creature, Some(7));
+
+    // Switching to Dwarf (8) while open on tab 1 updates class page title and picture.
+    app.world_mut().resource_mut::<crate::hero::Hero>().creature = 8;
+    app.update();
+    assert_eq!(turns(&mut app), 1);
+    assert_eq!(
+        app.world().resource::<Book>().others[0][0]
+            .own
+            .as_ref()
+            .map(|own| (own.title.as_str(), own.picture)),
+        Some(("Dwarf", 0x5CE))
+    );
+}
+
+#[test]
+fn statistics_foes_headers_disable_wrapping_and_stay_centred() {
+    use opensacred_data::text::message;
+
+    let ftl = format!(
+        "{} = Level\n{} = Highest level\n",
+        message("LOG_1070"),
+        message("UI_STATS_MAX_LEVEL"),
+    );
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .init_asset::<crate::choice::Layer>()
+        .insert_resource(Book {
+            shown: true,
+            tab: TABS - 1,
+            ..Book::default()
+        })
+        .insert_resource(Texts::of(&ftl))
+        .init_resource::<UiImages>()
+        .init_resource::<Measures>()
+        .init_resource::<crate::minimap::Minimaps>()
+        .init_resource::<crate::explored::MapSectors>()
+        .init_resource::<Pointed>()
+        .init_resource::<crate::statistics::Tally>()
+        .init_resource::<crate::statistics::Kills>()
+        .insert_resource(UiScale(1.0))
+        .insert_resource(Pointer(None))
+        .add_systems(Update, show);
+    app.world_mut().spawn(Window {
+        resolution: (1024, 768).into(),
+        ..Window::default()
+    });
+    app.update();
+
+    let mut checked = 0;
+    let mut headers = app.world_mut().query::<(&Text, &TextLayout, &ChildOf)>();
+    for (text, layout, parent) in headers.iter(app.world()) {
+        let expected_centre = match text.0.as_str() {
+            "Level" => 615.0,
+            "Highest level" => 625.0,
+            _ => continue,
+        };
+        assert_eq!(layout.linebreak, LineBreak::NoWrap, "{}", text.0);
+        assert_eq!(layout.justify, Justify::Center, "{}", text.0);
+        let container = app
+            .world()
+            .get::<Node>(parent.parent())
+            .expect("header container Node");
+        assert_eq!(container.justify_content, JustifyContent::Center);
+        assert_eq!(container.width, Val::Px(80.0));
+        assert_eq!(container.left, Val::Px(expected_centre - 40.0));
+        checked += 1;
+    }
+    assert_eq!(checked, 2);
 }

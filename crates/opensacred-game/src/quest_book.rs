@@ -56,7 +56,7 @@ use crate::inventory::screen_point;
 use crate::lines::Texts;
 use crate::menu::MENU_FONT;
 use crate::sfx;
-use crate::tooltip::{Rest, TipRoot, argb, spawn_tip};
+use crate::tooltip::{Rest, TipRoot, argb};
 
 /// The book's picture: six pieces of 256 × 256 from (128, 128), three across (`GUI_BOOK_BASE1` to
 /// `6`), and the rectangle that takes the pointer (`0x6AF1B0`).
@@ -395,6 +395,8 @@ pub struct Book {
     kept: [(usize, usize, Selection, usize); TABS],
     /// Whether the book is to be built again from the log.
     stale: bool,
+    /// Hero creature type when `others` was last built (`0x17EA060`, `0x6B3E20`).
+    built_creature: Option<u32>,
 }
 
 impl Book {
@@ -447,8 +449,8 @@ impl Book {
     }
 }
 
-/// The hero's book's chapters' titles (`0x9E07CC`, the fifth written by its builder) and the
-/// information's.
+/// The hero's book's chapters' titles (`0x9E07CC`, chapter 0 filled from the hero's class by
+/// [`class_title`] at `0x6AF250`, the fifth written by its builder) and the information's.
 const OTHER_TITLES: [[Option<&str>; CHAPTERS]; 2] = [
     [
         None,
@@ -553,17 +555,53 @@ struct Leaf {
     picture: Picture,
 }
 
+/// A non-list chapter's own page (the hero's class chapter, `0x6B0E00`): its title on both pages
+/// (`0x6B0E71`, `0x6B0F0F`), its left-page text and its right-page picture.
+#[derive(Clone, Debug, PartialEq)]
+struct OwnPage {
+    /// The class title shown on the right page (`0x6B0F0F`).
+    title: String,
+    /// The class description shown on the left page (`0x6B0E00`).
+    text: String,
+    /// The right-page picture image index (`0x6B0E00`).
+    picture: u32,
+}
+
 /// A chapter of the hero's or the information's book: its leaves, or a page of its own text with
 /// a picture, the class's.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Chapter {
     leaves: Vec<Leaf>,
-    own: Option<(String, u32)>,
+    own: Option<OwnPage>,
 }
 
 impl Chapter {
     fn holds(&self) -> bool {
         !self.leaves.is_empty() || self.own.is_some()
+    }
+}
+
+/// The hero's chapter 0's title key by its type (`0x6AF250`, written to `0x9E07DA`).
+fn class_title(creature: u32) -> &'static str {
+    match creature {
+        1 => "9010",
+        2 => "9011",
+        3 => "9012",
+        4 => "9013",
+        5 => "9014",
+        6 | 7 => "9015",
+        8 => "9017",
+        _ => "9016",
+    }
+}
+
+/// The left-page chapter title key of `tab` and `chapter` for a hero of type `creature`
+/// (`0x9E07CC`, `0x6AF250`).
+fn chapter_title(tab: usize, chapter: usize, creature: u32) -> Option<&'static str> {
+    match tab {
+        0 => CHAPTER_TITLES[chapter],
+        1 if chapter == 0 => Some(class_title(creature)),
+        tab => OTHER_TITLES[tab - 1][chapter],
     }
 }
 
@@ -634,7 +672,15 @@ fn other_books(
 ) -> [Vec<Chapter>; 2] {
     let mut heros: Vec<Chapter> = vec![Chapter::default(); CHAPTERS];
     let (text, picture) = class_page(hero.creature);
-    heros[0].own = Some((indexed(texts, text), picture));
+    let title = texts
+        .and_then(|texts| texts.named(class_title(hero.creature)))
+        .map(crate::talk::shown_text)
+        .unwrap_or_default();
+    heros[0].own = Some(OwnPage {
+        title,
+        text: indexed(texts, text),
+        picture,
+    });
     if let Some(arts) = hero.arts {
         for &(skill, _) in &arts.skills {
             let skill = u32::from(skill);
@@ -1016,7 +1062,7 @@ struct Model {
     later: usize,
     /// The leaf whose page the right page shows, and the chapter's page of its own text.
     leaf: Option<Leaf>,
-    own: Option<(String, u32)>,
+    own: Option<OwnPage>,
 }
 
 /// The text of the id `id`, its line breaks (`<n>`) broken and its colours' tags left out.
@@ -1113,9 +1159,10 @@ impl Model {
         // (docs/decisions/interface.md, "Non-list quest-book chapter shows its own picture").
         let own = other.and_then(|chapter| chapter.own.clone());
         let entry = item.and_then(|index| entries.get(index));
-        let title = match &leaf {
-            Some(leaf) => leaf.title.clone(),
-            None => entry
+        let title = match (&leaf, &own) {
+            (Some(leaf), _) => leaf.title.clone(),
+            (None, Some(own)) => own.title.clone(),
+            (None, None) => entry
                 .and_then(|entry| entry.title)
                 .map(|id| said(texts, id))
                 .unwrap_or_default(),
@@ -1405,10 +1452,13 @@ fn build(
         Option<Res<crate::drops::Tables>>,
     ),
 ) {
-    if !book.stale {
+    let creature = hero.as_deref().map_or(1, |hero| hero.creature);
+    let hero_changed = book.shown && book.tab == 1 && book.built_creature != Some(creature);
+    if !book.stale && !hero_changed {
         return;
     }
     book.stale = false;
+    book.built_creature = Some(creature);
     // The compass's cell (`0x497540`), the way into a hidden sector for a target there (#3419),
     // its middle on the iso plane, moved by (−2248, 420) and truncated (`0x6B0C33`).
     let place = |quest, compass: &opensacred_rules::quests::Compass| {
@@ -1425,7 +1475,7 @@ fn build(
         .map(|live| live.quests_items().to_vec())
         .unwrap_or_default();
     let reader = Reader {
-        creature: hero.as_deref().map_or(1, |hero| hero.creature),
+        creature,
         arts: arts.as_deref(),
         quest_items: &quest_items,
         books: pack.as_deref().map_or(&[], |pack| pack.books.as_slice()),
@@ -1465,21 +1515,21 @@ fn click(
     match (over, left) {
         (Over::Tab(tab), true) => {
             let old = book.tab;
-            let state = (
-                book.chapter,
-                book.page,
-                std::mem::take(&mut book.selected),
-                book.text_page,
-            );
-            book.kept[old] = state;
-            let (chapter, page, selected, text_page) = std::mem::take(&mut book.kept[tab]);
-            (book.chapter, book.page, book.selected, book.text_page) =
-                (chapter, page, selected, text_page);
-            book.tab = tab;
-            play(&mut sounds, TURNS);
-            if tab < TABS - 1 {
-                book.stale = true;
+            if tab != old {
+                let state = (
+                    book.chapter,
+                    book.page,
+                    std::mem::take(&mut book.selected),
+                    book.text_page,
+                );
+                book.kept[old] = state;
+                let (chapter, page, selected, text_page) = std::mem::take(&mut book.kept[tab]);
+                (book.chapter, book.page, book.selected, book.text_page) =
+                    (chapter, page, selected, text_page);
+                book.tab = tab;
+                play(&mut sounds, TURNS);
             }
+            book.stale = true;
         }
         (Over::Close, true) => {
             book.shown = false;
@@ -2219,16 +2269,29 @@ fn foes_panel(
     );
     const HEADER_WIDTH: f32 = 80.0;
     for &(key, centre) in header {
-        write_in(
-            commands,
-            (root, assets),
-            &named(key),
-            (
-                Vec2::new(centre - HEADER_WIDTH / 2.0, header_y),
-                HEADER_WIDTH,
-            ),
-            (Style::Body, ROW, Justify::Center),
+        // Drawn single-line centred without wrapping (`0x64E9C0` flags `1`, no `0x100` wrap):
+        // centre a `NoWrap` label inside a `JustifyContent::Center` container so wider headers
+        // (such as `UI_STATS_MAX_LEVEL`) overhang symmetrically around `centre`.
+        let mut container = bar::placed(
+            Vec2::new(centre - HEADER_WIDTH / 2.0, header_y + Style::Body.drop()),
+            Vec2::new(HEADER_WIDTH, Style::Body.line()),
         );
+        container.justify_content = JustifyContent::Center;
+        container.align_items = AlignItems::FlexStart;
+        let child = commands
+            .spawn((
+                container,
+                Pickable::IGNORE,
+                children![(
+                    Text::new(named(key)),
+                    lettering(assets, Style::Body),
+                    TextColor(argb(ROW)),
+                    TextLayout::new(Justify::Center, LineBreak::NoWrap),
+                    Pickable::IGNORE,
+                )],
+            ))
+            .id();
+        commands.entity(root).add_child(child);
     }
     const VALUE_WIDTH: f32 = 60.0;
     for (i, row) in rows.iter().enumerate() {
@@ -2313,6 +2376,18 @@ struct Look {
     graph: Option<Graph>,
 }
 
+/// The circle model's pose at [`MODEL_SCALE`] (`0x434270`, `0x6B2586`): leaves `scale == 0.0` as
+/// the unscaled identity `1.0`, otherwise scales both linear scale and offsets by `2.5`.
+fn circle_pose(pose: crate::drops::Pose) -> Transform {
+    if pose.scale == 0.0 {
+        return Transform::IDENTITY;
+    }
+    let mut posed = crate::backpack::posed(Vec3::ZERO, pose);
+    posed.translation *= MODEL_SCALE;
+    posed.scale *= MODEL_SCALE;
+    posed
+}
+
 /// Spawns the circle's model of the type `item` into the book's `root`, a picture over the
 /// original's screen at the window's pixels' `scale` that its own camera draws
 /// (`backpack::spawn_picture`): the type's model, unlit (`backpack::Matte`, the draw's flags 0
@@ -2341,8 +2416,7 @@ fn circle_model(
         (MODEL_LAYER, BookScene),
     );
     let centre = Vec3::new(MODEL_AT.x, -MODEL_AT.y, 0.0);
-    let mut posed = crate::backpack::posed(Vec3::ZERO, pose);
-    posed.scale *= MODEL_SCALE;
+    let posed = circle_pose(pose);
     let mut entity = commands.spawn((
         BookScene,
         crate::backpack::Matte,
@@ -2361,13 +2435,13 @@ fn circle_model(
     }
 }
 
-/// The rocking at `t` seconds drawn (`0x6B2586`: `Rx(0.2·sin(1.03541·t))·Rz(0.2·sin(0.9142·t))`
-/// after the pose, row vectors), about the screen's x and its up axis in the models' frame, the
-/// original's frame's y mirrored (`backpack::posed`) turning each the other way.
+/// The rocking at `t` seconds drawn (`0x6B2586`: `Rz(0.2·sin(0.9142·t))·Rx(0.2·sin(1.03541·t))`
+/// after the pose, row vectors; `0x653790` clockwise about D3D z then `0x653910` about x), mapped
+/// through `backpack::posed`'s frame to `Rx(-about_x)·Ry(+about_up)` in column vectors.
 fn rocked(t: f32) -> Quat {
     let about_x = ROCK * (ROCK_X * t).sin();
     let about_up = ROCK * (ROCK_UP * t).sin();
-    Quat::from_rotation_y(-about_up) * Quat::from_rotation_x(-about_x)
+    Quat::from_rotation_x(-about_x) * Quat::from_rotation_y(about_up)
 }
 
 /// Turns the circle's model by its rocking after its pose, about its origin, and adds the frame's
@@ -2605,7 +2679,7 @@ fn show(
     }
     let write = |commands: &mut Commands,
                  (text, rect): (&str, Rect),
-                 (style, colour, centred): (Style, u32, bool)| {
+                 (style, colour, justify): (Style, u32, Justify)| {
         let mut node = bar::placed(rect.min + Vec2::new(0.0, style.drop()), rect.size());
         node.height = Val::Auto;
         let child = commands
@@ -2615,11 +2689,7 @@ fn show(
                 lettering(&assets, style),
                 TextColor(argb(colour)),
                 TextLayout {
-                    justify: if centred {
-                        Justify::Center
-                    } else {
-                        Justify::Left
-                    },
+                    justify,
                     ..default()
                 },
                 Pickable::IGNORE,
@@ -2629,16 +2699,12 @@ fn show(
         child
     };
     // The left page: the chapter's title, the list's rows, its arrows and its count.
-    let chapter_title = match look.tab {
-        0 => CHAPTER_TITLES[look.chapter],
-        tab => OTHER_TITLES[tab - 1][look.chapter],
-    };
-    if let Some(key) = chapter_title {
+    if let Some(key) = chapter_title(look.tab, look.chapter, look.creature) {
         let title = texts.and_then(|texts| texts.named(key)).unwrap_or(key);
         write(
             &mut commands,
             (title, LEFT_TITLE),
-            (Style::Title, TITLE_RED, true),
+            (Style::Title, TITLE_RED, Justify::Center),
         );
     }
     let tracked = look.tracked;
@@ -2674,7 +2740,7 @@ fn show(
                 let words = write(
                     &mut commands,
                     (&title, Rect::new(x, top, x + LIST_WIDTH, top)),
-                    (style, lit_by(spot, (plain, lit), pointing), false),
+                    (style, lit_by(spot, (plain, lit), pointing), Justify::Left),
                 );
                 commands
                     .entity(words)
@@ -2694,7 +2760,11 @@ fn show(
                 let words = write(
                     &mut commands,
                     (&leaf.title, Rect::new(x, top, x + LIST_WIDTH, top)),
-                    (Style::Side, lit_by(spot, (plain, HOVERED), pointing), false),
+                    (
+                        Style::Side,
+                        lit_by(spot, (plain, HOVERED), pointing),
+                        Justify::Left,
+                    ),
                 );
                 commands.entity(words).insert(LitColour {
                     spot,
@@ -2704,20 +2774,23 @@ fn show(
             }
         }
     }
-    // A chapter's page of its own text (the class's): its text in the list's rectangle, its
-    // picture on the right page from the text's top, 256 × 256 (docs/decisions/interface.md,
-    // "Non-list quest-book chapter shows its own picture").
-    if let Some((text, picture)) = &model.own {
+    // A chapter's page of its own text (the class's): its text justified in the list's rectangle
+    // (`0x500`, `0x6B2B10`), its picture on the right page under its title, 256 × 256
+    // (docs/decisions/interface.md, "Non-list quest-book chapter shows its own picture").
+    if let Some(own) = &model.own {
         write(
             &mut commands,
-            (text, Rect::new(LIST.x, LIST.y, LIST.x + LIST_WIDTH, LIST.y)),
-            (Style::Body, BLUE, false),
+            (
+                &own.text,
+                Rect::new(LIST.x, LIST.y, LIST.x + LIST_WIDTH, LIST.y),
+            ),
+            (Style::Body, BLUE, Justify::Justified),
         );
-        let (top, _) = body(0);
+        let (top, _) = body(model.title_lines);
         let (mut image, mut node) = bar::piece(
             &images,
             &assets,
-            *picture,
+            own.picture,
             Vec2::new(PICTURE_MIDDLE - CLASS_PICTURE / 2.0, top),
             Vec2::ZERO,
         );
@@ -2730,7 +2803,7 @@ fn show(
     write(
         &mut commands,
         (&count(look.page, model.pages.len()), COUNTS[0]),
-        (Style::Title, BLUE, true),
+        (Style::Title, BLUE, Justify::Center),
     );
     // The right page: its title, its picture, its text's page and its count.
     if !model.title.is_empty() {
@@ -2743,7 +2816,7 @@ fn show(
         write(
             &mut commands,
             (&model.title, rect),
-            (Style::Title, TITLE_RED, true),
+            (Style::Title, TITLE_RED, Justify::Center),
         );
     }
     let (top, _) = body(model.title_lines);
@@ -2842,7 +2915,7 @@ fn show(
     write(
         &mut commands,
         (&count(text_page, model.text_pages), COUNTS[1]),
-        (Style::Title, BLUE, true),
+        (Style::Title, BLUE, Justify::Center),
     );
     for (arrow, at) in ARROWS.into_iter().enumerate() {
         if !arrow_shown(&book, &model, arrow) {
@@ -2928,7 +3001,8 @@ fn foe_tip(
     }
 }
 
-/// The tabs' tooltips (the style `0x20B`), at the tab's top, 32 along.
+/// The tabs' tooltips (the style `0x20B`, `0x6AED40`): borderless, anchored top-left at the tab's
+/// top, 32 along (`(tab.x + 32, tab.y)`).
 fn tooltip(
     mut commands: Commands,
     time: Res<Time<Real>>,
@@ -2965,11 +3039,11 @@ fn tooltip(
         .and_then(|texts| texts.named(TAB_TIPS[tab]))
     {
         let corner = tab_at(tab, book.tab);
-        spawn_tip(
+        crate::tooltip::spawn_tip_left_in(
             &mut commands,
             &assets,
-            text,
-            corner + Vec2::new(TAB_SIZE.x / 2.0, 0.0),
+            (text, corner + Vec2::new(TAB_SIZE.x / 2.0, 0.0)),
+            crate::tooltip::Frame::Screen,
         );
     }
 }
