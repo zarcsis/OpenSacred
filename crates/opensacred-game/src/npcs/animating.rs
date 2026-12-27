@@ -556,7 +556,8 @@ pub(super) fn first_clip(
 }
 
 /// Plays each creature's scripts' clip ([`ScriptClip`]): its slot's clip of its model, added to
-/// its graph the first time, blended in over 0.25 s at its own rate, else its attack speed's
+/// its graph the first time, blended in over `opensacred_rules::arts::clip_blend` (`0x593320`:
+/// wanted blend over raw rate, capped at 0.2 s) at its own rate, else its attack speed's
 /// hundredth (`0x584FE0`; 1.0 for a creature of none), looped its count of times; it ends at the
 /// clip's end, or 0.2 s before it for the slots 53 to 65 (`0x545204`), and the creature stands
 /// again (`stance`); one of the standing action, a script's, a parry, a fidget or an emerging
@@ -646,7 +647,7 @@ pub(super) fn script_clips(
             let acts = clip.acts_at.is_some_and(|share| {
                 player.animation(node).is_none_or(|active| {
                     active.is_finished()
-                        || (active.elapsed() >= CLIP_IN.as_secs_f32()
+                        || (active.elapsed() >= clip.blended_in
                             && active.seek_time() >= length * share)
                 })
             });
@@ -675,23 +676,29 @@ pub(super) fn script_clips(
                 commands.entity(entity).insert(ClipActs);
                 clip.acts_at = None;
             }
-            // An art's hit points as the clip passes them, the last at its end at the latest.
+            // An art's hit points once its blend-in has run (`0x51D472`, `+0x241`), the last at
+            // its end at the latest.
             let at = player
                 .animation(node)
                 .map_or(length, |active| active.seek_time());
             let finished = player
                 .animation(node)
                 .is_none_or(|active| active.is_finished());
-            let shares = clip.hits.clone().unwrap_or_default();
-            while let Some(&share) = shares.get(clip.passed) {
-                if !finished && at < length * share {
-                    break;
+            let blended = player
+                .animation(node)
+                .is_none_or(|active| active.is_finished() || active.elapsed() >= clip.blended_in);
+            if blended {
+                let shares = clip.hits.clone().unwrap_or_default();
+                while let Some(&share) = shares.get(clip.passed) {
+                    if !finished && at < length * share {
+                        break;
+                    }
+                    art_hits.write(ArtHit {
+                        creature: entity,
+                        n: clip.passed,
+                    });
+                    clip.passed += 1;
                 }
-                art_hits.write(ArtHit {
-                    creature: entity,
-                    n: clip.passed,
-                });
-                clip.passed += 1;
             }
             let kept = mind.is_some_and(|mind| mind.held()) || flung || knocked;
             if ended && !kept && clip.turns(&tick) {
@@ -753,20 +760,24 @@ pub(super) fn script_clips(
         } else {
             1.0
         };
-        let rate = if unblended_standing {
+        let raw_rate = if unblended_standing {
             1.0
         } else {
             clip.rate
                 .unwrap_or_else(|| combat.map_or(1.0, |combat| combat.0.speed / 100.0))
                 * slot_factor
-                * factors.of(&handle)
         };
-        let blend = if clip.unblended || unblended_standing {
-            Duration::ZERO
+        let rate = if unblended_standing {
+            1.0
         } else {
-            CLIP_IN
+            raw_rate * factors.of(&handle)
         };
-        let active = transitions.play(&mut player, node, blend);
+        let blend_secs = if clip.unblended || unblended_standing {
+            0.0
+        } else {
+            opensacred_rules::arts::clip_blend(clip.blend, raw_rate)
+        };
+        let active = transitions.play(&mut player, node, Duration::from_secs_f32(blend_secs));
         active.replay();
         let repeat = if clip.slot == opensacred_rules::shaddar::HELD_SLOT && is_shaddar {
             bevy::animation::RepeatAnimation::Forever
@@ -775,6 +786,7 @@ pub(super) fn script_clips(
         };
         active.set_repeat(repeat).set_speed(speed.0 * rate);
         clip.played_rate = rate;
+        clip.blended_in = blend_secs;
         clip.held_shift = 0.0;
         clip.playing = Some((node, handle));
     }
@@ -856,17 +868,23 @@ pub(super) fn hero_script_clips(
         } else {
             1.0
         };
-        let rate = clip
+        let raw_rate = clip
             .rate
             .unwrap_or_else(|| combat.map_or(1.0, |combat| combat.0.speed / 100.0))
-            * slot_factor
-            * factors.of(&handle);
-        let active = transitions.play(&mut player, node, CLIP_IN);
+            * slot_factor;
+        let rate = raw_rate * factors.of(&handle);
+        let blend_secs = if clip.unblended {
+            0.0
+        } else {
+            opensacred_rules::arts::clip_blend(clip.blend, raw_rate)
+        };
+        let active = transitions.play(&mut player, node, Duration::from_secs_f32(blend_secs));
         active.replay();
         active
             .set_repeat(bevy::animation::RepeatAnimation::Count(clip.loops))
             .set_speed(speed.0 * rate);
         clip.played_rate = rate;
+        clip.blended_in = blend_secs;
         clip.playing = Some((node, handle));
     }
 }

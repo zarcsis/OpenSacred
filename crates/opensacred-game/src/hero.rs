@@ -337,6 +337,12 @@ impl Hero {
         self.gltf.as_ref()
     }
 
+    /// Sets the hero's glTF asset handle for unit tests.
+    #[cfg(test)]
+    pub(crate) fn set_gltf(&mut self, gltf: Handle<Gltf>) {
+        self.gltf = Some(gltf);
+    }
+
     fn speed(&self) -> f32 {
         match self.gait {
             Gait::Walk => self.speeds[0],
@@ -835,6 +841,18 @@ impl Clips {
         &mut crate::hit_clips::HitNodes,
     )> {
         Some((self.player?, self.graph.clone(), self.hit.as_mut()?))
+    }
+
+    /// Attaches an animation graph and idle node, for unit tests.
+    #[cfg(test)]
+    pub(crate) fn with_graph(
+        mut self,
+        graph: Handle<AnimationGraph>,
+        idle: AnimationNodeIndex,
+    ) -> Self {
+        self.graph = graph;
+        self.idle = idle;
+        self
     }
 
     /// Attaches a fight stance node and clip, for tests of arts that land into it.
@@ -2551,8 +2569,9 @@ pub fn run(
         if moving.is_none() && body.stopping.is_some() {
             moving = body.moving;
         }
-        // Hero action 7 plays slot 177 (`*_TALK_A`, blend 0.25 s) on foot while a talk is open
-        // (`0x52AB70`), falling back to the standing clip when mounted or lacking slot 177.
+        // Hero action 7 plays slot 177 (`*_TALK_A`, wanted blend 0.25 s, capped to 0.2 s by
+        // `0x593320`) on foot while a talk is open (`0x52AB70`), falling back to the standing
+        // clip when mounted or lacking slot 177.
         let clip_factor = |node| {
             factors.as_deref().map_or(1.0, |factors| {
                 factors.of_node(graphs.as_deref(), &clips.graph, node)
@@ -2568,8 +2587,9 @@ pub fn run(
             {
                 let talk_speed = speed.0 * clip_factor(talk_node);
                 if transitions.get_main_animation() != Some(talk_node) {
+                    let blend = opensacred_rules::arts::clip_blend(TALK_BLEND, 1.0);
                     transitions
-                        .play(&mut player, talk_node, Duration::from_secs_f32(TALK_BLEND))
+                        .play(&mut player, talk_node, Duration::from_secs_f32(blend))
                         .repeat()
                         .set_speed(talk_speed);
                 } else if let Some(active) = player.animation_mut(talk_node) {

@@ -355,9 +355,9 @@ fn phase(
                     if let Some(y) = heights.standing(phase.to.x, phase.to.z, phase.level) {
                         phase.to.y = y;
                     }
-                    let rate = combat
-                        .map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.0.cast)
-                        / 100.0;
+                    let rate = opensacred_rules::arts::cast_rate(
+                        combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.0.cast),
+                    );
                     phase.left = Some(spells::TELEPORT_TIME / rate);
                     let creature = mind.map_or(0, |mind| mind.creature);
                     let slot = opensacred_rules::casts::clip(
@@ -368,7 +368,7 @@ fn phase(
                     commands
                         .entity(entity)
                         .remove::<Walk>()
-                        .insert(crate::npcs::ScriptClip::cast(slot));
+                        .insert(crate::npcs::ScriptClip::cast(slot, rate));
                     crate::teleports::spawn(&mut commands, entity, (here, phase.to), rate);
                     continue;
                 }
@@ -776,6 +776,12 @@ mod tests {
             "expected {}, got {left}",
             spells::TELEPORT_TIME / 2.0
         );
+        // Teleport cast clip also plays at cast speed (`200 / 100 = 2.0`, `0x521C14`).
+        let clip_rate = app
+            .world()
+            .get::<crate::npcs::ScriptClip>(fast)
+            .and_then(crate::npcs::ScriptClip::rate);
+        assert_eq!(clip_rate, Some(2.0));
     }
 
     #[test]

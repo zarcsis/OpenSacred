@@ -1241,7 +1241,7 @@ fn a_hold_that_stops_ends_its_creatures_cast_and_walk_and_holds_it() {
             },
             mind,
             Casting::new(1, 0, Entity::PLACEHOLDER, Vec3::ZERO),
-            ScriptClip::casting(10, 0.5),
+            ScriptClip::casting(10, 0.5, 1.0),
             ClipActs,
             Walk::to(Vec3::X, None, 1.0),
         ))
@@ -1275,7 +1275,7 @@ fn a_knocks_stop_ends_a_creatures_cast_and_walk_but_spares_an_idle_one_and_one_n
         .spawn((
             health(50),
             cast(),
-            ScriptClip::casting(10, 0.5),
+            ScriptClip::casting(10, 0.5, 1.0),
             ClipActs,
             Walk::to(Vec3::X, None, 1.0),
         ))
@@ -1289,14 +1289,14 @@ fn a_knocks_stop_ends_a_creatures_cast_and_walk_but_spares_an_idle_one_and_one_n
     stop(world.entity_mut(idle));
     assert!(world.entity(idle).contains::<ScriptClip>());
     let dying = world
-        .spawn((health(1), cast(), ScriptClip::casting(10, 0.5)))
+        .spawn((health(1), cast(), ScriptClip::casting(10, 0.5, 1.0)))
         .id();
     stop(world.entity_mut(dying));
     assert!(world.entity(dying).contains::<Casting>());
     assert!(world.entity(dying).contains::<ScriptClip>());
     // A knocker's own clip, given after the stop, plays.
     let thrown = world
-        .spawn((health(50), cast(), ScriptClip::casting(10, 0.5)))
+        .spawn((health(50), cast(), ScriptClip::casting(10, 0.5, 1.0)))
         .id();
     world
         .commands()
