@@ -8,7 +8,7 @@
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, ExitCode, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitCode, Stdio};
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -157,21 +157,49 @@ enum Phase {
     Made,
 }
 
-/// The run of the converter: its process, and what it tells.
+/// How long [`Run::drop`] waits after closing stdin for the converter's EOF watchdog to kill any
+/// active FFmpeg child processes and exit before falling back to `std::process::Child::kill`
+/// (#7050).
+const ABORT_GRACE: Duration = Duration::from_secs(2);
+
+/// The run of the converter: its process, its open stdin pipe (whose close signals abort), and
+/// what it tells.
 #[derive(Resource)]
 struct Run {
     child: Option<Child>,
+    stdin: Option<ChildStdin>,
     told: Mutex<Receiver<Told>>,
     started: Instant,
 }
 
-impl Drop for Run {
-    /// A window closed or the game quit stops the conversion.
-    fn drop(&mut self) {
-        if let Some(child) = &mut self.child {
-            let _ = child.kill();
-            let _ = child.wait();
+/// Closes `stdin` so the converter's EOF watchdog terminates its child FFmpeg processes cleanly,
+/// waits up to `grace` for `child` to exit, and falls back to `std::process::Child::kill` if it
+/// is still alive.
+fn stop_child(stdin: Option<ChildStdin>, child: Option<Child>, grace: Duration) {
+    drop(stdin);
+    let Some(mut child) = child else {
+        return;
+    };
+    let deadline = Instant::now() + grace;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Ok(None) | Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return;
+            }
         }
+    }
+}
+
+impl Drop for Run {
+    /// A window closed or the game quit stops the conversion and any active FFmpeg children.
+    fn drop(&mut self) {
+        stop_child(self.stdin.take(), self.child.take(), ABORT_GRACE);
     }
 }
 
@@ -220,8 +248,9 @@ fn start(args: &[OsString]) -> Result<Run, String> {
     })?;
     let mut command = Command::new(&program);
     command
+        .arg("--abort-on-stdin-eof")
         .args(args)
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(windows)]
@@ -235,12 +264,14 @@ fn start(args: &[OsString]) -> Result<Run, String> {
         .spawn()
         .map_err(|e| format!("cannot run {}: {e}", program.display()))?;
     let (sender, receiver) = channel();
+    let stdin = child.stdin.take();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     std::thread::spawn(move || read(stdout, stderr, &sender));
     info!("first start: {} {:?}", program.display(), args);
     Ok(Run {
         child: Some(child),
+        stdin,
         told: Mutex::new(receiver),
         started: Instant::now(),
     })
@@ -870,5 +901,29 @@ mod tests {
         std::fs::write(dir.join(MARK), "not ron").unwrap();
         assert_eq!(need(&dir, "1.0.0"), Need::First);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn stop_child_closes_stdin_so_eof_watcher_exits_before_kill() {
+        #[cfg(windows)]
+        let mut cmd = {
+            use std::os::windows::process::CommandExt;
+            let mut c = Command::new("findstr");
+            c.arg(".*").creation_flags(0x0800_0000);
+            c
+        };
+        #[cfg(not(windows))]
+        let mut cmd = Command::new("cat");
+
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take();
+        let start = Instant::now();
+        stop_child(stdin, Some(child), Duration::from_secs(5));
+        assert!(start.elapsed() < Duration::from_secs(4));
     }
 }
