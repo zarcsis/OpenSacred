@@ -59,15 +59,32 @@ pub fn directory_of(settings: Option<&crate::settings::SettingsFile>) -> Option<
     saves::directory(settings).and_then(|saves| saves.parent().map(|dir| dir.join(DIRECTORY)))
 }
 
+/// Clears any read-only attribute on `path` (`0x7F0CB0` makes attributes normal before delete)
+/// and removes the file.
+#[expect(
+    clippy::permissions_set_readonly_false,
+    reason = "clearing the read-only bit solely to immediately unlink the file (`0x7F0CB0`)"
+)]
+fn remove_writable(path: &Path) -> std::io::Result<()> {
+    if let Ok(meta) = fs::metadata(path) {
+        let mut perms = meta.permissions();
+        if perms.readonly() {
+            perms.set_readonly(false);
+            fs::set_permissions(path, perms)?;
+        }
+    }
+    fs::remove_file(path)
+}
+
 /// Erases the hero of the slot `slot` (`0x7F0CB0` with the slot + 1: its file's attributes made
 /// normal and the file deleted, #2552), and its file of the format before, which the folder's
 /// read would write again.
 pub fn erase(dir: &Path, slot: u8) -> Result<()> {
     let path = file(dir, slot);
-    fs::remove_file(&path).with_context(|| format!("erasing {}", path.display()))?;
+    remove_writable(&path).with_context(|| format!("erasing {}", path.display()))?;
     let older = older_file(dir, slot);
     if older.is_file() {
-        fs::remove_file(&older).with_context(|| format!("erasing {}", older.display()))?;
+        remove_writable(&older).with_context(|| format!("erasing {}", older.display()))?;
     }
     Ok(())
 }
@@ -292,6 +309,25 @@ mod tests {
         // The erase takes the slot's file away.
         erase(&dir, 3).unwrap();
         assert!(list(&dir).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn erase_clears_readonly_attributes_before_deleting() {
+        let dir = scratch("erase-readonly");
+        fs::create_dir_all(&dir).unwrap();
+        let ron_path = file(&dir, 3);
+        let older_path = older_file(&dir, 3);
+        fs::write(&ron_path, "ron").unwrap();
+        fs::write(&older_path, "older").unwrap();
+        for path in [&ron_path, &older_path] {
+            let mut perms = fs::metadata(path).unwrap().permissions();
+            perms.set_readonly(true);
+            fs::set_permissions(path, perms).unwrap();
+        }
+        erase(&dir, 3).unwrap();
+        assert!(!ron_path.exists());
+        assert!(!older_path.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 

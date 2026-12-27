@@ -665,6 +665,11 @@ fn ask_to_quit(
     }
 }
 
+/// System set holding [`keys`] so modal handlers (such as `choice::question_keys`) can run
+/// before the menu leaves a screen on Esc.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct MenuKeys;
+
 /// The arrows move the choice among the items that do anything, Enter does it, Esc goes back from
 /// a submenu or the heroes to the main menu, from the import to the classes, from the credits to
 /// the Extras (`0x7125B0`, seen; docs/decisions/interface.md, "Menus' scale and keys"), and on
@@ -683,6 +688,7 @@ fn keys(
     mut chosen: ResMut<Chosen>,
     items: Query<(&Item, &Place)>,
     asking: Query<(), With<Asking>>,
+    choice_questions: Query<(), With<crate::choice::Question>>,
     (ui, assets, texts, mut questions): (
         Option<Res<crate::bar::UiImages>>,
         Res<AssetServer>,
@@ -690,7 +696,7 @@ fn keys(
         ResMut<Questions>,
     ),
 ) {
-    if !asking.is_empty() {
+    if !asking.is_empty() || !choice_questions.is_empty() {
         return;
     }
     if keys.just_pressed(crate::controls::Action::Back)
@@ -811,7 +817,7 @@ impl Plugin for MenuPlugin {
             .add_systems(Update, forget_first)
             .add_systems(
                 Update,
-                (keys.in_set(crate::frame::Menus), light)
+                (keys.in_set(crate::frame::Menus).in_set(MenuKeys), light)
                     .chain()
                     .run_if(shown),
             );
