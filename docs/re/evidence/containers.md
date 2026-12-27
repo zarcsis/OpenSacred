@@ -104,7 +104,28 @@ The claims it bears: docs/re/containers.md, "The mark of an event's cell".
 
 **Seen** 2026-10-28 for #1379 under the driver of #448, from the save `start-seraphim`, tracing `0x5C9840`, `0x4A02A0`, `0x5C9BA0`, `0x5D57C0` and the item maker.
 - A click on the chest `chest_sera2` (5201, cell (3232, 2512) on the floor 1, four cells from the hero) walked the hero beside it and opened it, its lid up.
-  Its receive ran `fillchest_sera` with the chest's id, whose two `FillChest`s of `0x02` made the rune 5394 and the item 2149 (the item maker, `0x5D57C0`, the sub-kind 3 each), then `dropItems` threw both to points beside the hero (the log's `(−1000, 80, 0)`), where they lay.
+  Its receive ran `fillchest_sera` with the chest's id, whose two `FillChest`s of `0x02` made the rune 5394 and the item 2149 (the item maker, `0x5D57C0`, the sub-kind 4 each), then `dropItems` threw both to points beside the hero (the log's `(−1000, 80, 0)`), where they lay.
 - A click on the barrel 5207 of `chestR1_30` (cell (3225, 2522)) ran `fillchest_chestR1_30`, its `FillChest` of the value 350 making one item, thrown to the hero; the barrel stayed, open.
 
 The claims it bears: docs/re/containers.md, "The hero's order", "The container (`cChest3D`)" and "The contents (`FillChest`)".
+
+## World clicks while UI_WND_CHEST is shown
+
+**Seen** 2026-12-27 for #6783 under the driver of #448, in a new bronze Seraphim game (`god on`) at town stash 211 (type 5200, cell 3435,2580, trigger 4093), tracing `trigger-set`, `trigger-reset`, `0x5C9840`, `0x6ACD80`, `0x618090` and `0x6172C0`.
+- Clicking stash 211 opened `UI_WND_CHEST` (`trigger 4093` `0x0` → `0x1`, with `UI_WND_INVENTORY`, `UI_WND_EQUIPMENT` and `UI_WND_STATS_CHAR` shown), and moving the hero via `cell 3431,2581` projected stash 211 to `(551, 376)` in the uncovered gap between `UI_WND_CHEST` (`y` 0–354) and `UI_WND_INVENTORY` (`y` 379–658), right of the tabs (`x` 456–638); `state` at `(551, 370)` reported no UI control under the cursor.
+- Left-clicking `(551, 370)`, `(551, 374)` and uncovered ground `(600, 368)` reached `0x618090` on every click, never called `0x6172C0`, never moved the hero, never fired `trigger-reset` or `0x5C9840`, and left `UI_WND_CHEST` open with trigger 4093 at `0x1`.
+- Closing the windows (`UI_STAT_BTN_BASE` close / `Escape`) ran `0x6ACD80`, `0x5C9840` and `trigger-reset` on trigger 4093 (`0x1` → `0x0`).
+
+The claims it bears: docs/re/containers.md, "The town stash (5200)".
+
+## Dwarves' chests 5195 and shared chestTrigger
+
+**Seen** 2026-12-27 for #6783 under the driver of #448, in two new bronze Seraphim games (`god on`), tracing `trigger-set`, `trigger-reset`, `0x46BF40`, `0x4AC940` (`Gewinn`) and `0x5C9840`.
+- Before any dwarves' chest opened, barrel `chestR1_30` (1356, type 5207, cell 3225,2522) and dwarves' chest 1325 (type 5195, cell 744,3989, sector 11,62) both carried trigger 2268, state `0x0000`, closed and not walkable.
+- Clicking chest 1325 logged `trigger-set` on trigger 2268 (`0x0` → `0x1`), `0x5C9840`, `WorkFunktion (2 "super_kiste", 1325, 0)`, four calls to `0x4AC940` and a second `0x5C9840` (sub-kind 1); both 744,3989 and barrel 3225,2522 changed to trigger 2268, state `0x0001`, open and walkable.
+- Entering unloaded sector 13,69 while trigger 2268 was `0x0001` spawned dwarves' chest 1027 (cell 835,4437) already open with its lid off, and clicking it logged no `trigger-reset`, no `super_kiste` and no `0x5C9840`.
+- In the second game, teleporting to 846,4361 (sector 13,68) loaded chest 1412 (cell 844,4359, sector 13,68) and chest 1387 (cell 835,4437, sector 13,69) together at trigger 2268 state `0x0000`; clicking 1412 set trigger 2268 (`0x0` → `0x1`), ran `super_kiste` (four `0x4AC940` calls) and emptied 1412.
+- Moving to 837,4439 with sector 13,69 still loaded and clicking 1387 once logged `trigger-reset` on trigger 2268 (`0x1` → `0x0`, 835,4437 closed and not walkable), `super_kiste` (four `0x4AC940` calls) and a second `0x5C9840` (sub-kind 2), leaving 1387 unemptied.
+- Clicking 1387 a second time logged `trigger-set` on trigger 2268 (`0x0` → `0x1`, 835,4437 open and walkable), `super_kiste` (four more `0x4AC940` calls) and a second `0x5C9840` (sub-kind 1), emptying 1387; a third click logged nothing.
+
+The claims it bears: docs/re/containers.md, "The contents (`FillChest`)" and "The triggers and the locks".

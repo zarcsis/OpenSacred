@@ -196,9 +196,9 @@ fn random_level(level: u32, roll: u32) -> u32 {
 }
 
 /// The random items of a `FillChest`'s `0x57`, `count` of them (#1412; docs/re/containers.md,
-/// "The contents", 7): each of a random category ([`drops::random_category`], `0x43B090(0)`), its
-/// type chosen at the level `⌊rand()/32768·(L − 1) + 1⌋` of the hero's level `L` for the hero's
-/// class (`0x5C7FA0` with the hero's luck and type; **hypothesis**: of the run's quality and not
+/// "The contents (`FillChest`)"): each of a random category ([`drops::random_category`],
+/// `0x43B090(0)`), its type chosen at the level `⌊rand()/32768·(L − 1) + 1⌋` of the hero's level
+/// `L` for the hero's class (`0x5C7FA0` with the hero's luck, type, run quality 14, and not
 /// loose), and made by the item maker ([`Opening::made`]); none of no category or of no type.
 fn random_items(
     count: u32,
@@ -256,6 +256,8 @@ fn run(
 ) {
     let hero = opening.hero;
     let key = forced.then_some(drops::UNIQUE_KEY);
+    // `0x4A061B`/`0x4A08BE` initializes `[ESP + 0x13]` once before the loop and assigns it in
+    // `WEAPONS` and `ARMOUR` alone, carrying its value over into `RUNES` and `JEWELS`.
     let mut loose = false;
     while between(0, 100, dice) >= SPAWN_ITEM[1] {
         let item = loop {

@@ -1885,6 +1885,10 @@ impl Stashes {
             text: text_key(text).to_owned(),
             uses: if once { 1 } else { ENDLESS },
             look,
+            // Not followed (#6809): Stashes::mouse_event checks x0 != 0 || x1 != 0 (0x62CF8D) for
+            // boxedness and drops y0/y1 when both are 0, whereas 0x4A6560 omits any event with x0,
+            // y0, x1 or y1 non-zero from unboxed lookup (0 shipped records have
+            // x0 == 0 && x1 == 0 && (y0 != 0 || y1 != 0)).
             boxed: (boxed[0] != 0 || boxed[2] != 0).then_some(boxed),
         });
     }
