@@ -616,7 +616,11 @@ pub(super) fn script_clips(
         &mut ScriptClip,
         Option<&fight::Combat>,
         (Option<&ai::Mind>, Option<&Corpse>, Option<&Stashed>),
-        (Has<crate::backbreaker::Flung>, Has<crate::making::Knocked>),
+        (
+            Has<crate::backbreaker::Flung>,
+            Has<crate::making::Knocked>,
+            Has<Dies>,
+        ),
     )>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     (gltfs, clips): (Res<Assets<Gltf>>, Res<Assets<AnimationClip>>),
@@ -627,7 +631,8 @@ pub(super) fn script_clips(
         MessageWriter<ArtHit>,
     ),
 ) {
-    for (entity, mut npc, mut clip, combat, (mind, corpse, stashed), (flung, knocked)) in &mut npcs
+    for (entity, mut npc, mut clip, combat, (mind, corpse, stashed), (flung, knocked, dead)) in
+        &mut npcs
     {
         let Some(player_entity) = npc.player else {
             continue;
@@ -703,7 +708,7 @@ pub(super) fn script_clips(
                         && active.completions() + 1 >= clip.loops
                         && active.seek_time() >= length - DEFENDING_BACK * clip.played_rate)
             });
-            if acts {
+            if acts && !dead {
                 commands.entity(entity).insert(ClipActs);
                 clip.acts_at = None;
             }
@@ -718,7 +723,7 @@ pub(super) fn script_clips(
             let blended = player
                 .animation(node)
                 .is_none_or(|active| active.is_finished() || active.elapsed() >= clip.blended_in);
-            if blended {
+            if blended && !dead {
                 let shares = clip.hits.clone().unwrap_or_default();
                 while let Some(&share) = shares.get(clip.passed) {
                     if !finished && at < length * share {
@@ -744,6 +749,12 @@ pub(super) fn script_clips(
                     target.insert(Emerged);
                 }
             }
+            continue;
+        }
+        // Combat casts, weapon arts, parries and fidgets never start on a dead NPC, while a
+        // corpse's own script `PlayAnim` or thrown hit clip still plays.
+        if dead && (clip.acts_at.is_some() || clip.hits.is_some() || clip.parry || clip.fidget) {
+            commands.entity(entity).remove::<ScriptClip>();
             continue;
         }
         if !clip.turns(&tick) {

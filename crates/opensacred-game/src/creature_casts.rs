@@ -321,7 +321,7 @@ fn act(
             (Option<&crate::fight::Combat>, Option<&crate::npcs::Arms>),
             Option<&ScriptClip>,
         ),
-        With<ClipActs>,
+        (With<ClipActs>, Without<Dies>),
     >,
     arts: Option<Res<crate::arts::HeroArts>>,
     mut acts: Acts,

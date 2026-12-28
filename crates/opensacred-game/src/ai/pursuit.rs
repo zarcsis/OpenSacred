@@ -133,6 +133,7 @@ pub(super) fn pursue(
         (
             With<Layered>,
             Without<Body>,
+            Without<crate::npcs::Dies>,
             Without<crate::making::Knocked>,
             Without<crate::backbreaker::Flung>,
             Without<crate::sectors::OffTimer>,

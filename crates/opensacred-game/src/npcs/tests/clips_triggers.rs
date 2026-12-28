@@ -692,3 +692,301 @@ fn slot_clip_and_hero_script_clip_resolve_stand_ins_and_174_to_173() {
     assert!((speed_of(&app, npc_104, player_104) - 1.0).abs() < 1e-4);
     assert!((speed_of(&app, npc_174, player_174) - 1.5).abs() < 1e-4);
 }
+
+#[test]
+fn dying_with_pending_cast_parry_or_fidget_plays_dying_clip_not_script_clip() {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        bevy::animation::AnimationPlugin,
+    ))
+    .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::from_millis(50),
+    ))
+    .init_asset::<Gltf>()
+    .init_resource::<hero::GameSpeed>()
+    .init_resource::<DyingDice>()
+    .init_resource::<crate::motions::Factors>()
+    .init_resource::<WorldTick>()
+    .init_resource::<crowd::Nearest>()
+    .add_message::<ArtHit>()
+    .add_systems(Update, (die, script_clips, stance).chain());
+
+    let mut clip_asset = AnimationClip::default();
+    clip_asset.set_duration(1.5);
+    let h_idle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(clip_asset.clone());
+    let h_die = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(clip_asset.clone());
+    let h_flat = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(clip_asset.clone());
+    let h_cast = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(clip_asset.clone());
+    let h_parry = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(clip_asset.clone());
+    let h_fidget = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(clip_asset.clone());
+    let h_shaddar = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(clip_asset);
+
+    let mut graph = AnimationGraph::new();
+    let root = graph.root;
+    let n_idle = graph.add_clip(h_idle, 1.0, root);
+    let n_idle_again = graph.add_clip(Handle::default(), 1.0, root);
+    let n_die = graph.add_clip(h_die, 1.0, root);
+    let n_flat = graph.add_clip(h_flat.clone(), 1.0, root);
+    let n_cast = graph.add_clip(h_cast.clone(), 1.0, root);
+    let n_parry = graph.add_clip(h_parry.clone(), 1.0, root);
+    let n_fidget = graph.add_clip(h_fidget.clone(), 1.0, root);
+    let n_shaddar = graph.add_clip(h_shaddar.clone(), 1.0, root);
+    let graph_handle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationGraph>>()
+        .add(graph);
+
+    let mut npcs = bare_npcs();
+    npcs.slots.insert(
+        "gob.glb".into(),
+        motions::Slots::of([
+            (84, "GBWR_ATTACK_1H_A"),
+            (54, "DEF_1H"),
+            (180, "FUN_BH"),
+            (173, "GBWR_DYING_A"),
+            (228, "GBWR_DYING_C"),
+            (163, "SHAD_HELD"),
+        ]),
+    );
+    app.insert_resource(npcs);
+
+    let spawn = |world: &mut bevy::prelude::World,
+                 creature: u32,
+                 initial_main: AnimationNodeIndex,
+                 dies: Dies,
+                 clip: ScriptClip| {
+        let mut player = AnimationPlayer::default();
+        let mut transitions = AnimationTransitions::new();
+        transitions
+            .play(&mut player, initial_main, Duration::ZERO)
+            .repeat();
+        let player_ent = world
+            .spawn((
+                player,
+                transitions,
+                AnimationGraphHandle(graph_handle.clone()),
+            ))
+            .id();
+        let scripted = HashMap::from([
+            (84, (n_cast, h_cast.clone(), false)),
+            (54, (n_parry, h_parry.clone(), false)),
+            (180, (n_fidget, h_fidget.clone(), false)),
+            (228, (n_flat, h_flat.clone(), false)),
+            (163, (n_shaddar, h_shaddar.clone(), false)),
+        ]);
+        let clips = Clips {
+            graph: graph_handle.clone(),
+            idle: n_idle,
+            walk: None,
+            run: None,
+            fly: None,
+            stance: None,
+            idle_again: n_idle_again,
+            stance_again: None,
+            talk: None,
+            fun: [None; 4],
+            attacks: Vec::new(),
+            dying: vec![(173, n_die)],
+            scripted,
+            layered: None,
+        };
+        let mind = ai::Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (creature, 8),
+        );
+        let npc_ent = world
+            .spawn((
+                Npc {
+                    gltf: Handle::default(),
+                    model: "gob.glb".into(),
+                    names: ClipNames::default(),
+                    graph: Some(clips),
+                    player: Some(player_ent),
+                    hands_empty: true,
+                    instrument: None,
+                    hits: Hits {
+                        class: 0,
+                        share: 1.0,
+                    },
+                    pace: 1.0,
+                    time: 1.0,
+                    stilled: None,
+                },
+                mind,
+                crowd::InTheWay::of(0, 0, None),
+                dies,
+                clip,
+            ))
+            .id();
+        (npc_ent, player_ent)
+    };
+
+    // 1. Goblin Shaman (127) dies with an unstarted cast clip (slot 84) + Casting.
+    let (shaman, shaman_player) = spawn(
+        app.world_mut(),
+        127,
+        n_idle,
+        Dies::default(),
+        ScriptClip::casting(84, 0.5, 1.0),
+    );
+    app.world_mut()
+        .entity_mut(shaman)
+        .insert(crate::creature_casts::Casting::new(
+            53,
+            0,
+            Entity::PLACEHOLDER,
+            Vec3::ZERO,
+        ));
+
+    // 2. NPC dies with a pending parry clip (ticks: true, playing: None).
+    let (parrier, parrier_player) = spawn(
+        app.world_mut(),
+        76,
+        n_idle,
+        Dies::default(),
+        ScriptClip::parry(54),
+    );
+
+    // 3. NPC dies with a pending fidget clip (ticks: true, playing: None).
+    let (fidgeter, fidgeter_player) = spawn(
+        app.world_mut(),
+        76,
+        n_idle,
+        Dies::default(),
+        ScriptClip::fidget(180),
+    );
+
+    // 4. NPC dies while already playing a dying clip (slot 228): keeps slot 228.
+    let mut falling_clip = ScriptClip::fall(228);
+    falling_clip.playing = Some((n_flat, h_flat.clone()));
+    let (falling, falling_player) =
+        spawn(app.world_mut(), 127, n_flat, Dies::default(), falling_clip);
+
+    // 5. Already-played corpse receiving a stray unstarted cast clip: never overwrites dying clip.
+    let (stray, stray_player) = spawn(
+        app.world_mut(),
+        127,
+        n_die,
+        Dies {
+            played: true,
+            ..Dies::default()
+        },
+        ScriptClip::casting(84, 0.5, 1.0),
+    );
+
+    // 6. Already-played dead Shaddar receiving script `PlayAnim 163`: still plays slot 163.
+    let (_shaddar, shaddar_player) = spawn(
+        app.world_mut(),
+        SHADDAR,
+        n_die,
+        Dies {
+            played: true,
+            ..Dies::default()
+        },
+        ScriptClip::played(163, 1),
+    );
+
+    // 7. NPC dies mid-art (`playing: Some`, `hits: Some(vec![0.1])`, `Makes`): emits no ArtHit.
+    let mut art_clip = ScriptClip::art(84, false, Some(1.0));
+    art_clip.playing = Some((n_cast, h_cast.clone()));
+    art_clip.hits = Some(vec![0.1]);
+    let (artist, artist_player) = spawn(app.world_mut(), 127, n_cast, Dies::default(), art_clip);
+    app.world_mut()
+        .entity_mut(artist)
+        .insert(crate::creature_arts::Makes::for_test(
+            1059,
+            Entity::PLACEHOLDER,
+            false,
+        ));
+
+    // 8. Already-played corpse with a fading cast/art clip still attached (`playing: Some` while
+    // `n_die` is active): `script_clips` emits neither `ClipActs` nor `ArtHit`.
+    let mut fading_clip = ScriptClip::casting(84, 0.0, 1.0);
+    fading_clip.playing = Some((n_cast, h_cast.clone()));
+    fading_clip.hits = Some(vec![0.0]);
+    let (fading, _fading_player) = spawn(
+        app.world_mut(),
+        127,
+        n_die,
+        Dies {
+            played: true,
+            ..Dies::default()
+        },
+        fading_clip,
+    );
+
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.15);
+    app.update();
+    app.update();
+
+    let main_of = |app: &App, player: Entity| {
+        app.world()
+            .get::<AnimationTransitions>(player)
+            .and_then(AnimationTransitions::get_main_animation)
+    };
+    assert_eq!(main_of(&app, shaman_player), Some(n_die));
+    assert!(app.world().get::<ScriptClip>(shaman).is_none());
+    assert!(
+        app.world()
+            .get::<crate::creature_casts::Casting>(shaman)
+            .is_none()
+    );
+    assert!(app.world().get::<ClipActs>(shaman).is_none());
+
+    assert_eq!(main_of(&app, parrier_player), Some(n_die));
+    assert!(app.world().get::<ScriptClip>(parrier).is_none());
+
+    assert_eq!(main_of(&app, fidgeter_player), Some(n_die));
+    assert!(app.world().get::<ScriptClip>(fidgeter).is_none());
+
+    assert_eq!(main_of(&app, falling_player), Some(n_flat));
+    assert!(app.world().get::<Dies>(falling).unwrap().clipless);
+
+    assert_eq!(main_of(&app, stray_player), Some(n_die));
+    assert!(app.world().get::<ScriptClip>(stray).is_none());
+    assert!(app.world().get::<ClipActs>(stray).is_none());
+
+    assert_eq!(main_of(&app, shaddar_player), Some(n_shaddar));
+
+    assert_eq!(main_of(&app, artist_player), Some(n_die));
+    assert!(
+        app.world()
+            .get::<crate::creature_arts::Makes>(artist)
+            .is_none()
+    );
+    assert!(app.world().get::<ScriptClip>(artist).is_none());
+    assert!(app.world().get::<ClipActs>(fading).is_none());
+    let hits: Vec<_> = app
+        .world()
+        .resource::<bevy::prelude::Messages<ArtHit>>()
+        .iter_current_update_messages()
+        .collect();
+    assert!(hits.is_empty(), "dead NPC emitted ArtHit: {hits:?}");
+}

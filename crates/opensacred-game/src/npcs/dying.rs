@@ -264,7 +264,25 @@ pub(crate) fn die(
         if dies.vanishes {
             commands
                 .entity(entity)
-                .remove::<(Walk, Strikes, Talks, Plays, crowd::InTheWay, ai::Mind)>();
+                .remove::<(
+                    Walk,
+                    Strikes,
+                    Talks,
+                    Plays,
+                    ScriptClip,
+                    ClipActs,
+                    crowd::InTheWay,
+                    ai::Mind,
+                )>()
+                .remove::<(
+                    crate::creature_casts::Casting,
+                    crate::creature_casts::ScriptCast,
+                    crate::creature_casts::ShotHeld,
+                    crate::creature_arts::Ordered,
+                    crate::creature_arts::Makes,
+                    crate::creature_arts::Volley,
+                    crate::creature_arts::Leaps,
+                )>();
             dies.played = true;
             continue;
         }
@@ -310,7 +328,29 @@ pub(crate) fn die(
         }
         commands
             .entity(entity)
-            .remove::<(Walk, Strikes, Talks, Plays, crowd::InTheWay, ai::Mind)>();
+            .remove::<(
+                Walk,
+                Strikes,
+                Talks,
+                Plays,
+                ClipActs,
+                crowd::InTheWay,
+                ai::Mind,
+            )>()
+            .remove::<(
+                crate::creature_casts::Casting,
+                crate::creature_casts::ScriptCast,
+                crate::creature_casts::ShotHeld,
+                crate::creature_arts::Ordered,
+                crate::creature_arts::Makes,
+                crate::creature_arts::Volley,
+                crate::creature_arts::Leaps,
+            )>();
+        // Any clip other than a dying clip already in play is dropped so `script_clips` cannot
+        // start a pending cast, parry, fidget, art or hit clip over the dying clip.
+        if !clip.is_some_and(ScriptClip::dying) {
+            commands.entity(entity).remove::<ScriptClip>();
+        }
         // A creature of the class 5 at its last death plays no dying clip: it burns away,
         // bursts or vanishes (`0x53F31D`, #1199, #1260).
         if mind.is_some_and(|mind| mind.class == opensacred_rules::undead::CLASS) && !dies.rises {
