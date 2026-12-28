@@ -987,6 +987,15 @@ fn a_creature_that_its_deaths_function_heals_rises() {
     effects_with_bleed.add(opensacred_rules::fight::Effect::new(7, 10.0), 5.0);
     let mut target_fns = quests::DeathFunctions::default();
     target_fns.add("tot2203");
+    let mut target_mind = Mind::new(
+        bevy::math::Vec3::ZERO,
+        0,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (691, 2),
+    );
+    assert!(target_mind.send_at_hero());
     let target = app
         .world_mut()
         .spawn((
@@ -998,15 +1007,18 @@ fn a_creature_that_its_deaths_function_heals_rises() {
                 level: 10,
             },
             Dies::default(),
-            Mind::new(
-                bevy::math::Vec3::ZERO,
-                0,
-                (false, true),
-                None,
-                [70.0, 180.0],
-                (691, 2),
-            ),
+            target_mind,
             effects_with_bleed,
+            npcs::Walk::run(bevy::math::Vec3::X * 100.0, None, 180.0),
+            npcs::Strikes::for_test(bevy::ecs::entity::Entity::PLACEHOLDER),
+            npcs::ShotEnded::default(),
+            npcs::StrikeEnded,
+            crate::creature_casts::Casting::new(
+                5,
+                0,
+                bevy::ecs::entity::Entity::PLACEHOLDER,
+                bevy::math::Vec3::ZERO,
+            ),
         ))
         .id();
     let mut low_fns = quests::DeathFunctions::default();
@@ -1063,12 +1075,24 @@ fn a_creature_that_its_deaths_function_heals_rises() {
     app.update();
     let world = app.world();
     // `target` rose through `0x53E460(1)`: 100% HP (300, not 150), `Dies` gone, effect 23 cleared
-    // while effect 7 stays, `SetOnKill` still counted 1 of 2, and its `SetHP` entries consumed.
+    // while effect 7 stays, AI and actions reset to idle, `SetOnKill` still counted 1 of 2, and
+    // its `SetHP` entries consumed.
     assert!(!world.entity(target).contains::<Dies>());
     assert_eq!(world.get::<Health>(target).map(|h| h.current), Some(300));
     assert!(world.get::<OnDeath>(target).is_some_and(|d| d.0.is_empty()));
     let kept_effects = world.get::<crate::effects::Effects>(target).unwrap();
     assert!(!kept_effects.holds(23) && kept_effects.holds(7));
+    let target_mind = world.get::<Mind>(target).unwrap();
+    assert!(!target_mind.fighting() && target_mind.foe().is_none());
+    assert!(!world.entity(target).contains::<npcs::Walk>());
+    assert!(!world.entity(target).contains::<npcs::Strikes>());
+    assert!(!world.entity(target).contains::<npcs::ShotEnded>());
+    assert!(!world.entity(target).contains::<npcs::StrikeEnded>());
+    assert!(
+        !world
+            .entity(target)
+            .contains::<crate::creature_casts::Casting>()
+    );
     // `low` has `50 * 1 / 100 == 0`: stays dead and does not rise-then-die in `script_healths`.
     assert!(world.entity(low).contains::<Dies>());
     assert_eq!(world.get::<Health>(low).map(|h| h.current), Some(0));
