@@ -308,6 +308,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/info_glow.wesl`: The glow of an info line's text
 - `crates/opensacred-game/src/info_lines.rs`: The info lines of the scripts' `InfoPlayer`s
 - `crates/opensacred-game/src/inventory.rs`: The inventory's windows
+- `crates/opensacred-game/src/inventory/sort_menu.rs`: Shared sort-mode item descriptor
 - `crates/opensacred-game/src/iso.rs`: The original's isometric view in 3D
 - `crates/opensacred-game/src/item_glows.rs`: The items' own glows
 - `crates/opensacred-game/src/item_pictures.rs`: The items' pictures drawn only when they change
@@ -644,6 +645,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/horses.rs`: The horses
 - `crates/opensacred-rules/src/inventory.rs`: The hero's backpack as the original's grid
 - `crates/opensacred-rules/src/inventory/pack.rs`: The hero's carried pack state machine
+- `crates/opensacred-rules/src/inventory/sort.rs`: Sorting modes for the backpack and town stash grids
 - `crates/opensacred-rules/src/kills.rs`: Who a kill's gains go to
 - `crates/opensacred-rules/src/lib.rs`: `opensacred-rules`: the game's rules with no engine
 - `crates/opensacred-rules/src/minds.rs`: The creatures' decisions

@@ -55,6 +55,10 @@ const TOP_PIECES: u8 = 20;
 const TOP_AT: f32 = 16.0;
 /// The render layer of the items' models.
 const ITEMS: usize = 14;
+/// The town stash sort button's top-left corner on the 1024 × 768 screen, clear of
+/// `UI_WND_INVENTORY`'s tabs across `x = 0..455, y = 349..368` (docs/decisions/interface.md,
+/// "Town stash sort button and right-click sort modes").
+pub(crate) const SORT_AT: Vec2 = Vec2::new(608.0, 338.0);
 
 /// The items in the town stashes, one store for all of them (the window's own inventory entry,
 /// `0x6ACB40`): each by its key and its place in the grid.
@@ -98,6 +102,15 @@ impl Chest {
 /// The town stash whose window shows (`+0x154`), none while it does not.
 #[derive(Resource, Default)]
 pub struct Opened(pub Option<Entity>);
+
+/// Independent row/column sort toggle state for the town stash (`UI_WND_CHEST`), separate from
+/// `inventory::SortByRows` so sorting the backpack never flips the stash's toggle and vice versa.
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StashSortByRows(pub bool);
+
+/// The town stash sort button's picture.
+#[derive(Component)]
+struct SortButton;
 
 /// The window's container.
 #[derive(Component)]
@@ -160,7 +173,7 @@ fn frame(
 )]
 fn show(
     mut commands: Commands,
-    (shown, opened): (Res<Shown>, Res<Opened>),
+    (shown, opened, by_rows): (Res<Shown>, Res<Opened>, Option<Res<StashSortByRows>>),
     olds: Query<Entity, Or<(With<Root>, With<Scene>)>>,
     (images, assets): (Res<UiImages>, Res<AssetServer>),
     mut targets: ResMut<Assets<Image>>,
@@ -196,6 +209,23 @@ fn show(
             .id();
         commands.entity(root).add_child(piece);
     }
+    let sort_btn = commands
+        .spawn((
+            bar::piece(
+                &images,
+                &assets,
+                crate::inventory::sort_image(by_rows.as_deref().is_some_and(|b| b.0)),
+                SORT_AT,
+                Vec2::ZERO,
+            ),
+            ZIndex(2),
+            Pickable::IGNORE,
+            crate::control_glow::Glows,
+            SortButton,
+            crate::ui_tree::UiName::aliased("DEFAULT_BUTTON", "stash_sort"),
+        ))
+        .id();
+    commands.entity(root).add_child(sort_btn);
     let scale = window.map_or(1.0, |window| window.height() / bar::SCREEN.y);
     backpack::spawn_grid(
         &mut commands,
@@ -338,7 +368,12 @@ fn tint(
 /// into the backpack where it fits; with the cursor empty, the item onto the cursor; with an item,
 /// put where it fits, with its sound, or in place of the one item under it.
 fn click(
-    (shown, opened, modals): (Res<Shown>, Res<Opened>, crate::inventory::Modals),
+    (shown, opened, modals, menu): (
+        Res<Shown>,
+        Res<Opened>,
+        crate::inventory::Modals,
+        Option<Res<crate::inventory::sort_menu::SortMenu>>,
+    ),
     (buttons, keys): (Res<ButtonInput<MouseButton>>, crate::controls::Keys),
     (pointer, ui_scale): (Res<Pointer>, Res<UiScale>),
     windows: Query<&Window>,
@@ -346,7 +381,11 @@ fn click(
     tables: Option<Res<Tables>>,
     mut sounds: MessageWriter<sfx::Play>,
 ) {
-    if modals.blocks() || !showing(&shown, &opened) || !buttons.just_pressed(MouseButton::Left) {
+    if modals.blocks()
+        || menu.as_deref().is_some_and(|menu| menu.open.is_some())
+        || !showing(&shown, &opened)
+        || !buttons.just_pressed(MouseButton::Left)
+    {
         return;
     }
     let Some(at) = on_grid(&pointer, &ui_scale, &windows) else {
@@ -407,13 +446,19 @@ fn click(
 /// `0x5DECC0` of the reference `0x11`), before the backpack's own press takes it onto the cursor;
 /// an item that fits nowhere stays.
 fn send_shifted(
-    (shown, opened, modals): (Res<Shown>, Res<Opened>, crate::inventory::Modals),
+    (shown, opened, modals, menu): (
+        Res<Shown>,
+        Res<Opened>,
+        crate::inventory::Modals,
+        Option<Res<crate::inventory::sort_menu::SortMenu>>,
+    ),
     (buttons, keys): (Res<ButtonInput<MouseButton>>, crate::controls::Keys),
     (pointer, ui_scale, page): (Res<Pointer>, Res<UiScale>, Res<crate::inventory::Page>),
     windows: Query<&Window>,
     (mut chest, mut pack): (ResMut<Chest>, ResMut<Pack>),
 ) {
     if modals.blocks()
+        || menu.as_deref().is_some_and(|menu| menu.open.is_some())
         || !showing(&shown, &opened)
         || pack.held.is_some()
         || !buttons.just_pressed(MouseButton::Left)
@@ -443,26 +488,176 @@ fn send_shifted(
     }
 }
 
+/// A left click on the town stash's sort button toggles [`StashSortByRows`] and sorts [`Chest`]
+/// using the active stash sort mode (docs/decisions/interface.md, "Town stash sort button and
+/// right-click sort modes").
+fn sort(
+    buttons: Res<ButtonInput<MouseButton>>,
+    (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
+    (shown, opened, images): (Res<Shown>, Res<Opened>, Res<UiImages>),
+    modals: crate::inventory::Modals,
+    (menu, settings): (
+        Option<Res<crate::inventory::sort_menu::SortMenu>>,
+        Option<Res<crate::settings::Settings>>,
+    ),
+    (mut chest, mut by_rows): (ResMut<Chest>, ResMut<StashSortByRows>),
+    (sort_read, mut sounds): (
+        crate::inventory::sort_menu::SortRead,
+        MessageWriter<sfx::Play>,
+    ),
+) {
+    if modals.blocks()
+        || menu.as_deref().is_some_and(|menu| menu.open.is_some())
+        || !showing(&shown, &opened)
+        || !buttons.just_pressed(MouseButton::Left)
+    {
+        return;
+    }
+    let size = images.size(crate::inventory::sort_image(by_rows.0));
+    let on_button = screen_point(&pointer, &ui_scale, &windows)
+        .is_some_and(|at| Rect::from_corners(SORT_AT, SORT_AT + size).contains(at));
+    if !on_button {
+        return;
+    }
+    crate::inventory::play(&mut sounds, crate::inventory::CLICK);
+    let mode = crate::inventory::sort_menu::mode_of(
+        settings.as_deref(),
+        crate::inventory::sort_menu::Target::Stash,
+    );
+    by_rows.0 = !by_rows.0;
+    let chest = &mut *chest;
+    if sort_read.sort_container(&chest.items, &mut chest.grid, mode, by_rows.0) {
+        let by = if by_rows.0 { "rows" } else { "columns" };
+        info!("town stash: sorted by {by} ({})", mode.as_str());
+    } else {
+        info!("town stash: left as it was: the sort leaves an item out");
+    }
+}
+
+/// Updates the town stash sort button's image when [`StashSortByRows`] toggles.
+fn sort_picture(
+    mut commands: Commands,
+    by_rows: Res<StashSortByRows>,
+    (images, assets): (Res<UiImages>, Res<AssetServer>),
+    buttons: Query<Entity, With<SortButton>>,
+) {
+    if !by_rows.is_changed() {
+        return;
+    }
+    for button in &buttons {
+        let picture = bar::piece(
+            &images,
+            &assets,
+            crate::inventory::sort_image(by_rows.0),
+            SORT_AT,
+            Vec2::ZERO,
+        );
+        commands.entity(button).insert(picture);
+    }
+}
+
+/// Hover tooltip for the town stash sort button (`UI_TOOLTIP_AUTOSORT` plus active mode and
+/// right-click hint).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a Bevy tooltip system takes its UI, settings, menu, and asset resources as arguments"
+)]
+fn sort_tip(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    (shown, opened, by_rows): (Res<Shown>, Res<Opened>, Option<Res<StashSortByRows>>),
+    (menu, settings): (
+        Option<Res<crate::inventory::sort_menu::SortMenu>>,
+        Option<Res<crate::settings::Settings>>,
+    ),
+    (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
+    (images, assets, texts): (
+        Option<Res<UiImages>>,
+        Res<AssetServer>,
+        Option<Res<crate::lines::Texts>>,
+    ),
+    tips: Query<Entity, With<crate::tooltip::TipRoot>>,
+    mut rest: Local<crate::tooltip::Rest>,
+) {
+    let sort_size = images.as_deref().map(|images| {
+        images.size(crate::inventory::sort_image(
+            by_rows.as_deref().is_some_and(|b| b.0),
+        ))
+    });
+    let over = showing(&shown, &opened)
+        && menu.as_deref().is_none_or(|menu| menu.open.is_none())
+        && sort_size
+            .zip(screen_point(&pointer, &ui_scale, &windows))
+            .is_some_and(|(size, at)| Rect::from_corners(SORT_AT, SORT_AT + size).contains(at));
+    let (gone, due) = rest.step(over.then_some(0), time.elapsed_secs());
+    if gone {
+        for tip in &tips {
+            commands.entity(tip).try_despawn();
+        }
+    }
+    if due.is_none() {
+        return;
+    }
+    let Some(text) = texts
+        .as_deref()
+        .and_then(|texts| texts.named(crate::inventory::SORT_TIP))
+    else {
+        return;
+    };
+    let mode = crate::inventory::sort_menu::mode_of(
+        settings.as_deref(),
+        crate::inventory::sort_menu::Target::Stash,
+    );
+    let label = crate::inventory::sort_menu::tooltip_text(text, mode);
+    let panel = crate::tooltip::spawn_tip_left_in(
+        &mut commands,
+        &assets,
+        (&label, SORT_AT + crate::inventory::SORT_TIP_FROM),
+        crate::tooltip::Frame::Screen,
+    );
+    if let Some(images) = images {
+        crate::tooltip::add_border(&mut commands, (&images, &assets), panel);
+    }
+}
+
 /// The town stash's window.
 pub struct TownStashPlugin;
 
 /// Empties the town stash as a game starts, as a new hero's stash starts empty (#1970); a loaded
 /// save's is put back after it (`saves`).
-fn empty(mut chest: ResMut<Chest>) {
+fn empty(mut chest: ResMut<Chest>, mut by_rows: ResMut<StashSortByRows>) {
     *chest = Chest::default();
+    *by_rows = StashSortByRows::default();
 }
 
 impl Plugin for TownStashPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Chest>()
             .init_resource::<Opened>()
+            .init_resource::<StashSortByRows>()
             .add_systems(OnEnter(AppState::InGame), empty)
-            .add_systems(OnExit(AppState::InGame), |mut opened: ResMut<Opened>| {
-                opened.0 = None
-            })
+            .add_systems(
+                OnExit(AppState::InGame),
+                |mut opened: ResMut<Opened>, mut by_rows: ResMut<StashSortByRows>| {
+                    opened.0 = None;
+                    *by_rows = StashSortByRows::default();
+                },
+            )
             .add_systems(
                 Update,
-                (show, lay_out, click, tint)
+                (
+                    show,
+                    lay_out,
+                    click.after(crate::inventory::sort_menu::Handled),
+                    (
+                        sort.in_set(crate::frame::Unpaused)
+                            .after(crate::inventory::sort_menu::Handled),
+                        sort_picture,
+                    )
+                        .chain(),
+                    sort_tip.after(crate::inventory::sort_menu::Handled),
+                    tint,
+                )
                     .chain()
                     .after(crate::inventory::Opened)
                     .run_if(in_state(AppState::InGame)),
@@ -470,6 +665,7 @@ impl Plugin for TownStashPlugin {
             .add_systems(
                 Update,
                 send_shifted
+                    .after(crate::inventory::sort_menu::Handled)
                     .before(crate::held::Click)
                     .after(crate::inventory::Opened)
                     .run_if(in_state(AppState::InGame)),
@@ -508,6 +704,7 @@ mod tests {
         app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
             .init_state::<AppState>()
             .init_resource::<Chest>()
+            .init_resource::<StashSortByRows>()
             .add_systems(OnEnter(AppState::InGame), empty);
         app.update();
         app.world_mut().resource_mut::<Chest>().items.push((
@@ -692,5 +889,75 @@ mod tests {
         assert_eq!(run(true), (1, 1, false, 1));
         // Unblocked: first click moves stash item -> pack (0 in chest), second moves pack(0,0) -> chest.
         assert_eq!(run(false), (0, 1, false, 1));
+    }
+
+    #[test]
+    fn left_click_sort_button_sorts_stash_independently_of_backpack() {
+        let item = |id: u32| Dropped {
+            kind: opensacred_rules::drops::Kind::Weapon,
+            item: id,
+            level: 1,
+            key: 16,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        let mut chest = Chest::default();
+        assert!(chest.grid.place(1, (8, 5), (1, 1)));
+        assert!(chest.grid.place(2, (9, 5), (1, 1)));
+        chest.items.push((1, item(1712))); // weapon (cat 5)
+        chest.items.push((2, item(5375))); // rune (cat 28, sorts before weapon)
+
+        let mut pack = Pack::default();
+        assert!(pack.grid.place(10, (7, 4), (1, 1)));
+        pack.items.push((10, item(1712)));
+        let pack_grid_before = pack.grid.clone();
+
+        let images = UiImages::for_test_entries(&[
+            (71, [0, 0, 32, 32], [false; 2]),
+            (73, [0, 0, 32, 32], [false; 2]),
+        ]);
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(MouseButton::Left);
+
+        let mut app = App::new();
+        app.insert_resource(Shown(true))
+            .insert_resource(Opened(Some(Entity::PLACEHOLDER)))
+            .insert_resource(StashSortByRows(false))
+            .insert_resource(crate::inventory::SortByRows(false))
+            .insert_resource(images)
+            .insert_resource(buttons)
+            .insert_resource(Pointer(Some(SORT_AT + Vec2::splat(10.0))))
+            .insert_resource(UiScale(1.0))
+            .insert_resource(chest)
+            .insert_resource(pack)
+            .insert_resource(Tables::of_items(&[(1712, 5, 0), (5375, 28, 0)]))
+            .add_message::<sfx::Play>();
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+
+        app.world_mut().run_system_cached(sort).unwrap();
+
+        // Stash toggle flipped and chest sorted (rune 2 before weapon 1 at (0,0)/(1,0));
+        // backpack toggle and grid are completely untouched.
+        assert!(app.world().resource::<StashSortByRows>().0);
+        assert!(!app.world().resource::<crate::inventory::SortByRows>().0);
+        assert_eq!(app.world().resource::<Pack>().grid, pack_grid_before);
+        let sorted_chest = &app.world().resource::<Chest>().grid;
+        assert_eq!(sorted_chest.at((0, 0)).map(|p| p.key), Some(2));
+        assert_eq!(sorted_chest.at((1, 0)).map(|p| p.key), Some(1));
+        let plays: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<sfx::Play>>()
+            .drain()
+            .collect();
+        assert_eq!(plays.len(), 1);
+        assert_eq!(plays[0].sound, sfx::Of::Id(crate::inventory::CLICK));
     }
 }

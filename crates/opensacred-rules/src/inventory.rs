@@ -9,8 +9,13 @@
 //! statistics window's gold drops (`0x6A6110`).
 
 mod pack;
+mod sort;
 
 pub use pack::{Held, Kept, MAX_KEYS, MOST_GOLD, Pack, lift_from, put_into};
+pub use sort::{
+    RUNE_CATEGORY, RarityTier, SortItem, SortMode, Usability, armour_protection, category_rank,
+    rarity_tier, socket_score, weapon_damage_x2,
+};
 
 /// Every hero's grid: 20 columns by 8 rows (`0x5DF570`, `0x5D7A50`).
 pub const COLUMNS: u8 = 20;
