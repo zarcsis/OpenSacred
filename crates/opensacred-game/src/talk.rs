@@ -441,7 +441,7 @@ impl Atmospheres {
 }
 
 /// Copies the regions' atmospheres from the scripts' variables.
-fn atmospheres(live: Option<NonSend<scripts::Live>>, mut atmospheres: ResMut<Atmospheres>) {
+fn atmospheres(live: Option<Res<scripts::ScriptState>>, mut atmospheres: ResMut<Atmospheres>) {
     let Some(live) = live else {
         return;
     };
@@ -2516,7 +2516,10 @@ mod tests {
                 "{} = A hero tip.\n",
                 opensacred_data::text::message("TIP_BODY")
             )))
-            .insert_non_send(scripts::live_of(&[
+            .add_systems(Update, popups);
+        scripts::insert_test_scripts(
+            app.world_mut(),
+            &[
                 (
                     "start.luau",
                     "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
@@ -2530,8 +2533,8 @@ mod tests {
                      end\n\
                      return F",
                 ),
-            ]))
-            .add_systems(Update, popups);
+            ],
+        );
         let mut body = hero::Body::standing();
         body.send_onto(Vec3::new(300.0, 0.0, 0.0), None);
         assert!(body.ordered());
@@ -2658,21 +2661,24 @@ mod tests {
                 name: "SOUND_FX_BELL_SFX".into(),
             }],
         }));
-        world.insert_non_send(scripts::live_of(&[
-            (
-                "start.luau",
-                "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
-            ),
-            (
-                "silent.luau",
-                "local F = {}\n\
-                 F[\"Dialog:Silent\"] = function()\n\
-                 play_sound { _01 = \"BELL_SFX\" }\n\
-                 return true\n\
-                 end\n\
-                 return F",
-            ),
-        ]));
+        scripts::insert_test_scripts(
+            &mut world,
+            &[
+                (
+                    "start.luau",
+                    "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
+                ),
+                (
+                    "silent.luau",
+                    "local F = {}\n\
+                     F[\"Dialog:Silent\"] = function()\n\
+                     play_sound { _01 = \"BELL_SFX\" }\n\
+                     return true\n\
+                     end\n\
+                     return F",
+                ),
+            ],
+        );
         let hero = world.spawn(hero::Body::standing()).id();
         let npc = world.spawn_empty().id();
         world.entity_mut(hero).insert(Talking::with(npc, true));
@@ -2878,25 +2884,28 @@ mod tests {
             .init_resource::<scripts::Healths>()
             .init_resource::<scripts::WorldRecords>()
             .add_systems(Update, dismiss);
-        app.world_mut().insert_non_send(scripts::live_of(&[
-            (
-                "start.luau",
-                "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
-            ),
-            (
-                "btn.luau",
-                "local F = {}\n\
-                 F[\"btn_first\"] = function()\n\
-                 info_player { _0B = 0, _01 = \"first\" }\n\
-                 return true\n\
-                 end\n\
-                 F[\"btn_second\"] = function()\n\
-                 info_player { _0B = 0, _01 = \"second\" }\n\
-                 return true\n\
-                 end\n\
-                 return F",
-            ),
-        ]));
+        scripts::insert_test_scripts(
+            app.world_mut(),
+            &[
+                (
+                    "start.luau",
+                    "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
+                ),
+                (
+                    "btn.luau",
+                    "local F = {}\n\
+                     F[\"btn_first\"] = function()\n\
+                     info_player { _0B = 0, _01 = \"first\" }\n\
+                     return true\n\
+                     end\n\
+                     F[\"btn_second\"] = function()\n\
+                     info_player { _0B = 0, _01 = \"second\" }\n\
+                     return true\n\
+                     end\n\
+                     return F",
+                ),
+            ],
+        );
         let hero = app
             .world_mut()
             .spawn((Body::standing(), Transform::default()))
@@ -3077,8 +3086,10 @@ mod tests {
                 "{} = <color=FFFFFF80>West: \n{} = Silver Creek\n",
                 opensacred_data::text::message("PART_A"),
                 opensacred_data::text::message("PART_B"),
-            )))
-            .insert_non_send(scripts::live_of(&[
+            )));
+        scripts::insert_test_scripts(
+            app.world_mut(),
+            &[
                 (
                     "start.luau",
                     "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
@@ -3093,7 +3104,8 @@ mod tests {
                      end\n\
                      return F",
                 ),
-            ]));
+            ],
+        );
         let world = app.world_mut();
         let hero = world.spawn(hero::Body::standing()).id();
         open(world, (hero, hero), "Append", None);

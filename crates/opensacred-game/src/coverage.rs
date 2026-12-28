@@ -358,7 +358,7 @@ fn counted(coverage: &Coverage, kept: Option<&Kept>) -> BTreeMap<Category, BTree
 /// ([`opensacred_rules::fight::effects::GIVEN`]), the kinds the categories of the items' table's records of
 /// [`ITEM_TYPES`], the slots the equipment's ([`opensacred_rules::equipment::SLOTS`]), the
 /// windows those the interface names ([`crate::ui_tree::WINDOWS`]), and the functions those of the
-/// tree played, `functions` ([`crate::scripts::Live::functions`]), none out of a game, the clips
+/// tree played, `functions` ([`crate::scripts::ScriptState::functions`]), none out of a game, the clips
 /// `clips` ([`Clips`]), the quests' stages `quests` ([`quest_stages`]) and the sounds' files
 /// `sounds` ([`sounds`]).
 fn every(
@@ -440,7 +440,7 @@ fn sounds(index: &opensacred_data::sound::Sound, held: impl Fn(&str) -> bool) ->
 }
 
 /// The stages that the quests `held` can reach, `QUEST,STAGE`, each quest by whether it has its
-/// `OnLose` ([`crate::scripts::Live::quests_held`]): set up, triggered and won, and lost where it
+/// `OnLose` ([`crate::scripts::ScriptState::quests_held`]): set up, triggered and won, and lost where it
 /// has one. A quest's `finished` (its flag 2 with no book entry that ended) is none's: every
 /// quest's entry comes as it is entered, before it can end.
 fn quest_stages(held: &BTreeMap<u32, bool>) -> BTreeSet<String> {
@@ -607,7 +607,7 @@ pub fn command(world: &mut World, on: Option<bool>) -> Result<Report, String> {
         .get_resource::<Data>()
         .ok_or("the assets are not read yet")?;
     let clips = world.resource::<Clips>();
-    let live = world.get_non_send::<crate::scripts::Live>();
+    let live = world.get_resource::<crate::scripts::ScriptState>();
     let functions = live
         .map(|live| live.functions().map(str::to_owned).collect())
         .unwrap_or_default();

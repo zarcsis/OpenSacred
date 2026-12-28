@@ -5,8 +5,8 @@
 //! function is first called, through the tree's index (`opensacred_data::luau::Index`), and keeps
 //! it. Luau runs sandboxed (`Lua::sandbox`): the built-ins are read-only, each file has an
 //! environment of its own in which a global written fails, and no state outlives a call but the
-//! files and the functions marked done. An interrupt bounds the work of a call and fails it,
-//! naming the tree, the file and the function.
+//! loaded files; the host owns the functions marked done ([`Host::is_done`], [`Host::mark_done`]).
+//! An interrupt bounds the work of a call and fails it, naming the tree, the file and the function.
 //!
 //! The translator writes a record as a call of its type's name with its operands' table; the
 //! runtime hands each to its [`Host`], which `opensacred-game` implements: an action done, a
@@ -102,6 +102,14 @@ pub trait Host {
     fn defer(&mut self, _function: &str, _operands: &[Operand]) -> bool {
         false
     }
+    /// Whether the function `done` (`(file, key)`) was already marked done by
+    /// `DeleteFunktionBlock` (`0x46BD87`) and should be skipped without running.
+    fn is_done(&self, _done: &Done) -> bool {
+        false
+    }
+    /// Marks the function `done` (`(file, key)`) done (`DeleteFunktionBlock`, `0x46BA90`), so
+    /// later calls skip its body ([`Outcome::Done`]).
+    fn mark_done(&mut self, _done: Done) {}
 }
 
 /// A call's failure, naming its tree, its file and its function.
@@ -181,7 +189,6 @@ struct Inner {
     names: HashMap<String, String>,
     load: Loader,
     files: RefCell<BTreeMap<String, Table>>,
-    done: RefCell<BTreeSet<Done>>,
     running: RefCell<Vec<Done>>,
     unknown: RefCell<BTreeSet<String>>,
     steps: Rc<Cell<u64>>,
@@ -312,7 +319,6 @@ impl Runtime {
                 index,
                 load: Box::new(load),
                 files: RefCell::new(BTreeMap::new()),
-                done: RefCell::new(BTreeSet::new()),
                 running: RefCell::new(Vec::new()),
                 unknown: RefCell::new(BTreeSet::new()),
                 steps,
@@ -395,18 +401,6 @@ impl Runtime {
                 message: e.to_string(),
             }),
         }
-    }
-
-    /// The functions marked done, never to run again, by their files and their keys in them
-    /// ([`Done`]): part of the scripts' state, which a runtime made anew takes on
-    /// ([`Self::mark_done`]).
-    pub fn done(&self) -> Vec<Done> {
-        self.inner.done.borrow().iter().cloned().collect()
-    }
-
-    /// Marks the functions `done` done, as another runtime of the tree left them.
-    pub fn mark_done(&self, done: impl IntoIterator<Item = Done>) {
-        self.inner.done.borrow_mut().extend(done);
     }
 
     /// The index of the tree's functions.
@@ -494,7 +488,7 @@ fn dispatch(
                 if tags.contains_key("_0B")
                     && let Some(current) = inner.running.borrow().last().cloned()
                 {
-                    inner.done.borrow_mut().insert(current);
+                    host.borrow_mut().mark_done(current);
                 }
                 let mut names = Vec::new();
                 if let Some(op) = tags.get("_01") {
@@ -515,7 +509,7 @@ fn dispatch(
                     if let Some((_, entries)) = inner.found(&expanded)
                         && let Some(entry) = entries.first()
                     {
-                        inner.done.borrow_mut().insert(done_of(entry));
+                        host.borrow_mut().mark_done(done_of(entry));
                     }
                 }
             }
@@ -586,7 +580,8 @@ fn run(
             tree: inner.tree.clone(),
             function: function.to_owned(),
         })?;
-    if inner.done.borrow().contains(&done_of(entry)) {
+    let key = done_of(entry);
+    if host.borrow().is_done(&key) {
         return Ok(Outcome::Done);
     }
     if !host.borrow_mut().may_run(function) {
@@ -600,8 +595,8 @@ fn run(
         });
     }
     host.borrow_mut().begins(function);
-    inner.running.borrow_mut().push(done_of(entry));
-    let outcome = run_entry(lua, inner, entry, function);
+    inner.running.borrow_mut().push(key);
+    let outcome = run_entry(lua, inner, host, entry, function);
     inner.running.borrow_mut().pop();
     host.borrow_mut().ends();
     outcome
@@ -620,6 +615,7 @@ fn done_of(entry: &opensacred_data::luau::Entry) -> Done {
 fn run_entry(
     lua: &Lua,
     inner: &Inner,
+    host: &RefCell<&mut dyn Host>,
     entry: &opensacred_data::luau::Entry,
     function: &str,
 ) -> Result<Outcome, Error> {
@@ -646,7 +642,7 @@ fn run_entry(
         match code.call::<Value>(()).map_err(failed)? {
             Value::Boolean(false) => return Ok(Outcome::Stopped),
             Value::String(end) if end.to_string_lossy() == "done" => {
-                inner.done.borrow_mut().insert(done_of(entry));
+                host.borrow_mut().mark_done(done_of(entry));
                 return Ok(Outcome::Ran);
             }
             Value::String(end) if end.to_string_lossy() == "again" => {}
@@ -756,6 +752,7 @@ mod tests {
         answers: Vec<Vec<bool>>,
         /// The records' names, and the functions' beginnings (`+Name`) and ends (`-`), in order.
         events: Vec<String>,
+        done: BTreeSet<Done>,
     }
 
     impl Host for Recorder {
@@ -805,6 +802,14 @@ mod tests {
 
         fn ends(&mut self) {
             self.events.push("-".to_owned());
+        }
+
+        fn is_done(&self, done: &Done) -> bool {
+            self.done.contains(done)
+        }
+
+        fn mark_done(&mut self, done: Done) {
+            self.done.insert(done);
         }
     }
 
@@ -1142,7 +1147,7 @@ mod tests {
         let names: Vec<&str> = host.records.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, ["talked", "quest"]);
         assert_eq!(
-            runtime.done(),
+            host.done.iter().cloned().collect::<Vec<_>>(),
             [("dialogs/71.luau".to_owned(), "Sprich71".to_owned())]
         );
     }
@@ -1173,13 +1178,12 @@ mod tests {
         let names: Vec<&str> = host.records.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, ["second", "first", "second"]);
         assert!(runtime.call_entry("Region2Init", 2, &mut host).is_err());
-        // A runtime made anew takes on the functions marked done.
+        // A runtime made anew honours the host's functions marked done directly.
         assert_eq!(
-            runtime.done(),
+            host.done.iter().cloned().collect::<Vec<_>>(),
             [("regions/2.luau".to_owned(), "Region2Init".to_owned())]
         );
         let (again, _) = runtime_of_region();
-        again.mark_done(runtime.done());
         assert_eq!(
             again.call("Region2Init", &mut host).ok(),
             Some(Outcome::Done)

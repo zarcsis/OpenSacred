@@ -526,7 +526,7 @@ fn fill(
     (heroes, lying, live): (
         Query<Hero>,
         Query<&crate::drops::Lying>,
-        Option<NonSend<crate::scripts::Live>>,
+        Option<Res<crate::scripts::ScriptState>>,
     ),
 ) {
     let (Some(tables), Some(npcs), Some((hero, hero_at, base, body, (holding, combat)))) =
@@ -541,7 +541,7 @@ fn fill(
     let difficulty = difficulty.map(|d| d.0).unwrap_or_default();
     let spawn_item = live.as_deref().map_or(
         opensacred_rules::containers::DEFAULT_SPAWN_ITEM,
-        crate::scripts::Live::spawn_item,
+        crate::scripts::ScriptState::spawn_item,
     );
     let mut opener = crate::drops::hero(base, level, holding);
     crate::drops::carrying(
@@ -1471,7 +1471,7 @@ mod tests {
         // `0x4A02A0`, `0x464BD0` (#6798) and `BalanceSpawnItem` (`0x475EBE`, #6797):
         // A `FillChest` naming container B via `0x01` throws from B's position (even while
         // container A opens, or when emitted into `WorldRecords` outside `Take:`), and respects
-        // live `BalanceSpawnItem` weights from `scripts::Live`.
+        // live `BalanceSpawnItem` weights from `scripts::ScriptState`.
         use opensacred_data::netscript::Operand;
         use opensacred_data::tables::Item;
         use opensacred_rules::fight::Base;
@@ -1509,14 +1509,14 @@ mod tests {
                 .init_resource::<crate::rewards::RunesGiven>()
                 .insert_resource(Heights::row(&[0x40; 16]));
             if let Some(body) = spawn_weights {
-                let mut live = crate::scripts::live_of(&[(
+                let (mut live, vm) = crate::scripts::scripts_of(&[(
                     "balance.luau",
                     &format!(
                         "local F = {{}}\nF[\"set\"] = function()\n{body}\nreturn true\nend\nreturn F"
                     ),
                 )]);
-                live.run_named("set");
-                app.insert_non_send(live);
+                live.run_named(&vm, "set");
+                app.insert_resource(live);
             }
             app
         };
@@ -1687,7 +1687,7 @@ mod tests {
         heights.occupy((6, 0), None);
         heights.occupy((7, 0), None);
 
-        let live = crate::scripts::live_of(&[(
+        let (script_state, script_vm) = crate::scripts::scripts_of(&[(
             "containers.luau",
             "local F = {}\n\
              F[\"take_barred\"] = function()\n\
@@ -1715,7 +1715,8 @@ mod tests {
             .init_resource::<crate::scripts::Healths>()
             .init_resource::<crate::scripts::WorldRecords>()
             .add_message::<sfx::Play>()
-            .insert_non_send(live)
+            .insert_resource(script_state)
+            .insert_non_send(script_vm)
             .add_systems(Update, open);
 
         let hero_pos = crate::iso::ground(1.5, 0.5);
@@ -1859,7 +1860,7 @@ mod tests {
         assert!(app.world().resource::<Messages<sfx::Play>>().is_empty());
         assert_eq!(
             app.world()
-                .non_send::<crate::scripts::Live>()
+                .resource::<crate::scripts::ScriptState>()
                 .variable("barred_ran"),
             0
         );
@@ -1880,7 +1881,7 @@ mod tests {
         assert!(!app.world().resource::<Messages<sfx::Play>>().is_empty());
         assert_eq!(
             app.world()
-                .non_send::<crate::scripts::Live>()
+                .resource::<crate::scripts::ScriptState>()
                 .variable("barred_ran"),
             1
         );
@@ -1894,7 +1895,7 @@ mod tests {
         assert!(app.world().resource::<Npcs>().emptied.contains(&14));
         assert_eq!(
             app.world()
-                .non_send::<crate::scripts::Live>()
+                .resource::<crate::scripts::ScriptState>()
                 .variable("open_ran"),
             1
         );

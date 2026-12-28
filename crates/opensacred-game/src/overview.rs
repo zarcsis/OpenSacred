@@ -217,7 +217,7 @@ fn show(
     mut planes: Query<&mut Node, With<Plane>>,
     (heroes, heights): (Heroes, Res<crate::terrain::Heights>),
     (live, seek, map): (
-        Option<NonSend<crate::scripts::Live>>,
+        Option<Res<crate::scripts::ScriptState>>,
         crate::compass::Seek,
         Option<Res<crate::world_map::Map>>,
     ),
@@ -422,7 +422,10 @@ fn arrows(
     (images, assets): (Res<UiImages>, Res<AssetServer>),
     heroes: Query<&GlobalTransform, With<crate::hero::Body>>,
     map: Res<crate::world_map::Map>,
-    (live, seek): (Option<NonSend<crate::scripts::Live>>, crate::compass::Seek),
+    (live, seek): (
+        Option<Res<crate::scripts::ScriptState>>,
+        crate::compass::Seek,
+    ),
     mut arrows: Query<(&Arrow, &mut ImageNode, &mut Node, &mut Visibility)>,
 ) {
     let hero = heroes.iter().next().map(|hero| hero.translation().xz());
@@ -506,7 +509,7 @@ fn refresh(
     (images, assets, mut pictures): (Res<UiImages>, Res<AssetServer>, ResMut<Assets<Image>>),
     (land, texts): (Res<crate::explored::Land>, Option<Res<Texts>>),
     (live, seek, map): (
-        Option<NonSend<crate::scripts::Live>>,
+        Option<Res<crate::scripts::ScriptState>>,
         crate::compass::Seek,
         Option<Res<crate::world_map::Map>>,
     ),

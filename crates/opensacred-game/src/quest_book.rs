@@ -1347,7 +1347,7 @@ fn play(sounds: &mut MessageWriter<sfx::Play>, sound: u32) {
 /// they still stand.
 fn rebuild(
     book: &mut Book,
-    live: Option<&crate::scripts::Live>,
+    live: Option<&crate::scripts::ScriptState>,
     place: impl Fn(u32, &opensacred_rules::quests::Compass) -> Option<Vec2>,
     sounds: &mut MessageWriter<sfx::Play>,
 ) {
@@ -1440,7 +1440,7 @@ fn hide_under_inventory(
 )]
 fn build(
     mut book: ResMut<Book>,
-    live: Option<NonSend<crate::scripts::Live>>,
+    live: Option<Res<crate::scripts::ScriptState>>,
     seek: crate::compass::Seek,
     mut sounds: MessageWriter<sfx::Play>,
     hero: Option<Res<crate::hero::Hero>>,
@@ -1494,7 +1494,7 @@ fn click(
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     mut book: ResMut<Book>,
     (texts, measures, images): (Option<Res<Texts>>, Res<Measures>, Option<Res<UiImages>>),
-    mut live: Option<NonSendMut<crate::scripts::Live>>,
+    mut live: Option<ResMut<crate::scripts::ScriptState>>,
     mut sounds: MessageWriter<sfx::Play>,
     modals: crate::inventory::Modals,
 ) {
@@ -2475,7 +2475,7 @@ fn show(
     (images, assets, texts): (Res<UiImages>, Res<AssetServer>, Option<Res<Texts>>),
     (measures, minimaps): (Res<Measures>, Res<crate::minimap::Minimaps>),
     hero: Option<Res<crate::hero::Hero>>,
-    live: Option<NonSend<crate::scripts::Live>>,
+    live: Option<Res<crate::scripts::ScriptState>>,
     roots: Query<Entity, Or<(With<BookRoot>, With<BookScene>)>>,
     mut was: Local<Option<Look>>,
     (tally, sectors, data): (

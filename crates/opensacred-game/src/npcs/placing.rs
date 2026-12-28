@@ -1201,10 +1201,9 @@ pub fn place(
     dungeons: Res<daynight::Dungeons>,
     assets: Res<AssetServer>,
     (experience, difficulty): (Res<fight::Experience>, Option<Res<crate::game::Difficulty>>),
-    (played, replacements, area_types): (
+    (played, scripts): (
         Res<drops::Survival>,
-        Option<Res<crate::scripts::ScriptReplacements>>,
-        Option<Res<crate::scripts::ScriptAreaTypes>>,
+        Option<Res<crate::scripts::ScriptState>>,
     ),
     (items, settings): (
         Option<Res<drops::Tables>>,
@@ -1241,7 +1240,12 @@ pub fn place(
         npcs.set_start_hero(hero, time, riding);
         npcs.pending_start_hero = false;
     }
-    let area_types = area_types.as_ref().map(|lists| &lists.0);
+    let area_types = scripts
+        .as_deref()
+        .map(crate::scripts::ScriptState::area_types);
+    let replacements = scripts
+        .as_deref()
+        .map(crate::scripts::ScriptState::replacements);
     let side = u32::try_from(SIDE).unwrap_or(64);
     // The weapons' choice, once the drops' tables are read, for the hero, or one of no class
     // before it stands in the world (#1217).
@@ -1511,10 +1515,10 @@ pub fn place(
         };
         // As the scripts' `ReplaceSpawn`s of its area change them (#55).
         let area = streamer.area(at).unwrap_or(0);
-        let fills: Vec<spawning::Fill> = match &replacements {
-            Some(replacements) if !replacements.0.is_empty() => fills
+        let fills: Vec<spawning::Fill> = match replacements {
+            Some(replacements) if !replacements.is_empty() => fills
                 .iter()
-                .map(|fill| replacements.0.fill(area, fill))
+                .map(|fill| replacements.fill(area, fill))
                 .collect(),
             _ => fills.clone(),
         };

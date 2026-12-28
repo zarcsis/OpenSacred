@@ -2123,7 +2123,7 @@ pub fn run(
     (mut commands, doors, live, mut retry_rng, graphs, factors): (
         Commands,
         Res<crate::doors::ClosedDoors>,
-        Option<NonSend<crate::scripts::Live>>,
+        Option<Res<crate::scripts::ScriptState>>,
         Local<Option<opensacred_rules::spawning::Rng>>,
         Option<Res<Assets<AnimationGraph>>>,
         Option<Res<crate::motions::Factors>>,
@@ -2732,11 +2732,11 @@ pub fn run(
 /// Whether the hero's first step after a placement from `from` onto `cell` on `level` is refused
 /// (`0x593CE0`; docs/re/movement.md, "The first step after a placement"): onto a cell of a
 /// building's mass or a wall, a teleport or the stairs ([`Heights::refuses_placed`]), or one of a
-/// base trigger with functions in `from`'s sector ([`crate::scripts::Live::keyed`]), which then
+/// base trigger with functions in `from`'s sector ([`crate::scripts::ScriptState::keyed`]), which then
 /// runs nothing.
 fn first_step_refused(
     heights: &Heights,
-    live: Option<&crate::scripts::Live>,
+    live: Option<&crate::scripts::ScriptState>,
     from: (i32, i32),
     cell: (i32, i32),
     level: Level,

@@ -385,12 +385,12 @@ fn paint_label(
 /// Carries out `EE_USEPORTAL` (`0x618090` event `0x16`): teleports the hero synchronously to the
 /// portal's ground cell (floor 0, heading unchanged, no fade, no sound), keeps a ridden mount
 /// seated via [`CarryMount`] (`0x54DBAC`–`0x54DC34`), and suppresses re-triggering the arrival
-/// cell via `scripts::Live::set_at` (`+0x14` bit `0x40000000`).
+/// cell via `scripts::ScriptState::set_at` (`+0x14` bit `0x40000000`).
 fn travel(
     mut commands: Commands,
     mut requests: MessageReader<Travel>,
     mut heroes: Query<(Entity, &mut Transform, &mut Body, Has<Seat>)>,
-    mut live: Option<NonSendMut<crate::scripts::Live>>,
+    mut live: Option<ResMut<crate::scripts::ScriptState>>,
 ) {
     let Some((id, cell)) = requests
         .read()
