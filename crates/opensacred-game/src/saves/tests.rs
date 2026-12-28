@@ -323,7 +323,7 @@ pub(crate) fn hero() -> Hero {
             layer: 1,
             heading: None,
         }),
-        clock: Clock::at(21, 30),
+        clock: Clock::default(),
         queue: crate::npcs::SavedQueue::default(),
         chain: 1.5,
         marks: crate::fight::KnockMarks::SECOND,
@@ -576,6 +576,7 @@ fn saved_world() -> World {
     world.sectors.enter((50, 39));
     world.pin = Some((Vec2::new(10.0, 20.0), Vec2::new(3200.0, 2500.0)));
     world.weather = Some(opensacred_rules::weather::Weather::default());
+    world.clock = Some(Clock::at(21, 30));
     world
 }
 
@@ -633,7 +634,10 @@ fn a_save_reads_back_as_written_and_lists_the_newest_first() {
     assert_eq!(read_character.quests.quests, 12);
     assert_eq!(read_character.quests.since_piece, 5);
     assert_eq!(read_hero.home.map(|home| home.cell), Some((3236, 2511)));
-    assert!((read_hero.clock.minutes() - (21.0 * 60.0 + 30.0)).abs() < 1e-6);
+    assert!(
+        (read_world.clock.as_ref().expect("world clock").minutes() - (21.0 * 60.0 + 30.0)).abs()
+            < 1e-6
+    );
     // The scripts whole: their state, the functions done, the `rand()` and the placements'.
     assert_eq!(read_scripts, saved_scripts());
     // The world whole: the stash's gold, the land and the sectors, the pin, the weather.
@@ -659,6 +663,31 @@ fn a_save_reads_back_as_written_and_lists_the_newest_first() {
     let files = fs::read_dir(&dir).unwrap().count();
     assert_eq!(files, 3);
     fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn loads_legacy_hero_clock_when_world_clock_is_absent() {
+    let legacy_hero = Hero {
+        clock: Clock::at(21, 30),
+        ..hero()
+    };
+    let text = text_of(&legacy_hero).unwrap();
+    let parsed: Hero = ron::from_str(&text).expect("legacy Hero::clock reads");
+    assert!((parsed.clock.minutes() - (21.0 * 60.0 + 30.0)).abs() < 1e-6);
+    // World without `clock` defaults to `None`, so restore falls back to `Hero::clock`.
+    let legacy_world: World = ron::from_str("()").expect("empty World reads");
+    assert!(legacy_world.clock.is_none());
+    let resolved = legacy_world.clock.unwrap_or_else(|| parsed.clock.clone());
+    assert!((resolved.minutes() - (21.0 * 60.0 + 30.0)).abs() < 1e-6);
+    // When `World::clock` is present, it round-trips and takes precedence over legacy `Hero::clock`.
+    let with_clock = World {
+        clock: Some(Clock::at(6, 15)),
+        ..Default::default()
+    };
+    let with_clock_text = text_of(&with_clock).unwrap();
+    let parsed_world: World = ron::from_str(&with_clock_text).expect("World::clock reads");
+    let preferred = parsed_world.clock.unwrap_or(parsed.clock);
+    assert!((preferred.minutes() - (6.0 * 60.0 + 15.0)).abs() < 1e-6);
 }
 
 #[test]

@@ -569,6 +569,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/weapon_effects.rs`: The effects of a weapon in hand
 - `crates/opensacred-game/src/weapon_streaks.rs`: The weapons' streaks in the arts
 - `crates/opensacred-game/src/weather.rs`: The world's weather
+- `crates/opensacred-game/src/worktree.rs`: Linked Git worktree discovery for development runs
 - `crates/opensacred-game/src/world_map.rs`: The world map
 - `crates/opensacred-game/src/zhadums.rs`: The zhadum
 

@@ -112,7 +112,7 @@ use crate::{arts, drops, making};
 /// save is a ZIP of RON parts read by field name, and a load refuses one only where a part does
 /// not read, never for its version alone (docs/decisions/saves.md, "A save of any version
 /// loaded").
-pub const VERSION: u32 = 171;
+pub const VERSION: u32 = 172;
 
 /// The first save version whose entity references use version-independent 1-based [`Refs`]
 /// indices rather than opaque Bevy 0.20 `Entity::to_bits()` values.
@@ -305,7 +305,9 @@ pub struct Hero {
     #[serde(default)]
     pub effects: Effects,
     pub home: Option<Teleport>,
-    /// The time of day (docs/decisions/saves.md, "Calendar date omitted from clock and saves").
+    /// Legacy time-of-day fallback for older saves whose [`World`] omits `clock`
+    /// (docs/decisions/saves.md, "Calendar date omitted from clock and saves").
+    #[serde(default)]
     pub clock: Clock,
     /// The steps of its queue under the scripts' anim mode, a `Teleport`'s among them (#2890;
     /// docs/decisions/saves.md, "Queued script waits rebased and begun steps restarted at a load").
@@ -452,6 +454,9 @@ pub struct World {
     pub fences: crate::laser_fences::Saved,
     /// The scripts' gold arrows standing, each one's place and colour (`beacons`, #3456).
     pub arrows: Vec<(Vec3, u32)>,
+    /// The shared world time of day (docs/decisions/saves.md, "Calendar date omitted from clock
+    /// and saves").
+    pub clock: Option<Clock>,
 }
 
 /// What lives in the world as a save keeps it (#3756, the epic #3753), read after the world: the
@@ -1347,7 +1352,7 @@ pub(crate) fn gather(
         health,
         effects,
         home: world.get_resource::<HeroHome>().and_then(|home| home.0),
-        clock: clock.clone(),
+        clock: Clock::default(),
         queue,
         chain,
         marks,
@@ -1456,6 +1461,7 @@ fn world_of(world: &mut bevy::prelude::World, refs: &mut Refs) -> Result<World> 
         fields: crate::pill_fields::saved(world),
         fences: crate::laser_fences::saved(world),
         arrows: crate::beacons::saved(world),
+        clock: world.get_resource::<Clock>().cloned(),
     })
 }
 
@@ -1767,7 +1773,8 @@ pub(crate) fn restore(world: &mut bevy::prelude::World) {
     }
     put_character(world, entity, &character, Some(hero.health));
     world.insert_resource(HeroHome(hero.home));
-    world.insert_resource(hero.clock);
+    let clock = kept.clock.clone().unwrap_or(hero.clock);
+    world.insert_resource(clock);
     // The scripts' timers count on from the clock put back, not the minutes across its change.
     if let Some(mut live) = world.get_non_send_mut::<crate::scripts::Live>() {
         live.clock_set();
@@ -2448,6 +2455,7 @@ fn restore_world(
         fields,
         fences,
         arrows,
+        clock: _,
     } = kept;
     // Keep raw follower and horse effects for [`resume`] so entity sources resolve once sectors,
     // followers, and the horse have entered [`Names`]; insert preliminary copies now with any
