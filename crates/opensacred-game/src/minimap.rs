@@ -396,6 +396,72 @@ pub(crate) fn in_order(point: Vec2) -> Vec<((i32, i32), Vec2)> {
     sectors
 }
 
+/// Column-first draw order for a sector's ground tile (`0x6CCBD0`): columns of constant `x − y`
+/// left to right, each column `x + y` top to bottom, with room for a void sector's square (even)
+/// before its diamond (odd).
+fn ground_z((x, y): (i32, i32)) -> i32 {
+    ((x - y) * 16_384 + (x + y)) * 2
+}
+
+/// A ground tile spawned by [`sync_ground`] for a single sector.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct GroundTile {
+    /// The sector this ground tile belongs to.
+    sector: (i32, i32),
+}
+
+/// Spawns one sector's ground tile (picture, or void square and diamond) as children of `parent`
+/// at `at` (relative to `parent`), tagging with [`GroundTile`] and `ZIndex` when `ordered` is set.
+fn spawn_sector_ground(
+    commands: &mut Commands,
+    parent: Entity,
+    (minimaps, assets): (&Minimaps, &AssetServer),
+    (sector, at): ((i32, i32), Vec2),
+    (alpha, hides): (f32, Option<&crate::daynight::Dungeons>),
+    ordered: bool,
+) {
+    let node = crate::bar::placed(at, Vec2::splat(PICTURE));
+    let file = minimaps
+        .file(sector)
+        .filter(|_| !hides.is_some_and(|dungeons| dungeons.hides(sector)));
+    if let Some(file) = file {
+        let image = crate::hud::image(assets, file.to_owned());
+        let black = minimaps.blacks(sector);
+        let mut child = commands.spawn((
+            node,
+            ImageNode::new(image.clone()).with_color(Color::WHITE.with_alpha(alpha)),
+            Pickable::IGNORE,
+        ));
+        if ordered {
+            child.insert((GroundTile { sector }, ZIndex(ground_z(sector))));
+        }
+        // A picture that fades takes its faded copy once it is made (`fade`).
+        if black.contains(&true) {
+            child.insert(Fading {
+                sector,
+                black,
+                source: image,
+            });
+        }
+        let child = child.id();
+        commands.entity(parent).add_child(child);
+        return;
+    }
+    let black = BackgroundColor(Color::BLACK.with_alpha(alpha));
+    let mut square = commands.spawn((node, black, Pickable::IGNORE));
+    if ordered {
+        square.insert((GroundTile { sector }, ZIndex(ground_z(sector))));
+    }
+    let square = square.id();
+    let diamond = on_diamond(commands, at, black);
+    if ordered {
+        commands
+            .entity(diamond)
+            .insert((GroundTile { sector }, ZIndex(ground_z(sector) + 1)));
+    }
+    commands.entity(parent).add_children(&[square, diamond]);
+}
+
 /// Spawns the ground about the iso plane's point `point` as the children of `parent`, a node
 /// whose top left corner stands at `origin` of the screen and which clips them, at the alpha
 /// `alpha` (the call's, `alpha << 24 | 0xFFFFFF`), in the lens's order: each sector's picture, and
@@ -411,34 +477,64 @@ pub fn spawn(
     (alpha, hides): (f32, Option<&crate::daynight::Dungeons>),
 ) {
     for (sector, corner) in in_order(point) {
-        let node = crate::bar::placed(corner - origin, Vec2::splat(PICTURE));
-        let file = minimaps
-            .file(sector)
-            .filter(|_| !hides.is_some_and(|dungeons| dungeons.hides(sector)));
-        if let Some(file) = file {
-            let image = crate::hud::image(assets, file.to_owned());
-            let black = minimaps.blacks(sector);
-            let mut child = commands.spawn((
-                node,
-                ImageNode::new(image.clone()).with_color(Color::WHITE.with_alpha(alpha)),
-                Pickable::IGNORE,
-            ));
-            // A picture that fades takes its faded copy once it is made (`fade`).
-            if black.contains(&true) {
-                child.insert(Fading {
-                    sector,
-                    black,
-                    source: image,
-                });
+        spawn_sector_ground(
+            commands,
+            parent,
+            (minimaps, assets),
+            (sector, corner - origin),
+            (alpha, hides),
+            false,
+        );
+    }
+}
+
+/// Incrementally synchronises the 25-sector ground diamond centred on `centre` inside a dedicated
+/// container `parent` anchored at the iso point `anchor`: despawns tiles whose sector left the
+/// diamond, keeps overlapping sectors untouched, and spawns newly entered sectors with column-order
+/// `ZIndex` ([`ground_z`]).
+pub fn sync_ground(
+    commands: &mut Commands,
+    parent: Entity,
+    (minimaps, assets): (&Minimaps, &AssetServer),
+    (centre, anchor): ((i32, i32), Vec2),
+    (alpha, hides): (f32, Option<&crate::daynight::Dungeons>),
+    existing: &Query<(Entity, &GroundTile, &ChildOf)>,
+) {
+    let mut wanted: Vec<(i32, i32)> = Vec::with_capacity(25);
+    for dx in -REACH..=REACH {
+        for dy in -REACH..=REACH {
+            if dx.abs() + dy.abs() <= REACH {
+                wanted.push((centre.0 + dx, centre.1 + dy));
             }
-            let child = child.id();
-            commands.entity(parent).add_child(child);
+        }
+    }
+    wanted.sort_by_key(|&(x, y)| (x - y, x + y));
+    let wanted_set: HashSet<(i32, i32)> = wanted.iter().copied().collect();
+    let mut kept = HashSet::new();
+    for (entity, tile, child_of) in existing {
+        if child_of.parent() != parent {
             continue;
         }
-        let black = BackgroundColor(Color::BLACK.with_alpha(alpha));
-        let square = commands.spawn((node, black, Pickable::IGNORE)).id();
-        let diamond = on_diamond(commands, corner - origin, black);
-        commands.entity(parent).add_children(&[square, diamond]);
+        if wanted_set.contains(&tile.sector) {
+            kept.insert(tile.sector);
+        } else {
+            commands.entity(entity).despawn();
+        }
+    }
+    let shift = anchor / SCALE;
+    for sector in wanted {
+        if kept.contains(&sector) {
+            continue;
+        }
+        let at = corner(sector) - shift + MIDDLE;
+        spawn_sector_ground(
+            commands,
+            parent,
+            (minimaps, assets),
+            (sector, at),
+            (alpha, hides),
+            true,
+        );
     }
 }
 
@@ -526,6 +622,33 @@ pub struct FogTile {
     bits: Option<Vec<u8>>,
 }
 
+/// Wrapper node spawned for a sector's fog diamond so [`sync_fog`] can despawn leaving sectors
+/// without touching overlapping ones.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct FogSector {
+    /// The sector this fog diamond covers.
+    sector: (i32, i32),
+}
+
+/// Spawns one sector's fog diamond under `parent` at `at` (relative to `parent`).
+fn spawn_sector_fog(
+    commands: &mut Commands,
+    parent: Entity,
+    (explored, images): (&Explored, &mut Assets<Image>),
+    (sector, at): ((i32, i32), Vec2),
+    opaque: bool,
+) {
+    let image = images.add(fog(explored, sector, opaque));
+    let tile = FogTile {
+        sector,
+        opaque,
+        bits: explored.bits(sector_key(sector)).map(ToOwned::to_owned),
+    };
+    let diamond = on_diamond(commands, at, (tile, ImageNode::new(image)));
+    commands.entity(diamond).insert(FogSector { sector });
+    commands.entity(parent).add_child(diamond);
+}
+
 /// Spawns the fog over the ground about the iso plane's point `point` as the children of
 /// `parent`, whose top left corner stands at `origin` of the screen: each grid sector's fog
 /// texture on its diamond ([`on_diamond`]); opaque where `opaque` (the lens's call forcing it, or
@@ -544,14 +667,57 @@ pub fn spawn_fog(
         {
             continue;
         }
-        let image = images.add(fog(explored, sector, opaque));
-        let tile = FogTile {
-            sector,
+        spawn_sector_fog(
+            commands,
+            parent,
+            (explored, images),
+            (sector, corner - origin),
             opaque,
-            bits: explored.bits(sector_key(sector)).map(ToOwned::to_owned),
-        };
-        let diamond = on_diamond(commands, corner - origin, (tile, ImageNode::new(image)));
-        commands.entity(parent).add_child(diamond);
+        );
+    }
+}
+
+/// Incrementally synchronises the 25-sector fog diamond centred on `centre` inside `parent`
+/// anchored at the iso point `anchor`: despawns leaving sectors, keeps overlapping [`FogTile`]
+/// entities and their images intact, and spawns newly entered grid sectors.
+pub fn sync_fog(
+    commands: &mut Commands,
+    parent: Entity,
+    (minimaps, explored, images): (&Minimaps, &Explored, &mut Assets<Image>),
+    (centre, anchor): ((i32, i32), Vec2),
+    (opaque, hides): (bool, Option<&crate::daynight::Dungeons>),
+    existing: &Query<(Entity, &FogSector, &ChildOf)>,
+) {
+    let mut wanted = HashSet::with_capacity(25);
+    for dx in -REACH..=REACH {
+        for dy in -REACH..=REACH {
+            if dx.abs() + dy.abs() <= REACH {
+                let sector = (centre.0 + dx, centre.1 + dy);
+                if minimaps.grid.contains(&sector)
+                    && !hides.is_some_and(|dungeons| dungeons.hides(sector))
+                {
+                    wanted.insert(sector);
+                }
+            }
+        }
+    }
+    let mut kept = HashSet::new();
+    for (entity, fog_sector, child_of) in existing {
+        if child_of.parent() != parent {
+            continue;
+        }
+        if wanted.contains(&fog_sector.sector) {
+            kept.insert(fog_sector.sector);
+        } else {
+            commands.entity(entity).despawn();
+        }
+    }
+    let shift = anchor / SCALE;
+    let mut missing: Vec<(i32, i32)> = wanted.difference(&kept).copied().collect();
+    missing.sort_by_key(|&(x, y)| (x - y, x + y));
+    for sector in missing {
+        let at = corner(sector) - shift + MIDDLE;
+        spawn_sector_fog(commands, parent, (explored, images), (sector, at), opaque);
     }
 }
 
@@ -895,5 +1061,115 @@ mod tests {
 
         let children = app.world().get::<Children>(parent).expect("black tiles");
         assert_eq!(children.len(), 50);
+    }
+
+    #[test]
+    fn sync_ground_and_sync_fog_keep_overlapping_sectors_across_boundary() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>();
+        let anchor = iso(crate::paths::centre((50 * 64 + 2, 39 * 64 + 10)));
+        let grid: HashSet<(i32, i32)> = (45..=55)
+            .flat_map(|x| (34..=44).map(move |y| (x, y)))
+            .collect();
+        let files: HashMap<(i32, i32), String> = grid
+            .iter()
+            .map(|&(x, y)| {
+                (
+                    (x, y),
+                    format!("textures/texture/0-minimap{x:03}{y:03}.ktx2"),
+                )
+            })
+            .collect();
+        let minimaps = Minimaps { files, grid };
+        let explored = Explored::default();
+        let ground_layer = app.world_mut().spawn_empty().id();
+        let fog_layer = app.world_mut().spawn_empty().id();
+
+        let sync_both = |app: &mut App, centre: (i32, i32)| {
+            use bevy::ecs::system::RunSystemOnce;
+            let minimaps_files = minimaps.files.clone();
+            let minimaps_grid = minimaps.grid.clone();
+            let explored_copy = explored.clone();
+            app.world_mut()
+                .run_system_once(
+                    move |mut commands: Commands,
+                          assets: Res<AssetServer>,
+                          mut images: ResMut<Assets<Image>>,
+                          ground_q: Query<(Entity, &GroundTile, &ChildOf)>,
+                          fog_q: Query<(Entity, &FogSector, &ChildOf)>| {
+                        let maps = Minimaps {
+                            files: minimaps_files.clone(),
+                            grid: minimaps_grid.clone(),
+                        };
+                        sync_ground(
+                            &mut commands,
+                            ground_layer,
+                            (&maps, &assets),
+                            (centre, anchor),
+                            (0.5, None),
+                            &ground_q,
+                        );
+                        sync_fog(
+                            &mut commands,
+                            fog_layer,
+                            (&maps, &explored_copy, &mut images),
+                            (centre, anchor),
+                            (false, None),
+                            &fog_q,
+                        );
+                    },
+                )
+                .unwrap();
+        };
+
+        sync_both(&mut app, (50, 39));
+        let ground_before: HashMap<(i32, i32), (Entity, i32)> = app
+            .world_mut()
+            .query::<(Entity, &GroundTile, &ZIndex)>()
+            .iter(app.world())
+            .map(|(e, t, z)| (t.sector, (e, z.0)))
+            .collect();
+        let fog_before: HashMap<(i32, i32), (Entity, AssetId<Image>)> = app
+            .world_mut()
+            .query::<(Entity, &FogTile, &ImageNode)>()
+            .iter(app.world())
+            .map(|(e, t, img)| (t.sector, (e, img.image.id())))
+            .collect();
+        assert_eq!(ground_before.len(), 25);
+        assert_eq!(fog_before.len(), 25);
+
+        // Cross into adjacent sector (49, 39): 18 overlapping sectors stay untouched, 7 leave,
+        // 7 enter with strictly monotonic column-order ZIndex.
+        sync_both(&mut app, (49, 39));
+        let ground_after: HashMap<(i32, i32), (Entity, i32)> = app
+            .world_mut()
+            .query::<(Entity, &GroundTile, &ZIndex)>()
+            .iter(app.world())
+            .map(|(e, t, z)| (t.sector, (e, z.0)))
+            .collect();
+        let fog_after: HashMap<(i32, i32), (Entity, AssetId<Image>)> = app
+            .world_mut()
+            .query::<(Entity, &FogTile, &ImageNode)>()
+            .iter(app.world())
+            .map(|(e, t, img)| (t.sector, (e, img.image.id())))
+            .collect();
+        assert_eq!(ground_after.len(), 25);
+        assert_eq!(fog_after.len(), 25);
+
+        let shared: Vec<(i32, i32)> = ground_before
+            .keys()
+            .copied()
+            .filter(|s| ground_after.contains_key(s))
+            .collect();
+        assert_eq!(shared.len(), 18);
+        for sector in shared {
+            assert_eq!(ground_after[&sector], ground_before[&sector]);
+            assert_eq!(fog_after[&sector], fog_before[&sector]);
+        }
+        let mut ordered: Vec<((i32, i32), i32)> =
+            ground_after.iter().map(|(&s, &(_, z))| (s, z)).collect();
+        ordered.sort_by_key(|&((x, y), _)| (x - y, x + y));
+        assert!(ordered.windows(2).all(|pair| pair[0].1 < pair[1].1));
     }
 }
