@@ -404,6 +404,41 @@ fn a_load_keeps_a_musket_beside_a_shield_in_a_set() {
 }
 
 #[test]
+fn a_load_keeps_a_kind_2_weapon_in_a_dwarfs_set() {
+    // A Dwarf save made before weapon kind 2 was refused: the two-handed sword 1726 in the right
+    // half stays until the player changes the set (#7135).
+    use opensacred_rules::drops::{Dropped, Kind};
+    let sword = Dropped {
+        kind: Kind::Weapon,
+        item: 1726,
+        level: 1,
+        key: 1,
+        quality: 0,
+        amount: 1,
+        values: None,
+        named: None,
+        socketed: Vec::new(),
+        name_key: 0,
+        script: None,
+    };
+    let mut sets = WeaponSets::default();
+    sets.halves[0] = [None, Some(sword)];
+    let saved = Character {
+        class: crate::game::Class::Dwarf,
+        sets,
+        ..character()
+    };
+    let mut world = bevy::prelude::World::new();
+    let entity = world.spawn_empty().id();
+    put_character(&mut world, entity, &saved, Some(99));
+    let loaded = world.resource::<WeaponSets>();
+    let held = loaded.halves[loaded.selected]
+        .each_ref()
+        .map(|half| half.as_ref().map(|dropped| dropped.item));
+    assert_eq!(held, [None, Some(1726)]);
+}
+
+#[test]
 fn a_load_counts_the_heros_skill_slots_from_its_base() {
     // A Dwarf of level 29 holding five skills, one to learn, as an older save read him: its
     // count of the skills learnt passed over.

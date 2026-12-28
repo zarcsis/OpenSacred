@@ -2204,8 +2204,9 @@ fn put_character(
         pack.restore(kept);
     }
     world.insert_resource(PruneUnknown);
-    // Saved weapon sets are kept as written (including a musket beside a shield until the player
-    // changes the set; docs/decisions/items.md, "Muskets held in both hands"), with an
+    // Saved weapon sets are kept as written (including a musket beside a shield or a Dwarf's
+    // kind-2 weapon from an earlier save until the player changes the set; docs/decisions/
+    // items.md, "Muskets held in both hands" and "Dwarf refused weapon kind 2"), with an
     // out-of-range selected set from a hand-edited or corrupt save clamped to set 0. Save loads
     // (`0x6058A0`) preserve both occupied hands without running `0x6E1690`, whereas an imported
     // hero's taskbar (`0x6E0070`) runs `0x6E1690` and swaps a socketless left-hand weapon.

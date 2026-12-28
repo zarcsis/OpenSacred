@@ -278,6 +278,26 @@ A soldier with a sword and a kite shield is of class 1, one with a crossbow 12, 
   - at rest the musket hung barrel down in his right hand, his left hand free, and in the `Rundum` he swung it in his right hand alone, the shield held out to his side;
   - with the pistol, in the stance, the shot and the `Hardhit`, both hands met at its grip and it pointed past the shield's edge.
 
+## The Dwarf's two-handed weapons of kind 2
+
+Status: **confirmed** on `Models.tmp`, `MOTIONS.PAK`, `Weapon.pak`, `items.pak` and `DWARF.GRN`, and **seen** where marked.
+
+- `MOTIONS.PAK` holds 50 `DWAR*` motions in all, and none for weapon class 2 (`2H`): `DWARF.GRN` fills 70 slots covering classes 0 (`BH`), 1 (`1H`), 3 (`2H_AXT`), 12 (`ARMBRUST`) and 13 (`PISTOLE`) alone.
+- For class 2, `DWARF.GRN` fills only the standing slot 3 (`DWAR_IDLE_2H_AXT`) and the fight-stance slot 16 (`DWAR_FIDLE_2H_AXT`), both shared with class 3 (`2H_AXT`, slots 4 and 17).
+- Every other class-2 slot of `DWARF.GRN` is empty: walking (29), running (42), defending (55), all five attacks (89 to 93) and the class-2 art slots (`Hardhit` 203, `Attacke` 212 and `Rundum` 221).
+  - Walking falls back through `0x5467A0` to slot 27 (`DWAR_WALK_1H`), running to slot 40 (`DWAR_RUN_BH`) and defending to slot 3 (`DWAR_IDLE_2H_AXT`) ("Where the model lacks the slot" above).
+  - Plain attacks ask slot 89, so the clip getter `0x4118B0` supplies the one-handed stand-in slot 84 (`DWAR_ATTACK_1H_A`), timed by `INVALID_MOTION` record 0 (`0.401854` and `0.508987`), which gives two hits per swing ("The heroes' own cases" above).
+  - His class-2 `Hardhit` (1079), `Attacke` (1080) and `Rundum` (1078) fall back from empty slots 203, 212 and 221 to the one-handed art slots 202, 211 and 220 (`0x4115D0`, `0x4117B0`; docs/re/arts.md, "The other classes' clips").
+- A kind-2 weapon equips in the right hand (slot 13, `0x54ACC0`) and attaches by `Bone_weapon_01` to `DWARF.GRN`'s `Bone_weapon_01` under `Bip01 R Hand` (`0x555300`, `0x44C670`, mask `0x3F`; docs/re/equipment.md, "The bones").
+  A kind-3 weapon (`2H_AXT`) equips in the left hand (slot 12) and attaches by `Bone_weapon_02` to `Bone_weapon_02` under `Bip01 L Hand`, and `DWAR_IDLE_2H_AXT` and `DWAR_FIDLE_2H_AXT` pose the Dwarf's hands 29.6 to 30.9 model units apart for a left-hand shaft.
+  With a kind-2 sword (`sword_2handed.GRN`) on `Bone_weapon_01` during slots 3 and 16, the blade points sideways and upward out of his right fist while his empty left hand hangs 22 to 23 model units from the pommel.
+- Of the 85 category-5 kind-2 records in `Weapon.pak`, 43 carry all-class bits (`0x00C0003F`) and are admitted on the Dwarf by `0x5BF810` (41 two-handed swords across five models and 2 flails, `1770` and `2071`; docs/re/inventory.md, "Who may use an item (`0x54ABE0`, `0x5BF810`)").
+  None of the 85 is Dwarf-exclusive or belongs to any Dwarf class set (sets 50 to 53); one (`7688`) belongs to the all-class set 60.
+- **Seen** with two-handed sword 1726 beside kind-3 hammer 1848 and executioner's axe 1738 (docs/re/evidence/motions.md, "The Dwarf's two-handed sword 1726 beside kind-3 weapons"):
+  - 1726 attached on `Bone_weapon_01` in slot 13 and played slots 3 (idle), 16 (stance), 40 (run) and 27 (walk), holding the blade sideways out of his right fist with his left hand empty in slots 3 and 16;
+  - plain attacks with 1726 asked slot 89 at rate 0.65, swung one-handed with stand-in slot 84 and delivered two hits per swing, and his melee arts played slots 202, 211, 220, 144 and 201;
+  - 1848 and 1738 attached on `Bone_weapon_02` in slot 12 and played slots 4 (idle), 17 (stance), 43 (run) and 94 (attack, rate 1.4, one hit per swing, swung with both hands).
+
 ## The arts' slots
 
 A combat art's executor plays its own slot of the model for the art and the class of what the creature holds, not through `0x5467A0`'s table: the Gladiator's 201 to 222, the Seraphim's 153 and 211 to 216 (docs/re/arts.md, "The arts' clips").
