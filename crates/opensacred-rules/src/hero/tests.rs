@@ -119,6 +119,47 @@ fn each_field_is_checked_against_its_range() {
         }),
         "skills: 19 slots",
     );
+    // `opens_at: None` uses the balance's 6 default skill levels (`SKILL_LEVELS.len()`).
+    assert_eq!(
+        with(|s| {
+            s.held = 2;
+            s.to_learn = 10;
+            s.opens_at = None;
+        }),
+        Ok(())
+    );
+    assert_eq!(
+        with(|s| {
+            s.held = 0;
+            s.to_learn = 12;
+            s.opens_at = None;
+        }),
+        Ok(())
+    );
+    refused(
+        with(|s| {
+            s.held = 2;
+            s.to_learn = 11;
+            s.opens_at = None;
+        }),
+        "skills: 19 slots",
+    );
+    refused(
+        with(|s| {
+            s.held = 2;
+            s.to_learn = 13;
+            s.opens_at = None;
+        }),
+        "skills: 21 slots",
+    );
+    refused(
+        with(|s| {
+            s.held = 0;
+            s.to_learn = 13;
+            s.opens_at = None;
+        }),
+        "skills: 19 slots",
+    );
     refused(with(|s| s.to_learn = u32::MAX), "skills: ");
 }
 
