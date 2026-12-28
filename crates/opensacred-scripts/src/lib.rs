@@ -23,6 +23,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ffi::c_void;
 use std::rc::Rc;
 
 use mlua::chunk::ChunkMode;
@@ -119,6 +120,12 @@ pub enum Error {
     },
     #[error("{tree}: {function}: started again more than {AGAIN_MOST} times")]
     Again { tree: String, function: String },
+    #[error("{tree}: {function}: call depth exceeded {depth}")]
+    CallDepth {
+        tree: String,
+        function: String,
+        depth: usize,
+    },
     #[error("{tree}: {file}: {function}: {message}")]
     Failed {
         tree: String,
@@ -143,6 +150,18 @@ pub const STEPS: u64 = 1_000_000;
 /// bound, and the scripts' loops run so up to 195 times (`grabsteindialogvars`, a start script's,
 /// #726); the interrupt bounds a call's work besides.
 pub const AGAIN_MOST: u32 = 10_000;
+/// Maximum Luau VM heap memory (128 MiB) per [`Runtime`], giving ample headroom for loading all
+/// sector files of a full campaign tree while stopping single-step OOM allocations such as
+/// `string.rep` or `table.create` (#7047).
+pub const MEMORY_LIMIT: usize = 128 * 1024 * 1024;
+/// Maximum nested Rust-to-Luau script call depth ([`Inner::running`]), preventing Rust stack
+/// overflow from recursive `call(...)` or `Handled::Run` loops (#7047).
+pub const CALL_DEPTH: usize = 64;
+/// Maximum nesting depth of Luau tables converted into [`Operand`] trees (#7047).
+pub const OPERAND_DEPTH: usize = 16;
+/// Maximum number of record-call closures cached per [`Runtime`], bounding memory against scripts
+/// probing unbounded synthetic global names (#7047).
+pub const CACHE_LIMIT: usize = 2048;
 
 /// The names that read the built-ins rather than a record's call.
 const BUILT_INS: [&str; 12] = [
@@ -224,22 +243,31 @@ impl Runtime {
         };
         let lua = Lua::new();
         lua.sandbox(true).map_err(failed)?;
+        lua.set_memory_limit(MEMORY_LIMIT).map_err(failed)?;
         let bridge = lua.create_table().map_err(failed)?;
         let environment = lua.create_table().map_err(failed)?;
         let cache = lua.create_table().map_err(failed)?;
         let cache_meta = lua.create_table().map_err(failed)?;
         let globals = lua.globals();
+        let cached = Rc::new(Cell::new(0usize));
         // A name of the built-ins reads them; any other is a record's call through the bridge.
-        // Cached in the shared `cache` table (attached via `environment.__index`) so repeated calls
-        // resolve in Luau without allocating a closure, while each file's own environment stays
-        // empty and rejects global writes via `__newindex`.
+        // Cached in the shared `cache` table (attached via `environment.__index`) up to
+        // `CACHE_LIMIT` entries so repeated calls resolve in Luau without allocating a closure,
+        // while each file's own environment stays empty and rejects global writes via `__newindex`.
         let reads = {
             let bridge = bridge.clone();
+            let cached = Rc::clone(&cached);
             lua.create_function(move |lua, (cache, name): (Table, String)| {
                 if BUILT_INS.contains(&name.as_str()) {
-                    let value: Value = globals.raw_get(name.as_str())?;
+                    let value: Value = globals.get(name.as_str())?;
                     cache.raw_set(name, value.clone())?;
                     return Ok(value);
+                }
+                let count = cached.get();
+                if count >= CACHE_LIMIT {
+                    return Err(mlua::Error::runtime(format!(
+                        "record closure cache limit ({CACHE_LIMIT}) exceeded"
+                    )));
                 }
                 let bridge = bridge.clone();
                 let key = name.clone();
@@ -248,6 +276,7 @@ impl Runtime {
                     call.call::<Value>((name.clone(), args))
                 })?;
                 cache.raw_set(key, call.clone())?;
+                cached.set(count + 1);
                 Ok(Value::Function(call))
             })
             .map_err(failed)?
@@ -297,6 +326,24 @@ impl Runtime {
     /// The interrupt's checks a call may take, [`STEPS`] by default.
     pub fn set_budget(&mut self, steps: u64) {
         self.inner.budget.set(steps);
+    }
+
+    /// Sets the Luau VM heap memory limit in bytes, [`MEMORY_LIMIT`] by default (#7047).
+    pub fn set_memory_limit(&mut self, bytes: usize) -> Result<(), Error> {
+        self.lua
+            .set_memory_limit(bytes)
+            .map(|_| ())
+            .map_err(|e| Error::Failed {
+                tree: self.inner.tree.clone(),
+                file: String::new(),
+                function: String::new(),
+                message: e.to_string(),
+            })
+    }
+
+    /// Current Luau VM heap usage in bytes.
+    pub fn used_memory(&self) -> usize {
+        self.lua.used_memory()
     }
 
     /// Runs the function `function`, its records reaching `host`: how it ended.
@@ -400,7 +447,11 @@ fn dispatch(
             };
             // Its name built at run time, each `+Var(NAME)` the variable's value (#2468).
             let callee = expand(&callee, |name| host.borrow_mut().var(name));
-            let rest: Vec<Operand> = args.iter().skip(1).map(operand).collect();
+            let rest: Vec<Operand> = args
+                .iter()
+                .skip(1)
+                .map(operand)
+                .collect::<mlua::Result<Vec<_>>>()?;
             if host.borrow_mut().defer(&callee, &rest) {
                 return Ok(Value::Boolean(true));
             }
@@ -439,7 +490,7 @@ fn dispatch(
         // done (case aside, expanding `+Var(...)`), and with `0x0B` marks the running function
         // done.
         "delete_function_block" => {
-            if let Operand::Tags(tags) = operand(&first()) {
+            if let Operand::Tags(tags) = operand(&first())? {
                 if tags.contains_key("_0B")
                     && let Some(current) = inner.running.borrow().last().cloned()
                 {
@@ -471,7 +522,8 @@ fn dispatch(
             Ok(Value::Nil)
         }
         _ => {
-            let operands: Vec<Operand> = args.iter().map(operand).collect();
+            let operands: Vec<Operand> =
+                args.iter().map(operand).collect::<mlua::Result<Vec<_>>>()?;
             // The host's borrow ends with each answer, so that a function it asks to run reaches
             // it in turn.
             let mut ran = Vec::new();
@@ -539,6 +591,13 @@ fn run(
     }
     if !host.borrow_mut().may_run(function) {
         return Ok(Outcome::Refused);
+    }
+    if inner.running.borrow().len() >= CALL_DEPTH {
+        return Err(Error::CallDepth {
+            tree: inner.tree.clone(),
+            function: function.to_owned(),
+            depth: CALL_DEPTH,
+        });
     }
     host.borrow_mut().begins(function);
     inner.running.borrow_mut().push(done_of(entry));
@@ -616,6 +675,9 @@ fn file(lua: &Lua, inner: &Inner, name: &str) -> mlua::Result<Table> {
         .set_name(name)
         .set_environment(environment)
         .eval()?;
+    // Freeze the returned module table so cached functions cannot mutate shared module slots across
+    // calls (#7047).
+    table.set_readonly(true);
     inner
         .files
         .borrow_mut()
@@ -623,28 +685,56 @@ fn file(lua: &Lua, inner: &Inner, name: &str) -> mlua::Result<Table> {
     Ok(table)
 }
 
-/// A Luau value as an operand.
-fn operand(value: &Value) -> Operand {
+/// A Luau value as an operand, rejecting cyclic tables and nesting beyond [`OPERAND_DEPTH`]
+/// (#7047).
+fn operand(value: &Value) -> mlua::Result<Operand> {
+    let mut visiting = Vec::new();
+    operand_inner(value, 0, &mut visiting)
+}
+
+/// Recursive helper for [`operand`] tracking table nesting `depth` and ancestor table pointers in
+/// `visiting` so cycles and deeply nested tables fail cleanly rather than overflowing the stack.
+fn operand_inner(
+    value: &Value,
+    depth: usize,
+    visiting: &mut Vec<*const c_void>,
+) -> mlua::Result<Operand> {
     match value {
-        Value::Boolean(b) => Operand::Bool(*b),
-        Value::Number(n) => Operand::Number(*n),
-        Value::Integer(n) => Operand::Number(f64::from(i32::try_from(*n).unwrap_or(i32::MAX))),
-        Value::String(text) => Operand::Text(text.to_string_lossy()),
-        Value::Table(table) if table.raw_len() > 0 => Operand::List(
-            table
-                .sequence_values::<Value>()
-                .filter_map(Result::ok)
-                .map(|value| operand(&value))
-                .collect(),
-        ),
-        Value::Table(table) => Operand::Tags(
-            table
-                .pairs::<String, Value>()
-                .filter_map(Result::ok)
-                .map(|(key, value)| (key, operand(&value)))
-                .collect(),
-        ),
-        _ => Operand::Nil,
+        Value::Boolean(b) => Ok(Operand::Bool(*b)),
+        Value::Number(n) => Ok(Operand::Number(*n)),
+        Value::Integer(n) => Ok(Operand::Number(f64::from(
+            i32::try_from(*n).unwrap_or(i32::MAX),
+        ))),
+        Value::String(text) => Ok(Operand::Text(text.to_string_lossy())),
+        Value::Table(table) => {
+            if depth >= OPERAND_DEPTH {
+                return Err(mlua::Error::runtime(format!(
+                    "operand table nesting exceeded {OPERAND_DEPTH}"
+                )));
+            }
+            let ptr = table.to_pointer();
+            if visiting.contains(&ptr) {
+                return Err(mlua::Error::runtime("cyclic table in operand"));
+            }
+            visiting.push(ptr);
+            let result = if table.raw_len() > 0 {
+                let mut items = Vec::new();
+                for item in table.sequence_values::<Value>() {
+                    items.push(operand_inner(&item?, depth + 1, visiting)?);
+                }
+                Ok(Operand::List(items))
+            } else {
+                let mut tags = BTreeMap::new();
+                for pair in table.pairs::<String, Value>() {
+                    let (key, val) = pair?;
+                    tags.insert(key, operand_inner(&val, depth + 1, visiting)?);
+                }
+                Ok(Operand::Tags(tags))
+            };
+            visiting.pop();
+            result
+        }
+        _ => Ok(Operand::Nil),
     }
 }
 
@@ -1390,5 +1480,177 @@ mod tests {
                 .expect_err("writing a cached or built-in global still fails");
             assert!(err.to_string().contains("a global written"), "{err}");
         }
+    }
+
+    #[test]
+    fn sandbox_enforces_memory_limit_on_large_allocations() {
+        let (mut runtime, _) = runtime(&[(
+            "oom.luau",
+            "local t = {}\n\
+             t.StringBomb = function()\n\
+               local _ = string.rep(\"a\", 5000000)\n\
+               return true\n\
+             end\n\
+             t.TableBomb = function()\n\
+               local _ = table.create(1000000, 1)\n\
+               return true\n\
+             end\n\
+             t.ConcatBomb = function()\n\
+               local s = \"aaaaaaaaaaaaaaaa\"\n\
+               for _ = 1, 24 do\n\
+                 s = s .. s\n\
+               end\n\
+               return true\n\
+             end\n\
+             return t",
+        )]);
+        // Use a tight 2 MiB limit in the unit test so the test stays fast and deterministic.
+        runtime.set_memory_limit(2 * 1024 * 1024).unwrap();
+        let mut host = Recorder::default();
+        for fn_name in ["StringBomb", "TableBomb", "ConcatBomb"] {
+            let err = runtime
+                .call(fn_name, &mut host)
+                .expect_err("oversized allocation must fail under memory limit");
+            assert!(
+                err.to_string().to_ascii_lowercase().contains("memory"),
+                "{fn_name}: unexpected error {err}"
+            );
+        }
+        assert!(runtime.used_memory() < MEMORY_LIMIT);
+    }
+
+    #[test]
+    fn sandbox_rejects_cyclic_and_deeply_nested_operand_tables() {
+        let (runtime, _) = runtime(&[(
+            "cycle.luau",
+            "local t = {}\n\
+             t.CycleMap = function()\n\
+               local a = {}\n\
+               a._01 = a\n\
+               touch(a)\n\
+               return true\n\
+             end\n\
+             t.CycleSeq = function()\n\
+               local a = {}\n\
+               a[1] = a\n\
+               touch(a)\n\
+               return true\n\
+             end\n\
+             t.Deep = function()\n\
+               local a = { _01 = 1 }\n\
+               for _ = 1, 24 do\n\
+                 a = { _01 = a }\n\
+               end\n\
+               touch(a)\n\
+               return true\n\
+             end\n\
+             t.SharedDag = function()\n\
+               local leaf = { _01 = 7 }\n\
+               touch({ _01 = leaf, _02 = leaf })\n\
+               return true\n\
+             end\n\
+             return t",
+        )]);
+        let mut host = Recorder::default();
+        for fn_name in ["CycleMap", "CycleSeq"] {
+            let err = runtime
+                .call(fn_name, &mut host)
+                .expect_err("cyclic operand table must fail cleanly");
+            assert!(err.to_string().contains("cyclic table"), "{fn_name}: {err}");
+        }
+        let deep_err = runtime
+            .call("Deep", &mut host)
+            .expect_err("deeply nested operand table must fail cleanly");
+        assert!(
+            deep_err.to_string().contains("nesting exceeded"),
+            "{deep_err}"
+        );
+        // A non-cyclic DAG reusing the same subtable in two fields remains valid.
+        assert_eq!(
+            runtime.call("SharedDag", &mut host).ok(),
+            Some(Outcome::Ran)
+        );
+        assert_eq!(host.records.len(), 1);
+    }
+
+    #[test]
+    fn sandbox_caps_recursive_call_depth_across_call_and_handled_run() {
+        struct RecurHost;
+        impl Host for RecurHost {
+            fn record(&mut self, name: &str, _: &[Operand], ran: &[bool]) -> Handled {
+                if name == "bounce" && ran.is_empty() {
+                    Handled::Run("BounceSelf".to_owned())
+                } else {
+                    Handled::Done
+                }
+            }
+            fn var(&mut self, _: &str) -> Option<i32> {
+                None
+            }
+        }
+        let (runtime, _) = runtime(&[(
+            "depth.luau",
+            "local t = {}\n\
+             t.CallSelf = function()\n\
+               call(\"CallSelf\")\n\
+               return true\n\
+             end\n\
+             t.BounceSelf = function()\n\
+               bounce({})\n\
+               return true\n\
+             end\n\
+             return t",
+        )]);
+        let mut host = RecurHost;
+        for fn_name in ["CallSelf", "BounceSelf"] {
+            let err = runtime
+                .call(fn_name, &mut host)
+                .expect_err("unbounded script recursion must hit CALL_DEPTH");
+            assert!(
+                err.to_string().contains("call depth exceeded"),
+                "{fn_name}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn sandbox_freezes_module_table_and_bounds_record_closure_cache() {
+        let mut flood = String::from(
+            "local t = {}\nt.MutateSelf = function()\n  t.Injected = 1\n  return true\nend\n",
+        );
+        // Generate functions referencing more than CACHE_LIMIT distinct record globals across
+        // small chunks so Luau's constant table limit per function is not hit first.
+        let per_fn = 100;
+        let total_fns = (CACHE_LIMIT / per_fn) + 2;
+        for f in 0..total_fns {
+            flood.push_str(&format!("t.F{f} = function()\n"));
+            for i in 0..per_fn {
+                let id = f * per_fn + i;
+                flood.push_str(&format!("  local _ = rec_{id}\n"));
+            }
+            flood.push_str("  return true\nend\n");
+        }
+        flood.push_str("return t");
+        let (runtime, _) = runtime(&[("mod.luau", &flood)]);
+        let mut host = Recorder::default();
+        let ro_err = runtime
+            .call("MutateSelf", &mut host)
+            .expect_err("cached module table must be read-only");
+        assert!(
+            ro_err.to_string().to_ascii_lowercase().contains("readonly"),
+            "{ro_err}"
+        );
+        let mut hit_limit = None;
+        for f in 0..total_fns {
+            if let Err(err) = runtime.call(&format!("F{f}"), &mut host) {
+                hit_limit = Some(err);
+                break;
+            }
+        }
+        let err = hit_limit.expect("probing past CACHE_LIMIT must fail cleanly");
+        assert!(
+            err.to_string().contains("record closure cache limit"),
+            "{err}"
+        );
     }
 }
