@@ -549,13 +549,16 @@ fn display(
     }
 }
 
-/// Confines the pointer to the primary window while visible, focused, and in borderless
-/// fullscreen, releasing it in windowed mode or when unfocused (`ClipCursor`, docs/re/window.md,
-/// "The window procedure and the focus").
+/// Confines the pointer to the primary window while visible, focused, with a visible OS cursor,
+/// and in borderless fullscreen, releasing it in windowed mode, when unfocused, or when the OS
+/// cursor is hidden (`ClipCursor`, docs/re/window.md, "The window procedure and the focus"): on
+/// Windows, `winit` replaces full-window confinement with a 1 × 1 center lock whenever both
+/// `CursorGrabMode::Confined` and `CursorOptions::visible == false` hold together.
 fn confine_cursor(mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>) {
     for (window, mut cursor) in &mut windows {
         let wanted = if window.visible
             && window.focused
+            && cursor.visible
             && matches!(window.mode, WindowMode::BorderlessFullscreen(_))
         {
             CursorGrabMode::Confined
@@ -946,6 +949,34 @@ mod tests {
         assert_eq!(
             app.world().get::<CursorOptions>(entity).unwrap().grab_mode,
             CursorGrabMode::None
+        );
+
+        // Hiding the OS cursor releases confinement so Windows winit does not lock to a 1x1 center.
+        app.world_mut().get_mut::<Window>(entity).unwrap().visible = true;
+        app.update();
+        assert_eq!(
+            app.world().get::<CursorOptions>(entity).unwrap().grab_mode,
+            CursorGrabMode::Confined
+        );
+
+        app.world_mut()
+            .get_mut::<CursorOptions>(entity)
+            .unwrap()
+            .visible = false;
+        app.update();
+        assert_eq!(
+            app.world().get::<CursorOptions>(entity).unwrap().grab_mode,
+            CursorGrabMode::None
+        );
+
+        app.world_mut()
+            .get_mut::<CursorOptions>(entity)
+            .unwrap()
+            .visible = true;
+        app.update();
+        assert_eq!(
+            app.world().get::<CursorOptions>(entity).unwrap().grab_mode,
+            CursorGrabMode::Confined
         );
     }
 }
