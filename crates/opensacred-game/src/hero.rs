@@ -1642,16 +1642,18 @@ pub fn steer(
         Option<Res<crate::game::Data>>,
     ),
     aim: Res<crate::attack::Aim>,
-    items: Query<(), With<crate::drops::Lying>>,
+    (items, specials): (
+        Query<(), With<crate::drops::Lying>>,
+        Query<&crate::npcs::Special>,
+    ),
     mut bodies: Query<(&Transform, &mut Body), (Without<Dies>, Without<Deaf>)>,
 ) {
     // A press that went to an attack does not steer (`attack::aim`); with Shift held, a click on a
-    // lying item sends nothing (`0x6172C0`).
+    // lying item or signpost sends nothing (`0x6172C0`).
     let shift_on_item = keys.pressed(crate::controls::Action::Walk)
-        && under
-            .as_deref()
-            .and_then(|under| under.0)
-            .is_some_and(|item| items.contains(item));
+        && under.as_deref().and_then(|under| under.0).is_some_and(|e| {
+            items.contains(e) || specials.get(e).is_ok_and(crate::npcs::Special::is_signpost)
+        });
     if !buttons.just_pressed(MouseButton::Left) || aim.0 || shift_on_item {
         return;
     }

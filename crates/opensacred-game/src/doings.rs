@@ -118,7 +118,8 @@ pub struct Doing {
     attack: Option<crate::attack::SavedAttack>,
     striking: Option<crate::attack::SavedStriking>,
     /// The hero's orders (#3763): to take an item, to collect, to talk, to open a container or a
-    /// door, to search a stash, to mount; held by a script; knocked down or pushed.
+    /// door, to search a stash, to read a signpost, to mount; held by a script; knocked down or
+    /// pushed.
     #[entities]
     picks: Option<crate::pickup::SavedPicks>,
     #[entities]
@@ -131,6 +132,9 @@ pub struct Doing {
     door: Option<crate::doors::SavedOpens>,
     #[entities]
     searches: Option<crate::stashes::SavedSearches>,
+    #[serde(default)]
+    #[entities]
+    reads: Option<crate::signposts::SavedReads>,
     #[entities]
     seat: Option<crate::riding::SavedSeat>,
     held: Option<crate::hero_held::HeroHeld>,
@@ -240,6 +244,7 @@ impl Doing {
             opens: saved::<crate::containers::Opens>(world, entity, &at),
             door: saved::<crate::doors::Opens>(world, entity, &at),
             searches: saved::<crate::stashes::Searches>(world, entity, &at),
+            reads: saved::<crate::signposts::Reads>(world, entity, &at),
             seat: saved::<crate::riding::Seat>(world, entity, &at),
             held: saved::<crate::hero_held::HeroHeld>(world, entity, &at),
             downed: saved::<crate::fight::Downed>(world, entity, &at),
@@ -345,6 +350,7 @@ impl Doing {
         put::<crate::containers::Opens>(&mut creature, self.opens, &at);
         put::<crate::doors::Opens>(&mut creature, self.door, &at);
         put::<crate::stashes::Searches>(&mut creature, self.searches, &at);
+        put::<crate::signposts::Reads>(&mut creature, self.reads, &at);
         put::<crate::hero_held::HeroHeld>(&mut creature, self.held, &at);
         put::<crate::fight::Downed>(&mut creature, self.downed, &at);
         put::<crate::fight::Pushed>(&mut creature, self.pushed, &at);
@@ -620,6 +626,7 @@ pub const SAVED: &[&str] = &[
     "opensacred_game::containers::Opens",
     "opensacred_game::doors::Opens",
     "opensacred_game::stashes::Searches",
+    "opensacred_game::signposts::Reads",
     "opensacred_game::riding::Seat",
     "opensacred_game::hero_held::HeroHeld",
     "opensacred_game::fight::Downed",

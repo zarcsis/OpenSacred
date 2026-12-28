@@ -482,6 +482,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/sheet_pool.rs`: The pool of the ground's tile sheets that the loaded sectors share
 - `crates/opensacred-game/src/shields.rs`: The shields and the regenerations about their bearers
 - `crates/opensacred-game/src/shipped_heroes.rs`: The installation's heroes of the Underworld campaign
+- `crates/opensacred-game/src/signposts.rs`: The signposts and bounty board that the hero reads when clicked
 - `crates/opensacred-game/src/skies.rs`: The weather drawn and heard
 - `crates/opensacred-game/src/skies.wesl`: The weather drawn over the world
 - `crates/opensacred-game/src/skins.rs`: The skins over a creature's model

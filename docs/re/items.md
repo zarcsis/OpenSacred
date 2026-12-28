@@ -11,7 +11,7 @@ Else it is `low + rand() % (high − low + 1)`, the division signed (**confirmed
   It seeds it with the time again in a quest's reward (`0x4AC984`), the scripts' drop of a creature's type (`0x4B073D`), `CreateObj` (`0x486401`), at the end of `FillChest` (`0x4A1440`) and at `0x60AB66`, `0x756A69` and `0x812D64`.
   It seeds it with a value of its own only where a roll is to repeat: `FillChest` by the hero and the container (`0x4A0705`, docs/re/containers.md), a creature's line of chatter by the creature's id `+0x0C` (`0x549A84`), and `0x425EC0`'s fallback weapon sound profile (`0x425F64`, `0x426128`: `srand(type)`, then re-seeded from `0xAAB5E8`; docs/re/sound.md, "The weapons").
 The damage kinds 0–3 are physical, fire, magic and poison, as in docs/re/fight.md.
-Implemented in `opensacred-convert` (`boss_drops`, `item_names`, `tables`), `opensacred-data` (`heroes`, `tables`), `opensacred-formats` (`amh`, `bin_tables`), `opensacred-game` (`ai`, `bar`, `command`, `daynight`, `drops`, `fight`, `glitter`, `held`, `hero`, `labels`, `lens_creatures`, `motions`, `npcs`, `npcs/arms`, `npcs/dying`, `npcs/entities`, `npcs/objects`, `npcs/records`, `pickup`, `scripts`, `seed`), `opensacred-oracle` (`rolls`) and `opensacred-rules` (`arts`, `drops`, `drops/names`, `drops/quality`, `drops/sockets`, `drops/tables`, `equipment`, `fight`, `fight/items`, `fight/magic`, `fight/skills`, `fight/templates`, `fight/tests/items_high`, `fight/tests/scaling`, `fight/tests/templates`, `inventory/pack`, `particles/glitter`, `quests`, `spells/dwarf`, `trade/worth`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`boss_drops`, `item_names`, `tables`), `opensacred-data` (`heroes`, `tables`), `opensacred-formats` (`amh`, `bin_tables`), `opensacred-game` (`ai`, `bar`, `command`, `daynight`, `drops`, `fight`, `glitter`, `held`, `hero`, `labels`, `lens_creatures`, `motions`, `npcs`, `npcs/arms`, `npcs/dying`, `npcs/entities`, `npcs/objects`, `npcs/records`, `pickup`, `scripts`, `seed`, `signposts`), `opensacred-oracle` (`rolls`) and `opensacred-rules` (`arts`, `drops`, `drops/names`, `drops/quality`, `drops/sockets`, `drops/tables`, `equipment`, `fight`, `fight/items`, `fight/magic`, `fight/skills`, `fight/templates`, `fight/tests/items_high`, `fight/tests/scaling`, `fight/tests/templates`, `inventory/pack`, `particles/glitter`, `quests`, `spells/dwarf`, `trade/worth`) (generated from the code's citations of this note).
 
 ## The template (`wpmod.bin`)
 
@@ -618,7 +618,7 @@ Status: **confirmed** by code unless marked otherwise.
 - The world view's mouse handler `0x6172C0` takes a press of the left button and picks the object under the cursor with `0x626C50`.
   It looks among the rectangles the view drew this frame, entries of 28 bytes at the view's `+0x96B24`, and the pick gives up beyond 1,000 of them.
 - Each object in a rectangle that holds the cursor answers its pick class, its virtual query 1:
-  - an item (`cItemBase`, `0x5C70C0`) answers 2;
+  - an item (`cItemBase`, `0x5C70C0`, inherited by `cSpecial3D` for category 15) answers 2;
   - a living creature hostile to the local hero answers 0, any other creature 3 (`0x55D260`);
   - another 3D object answers 3 (`0x450930`).
 - The classes are tried in the order 0, 1, 2, 3, or 2, 1, 0, 3 while Alt is held (the two tables at `0x95F934`).
@@ -626,7 +626,7 @@ Status: **confirmed** by code unless marked otherwise.
   So a hostile creature under the cursor wins over an item unless Alt is held, the key that also shows the items' labels.
 - With Alt held and nothing picked, the last label's rectangle under the cursor is taken (`0x6270A0`; docs/re/cursor.md, docs/re/interface.md).
 - With an object under the cursor, the handler sends the sound manager the event `(9, 0x5C)` with the object's type (`0x6770E0`, `0x67A7A0`), by which a hireling or a named companion clicked says one of its click lines (docs/re/sound.md, "The sources").
-- When the cursor holds nothing (`0x655560`) and Shift is not held, an object that is not a creature, an item among them, gives the hero the event 7, with the object's id and the click's world point; with Shift held, a click on an item sends nothing.
+- When the cursor holds nothing (`0x655560`) and Shift is not held, an object that is not a creature (an item or signpost among them) gives the hero the event 7, with the object's id and the click's world point; with Shift held, a click on any non-creature object sends nothing.
 - While the cursor holds an item, a click on the ground with nothing under the cursor calls `0x611E20` with the hero's position and the point, `cEngine::dropItem`, which drops the held item beside the hero (docs/re/inventory.md, §6).
 - Holding the button (`0x60F130`, at every tick) repeats only a walk to the point under the cursor, at every tick once 0.4 s have elapsed (docs/re/movement.md), and sends no event 7.
 - The event 7 takes the AI's state 1 (`0x53A170`) with the object as its target `+0x104` (docs/re/fight.md, "Doors in the way").
@@ -637,7 +637,12 @@ Status: **confirmed** by code unless marked otherwise.
 
 - In the state 1's sub-state 0, the target's category (`items.pak +0x2E`, `0x426220`) chooses the branch: every category but 2 and 3 (the creatures), 4 (the chests) and 10 (the doors) takes the items' branch.
 - An item already out of the world (`+0x14` bit 1), or lying at a world point whose x or y is 0, ends the order (`0x54E6D0`, the idle).
-- The signposts 4993 to 4999 (`0x43F6C0`) take the sub-state 8 instead (not read).
+- The signposts 4993 to 4999 (`0x43F6C0`, category 15 `cSpecial3D`) match in sub-state 0 (`0x53B340`–`0x53B48B`) before both the pickable-item test (`0x427920`) and the mounted-dismount check (`+0x200` bit 2 at `0x53B4A3`).
+  The creature starts the walk action (`+0x150` 1, `+0x152` 0) to `(target.x + 25, target.y + 25)` with stop distance 50 (`+0x176`) on the target's floor `+0x24`, or under a building footprint (`0x635240`) on the active floor of the building's trigger (`0x6354D0`, `0x635E50`, `0x634150`, `0x416570`), and enters sub-state 8.
+  In sub-state 8 (`0x53C6B2`–`0x53C80F`), if the target is missing (`0x5FE000` returns 0) it aborts to idle (`0x54E6D0`), and otherwise it waits until the walk finishes (`+0x150` 0 and `+0x241` 0).
+  Once stopped it performs no distance check, no line-of-sight check, no facing turn and no pick-up clip, looks up the signpost's `"Take:"` binding (`0x4A71F0`), and calls the function after `"Take:"` (`0x46BF40`) with the hero as the script's object.
+  Sub-state 8 never clears `+0xFC` or `+0xFE` itself, relying on the callback's `Popup` (`0x4A7760` → `0x54CBB0`) to switch the hero into talk state (`+0xFC` 10, `+0xFE` 5).
+  **Seen**: docs/re/evidence/items.md, "Bounty board 4998 hover and click beside Richford".
 - A type that cannot be picked up is only walked to.
   A type may be picked up (`0x427920`) of the categories 5 to 9, 13 to 25, 28, 29 or 33, its record's first word without bit 22; the table's eight types with bit 22 are the signposts and `windstrauch.grn`, all of the category 15 (in `items.pak`).
 - For an item it may pick up, the creature walks (`+0x150` 1) to the item's world point plus 25 along both x and y (`+0x158`, `+0x15C`), stopping within 50 (`+0x176`), and takes the sub-state 3.
@@ -759,7 +764,7 @@ Status: **confirmed** by code unless marked otherwise.
 The words 43, 46 and 49; the object's creation and the copy of a fixed item; the thread that runs the scripts.
 Of the drops: what the network events of a drop carry; what took the two items lying under the thieves' fight at the Seraphim's start ("On the ground"); whether any NPC wears 857 or 868, and whether 2151 or 3016 reach the player.
 Of the picking up: the state 13 (`0x4EA890`), which hands its target to the state 12 at `0x4EAB07`; the list at `0xAB45A0`, the order of a cell's chain, and what the state 12 does where its walk cannot reach the item; who receives the packet `0x143`; `0x43F3B0`'s classes by type.
-Also open in picking up: the item's `+0x14` bit `0x1000`, the creature's `+0x200` bit 2 and `+0x241`, the signposts' sub-state 8, and the network events `0x141`, `0x145` and `0x147` and the server's answer.
+Also open in picking up: the item's `+0x14` bit `0x1000`, the creature's `+0x200` bit 2 and `+0x241`, and the network events `0x141`, `0x145` and `0x147` and the server's answer.
 
 ## Defects the community reports
 

@@ -281,7 +281,7 @@ pub struct Foe(pub Option<Entity>);
 
 /// The entities currently pulsed by `hover` (`+0x14` bit `0x20000000`, `0x611E70`, `0x4263C0`,
 /// `0x62FE03`; docs/re/cursor.md, "The point, the size, the tint and the buttons"): a hovered
-/// foe (and its ridden horse, when mounted), container, or door.
+/// foe (and its ridden horse, when mounted), container, door, or signpost.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Highlit(pub [Option<Entity>; 2]);
 
@@ -487,11 +487,12 @@ fn choose(
         ),
         Without<Dies>,
     >,
-    (items, doors, gates, containers, stashes, corpses): (
+    (items, doors, gates, containers, specials, stashes, corpses): (
         Query<(&Lying, Option<&TextName>)>,
         Query<(), With<Door>>,
         Query<(), With<crate::stargates::Gate>>,
         Query<&crate::containers::Container>,
+        Query<&crate::npcs::Special>,
         Query<(Entity, &crate::stashes::Stash)>,
         Query<(&crate::npcs::Corpse, Option<&Talk>, Option<&Trades>)>,
     ),
@@ -545,6 +546,7 @@ fn choose(
     let mut foe_horse = None;
     let mut container_under = None;
     let mut door_under = None;
+    let mut special_under = None;
     let mut described_horse = None;
     let mut target_under = None;
     let mut under = Under::default();
@@ -691,6 +693,19 @@ fn choose(
                         Look::Hand
                     })
                 })
+                // A signpost or bounty board (`4993..=4999`, `cSpecial3D`, `items.pak` bit 5 set
+                // and bit 22 set; `0x4263C0`): hand and hover highlight without a hover name label.
+                .or_else(|| {
+                    let entity = picked?;
+                    specials
+                        .get(entity)
+                        .ok()
+                        .is_some_and(crate::npcs::Special::is_signpost)
+                        .then(|| {
+                            special_under = Some(entity);
+                            Look::Hand
+                        })
+                })
                 // A boxed mouse event (`0x611FB8` -> `0x612CBC`) shows the hand alone without
                 // drawing hover text or checking `has_function`.
                 .or_else(|| {
@@ -753,7 +768,10 @@ fn choose(
     ));
     foe_shown.set_if_neq(Foe(foe_under));
     highlit.set_if_neq(Highlit([
-        foe_under.or(container_under).or(door_under),
+        foe_under
+            .or(container_under)
+            .or(door_under)
+            .or(special_under),
         foe_horse,
     ]));
     described.set_if_neq(Described(described_horse));
@@ -1707,6 +1725,74 @@ mod tests {
             .has_function = false;
         app.update();
         assert_eq!(app.world().resource::<Shown>().0, Look::Hand);
+        assert_eq!(app.world().resource::<Named>().0, None);
+    }
+
+    #[test]
+    fn signpost_shows_hand_and_highlight_without_text_while_other_special_stays_arrow() {
+        use bevy::camera::CameraProjection as _;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .init_resource::<Shown>()
+            .init_resource::<Named>()
+            .init_resource::<Foe>()
+            .init_resource::<Highlit>()
+            .init_resource::<Glow>()
+            .init_resource::<Described>()
+            .init_resource::<crate::making::Selected>()
+            .init_resource::<crate::riding::Owned>()
+            .init_resource::<crate::talk::Atmospheres>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::under_cursor::UnderCursor>()
+            .insert_resource(Pointer(Some(Vec2::new(400.0, 300.0))))
+            .add_systems(Update, choose);
+
+        let world = app.world_mut();
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(800.0, 600.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(800, 600),
+            scale_factor: 1.0,
+        });
+        world.spawn((
+            camera,
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        world.spawn((Transform::default(), Body::standing()));
+        let board = world
+            .spawn(crate::npcs::Special {
+                kind: 4998,
+                take: Some("Kopfgeldquest".into()),
+            })
+            .id();
+        let shrub = world
+            .spawn(crate::npcs::Special {
+                kind: 3211,
+                take: None,
+            })
+            .id();
+
+        world.resource_mut::<crate::under_cursor::UnderCursor>().0 = Some(board);
+        app.update();
+        assert_eq!(app.world().resource::<Shown>().0, Look::Hand);
+        assert_eq!(app.world().resource::<Highlit>().0, [Some(board), None]);
+        assert_eq!(app.world().resource::<Named>().0, None);
+
+        app.world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = Some(shrub);
+        app.update();
+        assert_eq!(app.world().resource::<Shown>().0, Look::Arrow);
+        assert_eq!(app.world().resource::<Highlit>().0, [None, None]);
         assert_eq!(app.world().resource::<Named>().0, None);
     }
 

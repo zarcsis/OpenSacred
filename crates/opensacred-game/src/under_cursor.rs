@@ -7,12 +7,12 @@
 //! chest's; active stargates (`stargates::Gate`) their scaled `100 × 200` box; an item the least
 //! square about its point; and a scripts' event of a box its box. Of them
 //! `opensacred_rules::pick::choose` takes one ([`UnderCursor`]): of the first class that holds the
-//! cursor, the hostile creatures, then the items and the events, then the rest, or the items first
-//! while Alt is held, the one whose middle lies nearest the cursor, none where it lies 100 pixels
-//! away; with none taken and Alt held, the last label under the cursor (`labels::Shown`,
-//! `0x6270A0`). The modules that take a click or show a look on the world read it: the hero's
-//! attacks, its arts, its talks, its pick-ups, the doors, the containers, the horses, the
-//! stargates, the events and the cursor's look.
+//! cursor, the hostile creatures, then the items, the specials and the events, then the rest, or
+//! the items, specials and events first while Alt is held, the one whose middle lies nearest the
+//! cursor, none where it lies 100 pixels away; with none taken and Alt held, the last label under
+//! the cursor (`labels::Shown`, `0x6270A0`). The modules that take a click or show a look on the
+//! world read it: the hero's attacks, its arts, its talks, its pick-ups, the doors, the
+//! containers, the horses, the signposts, the stargates, the events and the cursor's look.
 
 use bevy::prelude::*;
 use opensacred_rules::pick::{self, Class, Rect};
@@ -329,12 +329,17 @@ fn choose(
         let rect = model(entity, at).or_else(|| view.chest(at));
         drawn.extend(rect.map(|rect| (entity, Class::Other, rect)));
     }
-    for (entity, at, _) in doors
+    for (entity, at, _) in doors.iter().filter(|&(.., visibility)| shown(visibility)) {
+        drawn.extend(model(entity, at.translation()).map(|rect| (entity, Class::Other, rect)));
+    }
+    // Specials (`cSpecial3D`, category 15) inherit `cItemBase::0x5C70C0` (`query(1) == 2`), so
+    // they pick in `Class::Item` alongside ground items (`0x626C50`; docs/re/cursor.md,
+    // "The chooser's tests, in order (`0x611E70`)").
+    for (entity, at, _) in specials
         .iter()
-        .chain(&specials)
         .filter(|&(.., visibility)| shown(visibility))
     {
-        drawn.extend(model(entity, at.translation()).map(|rect| (entity, Class::Other, rect)));
+        drawn.extend(model(entity, at.translation()).map(|rect| (entity, Class::Item, rect)));
     }
     // Active stargates (`802`, `1180`; `0x5B6680`) sit in `Class::Other` below foes and items
     // (docs/decisions/interface.md, "Clicking an active stargate walks to its portal cell").
@@ -641,5 +646,101 @@ mod tests {
         ));
         app.update();
         assert_eq!(app.world().resource::<UnderCursor>().0, None);
+    }
+
+    #[test]
+    fn special_picks_in_item_class_over_peaceful_creature_and_under_foe_unless_alt() {
+        use bevy::camera::CameraProjection as _;
+        use bevy::mesh::{PrimitiveTopology, VertexAttributeValues};
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .init_resource::<UnderCursor>()
+            .init_resource::<UnderCursorRect>()
+            .init_resource::<crate::hud::Pointer>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<UiScale>()
+            .init_resource::<crate::labels::Shown>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
+            .add_systems(Update, choose);
+
+        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, default());
+        mesh.insert_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            VertexAttributeValues::Float32x3(vec![[-20.0, 0.0, -20.0], [20.0, 80.0, 20.0]]),
+        );
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh);
+
+        let world = app.world_mut();
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(1024.0, 768.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(1024, 768),
+            scale_factor: 1.0,
+        });
+        let eye = GlobalTransform::from(
+            Transform::from_xyz(0.0, 0.0, 500.0).looking_at(Vec3::ZERO, Vec3::Y),
+        );
+        world.spawn((camera, eye, Projection::Orthographic(projection)));
+
+        let sign = world
+            .spawn((
+                GlobalTransform::default(),
+                Mesh3d(mesh),
+                crate::npcs::Special {
+                    kind: 4998,
+                    take: Some("Kopfgeldquest".into()),
+                },
+            ))
+            .id();
+        let peaceful = world
+            .spawn((
+                GlobalTransform::default(),
+                crate::ai::Mind::new(Vec3::ZERO, 0, (false, true), None, [70.0, 180.0], (323, 0)),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        // `Class::Item` (signpost, `query(1) == 2`) wins over `Class::Other` (peaceful NPC).
+        app.world_mut().resource_mut::<crate::hud::Pointer>().0 = Some(Vec2::new(512.0, 384.0));
+        app.update();
+        assert_eq!(app.world().resource::<UnderCursor>().0, Some(sign));
+
+        // Against a hostile creature (`Class::Foe`), the foe wins without Alt and the signpost
+        // wins when Alt is held (`0x95F934`, `0x95F944`).
+        app.world_mut().entity_mut(peaceful).despawn();
+        let mut foe_mind =
+            crate::ai::Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 0));
+        foe_mind.provoked = true;
+        let foe = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::default(),
+                foe_mind,
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        app.update();
+        assert_eq!(app.world().resource::<UnderCursor>().0, Some(foe));
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::AltLeft);
+        app.update();
+        assert_eq!(app.world().resource::<UnderCursor>().0, Some(sign));
     }
 }

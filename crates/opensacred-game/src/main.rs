@@ -266,6 +266,7 @@ mod shadows;
 mod sheet_pool;
 mod shields;
 mod shipped_heroes;
+mod signposts;
 mod skies;
 mod skins;
 mod soul_sparks;
@@ -922,8 +923,11 @@ fn run(cli: Cli) -> Result<AppExit> {
         shadow_dots::ShadowDotsPlugin,
         shadows::ShadowsPlugin,
         shields::ShieldsPlugin,
+        signposts::SignpostsPlugin,
         skies::SkiesPlugin,
         skins::SkinsPlugin,
+    ))
+    .add_plugins((
         soul_sparks::SoulSparksPlugin,
         soulcatchers::SoulcatchersPlugin,
         souls::SoulsPlugin,

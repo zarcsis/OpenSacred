@@ -1542,7 +1542,12 @@ pub(super) fn region_changes(
             commands.entity(made).insert(name.clone());
         }
         if special.is_some() || there.special {
-            commands.entity(made).insert(Special(there.creature.0));
+            commands.entity(made).insert(Special {
+                kind: there.creature.0,
+                take: special
+                    .and_then(|s| s.take.clone())
+                    .or_else(|| there.taking.clone()),
+            });
         }
         made_again(&mut commands, entity, made);
         streamer.disown(entity);
