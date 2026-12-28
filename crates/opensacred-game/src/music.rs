@@ -48,7 +48,7 @@ use std::time::Duration;
 use bevy::log::debug;
 use bevy::prelude::{
     Added, App, AssetServer, Assets, GlobalTransform, Handle, IntoScheduleConfigs, MessageReader,
-    NonSend, OnExit, Plugin, Query, Res, ResMut, Resource, Time, Transform, Update, With, Without,
+    OnExit, Plugin, Query, Res, ResMut, Resource, Time, Transform, Update, With, Without,
     resource_exists,
 };
 use bevy_kira_audio::prelude::{
@@ -649,7 +649,7 @@ pub fn alternate(
     (once, assets, scripts): (
         Res<AudioChannel<Once>>,
         Res<AssetServer>,
-        Option<NonSend<crate::scripts::Live>>,
+        Option<Res<crate::scripts::ScriptState>>,
     ),
     (played, settings): (Res<Played>, Option<Res<crate::settings::Settings>>),
 ) {

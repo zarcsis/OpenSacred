@@ -1446,7 +1446,7 @@ fn dies(
         (With<Body>, Without<Dies>),
     >,
     hero_arts: Option<Res<crate::arts::HeroArts>>,
-    scripted: Option<Res<crate::scripts::ScriptDrops>>,
+    scripted: Option<Res<crate::scripts::ScriptState>>,
     (pack, chest, sets, mut sounds, lying): (
         Res<crate::pickup::Pack>,
         Option<Res<crate::town_stash::Chest>>,
@@ -1545,7 +1545,7 @@ fn dies(
         || pack.items.iter().any(|(_, dropped)| dropped.item == DOLL);
     // The scripts' drops of its type (`SetDrop`, #930).
     let scripted: Vec<(u32, u32)> = scripted
-        .map(|scripted| scripted.0.of(mind.creature).collect())
+        .map(|scripted| scripted.drops().of(mind.creature).collect())
         .unwrap_or_default();
     let (made, random_runes) = drops::drops_with_random_runes(
         &death,

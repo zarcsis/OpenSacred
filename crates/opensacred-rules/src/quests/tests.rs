@@ -1132,6 +1132,9 @@ fn the_scripts_state_round_trips() {
         .set("Wolfattack", (3205, 2902, 0), Some((3205, 2916)));
     scripts.timers.set(1202, "zeit1202", 4_320);
     scripts.drops.set(38, 6005, 75);
+    scripts
+        .done
+        .insert(("quests/1.luau".to_owned(), "QIS_OnEnter1".to_owned()));
     let bytes = postcard::to_allocvec(&scripts).expect("the state serializes");
     let back: Scripts = postcard::from_bytes(&bytes).expect("the state reads back");
     // A loaded game's entries are not new: no save keeps `+0xC`.

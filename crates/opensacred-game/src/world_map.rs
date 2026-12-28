@@ -338,7 +338,7 @@ fn show_layers(
     (images, assets): (Res<UiImages>, Res<AssetServer>),
     sectors: Res<crate::explored::MapSectors>,
     streamer: Option<Res<crate::sectors::Streamer>>,
-    live: Option<NonSend<crate::scripts::Live>>,
+    live: Option<Res<crate::scripts::ScriptState>>,
     (data, dungeons): (
         Option<Res<crate::game::Data>>,
         Option<Res<crate::daynight::Dungeons>>,
@@ -364,7 +364,7 @@ fn show_layers(
             .inspect_err(|e| warn!("world map: no ink for the places' names: {e}"))
             .ok()
     });
-    let places = live.as_deref().map(crate::scripts::Live::map_names);
+    let places = live.as_deref().map(crate::scripts::ScriptState::map_names);
     for place in places.into_iter().flatten() {
         let sector = (
             u16::try_from(place.cell.0.div_euclid(64)).unwrap_or(u16::MAX),
@@ -700,7 +700,10 @@ fn show_lens(
     roots: Query<Entity, With<MapRoot>>,
     mut views: Placed<LensView, LensPlane>,
     mut planes: Placed<LensPlane, LensView>,
-    (live, seek): (Option<NonSend<crate::scripts::Live>>, crate::compass::Seek),
+    (live, seek): (
+        Option<Res<crate::scripts::ScriptState>>,
+        crate::compass::Seek,
+    ),
     dungeons: Option<Res<crate::daynight::Dungeons>>,
 ) {
     if lens.alpha <= 0.0 {
@@ -935,7 +938,7 @@ pub(crate) struct LensQuest {
 /// The quests of the log whose compasses fall in the lens's sectors about `point`, ordered by
 /// their sector's place in the lens's list and then the log's order (`0x497620`).
 pub(crate) fn lens_quests(
-    live: &crate::scripts::Live,
+    live: &crate::scripts::ScriptState,
     seek: &crate::compass::Seek,
     hides: Option<&crate::daynight::Dungeons>,
     point: Vec2,
@@ -1073,7 +1076,7 @@ pub(crate) fn quests_in_lens(
     plane: Entity,
     (images, assets, texts): (&UiImages, &AssetServer, Option<&Texts>),
     (live, seek, hides): (
-        &crate::scripts::Live,
+        &crate::scripts::ScriptState,
         &crate::compass::Seek,
         Option<&crate::daynight::Dungeons>,
     ),
@@ -1239,11 +1242,11 @@ fn times(length: f32, step: f32) -> u16 {
 
 /// Where the world map centres and draws the hero's white cross for the hero standing at `hero`
 /// (`x`, `z`): `hero` itself outside hidden sectors, or the dungeon's overworld exit
-/// (`scripts::Live::surface_exit`), falling back to `last_overworld` and then `hero`
+/// (`scripts::ScriptState::surface_exit`), falling back to `last_overworld` and then `hero`
 /// (docs/decisions/interface.md, "World map centres on dungeon entrance in hidden sectors").
 fn hero_world_point(
     hero: Vec2,
-    live: Option<&crate::scripts::Live>,
+    live: Option<&crate::scripts::ScriptState>,
     dungeons: Option<&crate::daynight::Dungeons>,
     last_overworld: Option<Vec2>,
 ) -> Vec2 {
@@ -1281,7 +1284,7 @@ fn track_overworld(
 /// dungeons.
 type HeroLook<'w, 's> = (
     Query<'w, 's, &'static GlobalTransform, With<crate::hero::Body>>,
-    Option<NonSend<'w, crate::scripts::Live>>,
+    Option<Res<'w, crate::scripts::ScriptState>>,
     Option<Res<'w, crate::daynight::Dungeons>>,
 );
 
@@ -1699,7 +1702,7 @@ fn follow(
     mut icons: IconNodes,
     heroes: Query<&GlobalTransform, With<crate::hero::Body>>,
     (live, seek, dungeons): (
-        Option<NonSend<crate::scripts::Live>>,
+        Option<Res<crate::scripts::ScriptState>>,
         crate::compass::Seek,
         Option<Res<crate::daynight::Dungeons>>,
     ),
@@ -1802,7 +1805,7 @@ fn tooltip(
     (assets, texts): (Res<AssetServer>, Option<Res<Texts>>),
     (icons, live): (
         Query<(&QuestIcon, &Node), Without<MapTip>>,
-        Option<NonSend<crate::scripts::Live>>,
+        Option<Res<crate::scripts::ScriptState>>,
     ),
     (roots, mut tips): (
         Query<Entity, With<MapRoot>>,
@@ -2096,11 +2099,11 @@ mod tests {
         }
 
         let mut world = World::new();
-        world.insert_non_send(crate::scripts::Live::for_test_quests(quests));
+        world.insert_resource(crate::scripts::ScriptState::for_test_quests(quests));
         let point = crate::minimap::iso(crate::paths::centre((10 * 64 + 32, 10 * 64 + 32)));
         let listed = world
             .run_system_once(
-                move |live: NonSend<crate::scripts::Live>, seek: crate::compass::Seek| {
+                move |live: Res<crate::scripts::ScriptState>, seek: crate::compass::Seek| {
                     lens_quests(&live, &seek, None, point)
                 },
             )
@@ -2339,7 +2342,7 @@ mod tests {
         let mut world = World::new();
         let dungeons = crate::daynight::Dungeons::with_sectors([(67, 1)]);
         world.insert_resource(dungeons);
-        world.insert_non_send(crate::scripts::Live::for_test_quests_with_leads(
+        world.insert_resource(crate::scripts::ScriptState::for_test_quests_with_leads(
             quests,
             &[(
                 "EXIT_DUNGEON",
@@ -2355,7 +2358,7 @@ mod tests {
         // Overview (`hides = None`) centred inside the hidden dungeon lists the target at its cell.
         let inside_overview = world
             .run_system_once(
-                move |live: NonSend<crate::scripts::Live>, seek: crate::compass::Seek| {
+                move |live: Res<crate::scripts::ScriptState>, seek: crate::compass::Seek| {
                     lens_quests(&live, &seek, None, in_dungeon)
                 },
             )
@@ -2366,7 +2369,7 @@ mod tests {
         // World-map lens (`hides = Some`) centred outside lists the quest at the outside entrance.
         let outside_world = world
             .run_system_once(
-                move |live: NonSend<crate::scripts::Live>,
+                move |live: Res<crate::scripts::ScriptState>,
                       seek: crate::compass::Seek,
                       dungeons: Res<crate::daynight::Dungeons>| {
                     lens_quests(&live, &seek, Some(&dungeons), outside)
@@ -2379,7 +2382,7 @@ mod tests {
         // Overview (`hides = None`) centred outside still lists the quest at the outside entrance.
         let outside_overview = world
             .run_system_once(
-                move |live: NonSend<crate::scripts::Live>, seek: crate::compass::Seek| {
+                move |live: Res<crate::scripts::ScriptState>, seek: crate::compass::Seek| {
                     lens_quests(&live, &seek, None, outside)
                 },
             )
@@ -2489,7 +2492,7 @@ mod tests {
             .resource_mut::<UiImages>()
             .insert_file_for_test(PUSHPIN, "textures/pushpin.ktx2");
         app.world_mut()
-            .insert_non_send(crate::scripts::Live::for_test_quests(quests));
+            .insert_resource(crate::scripts::ScriptState::for_test_quests(quests));
         app.update();
 
         let cross_z = app
@@ -2646,7 +2649,7 @@ mod tests {
         index
             .leads
             .insert("OMO-1tpraus_other".into(), Lead::Cell(1200, 1500, 0));
-        let live = crate::scripts::live_of_index(
+        let (live, _vm) = crate::scripts::scripts_of_index(
             &[(
                 "start.luau",
                 "local F = {}\n\

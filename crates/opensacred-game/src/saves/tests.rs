@@ -154,7 +154,7 @@ pub(crate) fn saveable_world(dir: &Path) -> (bevy::prelude::World, PathBuf) {
     world.insert_resource(Pack::default());
     world.insert_resource(crate::seed::Game(0));
     world.insert_resource(crate::npcs::Npcs::bare(&[]));
-    world.insert_non_send(crate::scripts::Live::for_test_quests(
+    world.insert_resource(crate::scripts::ScriptState::for_test_quests(
         opensacred_rules::quests::Quests::default(),
     ));
     world.spawn((

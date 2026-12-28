@@ -436,9 +436,9 @@ fn the_follower_test_holds_for_the_heros_followers_and_its_horse() {
     live.party = HashSet::from(["res:18103".to_owned()]);
     assert_eq!(healed(live.run_named("follows")), [Some("res:1".into())]);
     assert!(
-        live.runtime.unknown().is_empty(),
+        live.vm.runtime.unknown().is_empty(),
         "{:?}",
-        live.runtime.unknown()
+        live.vm.runtime.unknown()
     );
 
     // The party: the hero's followers, not another's, and its own horse.
@@ -772,9 +772,9 @@ fn the_kills_and_the_items_collected_run_their_functions_once_counted() {
     assert!(live.collect(6006).is_none());
 }
 
-/// `scripts::collect` counts `TakenForCollect`, records it in `live.state.items` (using `"-1"`
-/// when unnamed so `QuestItems` does not lock up), runs `SetOnCollect` before `Take:`, and syncs
-/// `pickup::Wanted`; `take_for_quest` likewise uses `"-1"` for unnamed `0x8E` items.
+/// `scripts::collect` counts `TakenForCollect`, records it in `state.state.items` (using `"-1"`
+/// when unnamed so `QuestItems` does not lock up), runs `SetOnCollect` before `Take:`, and leaves
+/// `wanted_collect()` empty; `take_for_quest` likewise uses `"-1"` for unnamed `0x8E` items.
 #[test]
 fn collect_and_take_for_quest_record_items_and_order_take_after_collect() {
     let runtime = runtime(&[(
@@ -799,9 +799,9 @@ fn collect_and_take_for_quest_record_items_and_order_take_after_collect() {
     )]);
     let mut live = live(runtime);
     live.run_named("gather");
-    let initial_wanted = live.wanted_collect();
+    assert!(live.wants_collect(6005));
     let mut app = bevy::app::App::new();
-    app.world_mut().insert_non_send(live);
+    live.insert_into(app.world_mut());
     app.init_resource::<ObjStates>()
         .init_resource::<BuildingStates>()
         .init_resource::<Healths>()
@@ -809,7 +809,6 @@ fn collect_and_take_for_quest_record_items_and_order_take_after_collect() {
         .init_resource::<HeroHome>()
         .init_resource::<Infos>()
         .init_resource::<Popups>()
-        .insert_resource(crate::pickup::Wanted(initial_wanted))
         .add_message::<ScriptSound>()
         .add_message::<ScriptLine>()
         .add_message::<Partikel>()
@@ -842,10 +841,11 @@ fn collect_and_take_for_quest_record_items_and_order_take_after_collect() {
         name: Some("res:6049".into()),
     });
     app.update();
-    let live = app.world().non_send::<Live>();
-    // `oc_1` ran before `take_1` (setting `order` 1 -> 2), and `Wanted` is now empty.
+    let live = app.world().resource::<ScriptState>();
+    // `oc_1` ran before `take_1` (setting `order` 1 -> 2), and `wanted_collect` is now empty.
     assert_eq!(live.variable("order"), 2);
-    assert!(app.world().resource::<crate::pickup::Wanted>().0.is_empty());
+    assert!(live.wanted_collect().is_empty());
+    assert!(!live.wants_collect(6005));
     // Unnamed items use `"-1"` (no key-0 lockup, so subsequent items still enter the list).
     assert_eq!(
         live.quests_items(),
@@ -878,9 +878,9 @@ fn taken_for_quest_does_not_trigger_set_on_collect_and_chains_after_collect() {
     )]);
     let mut live = live(runtime);
     live.run_named("gather");
-    let initial_wanted = live.wanted_collect();
+    assert!(live.wants_collect(6048));
     let mut app = bevy::app::App::new();
-    app.world_mut().insert_non_send(live);
+    live.insert_into(app.world_mut());
     app.init_resource::<ObjStates>()
         .init_resource::<BuildingStates>()
         .init_resource::<Healths>()
@@ -888,7 +888,6 @@ fn taken_for_quest_does_not_trigger_set_on_collect_and_chains_after_collect() {
         .init_resource::<HeroHome>()
         .init_resource::<Infos>()
         .init_resource::<Popups>()
-        .insert_resource(crate::pickup::Wanted(initial_wanted))
         .add_message::<ScriptSound>()
         .add_message::<ScriptLine>()
         .add_message::<Partikel>()
@@ -902,7 +901,7 @@ fn taken_for_quest_does_not_trigger_set_on_collect_and_chains_after_collect() {
         .add_message::<crate::pickup::TakenForCollect>()
         .add_message::<crate::pickup::TakenForQuest>()
         .add_systems(Update, (collect, take_for_quest).chain());
-    // Branch 2 (`TakenForQuest`) adds the item to `live.state.items` without running `SetOnCollect`.
+    // Branch 2 (`TakenForQuest`) adds the item to `state.items` without running `SetOnCollect`.
     app.world_mut().write_message(crate::pickup::TakenForQuest {
         item: 6048,
         take: None,
@@ -910,10 +909,11 @@ fn taken_for_quest_does_not_trigger_set_on_collect_and_chains_after_collect() {
         name: Some("res:6048".into()),
     });
     app.update();
-    let live = app.world().non_send::<Live>();
+    let live = app.world().resource::<ScriptState>();
     assert_eq!(live.variable("oc_ran"), 0);
     assert_eq!(live.quests_items(), [(6048, "res:6048".to_owned())]);
-    assert!(!app.world().resource::<crate::pickup::Wanted>().0.is_empty());
+    assert!(!live.wanted_collect().is_empty());
+    assert!(live.wants_collect(6048));
 }
 
 #[test]
@@ -962,7 +962,7 @@ fn a_creature_that_its_deaths_function_heals_rises() {
     let mut live = live(runtime);
     live.run_named(START);
     let mut app = bevy::app::App::new();
-    app.world_mut().insert_non_send(live);
+    live.insert_into(app.world_mut());
     app.init_resource::<ObjStates>()
         .init_resource::<BuildingStates>()
         .init_resource::<Healths>()
@@ -1074,7 +1074,7 @@ fn a_creature_that_its_deaths_function_heals_rises() {
     assert_eq!(world.get::<Health>(low).map(|h| h.current), Some(0));
     // Class-5 rising undead skipped `SetOnKill`, yet still ran its `0x05` death function.
     assert!(world.entity(undead).contains::<Dies>());
-    assert_eq!(world.non_send::<Live>().variable("undead_ran"), 1);
+    assert_eq!(world.resource::<ScriptState>().variable("undead_ran"), 1);
     assert_eq!(
         world.resource::<Infos>().0,
         [(COUNT_MODE, "count:691:1:2".to_owned())]
@@ -1099,7 +1099,7 @@ fn a_call_whose_turn_came_runs_its_function_into_the_world() {
              return F",
     )]);
     let mut app = bevy::app::App::new();
-    app.world_mut().insert_non_send(live(runtime));
+    live(runtime).insert_into(app.world_mut());
     app.init_resource::<ObjStates>()
         .init_resource::<BuildingStates>()
         .init_resource::<Healths>()
@@ -1410,9 +1410,9 @@ fn a_set_trigger_state_gives_its_trigger_a_whole_state() {
     // The buildings' by their cells, whatever the layer, with their words (#2888).
     assert_eq!(effects.buildings, [((1, 2), 2), ((3, 4), 1)]);
     assert!(
-        live.runtime.unknown().is_empty(),
+        live.vm.runtime.unknown().is_empty(),
         "{:?}",
-        live.runtime.unknown()
+        live.vm.runtime.unknown()
     );
 }
 
@@ -1939,7 +1939,6 @@ fn the_hero_on_a_base_trigger_runs_its_functions_and_is_teleported() {
         tree: "TEST".into(),
         index: runtime.index().clone(),
         state,
-        done: runtime.done(),
         rng,
         creatures: HashSet::new(),
         begins: Vec::new(),
@@ -1948,7 +1947,7 @@ fn the_hero_on_a_base_trigger_runs_its_functions_and_is_teleported() {
         resumed: false,
         ran: Vec::new(),
     };
-    let mut live = Live::new(runtime, started);
+    let mut live = TestLive::new(runtime, started);
     // The cave's entrance puts the hero at its target, on the ground.
     assert_eq!(
         live.step_on((3047, 2893), 1).teleports,
@@ -1999,7 +1998,7 @@ fn the_hero_on_a_base_trigger_runs_its_functions_and_is_teleported() {
 
 /// The scripts of a tree whose regions 1 and 21 have an `Enter` and an `Exit`, the region 21's
 /// `Enter` written twice, taken on by the play as a new game's, or a loaded save's.
-fn regions_live(resumed: bool) -> Live {
+fn regions_live(resumed: bool) -> TestLive {
     let runtime = runtime(&[
         (
             "start.luau",
@@ -2042,7 +2041,6 @@ fn regions_live(resumed: bool) -> Live {
         tree: "TEST".into(),
         index: runtime.index().clone(),
         state: quests::Scripts::default(),
-        done: runtime.done(),
         rng: Rng::of(0, 0, SEED),
         creatures: HashSet::new(),
         begins: Vec::new(),
@@ -2051,7 +2049,7 @@ fn regions_live(resumed: bool) -> Live {
         resumed,
         ran: Vec::new(),
     };
-    Live::new(runtime, started)
+    TestLive::new(runtime, started)
 }
 
 #[test]
@@ -2133,7 +2131,7 @@ fn a_base_triggers_popup_and_notice_reach_the_play() {
         .add_message::<crate::compass::GroupAsked>()
         .add_message::<crate::rewards::QuestWon>()
         .add_systems(Update, step_on);
-    app.world_mut().insert_non_send(live);
+    live.insert_into(app.world_mut());
     let at = crate::paths::centre((10, 10));
     app.world_mut().spawn((
         crate::hero::Body::standing(),
@@ -2173,7 +2171,6 @@ fn a_loaded_start_takes_the_saves_scripts_and_none_of_its_windows() {
         tree: "TEST".into(),
         index: runtime.index().clone(),
         state,
-        done: runtime.done(),
         rng,
         creatures: HashSet::new(),
         // The new game's first window and a text, as the start leaves them.
@@ -2183,30 +2180,45 @@ fn a_loaded_start_takes_the_saves_scripts_and_none_of_its_windows() {
         resumed: false,
         ran: Vec::new(),
     };
-    // The save's: a variable and a quest of its play, a function done, its `rand()` on.
+    // The save's: a variable and a quest of its play, a function done (in legacy `Saved::done`),
+    // its `rand()` on.
     let mut played = quests::Scripts::default();
     played.variables.set("played", 3);
     played.quests.set_up(1202, &mut |_| true);
     played.timers.set(7, "zeit1202", 4320);
+    let legacy_done = ("start.luau".into(), "Region3Init".into());
     let saved = Saved {
-        state: played,
-        done: vec![("start.luau".into(), "Region3Init".into())],
+        state: played.clone(),
+        done: vec![legacy_done.clone()],
         rng: Rng::of(1, 2, 3),
         mode: Mode {
             anim: true,
             cinema: false,
         },
     };
-    started.resume(saved.clone());
+    started.resume(saved);
     assert!(started.begins.is_empty());
     // The modes that a run left on come back with it (#2890).
     assert!(started.mode.anim && !started.mode.cinema);
     assert!(started.infos.is_empty());
-    // The play takes it on whole, and a save of it keeps it as it was.
-    let live = Live::new(runtime, started);
+    // The play takes it on whole, migrating legacy `Saved::done` into `quests::Scripts::done`.
+    let live = TestLive::new(runtime, started);
     assert_eq!(live.variable("started"), 0);
     assert_eq!(live.variable("played"), 3);
-    assert_eq!(live.saved(), saved);
+    let mut expected_state = played;
+    expected_state.done.insert(legacy_done);
+    assert_eq!(
+        live.saved(),
+        Saved {
+            state: expected_state,
+            done: Vec::new(),
+            rng: Rng::of(1, 2, 3),
+            mode: Mode {
+                anim: true,
+                cinema: false,
+            },
+        }
+    );
 }
 
 #[test]
@@ -2244,7 +2256,6 @@ fn a_place_that_a_function_not_run_defines_is_known_from_the_start() {
         tree: "TEST".into(),
         index: runtime.index().clone(),
         state,
-        done: runtime.done(),
         rng: Rng::of(0, 0, SEED),
         creatures: HashSet::new(),
         begins: Vec::new(),
@@ -2253,7 +2264,7 @@ fn a_place_that_a_function_not_run_defines_is_known_from_the_start() {
         resumed: false,
         ran: Vec::new(),
     };
-    let mut live = Live::new(runtime, started);
+    let mut live = TestLive::new(runtime, started);
     assert_eq!(
         live.run_named("monster2_2002").teleports,
         [Teleport {
@@ -2287,7 +2298,6 @@ fn a_saves_places_lie_over_those_that_the_trees_load_knows() {
         tree: "TEST".into(),
         index: runtime.index().clone(),
         state: quests::Scripts::default(),
-        done: runtime.done(),
         rng: Rng::of(0, 0, SEED),
         creatures: HashSet::new(),
         begins: Vec::new(),
@@ -2310,18 +2320,109 @@ fn a_saves_places_lie_over_those_that_the_trees_load_knows() {
     assert_eq!(loaded.get("moved"), Some(&[1, 2][..]));
 }
 
+/// Test pair bundling [`ScriptState`] and [`ScriptVm`] with forwarding helpers for unit tests in
+/// `scripts::tests`.
+struct TestLive {
+    inner: ScriptState,
+    vm: ScriptVm,
+}
+
+impl std::ops::Deref for TestLive {
+    type Target = ScriptState;
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
+impl std::ops::DerefMut for TestLive {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.inner
+    }
+}
+
+impl TestLive {
+    fn new(runtime: Runtime, started: Started) -> Self {
+        Self {
+            inner: ScriptState::new(started),
+            vm: ScriptVm::new(runtime),
+        }
+    }
+
+    fn insert_into(self, world: &mut World) {
+        world.insert_resource(self.inner);
+        world.insert_non_send(self.vm);
+    }
+
+    fn run(&mut self, function: &str, entry: usize) -> Effects {
+        self.inner.run(&self.vm, function, entry)
+    }
+
+    fn run_named(&mut self, function: &str) -> Effects {
+        self.inner.run_named(&self.vm, function)
+    }
+
+    fn talk(&mut self, dialogue: &str) -> Option<Effects> {
+        self.inner.talk(&self.vm, dialogue)
+    }
+
+    fn talk_as(&mut self, dialogue: &str, speaker: Option<&str>) -> Option<Effects> {
+        self.inner.talk_as(&self.vm, dialogue, speaker)
+    }
+
+    fn answer(&mut self, function: &str) -> Effects {
+        self.inner.answer(&self.vm, function)
+    }
+
+    fn kill(&mut self, creature: u32) -> Effects {
+        self.inner.kill(&self.vm, creature)
+    }
+
+    fn collect(&mut self, item: u32) -> Option<Effects> {
+        self.inner.collect(&self.vm, item)
+    }
+
+    fn transition(&mut self, transition: Transition, quest: u32) -> Effects {
+        self.inner.transition(&self.vm, transition, quest)
+    }
+
+    fn clock(&mut self, now: u16) -> Effects {
+        self.inner.clock(&self.vm, now)
+    }
+
+    fn step_on(&mut self, cell: (i32, i32), layer: u8) -> Effects {
+        self.inner.step_on(&self.vm, cell, layer)
+    }
+
+    fn walk(&mut self, sector: (u32, u32), region: u16) -> Effects {
+        self.inner.walk(&self.vm, sector, region)
+    }
+}
+
 /// The scripts of `sources` after their start script ran, for tests in sibling modules.
-pub(crate) fn live_of(sources: &[(&str, &str)]) -> Live {
-    live(runtime(sources))
+pub(crate) fn scripts_of(sources: &[(&str, &str)]) -> (ScriptState, ScriptVm) {
+    let pair = live(runtime(sources));
+    (pair.inner, pair.vm)
 }
 
 /// The scripts of `sources` with a pre-populated `index`, for tests in sibling modules.
-pub(crate) fn live_of_index(sources: &[(&str, &str)], index: Index) -> Live {
-    live(runtime_of(sources, index))
+pub(crate) fn scripts_of_index(sources: &[(&str, &str)], index: Index) -> (ScriptState, ScriptVm) {
+    let pair = live(runtime_of(sources, index));
+    (pair.inner, pair.vm)
+}
+
+/// Inserts [`ScriptState`] and [`ScriptVm`] built from `sources` into `world`, for tests in
+/// sibling modules.
+pub(crate) fn insert_test_scripts(world: &mut World, sources: &[(&str, &str)]) {
+    live(runtime(sources)).insert_into(world);
+}
+
+/// The scripts of `sources` after their start script ran, for local unit tests.
+fn live_of(sources: &[(&str, &str)]) -> TestLive {
+    live(runtime(sources))
 }
 
 /// The scripts of `runtime` as they go on after its start script ran.
-fn live(runtime: Runtime) -> Live {
+fn live(runtime: Runtime) -> TestLive {
     let mut state = quests::Scripts::default();
     let mut rng = Rng::of(0, 0, SEED);
     records(
@@ -2337,7 +2438,6 @@ fn live(runtime: Runtime) -> Live {
         tree: "TEST".into(),
         index: runtime.index().clone(),
         state,
-        done: runtime.done(),
         rng,
         creatures: HashSet::new(),
         begins: Vec::new(),
@@ -2346,14 +2446,7 @@ fn live(runtime: Runtime) -> Live {
         resumed: false,
         ran: Vec::new(),
     };
-    Live::new(runtime, started)
-}
-
-impl Live {
-    /// Builds a test [`Live`] from inline Luau `sources` (name, source).
-    pub(crate) fn for_test(sources: &[(&str, &str)]) -> Self {
-        live(runtime(sources))
-    }
+    TestLive::new(runtime, started)
 }
 
 #[test]
@@ -2723,7 +2816,7 @@ fn a_bare_games_scripts_run_nothing_as_the_hero_walks_and_the_clock_turns() {
         panic!("{file} read");
     })
     .expect("a runtime over an empty index");
-    let mut live = Live::new(runtime, started);
+    let mut live = TestLive::new(runtime, started);
     assert_eq!(live.walk((50, 50), 0), Effects::default());
     assert_eq!(live.walk((51, 50), 3), Effects::default());
     assert_eq!(live.clock(720), Effects::default());
@@ -2851,8 +2944,8 @@ fn step_on_runs_base_triggers_queued_by_cell_trigger_while_hero_stands() {
         .add_message::<crate::rewards::QuestWon>()
         .add_message::<CellTrigger>()
         .insert_resource(Heights::row(&[0x40; 8]))
-        .insert_non_send(live)
         .add_systems(Update, step_on);
+    live.insert_into(app.world_mut());
     let here = paths::centre((1, 0));
     app.world_mut().spawn((
         Transform::from_translation(Vec3::new(here.x, 0.0, here.y)),
@@ -2862,7 +2955,7 @@ fn step_on_runs_base_triggers_queued_by_cell_trigger_while_hero_stands() {
     app.update();
     assert_eq!(
         app.world()
-            .non_send::<Live>()
+            .resource::<ScriptState>()
             .state
             .variables
             .get("tripped"),
@@ -2876,7 +2969,7 @@ fn step_on_runs_base_triggers_queued_by_cell_trigger_while_hero_stands() {
     app.update();
     assert_eq!(
         app.world()
-            .non_send::<Live>()
+            .resource::<ScriptState>()
             .state
             .variables
             .get("tripped"),
@@ -2965,10 +3058,10 @@ fn case_mismatched_and_nested_calls_obey_quest_guards_and_timer_limits() {
     world.init_resource::<HeroHome>();
     world.init_resource::<Infos>();
     world.init_resource::<Popups>();
-    world.insert_non_send(live);
+    live.insert_into(&mut world);
     let lines = run_function(&mut world, "AUFTRAG22").expect("canonicalizes");
     assert!(lines[0].contains("waits for its quest 22"), "{lines:?}");
-    assert_eq!(world.non_send::<Live>().variable("q22"), 0);
+    assert_eq!(world.resource::<ScriptState>().variable("q22"), 0);
 }
 
 #[test]
@@ -3554,16 +3647,19 @@ fn tags_spot_resolves_cpos_for_hero_creatures_and_non_creature_objects() {
         .add_message::<crate::pickup::Given>()
         .add_message::<crate::stashes::RandomItem>()
         .add_message::<crate::rewards::QuestWon>();
-    app.world_mut().insert_non_send(live_of(&[(
-        "cpos.luau",
-        "local F = {}\n\
-         F[\"use_cpos\"] = function()\n\
-           set_base_trigger { _01 = \"tr_cpos\", _0C = \"CPOS:crate_obj\", _0D = \"CPOS:npc_one\" }\n\
-           teleport { _01 = \"HERO\", _04 = \"CPOS:crate_obj\" }\n\
-           return true\n\
-         end\n\
-         return F",
-    )]));
+    insert_test_scripts(
+        app.world_mut(),
+        &[(
+            "cpos.luau",
+            "local F = {}\n\
+             F[\"use_cpos\"] = function()\n\
+               set_base_trigger { _01 = \"tr_cpos\", _0C = \"CPOS:crate_obj\", _0D = \"CPOS:npc_one\" }\n\
+               teleport { _01 = \"HERO\", _04 = \"CPOS:crate_obj\" }\n\
+               return true\n\
+             end\n\
+             return F",
+        )],
+    );
     let hero = app
         .world_mut()
         .spawn((
@@ -3585,7 +3681,7 @@ fn tags_spot_resolves_cpos_for_hero_creatures_and_non_creature_objects() {
         },
     ));
     run_function(app.world_mut(), "use_cpos").unwrap();
-    let live = app.world().get_non_send::<Live>().unwrap();
+    let live = app.world().get_resource::<ScriptState>().unwrap();
     assert_eq!(live.state.triggers.at((22, 32), 2), Some("tr_cpos"));
     let hero_pos = app.world().get::<Transform>(hero).unwrap().translation;
     assert_eq!(paths::cell_of(hero_pos.x, hero_pos.z), (20, 30));
@@ -3955,7 +4051,7 @@ fn end_clears_all_queued_script_command_resources() {
         anim: true,
         cinema: true,
     });
-    world.insert_resource(crate::pickup::Wanted(vec![(vec![1], 2)]));
+    world.insert_resource(ScriptState::for_test_collect(&[(1, 2)]));
     world.insert_resource(ObjStates(vec![ObjState {
         name: "chest".into(),
         barred: Some(true),
@@ -3985,7 +4081,8 @@ fn end_clears_all_queued_script_command_resources() {
 
     assert!(!world.resource::<Mode>().anim);
     assert!(!world.resource::<Mode>().cinema);
-    assert!(world.resource::<crate::pickup::Wanted>().0.is_empty());
+    assert!(world.get_resource::<ScriptState>().is_none());
+    assert!(world.get_non_send::<ScriptVm>().is_none());
     assert!(world.resource::<ObjStates>().0.is_empty());
     assert!(world.resource::<BuildingStates>().0.is_empty());
     assert!(world.resource::<Healths>().0.is_empty());
@@ -3994,4 +4091,76 @@ fn end_clears_all_queued_script_command_resources() {
     assert!(world.resource::<Infos>().0.is_empty());
     assert!(world.resource::<Popups>().0.is_empty());
     assert!(world.resource::<Due>().0.is_empty());
+}
+
+#[test]
+fn script_state_serves_read_consumers_without_vm_and_tracks_collect_claims_and_done() {
+    let sources = [(
+        "split.luau",
+        "local F = {}\n\
+         F[\"setup\"] = function()\n\
+           set_drop { _02 = { 38, 6005 }, _0B = 75 }\n\
+           set_on_collect { _02 = 38, _0B = 2, _41 = \"finished\" }\n\
+           replace_spawn { _02 = { 10, 20 }, _69 = \"1\" }\n\
+           region_change { _02 = { 10, 21 }, _69 = \"2\" }\n\
+           return true\n\
+         end\n\
+         F[\"once\"] = function()\n\
+           inc_var { _01 = \"once_count\", _0B = 1 }\n\
+           return \"done\"\n\
+         end\n\
+         F[\"finished\"] = function()\n\
+           set_var { _01 = \"all_collected\", _0B = 1 }\n\
+           return true\n\
+         end\n\
+         return F",
+    )];
+    let (mut state, vm) = scripts_of(&sources);
+    state.creatures.insert(38);
+    state.run_named(&vm, "setup");
+    state.run_named(&vm, "once");
+    assert_eq!(state.variable("once_count"), 1);
+
+    // `DeleteFunktionBlock` state lives in `quests::Scripts::done`, so a brand-new `ScriptVm`
+    // skips `once` without copying state out of the previous VM.
+    let fresh_vm = ScriptVm::new(runtime(&sources));
+    state.run_named(&fresh_vm, "once");
+    assert_eq!(state.variable("once_count"), 1);
+    assert!(
+        state
+            .state
+            .done
+            .contains(&("split.luau".to_owned(), "once".to_owned()))
+    );
+
+    // Multi-claim within one frame stops at the active count, and `collect` brings state in sync.
+    assert!(state.wants_collect(6005));
+    assert!(!state.wants_collect(9999));
+    assert!(state.claim_collect(6005));
+    assert!(state.wants_collect(6005));
+    assert!(state.claim_collect(6005));
+    assert!(!state.wants_collect(6005));
+    assert!(!state.claim_collect(6005));
+    assert!(state.collect(&fresh_vm, 6005).is_some());
+    assert!(state.wants_collect(6005));
+    assert!(state.collect(&fresh_vm, 6005).is_some());
+    assert!(!state.wants_collect(6005));
+    assert_eq!(state.variable("all_collected"), 1);
+
+    // Read-only consumers read `ScriptState` as a normal `Res` without `ScriptVm` in the World.
+    use bevy::ecs::system::RunSystemOnce as _;
+    let mut world = World::new();
+    world.insert_resource(state);
+    let (drops, replacements, area_turn) = world
+        .run_system_once(|scripts: Res<ScriptState>| {
+            (
+                scripts.drops().of(38).collect::<Vec<_>>(),
+                !scripts.replacements().is_empty(),
+                scripts.area_types().turn(2, 10).map(|t| t.to),
+            )
+        })
+        .unwrap();
+    assert_eq!(drops, [(6005, 75)]);
+    assert!(replacements);
+    assert_eq!(area_turn, Some(21));
 }

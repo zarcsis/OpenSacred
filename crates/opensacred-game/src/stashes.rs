@@ -1,5 +1,5 @@
 //! The hidden stashes (#1518; docs/re/containers.md, "The hidden stashes"): the places that the
-//! scripts' `MachVersteck`s lay (`scripts::Live::stashes`) stand in the world as stashes, at their
+//! scripts' `MachVersteck`s lay (`scripts::ScriptState::stashes`) stand in the world as stashes, at their
 //! cells' centres; the cursor shows the hand and the stash's text over one (`cursors`), a left
 //! click sends the hero there, and as it arrives within reach (`0x53BA29`) the stash's function runs
 //! (`VERSTECK`) and the stash is gone, searched for good. The function's `CreateObj` of `0x54`
@@ -50,7 +50,7 @@ use crate::game::{AppState, Data};
 use crate::hero::{self, Body};
 use crate::hud::Pointer;
 use crate::iso;
-use crate::scripts::Live;
+use crate::scripts::ScriptState;
 use crate::terrain::Heights;
 
 /// How near the event's cell, in cells, the hero's stands for it to search the event without a
@@ -240,7 +240,7 @@ pub(crate) fn find_unboxed<'a>(
 /// one taken away for each gone.
 fn place(
     mut commands: Commands,
-    live: Option<NonSend<Live>>,
+    live: Option<Res<ScriptState>>,
     heights: Res<Heights>,
     stashes: Query<(Entity, &Stash)>,
 ) {
@@ -421,7 +421,7 @@ fn search(
                 .is_some_and(|at| heights.walkable_on(cell, at))
         });
         commands.queue(move |world: &mut World| {
-            let anywhere = world.get_non_send::<Live>().is_some_and(|live| {
+            let anywhere = world.get_resource::<ScriptState>().is_some_and(|live| {
                 live.stashes()
                     .iter()
                     .find(|stash| stash.cell == cell && stash.floor == floor)
@@ -434,7 +434,7 @@ fn search(
                 return;
             }
             let function = world
-                .get_non_send_mut::<Live>()
+                .get_resource_mut::<ScriptState>()
                 .and_then(|mut live| live.search_stash(cell, floor))
                 .map(|stash| stash.function);
             let Some(function) = function else {
@@ -648,7 +648,7 @@ pub(crate) fn near(world: &mut World, radius: u32) -> Result<Near, String> {
         .map(|at| crate::paths::cell_of(at.translation.x, at.translation.z))
         .ok_or("no hero")?;
     let live = world
-        .get_non_send::<Live>()
+        .get_resource::<ScriptState>()
         .ok_or("the scripts do not run")?;
     let radius = i32::try_from(radius).unwrap_or(i32::MAX);
     let mut found: Vec<_> = live
@@ -1233,7 +1233,7 @@ mod tests {
     fn search_ignores_stash_when_hero_arrives_on_different_floor() {
         // `0x53BA29` (#6794): a hero arriving on floor 1 with `Searches` pointing at a floor-0
         // boxed event must not consume or trigger the floor-0 event.
-        let mut live = Live::for_test(&[(
+        let (mut live, vm) = crate::scripts::scripts_of(&[(
             "functions/events.luau",
             "local F = {}\n\
              F[\"lay\"] = function()\n\
@@ -1245,14 +1245,15 @@ mod tests {
              end\n\
              return F",
         )]);
-        live.run_named("lay");
+        live.run_named(&vm, "lay");
         assert_eq!(live.stashes().len(), 1);
 
         let heights = Heights::built_house();
         let floor1 = heights.on_floor((5, 5), 1).expect("floor 1");
         let mut app = App::new();
         app.insert_resource(heights)
-            .insert_non_send(live)
+            .insert_resource(live)
+            .insert_non_send(vm)
             .add_systems(Update, (place, search).chain());
         app.update();
 
@@ -1271,7 +1272,7 @@ mod tests {
         app.update();
 
         // Floor-0 stash stays untouched because the hero arrived on floor 1.
-        assert_eq!(app.world().non_send::<Live>().stashes().len(), 1);
+        assert_eq!(app.world().resource::<ScriptState>().stashes().len(), 1);
     }
 
     #[test]
@@ -1282,7 +1283,7 @@ mod tests {
         use crate::names::{Loading, Names, NamesPlugin, Refs, Saving, mapped};
 
         let make_live = || {
-            let mut live = Live::for_test(&[(
+            let (mut live, vm) = crate::scripts::scripts_of(&[(
                 "functions/events.luau",
                 "local F = {}\n\
                  F[\"lay\"] = function()\n\
@@ -1291,7 +1292,7 @@ mod tests {
                  end\n\
                  return F",
             )]);
-            live.run_named("lay");
+            live.run_named(&vm, "lay");
             live
         };
 
@@ -1299,7 +1300,7 @@ mod tests {
         saved_app
             .add_plugins(NamesPlugin)
             .insert_resource(Heights::row(&[0x40; 16]))
-            .insert_non_send(make_live())
+            .insert_resource(make_live())
             .add_systems(Update, place);
         saved_app.update();
 
@@ -1326,7 +1327,7 @@ mod tests {
         loaded_app
             .add_plugins(NamesPlugin)
             .insert_resource(Heights::row(&[0x40; 16]))
-            .insert_non_send(make_live())
+            .insert_resource(make_live())
             .add_systems(Update, place);
         loaded_app.world_mut().spawn_batch((0..10).map(|_| ()));
         loaded_app.update();
@@ -1376,8 +1377,8 @@ mod tests {
                  end\n\
                  return F"
             };
-            let mut live = Live::for_test(&[("functions/events.luau", script)]);
-            live.run_named("lay");
+            let (mut live, vm) = crate::scripts::scripts_of(&[("functions/events.luau", script)]);
+            live.run_named(&vm, "lay");
             let mut app = App::new();
             app.insert_resource(Heights::row(&[0x40; 16]))
                 .init_resource::<crate::scripts::Infos>()
@@ -1386,7 +1387,8 @@ mod tests {
                 .init_resource::<crate::scripts::BuildingStates>()
                 .init_resource::<crate::scripts::Healths>()
                 .init_resource::<crate::scripts::WorldRecords>()
-                .insert_non_send(live)
+                .insert_resource(live)
+                .insert_non_send(vm)
                 .add_systems(Update, (place, search).chain());
             app.update();
 
@@ -1408,7 +1410,7 @@ mod tests {
                 .id();
             app.update();
             (
-                app.world().non_send::<Live>().stashes().len(),
+                app.world().resource::<ScriptState>().stashes().len(),
                 app.world().get::<Searches>(hero).is_some(),
                 app.world().get::<Body>(hero).unwrap().ordered(),
             )

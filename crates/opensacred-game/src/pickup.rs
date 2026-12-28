@@ -331,39 +331,6 @@ pub struct Taken(pub u32);
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Counted;
 
-/// The item types that active `SetOnCollect` counts want, paired with the count left on each
-/// entry (`0x4AAAE0`, `scripts::Live::wanted_collect`): a creature-typed count lists every active
-/// `SetDrop` item of that creature. Checked in [`Taking::take`] before `QuestItem`, equipment,
-/// cursor and backpack (`0x558175`).
-#[derive(Resource, Default, Clone, Debug, PartialEq, Eq)]
-pub struct Wanted(pub Vec<(Vec<u32>, u32)>);
-
-impl Wanted {
-    /// Whether an active `SetOnCollect` entry wants `item`.
-    pub fn wants(&self, item: u32) -> bool {
-        self.0
-            .iter()
-            .any(|(items, left)| *left > 0 && items.contains(&item))
-    }
-
-    /// Claims one unit of `item` from the first matching entry, removing it at 0: whether an
-    /// entry claimed it.
-    pub fn claim(&mut self, item: u32) -> bool {
-        let Some(at) = self
-            .0
-            .iter()
-            .position(|(items, left)| *left > 0 && items.contains(&item))
-        else {
-            return false;
-        };
-        self.0[at].1 -= 1;
-        if self.0[at].1 == 0 {
-            self.0.remove(at);
-        }
-        true
-    }
-}
-
 /// A lying item claimed by an active `SetOnCollect` count before the other pickup branches
 /// (`cCreature::pickupItem` at `0x558175`, `0x4AAAE0`), for `scripts::collect` to count, record in
 /// the main quest items list (`0x5D8280`), and run any `Take:` function (`0x4A71F0`).
@@ -709,7 +676,7 @@ pub(crate) struct Taking<'w, 's> {
     to_run: MessageWriter<'w, TakenToRun>,
     for_quest: MessageWriter<'w, TakenForQuest>,
     for_collect: MessageWriter<'w, TakenForCollect>,
-    wanted: Option<ResMut<'w, Wanted>>,
+    scripts: Option<ResMut<'w, crate::scripts::ScriptState>>,
     tables: Option<Res<'w, crate::drops::Tables>>,
     shown: Option<Res<'w, crate::inventory::Shown>>,
     page: Option<Res<'w, crate::inventory::Page>>,
@@ -748,9 +715,9 @@ impl Taking<'_, '_> {
         };
         let wanted = !counted
             && self
-                .wanted
+                .scripts
                 .as_deref()
-                .is_some_and(|wanted| wanted.wants(lying.dropped.item));
+                .is_some_and(|scripts| scripts.wants_collect(lying.dropped.item));
         let (Some(tables), false) = (self.tables.as_deref(), quest.is_some() || wanted) else {
             return true;
         };
@@ -790,9 +757,9 @@ impl Taking<'_, '_> {
         };
         let wanted = !counted
             && self
-                .wanted
+                .scripts
                 .as_deref()
-                .is_some_and(|wanted| wanted.wants(lying.dropped.item));
+                .is_some_and(|scripts| scripts.wants_collect(lying.dropped.item));
         let size = self
             .tables
             .as_deref()
@@ -843,9 +810,9 @@ impl Taking<'_, '_> {
         // line, bypassing `QuestItem`, equipment, cursor and backpack.
         if !counted
             && self
-                .wanted
+                .scripts
                 .as_deref_mut()
-                .is_some_and(|wanted| wanted.claim(lying.dropped.item))
+                .is_some_and(|scripts| scripts.claim_collect(lying.dropped.item))
         {
             self.for_collect.write(TakenForCollect {
                 item: lying.dropped.item,
@@ -1355,17 +1322,17 @@ pub struct NpcPickup {
 pub(crate) fn take_no_inventory(
     commands: &mut Commands,
     jumps: &mut MessageWriter<crate::drops::Jump>,
-    (tables, rules, wanted): (
+    (tables, rules, scripts): (
         &crate::drops::Tables,
         &opensacred_rules::fight::Rules,
-        Option<&Wanted>,
+        Option<&crate::scripts::ScriptState>,
     ),
     (npc, arms, level, gold, formed): (Entity, &crate::npcs::Arms, u32, &mut u32, bool),
     (item, lying, quest, counted): (Entity, &Lying, bool, bool),
 ) -> NoInventoryOutcome {
     let dropped = &lying.dropped;
     // Branch 1: `SetOnCollect` requires an inventory entry; an inventoryless creature skips it.
-    if !counted && wanted.is_some_and(|wanted| wanted.wants(dropped.item)) {
+    if !counted && scripts.is_some_and(|scripts| scripts.wants_collect(dropped.item)) {
         return NoInventoryOutcome::LeftOnGround;
     }
     commands.entity(item).insert(Counted);
@@ -1435,10 +1402,10 @@ fn npc_pickup(
     mut commands: Commands,
     mut messages: MessageReader<NpcPickup>,
     mut jumps: MessageWriter<crate::drops::Jump>,
-    (tables, rules, wanted): (
+    (tables, rules, scripts): (
         Option<Res<crate::drops::Tables>>,
         Option<Res<crate::fight::Rules>>,
-        Option<Res<Wanted>>,
+        Option<Res<crate::scripts::ScriptState>>,
     ),
     items: Query<(&Lying, Has<QuestItem>, Has<Counted>)>,
     mut npcs: Query<
@@ -1473,7 +1440,7 @@ fn npc_pickup(
         let outcome = take_no_inventory(
             &mut commands,
             &mut jumps,
-            (&tables, &rules, wanted.as_deref()),
+            (&tables, &rules, scripts.as_deref()),
             (creature, arms, mind.level, gold, formed),
             (item, lying, quest, counted),
         );
@@ -2158,7 +2125,6 @@ pub struct PickupPlugin;
 impl Plugin for PickupPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Pack>()
-            .init_resource::<Wanted>()
             .add_message::<Taken>()
             .add_message::<Spent>()
             .add_message::<TakenForQuest>()
@@ -2743,7 +2709,6 @@ mod tests {
         );
         let mut app = App::new();
         app.init_resource::<Pack>()
-            .init_resource::<Wanted>()
             .init_resource::<fight::Experience>()
             .init_resource::<fight::Rules>()
             .insert_resource(crate::lines::Texts::of(&ftl))
@@ -2806,7 +2771,8 @@ mod tests {
         app.world_mut()
             .resource_mut::<Messages<sfx::Play>>()
             .clear();
-        app.world_mut().resource_mut::<Wanted>().0 = vec![(vec![1711], 2)];
+        app.world_mut()
+            .insert_resource(crate::scripts::ScriptState::for_test_collect(&[(1711, 2)]));
         let quest_collect = app
             .world_mut()
             .spawn((
@@ -2895,7 +2861,6 @@ mod tests {
         hero.creature = 1;
         let mut app = App::new();
         app.init_resource::<Pack>()
-            .init_resource::<Wanted>()
             .init_resource::<crate::sets::WeaponSets>()
             .init_resource::<fight::Experience>()
             .init_resource::<fight::Rules>()
@@ -2974,7 +2939,6 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(pack)
             .insert_resource(tables)
-            .init_resource::<Wanted>()
             .init_resource::<fight::Experience>()
             .init_resource::<fight::Rules>()
             .add_message::<Taken>()
@@ -3052,7 +3016,6 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(pack)
             .insert_resource(tables)
-            .init_resource::<Wanted>()
             .init_resource::<fight::Experience>()
             .init_resource::<fight::Rules>()
             .add_message::<Taken>()
@@ -3225,7 +3188,6 @@ mod tests {
         let run = |page: u8| {
             let mut app = App::new();
             app.init_resource::<Pack>()
-                .init_resource::<Wanted>()
                 .init_resource::<fight::Experience>()
                 .init_resource::<fight::Rules>()
                 .insert_resource(crate::inventory::Shown(true))
@@ -3312,7 +3274,6 @@ mod tests {
             let mut app = App::new();
             app.insert_resource(Heights::row(&[0x40; 10]))
                 .init_resource::<Pack>()
-                .init_resource::<Wanted>()
                 .init_resource::<fight::Experience>()
                 .init_resource::<fight::Rules>()
                 .init_resource::<hero::GameSpeed>()
@@ -3522,7 +3483,6 @@ mod tests {
                 Duration::from_millis(600),
             ))
             .init_resource::<Pack>()
-            .init_resource::<Wanted>()
             .init_resource::<fight::Experience>()
             .init_resource::<fight::Rules>()
             .add_message::<Taken>()
@@ -3733,7 +3693,7 @@ mod tests {
                 .with_element_stones(&[6008]),
             )
             .insert_resource(fight::Rules::default())
-            .insert_resource(Wanted(vec![(vec![1712], 1)]));
+            .insert_resource(crate::scripts::ScriptState::for_test_collect(&[(1712, 1)]));
 
         #[derive(Resource, Default)]
         struct Results(Vec<NoInventoryOutcome>, u32);
@@ -3744,7 +3704,7 @@ mod tests {
             mut jumps: MessageWriter<crate::drops::Jump>,
             tables: Res<crate::drops::Tables>,
             rules: Res<fight::Rules>,
-            wanted: Res<Wanted>,
+            scripts: Res<crate::scripts::ScriptState>,
             mut out: ResMut<Results>,
         ) {
             let hero_base = opensacred_rules::fight::Base {
@@ -3771,7 +3731,7 @@ mod tests {
             out.0.push(take_no_inventory(
                 &mut commands,
                 &mut jumps,
-                (&tables, &rules, Some(&wanted)),
+                (&tables, &rules, Some(&scripts)),
                 (npc_g, &goblin_arms, 5, &mut gold, false),
                 (g_ent, &g_lying, false, false),
             ));
@@ -3786,7 +3746,7 @@ mod tests {
             out.0.push(take_no_inventory(
                 &mut commands,
                 &mut jumps,
-                (&tables, &rules, Some(&wanted)),
+                (&tables, &rules, Some(&scripts)),
                 (npc_h, &hero_arms, 5, &mut gold, false),
                 (w_ent, &w_lying, false, false),
             ));

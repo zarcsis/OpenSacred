@@ -112,7 +112,7 @@ use crate::{arts, drops, making};
 /// save is a ZIP of RON parts read by field name, and a load refuses one only where a part does
 /// not read, never for its version alone (docs/decisions/saves.md, "A save of any version
 /// loaded").
-pub const VERSION: u32 = 172;
+pub const VERSION: u32 = 173;
 
 /// The first save version whose entity references use version-independent 1-based [`Refs`]
 /// indices rather than opaque Bevy 0.20 `Entity::to_bits()` values.
@@ -1335,8 +1335,8 @@ pub(crate) fn gather(
             .get_resource::<drops::Survival>()
             .map_or(0.0, drops::Survival::seconds),
         quest_bits: world
-            .get_non_send::<crate::scripts::Live>()
-            .map(crate::scripts::Live::quest_bits)
+            .get_resource::<crate::scripts::ScriptState>()
+            .map(crate::scripts::ScriptState::quest_bits)
             .unwrap_or_default(),
         portals: world
             .get_resource::<crate::portals::Unlocked>()
@@ -1391,7 +1391,7 @@ fn scripts(world: &bevy::prelude::World) -> Result<Scripts> {
         .get_resource::<crate::seed::Game>()
         .context("no game's seed to save")?;
     let live = world
-        .get_non_send::<crate::scripts::Live>()
+        .get_resource::<crate::scripts::ScriptState>()
         .context("the scripts do not run")?;
     let npcs = world
         .get_resource::<crate::npcs::Npcs>()
@@ -1776,7 +1776,7 @@ pub(crate) fn restore(world: &mut bevy::prelude::World) {
     let clock = kept.clock.clone().unwrap_or(hero.clock);
     world.insert_resource(clock);
     // The scripts' timers count on from the clock put back, not the minutes across its change.
-    if let Some(mut live) = world.get_non_send_mut::<crate::scripts::Live>() {
+    if let Some(mut live) = world.get_resource_mut::<crate::scripts::ScriptState>() {
         live.clock_set();
     }
     let position = Vec3::new(hero.at.0, 0.0, hero.at.1);
@@ -2237,7 +2237,7 @@ fn put_character(
     world.insert_resource(crate::rewards::RunesGiven(hero.runes_given));
     world.insert_resource(crate::rewards::QuestCounts(hero.quests));
     world.insert_resource(drops::Survival::of(hero.survival));
-    if let Some(mut live) = world.get_non_send_mut::<crate::scripts::Live>() {
+    if let Some(mut live) = world.get_resource_mut::<crate::scripts::ScriptState>() {
         live.put_quest_bits(hero.quest_bits);
     }
     world.insert_resource(crate::portals::Unlocked(hero.portals));

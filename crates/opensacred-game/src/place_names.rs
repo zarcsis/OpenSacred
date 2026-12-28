@@ -1,6 +1,6 @@
 //! The world map's places' names (#1577; docs/re/maps.md, "The places, the people, the portals,
 //! the frontier and the pacified areas"): each name that the start scripts' `SetMapIcon`s keep
-//! (`scripts::Live::map_names`) written on an arc about its place, as the original's font 3 writes
+//! (`scripts::ScriptState::map_names`) written on an arc about its place, as the original's font 3 writes
 //! it with the flags `0x820` (`0x6C8A40`, `cFontTTF2`'s draw `0x64E9C0`).
 //!
 //! The arc: the curvature R gives the inner radius 5120 / |R| (the text's rectangle's width 256

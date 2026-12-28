@@ -419,7 +419,7 @@ fn quest_steps(
     time: Res<Time<Virtual>>,
     (state, live): (
         Option<Res<State<AppState>>>,
-        Option<NonSend<crate::scripts::Live>>,
+        Option<Res<crate::scripts::ScriptState>>,
     ),
     (mut seen, mut begun): (Local<Seen<QuestsSeen>>, Local<bool>),
 ) {
@@ -831,14 +831,14 @@ fn windows(
 }
 
 /// The scripts' functions run: those of the load in one record as the play starts (`loaded`,
-/// `functions` their names, [`crate::scripts::Live::take_loaded`]), as its sectors' thousands
+/// `functions` their names, [`crate::scripts::ScriptState::take_loaded`]), as its sectors' thousands
 /// would push all else out of the ring, then each of the play's by its name as it begins (`ran`,
-/// `function`, [`crate::scripts::Live::take_ran`]); taken from the scripts at every frame, so that
+/// `function`, [`crate::scripts::ScriptState::take_ran`]); taken from the scripts at every frame, so that
 /// none waits, and told while the kind is on.
 fn scripts_ran(
     mut events: ResMut<Events>,
     time: Res<Time<Virtual>>,
-    live: Option<NonSendMut<crate::scripts::Live>>,
+    live: Option<ResMut<crate::scripts::ScriptState>>,
 ) {
     let Some(mut live) = live else {
         return;

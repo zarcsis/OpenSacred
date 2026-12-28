@@ -1698,6 +1698,10 @@ pub struct Scripts {
     /// (107, `0x475EBE`; docs/re/containers.md, "The contents (`FillChest`)").
     #[serde(default)]
     pub spawn_item: SpawnItem,
+    /// Functions marked done by `DeleteFunktionBlock` (`0x46BA90`, `0x46BD87`), keyed by
+    /// `(file, key)` so namesakes in separate files stay independent (#2810).
+    #[serde(default)]
+    pub done: BTreeSet<(String, String)>,
     /// The hero's quest bits, which `HeroQBit` sets and clears and the `IF`s' tags `0x9B` and
     /// `0x9C` test at [`Self::difficulty`]: its character's, which carries them from game to game
     /// and keeps them in a save, not the scripts'.

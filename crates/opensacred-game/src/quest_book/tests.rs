@@ -435,7 +435,7 @@ fn clicking_untrackable_9000_side_quest_does_not_track_dirty_or_select_row() {
 
     let mut world = World::new();
     world.insert_resource(book);
-    world.insert_non_send(crate::scripts::Live::for_test_quests(quests));
+    world.insert_resource(crate::scripts::ScriptState::for_test_quests(quests));
     world.insert_resource(texts);
     world.insert_resource(Measures::default());
     world.insert_resource(UiScale(1.0));
@@ -465,7 +465,10 @@ fn clicking_untrackable_9000_side_quest_does_not_track_dirty_or_select_row() {
             "9000 must not select row {row_9000}"
         );
         assert_eq!(
-            world.non_send::<crate::scripts::Live>().quests().tracked(),
+            world
+                .resource::<crate::scripts::ScriptState>()
+                .quests()
+                .tracked(),
             None
         );
     }
@@ -483,7 +486,10 @@ fn clicking_untrackable_9000_side_quest_does_not_track_dirty_or_select_row() {
     assert!(book.stale);
     assert_eq!(book.selected.get(&(0, 0)), Some(&row_154));
     assert_eq!(
-        world.non_send::<crate::scripts::Live>().quests().tracked(),
+        world
+            .resource::<crate::scripts::ScriptState>()
+            .quests()
+            .tracked(),
         Some(154)
     );
 }
@@ -678,14 +684,14 @@ fn rebuild_clamps_page_and_selection_resets_text_page_and_clamps_arrows() {
             quests.write(q, 0, q);
             quests.set_chapter(q, 1);
         }
-        crate::scripts::Live::for_test_quests(quests)
+        crate::scripts::ScriptState::for_test_quests(quests)
     };
 
     // Build a 2-page chapter (20 side quests exceed PAGE_DEPTH = 334 -> 2 pages).
     let mut world = World::new();
     world.init_resource::<Measures>();
     world.init_resource::<Messages<sfx::Play>>();
-    world.insert_non_send(make_live(20));
+    world.insert_resource(make_live(20));
     let mut book = Book {
         shown: true,
         tab: 0,
@@ -709,7 +715,7 @@ fn rebuild_clamps_page_and_selection_resets_text_page_and_clamps_arrows() {
         book.text_page = 2;
         book.stale = true;
     }
-    world.insert_non_send(make_live(2));
+    world.insert_resource(make_live(2));
     world.run_system_cached(build).unwrap();
     {
         let book = world.resource::<Book>();
@@ -1253,7 +1259,9 @@ fn tab_clicks_sound_only_on_change_and_rebuild_on_tab_3() {
     .add_message::<sfx::Play>()
     .add_systems(Update, (click, build).chain());
     app.world_mut()
-        .insert_non_send(crate::scripts::Live::for_test_quests(Quests::default()));
+        .insert_resource(crate::scripts::ScriptState::for_test_quests(
+            Quests::default(),
+        ));
     app.world_mut().spawn(Window {
         resolution: (1024, 768).into(),
         ..Window::default()
@@ -1322,7 +1330,9 @@ fn hero_book_rebuilds_when_hero_creature_changes_while_open() {
         .add_message::<sfx::Play>()
         .add_systems(Update, build);
     app.world_mut()
-        .insert_non_send(crate::scripts::Live::for_test_quests(Quests::default()));
+        .insert_resource(crate::scripts::ScriptState::for_test_quests(
+            Quests::default(),
+        ));
 
     let turns = |app: &mut App| -> usize {
         app.world_mut()
