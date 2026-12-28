@@ -28,7 +28,10 @@ use bevy::prelude::*;
 use opensacred_data::heroes::Carried;
 use opensacred_rules::drops::{Dropped, Kind};
 use opensacred_rules::equipment::{BOW, CROSSBOW, TORCHES};
-use opensacred_rules::inventory::{Grid, Placed, Put};
+use opensacred_rules::inventory::Placed;
+#[cfg(test)]
+use opensacred_rules::inventory::Put;
+pub use opensacred_rules::inventory::{Held, Kept, MOST_GOLD, lift_from, put_into};
 
 use crate::attack::{self, Aim};
 use crate::doors::Opens;
@@ -59,9 +62,6 @@ const CATEGORY_14: u8 = 14;
 const GOLD: u32 = 7100;
 pub const INTO_THE_PACK: u32 = 7103;
 pub const QUESTS_ITEM: u32 = 7117;
-
-/// The most gold the handler keeps (`0x57FD80`).
-const MOST_GOLD: i64 = 0x7FFF_FFFE;
 
 /// Plays the gold's sounds that the gold's changes owe ([`Pack::add_gold`], #1792). The pack is
 /// written only where sounds are owed: written at every frame, it was changed at every frame,
@@ -251,243 +251,73 @@ enum Collecting {
     },
 }
 
-/// What the hero carries: its gold (the stats' word `+0x46`), and the items it picked up, in the
-/// order taken.
-#[derive(Resource, Default, Debug)]
+/// What the hero carries: [`opensacred_rules::inventory::Pack`] wrapped as a Bevy resource with
+/// its transient gold-sound and grid-sparkle queues.
+#[derive(Resource, Deref, DerefMut, Default, Debug)]
 pub struct Pack {
-    pub gold: u32,
-    /// The items in the backpack, each by its key in the grid, in the order taken, and the grid
-    /// (#1268), and the next key.
-    pub items: Vec<(u32, Dropped)>,
-    pub grid: Grid,
-    next: u32,
-    /// The main quest's items, which the scripts' collecting keeps (`SetOnCollect`, #1021), the
-    /// quests' items that the scripts laid and the hero took, and those they gave it (#1256).
-    pub quest: Vec<Dropped>,
-    /// The item on the cursor (`cMouse +0x68`, #1269).
-    pub held: Option<Held>,
-    /// The items worn in the equipment window's slots, each by its key (#1289); the classes'
-    /// default items, which the window does not show, not among them.
-    pub worn: [Option<(u32, Dropped)>; opensacred_rules::equipment::SLOTS as usize],
+    /// Pure inventory state machine.
+    #[deref]
+    pub pack: opensacred_rules::inventory::Pack,
     /// The gold's sounds that its changes owe ([`Pack::add_gold`]).
     gold_sounds: u32,
-    /// The types of the books read, each once, in the order read (the inventory entry's list at
-    /// `+0xC`, `0x5DD5D0`; #1358), which the quest book's window shows (#1091).
-    pub books: Vec<u32>,
-    /// The `Use:` functions of the items that the scripts laid, by their keys (`CreateObj`'s
-    /// `0x83`, the script manager's list at `+0x358`; #1272).
-    pub uses: Vec<(u32, String)>,
     /// The items used up since `sparkles` last looked, their places in the grid and their types,
     /// each of which sparkles (`0x5D8000`, #1272).
     pub used: Vec<(Placed, u32)>,
-    /// The keys of the items that the scripts put into the grid, marked until they are moved (the
-    /// cells' mark `0x40`, `0x5D9F00`; [`Pack::give_marked`], #3543).
-    marked: Vec<u32>,
-    /// The player's 256-entry keys list (`cInventoryEntry +0xD5C`, `0x5DB030`, `0x558D76`;
-    /// category-14 keys).
-    pub keys: Vec<u32>,
-}
-
-/// What a save keeps of the pack (`saves`, #1957): the gold, the backpack's items and grid and
-/// its next key, the quests' items, the item on the cursor, which the load puts back on the
-/// cursor as the original's does (docs/re/saves.md, "The file", #2822), the items worn, the
-/// books read and the laid items' functions.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct Kept {
-    gold: u32,
-    items: Vec<(u32, Dropped)>,
-    grid: Grid,
-    next: u32,
-    quest: Vec<Dropped>,
-    held: Option<Held>,
-    worn: [Option<(u32, Dropped)>; opensacred_rules::equipment::SLOTS as usize],
-    books: Vec<u32>,
-    uses: Vec<(u32, String)>,
-    marked: Vec<u32>,
-}
-
-impl Kept {
-    /// The items it wears in the equipment's slots by the slots, the hands' not among them, which
-    /// the weapon sets hold (`saves::Character::equipment` adds them, #2551).
-    pub fn equipment(&self) -> Vec<(u8, u32)> {
-        (0_u8..)
-            .zip(&self.worn)
-            .filter_map(|(slot, worn)| worn.as_ref().map(|(_, item)| (slot, item.item)))
-            .collect()
-    }
-
-    /// Clears any item held on the cursor.
-    pub fn clear_held(&mut self) {
-        self.held = None;
-    }
-
-    /// Whether an item is held on the cursor.
-    #[cfg(test)]
-    pub(crate) fn has_held(&self) -> bool {
-        self.held.is_some()
-    }
 }
 
 impl Pack {
-    /// What a save keeps of it.
-    pub fn kept(&self) -> Kept {
-        Kept {
-            gold: self.gold,
-            items: self.items.clone(),
-            grid: self.grid.clone(),
-            next: self.next,
-            quest: self.quest.clone(),
-            held: self.held.clone(),
-            worn: self.worn.clone(),
-            books: self.books.clone(),
-            uses: self.uses.clone(),
-            marked: self.marked.clone(),
-        }
-    }
-
-    /// The pack of a save, in place of this one.
+    /// Replaces the pack from a save snapshot `kept` and clears transient grid sparkles.
     pub fn restore(&mut self, kept: Kept) {
-        self.gold = kept.gold;
-        self.items = kept.items;
-        self.grid = kept.grid;
-        self.next = kept.next;
-        self.quest = kept.quest;
-        self.held = kept.held;
-        self.worn = kept.worn;
-        self.books = kept.books;
-        self.uses = kept.uses;
-        self.marked = kept.marked;
+        self.pack.restore(kept);
         self.used.clear();
-        self.keys.clear();
     }
 
-    /// Adds a category-14 key type to the player's 256-entry keys list (`+0xD5C`, `0x5DB030`):
-    /// returns `true` if space remained and it was recorded.
-    pub fn add_key(&mut self, item: u32) -> bool {
-        const MAX_KEYS: usize = 256;
-        if self.keys.len() >= MAX_KEYS {
-            return false;
+    /// Takes `dropped`: gold into the purse (with its gold sound), any other item of `size` into
+    /// the backpack grid at its first fit by columns (`0x5DABA0`).
+    pub fn take(&mut self, dropped: Dropped, size: (u8, u8)) -> bool {
+        if dropped.kind == Kind::Gold {
+            self.add_gold(i64::from(dropped.amount));
+            return true;
         }
-        self.keys.push(item);
-        true
+        self.pack.take(dropped, size)
     }
 
-    /// Removes any item whose type fails `known` from the backpack, cursor and worn slots
-    /// (docs/decisions/items.md, "Non-working runes removed"), returning how many were removed.
-    pub(crate) fn prune_unknown(&mut self, known: impl Fn(u32) -> bool) -> usize {
-        let mut removed = 0;
-        let mut drop_keys = Vec::new();
-        self.items.retain(|&(key, ref dropped)| {
-            if known(dropped.item) {
-                true
-            } else {
-                drop_keys.push(key);
-                removed += 1;
-                false
-            }
-        });
-        for key in &drop_keys {
-            self.grid.remove(*key);
-        }
-        if !drop_keys.is_empty() {
-            self.uses.retain(|(key, _)| !drop_keys.contains(key));
-            self.marked.retain(|key| !drop_keys.contains(key));
-        }
-        if self.held.as_ref().is_some_and(|h| !known(h.dropped.item)) {
-            if let Some(held) = self.held.take() {
-                self.uses.retain(|(key, _)| *key != held.key);
-                self.marked.retain(|key| *key != held.key);
-            }
-            removed += 1;
-        }
-        for slot in &mut self.worn {
-            if slot.as_ref().is_some_and(|(_, d)| !known(d.item)) {
-                if let Some((key, _)) = slot.take() {
-                    self.uses.retain(|(k, _)| *k != key);
-                    self.marked.retain(|k| *k != key);
-                }
-                removed += 1;
-            }
-        }
-        removed
+    /// Adds `amount` to the gold (`0x57FD80`) and queues one gold sound (`0x83`, #1792).
+    pub fn add_gold(&mut self, amount: i64) {
+        self.pack.add_gold(amount);
+        self.gold_sounds += 1;
     }
-}
 
-/// Takes the item over the cell `cell` of a grid and its items onto the cursor `held` where it
-/// holds nothing (`0x5DA3D0`): whether one went. The backpack's and a town stash's alike.
-pub(crate) fn lift_from(
-    (items, grid): (&mut Vec<(u32, Dropped)>, &mut Grid),
-    held: &mut Option<Held>,
-    cell: (u8, u8),
-) -> bool {
-    if held.is_some() {
-        return false;
+    /// Takes the item of `key` out of the grid permanently (`0x5DA630`) and queues its sparkle
+    /// (`0x5D8000`, #1272).
+    pub fn use_up(&mut self, key: u32) -> Option<Dropped> {
+        let (placed, dropped) = self.pack.take_out(key)?;
+        self.used.push((placed, dropped.item));
+        Some(dropped)
     }
-    let Some(placed) = grid.at(cell).copied() else {
-        return false;
-    };
-    let Some(index) = items.iter().position(|(key, _)| *key == placed.key) else {
-        return false;
-    };
-    grid.remove(placed.key);
-    let (key, dropped) = items.remove(index);
-    *held = Some(Held {
-        key,
-        dropped,
-        size: placed.size,
-    });
-    true
-}
 
-/// Puts the item on the cursor `held` at the cell `at` of a grid and its items (`0x6C0150`,
-/// `0x6ACFC0`): where it fits, the cursor emptied; over exactly one item, that one onto the cursor
-/// in its place; else nothing.
-pub(crate) fn put_into(
-    (items, grid): (&mut Vec<(u32, Dropped)>, &mut Grid),
-    held: &mut Option<Held>,
-    at: (i32, i32),
-) -> Put {
-    let Some(holding) = held.clone() else {
-        return Put::Refused;
-    };
-    // The sizes of the items in the grid, before the put takes one out.
-    let sizes: Vec<(u32, (u8, u8))> = grid
-        .items
-        .iter()
-        .map(|placed| (placed.key, placed.size))
-        .collect();
-    let put = grid.put(holding.key, at, holding.size);
-    match put {
-        Put::Placed => {
-            items.push((holding.key, holding.dropped));
-            *held = None;
-        }
-        Put::Swapped(other) => {
-            items.push((holding.key, holding.dropped));
-            *held = None;
-            if let Some(index) = items.iter().position(|(key, _)| *key == other) {
-                let (key, dropped) = items.remove(index);
-                let size = sizes
-                    .iter()
-                    .find(|(key, _)| *key == other)
-                    .map_or((1, 1), |&(_, size)| size);
-                *held = Some(Held { key, dropped, size });
-            }
-        }
-        Put::Refused => {}
+    /// The script names of the items that the hero carries, in the pack and in `sets`, by which
+    /// the test `0x3A` answers (#3147, #3217).
+    pub fn carried_names(
+        &self,
+        sets: Option<&crate::sets::WeaponSets>,
+    ) -> std::collections::HashSet<String> {
+        let in_sets = sets
+            .into_iter()
+            .flat_map(|sets| sets.halves.iter().flatten().flatten());
+        self.pack.carried_names(in_sets)
     }
-    put
-}
 
-/// An item on the cursor: its key in the grid, the item and its size in cells. Its name in the
-/// saves' layout is its own, apart from `npcs::Held`'s, as the layout's test tells the structures
-/// by their names (`saves`, #2306); RON writes no struct names.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(rename = "CursorItem")]
-pub struct Held {
-    pub key: u32,
-    pub dropped: Dropped,
-    pub size: (u8, u8),
+    /// Takes `dropped` of `size` into the grid marked until moved (`CreateObj` `0x3F`), queuing
+    /// the gold sound if `dropped` is gold.
+    pub fn give_marked(&mut self, dropped: Dropped, size: (u8, u8), uses: Option<String>) -> bool {
+        let gold = dropped.kind == Kind::Gold;
+        let ok = self.pack.give_marked(dropped, size, uses);
+        if ok && gold {
+            self.gold_sounds += 1;
+        }
+        ok
+    }
 }
 
 /// An item that the hero picked up (or received into its backpack via `CreateObj` `0x3F`), its
@@ -584,8 +414,8 @@ pub struct TakenToRun(pub String);
 pub struct KeptUse(pub String);
 
 /// Takes the item of the script name `name` out of the hero's slots, as a `DelNPC` of the name
-/// does (`0x497F80`, #3147): out of its pack ([`Pack::take_named`]), else out of its weapon sets
-/// (#3217).
+/// does (`0x497F80`, #3147): out of its pack ([`opensacred_rules::inventory::Pack::take_named`]),
+/// else out of its weapon sets (#3217).
 pub(crate) fn take_named(world: &mut World, name: &str) {
     let name = name.to_lowercase();
     if let Some(mut pack) = world.get_resource_mut::<Pack>()
@@ -619,349 +449,8 @@ fn named(item: &Dropped, name: &str) -> bool {
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Given(pub u32);
 
-impl Pack {
-    /// Takes `dropped`: gold into the purse, held below `0x7FFFFFFF` (`0x57FD80`), any other item
-    /// of `size` into the backpack's grid at its first fit by columns (`0x5DABA0`): whether it
-    /// did, none without room (`0x5592B0`).
-    pub fn take(&mut self, dropped: Dropped, size: (u8, u8)) -> bool {
-        if dropped.kind == Kind::Gold {
-            self.add_gold(i64::from(dropped.amount));
-            return true;
-        }
-        let key = self.next;
-        if self.grid.take(key, size).is_none() {
-            return false;
-        }
-        self.next += 1;
-        self.items.push((key, dropped));
-        true
-    }
-
-    /// The potions in the grid by their keys and types, in its order row by row, as the belt
-    /// looks for them (`0x5DA8C0`, #1311): by their top rows, then their left columns.
-    pub fn potions(&self) -> Vec<(u32, u32)> {
-        let mut placed: Vec<_> = self
-            .grid
-            .items
-            .iter()
-            .filter_map(|placed| {
-                let (_, dropped) = self.items.iter().find(|(key, _)| *key == placed.key)?;
-                opensacred_rules::potions::kind(dropped.item)?;
-                Some(((placed.at.1, placed.at.0), (placed.key, dropped.item)))
-            })
-            .collect();
-        placed.sort_by_key(|&(at, _)| at);
-        placed.into_iter().map(|(_, potion)| potion).collect()
-    }
-
-    /// Takes the item of the key `key` out of the grid for good, as a potion drunk is used up
-    /// (`0x5DA630`, #1311), to sparkle where it was (`0x5D8000`, #1272): the item, none where the
-    /// grid holds no such key.
-    pub fn use_up(&mut self, key: u32) -> Option<Dropped> {
-        let (placed, dropped) = self.take_out(key)?;
-        self.used.push((placed, dropped.item));
-        Some(dropped)
-    }
-
-    /// Takes the item of the key `key` out of the grid for good with no sparkle, as a `Use:`
-    /// function's item leaves it (`0x5DA630`, #1272): its place and the item.
-    pub fn take_out(&mut self, key: u32) -> Option<(Placed, Dropped)> {
-        self.uses.retain(|(k, _)| *k != key);
-        self.move_out(key)
-    }
-
-    /// Moves the item of the key `key` out of the grid without clearing its `Use:` function
-    /// (for example when transferring it into the town stash while preserving its key).
-    pub fn move_out(&mut self, key: u32) -> Option<(Placed, Dropped)> {
-        let index = self.items.iter().position(|(k, _)| *k == key)?;
-        let placed = self.grid.remove(key)?;
-        self.marked.retain(|&k| k != key);
-        Some((placed, self.items.remove(index).1))
-    }
-
-    /// Takes `dropped` of `size` into the grid at its first fit keeping `key` (or rebinding its
-    /// `Use:` entry to a fresh key if `key` is already in use).
-    pub fn take_with_key(&mut self, key: u32, dropped: Dropped, size: (u8, u8)) -> bool {
-        let target = if self.items.iter().any(|(k, _)| *k == key) {
-            let fresh = self.next;
-            self.next += 1;
-            for (k, _) in &mut self.uses {
-                if *k == key {
-                    *k = fresh;
-                }
-            }
-            fresh
-        } else {
-            self.next = self.next.max(key.saturating_add(1));
-            key
-        };
-        if self.grid.take(target, size).is_none() {
-            return false;
-        }
-        self.items.push((target, dropped));
-        true
-    }
-
-    /// Restores a previously held item onto the cursor preserving its key and `Use:` binding, or
-    /// into the grid if the cursor is already occupied.
-    pub fn restore_held(&mut self, held: Held) {
-        self.next = self.next.max(held.key.saturating_add(1));
-        if self.held.is_none() {
-            self.held = Some(held);
-        } else {
-            let _ = self.take_with_key(held.key, held.dropped, held.size);
-        }
-    }
-
-    /// The items that the pack holds: in the grid, worn, or on the cursor.
-    fn carried(&self) -> impl Iterator<Item = (u32, &Dropped)> {
-        self.items
-            .iter()
-            .chain(self.worn.iter().flatten())
-            .map(|(key, item)| (*key, item))
-            .chain(self.held.iter().map(|held| (held.key, &held.dropped)))
-    }
-
-    /// The script names of the items that the hero carries, in the pack and in `sets`, by which
-    /// the test `0x3A` answers (#3147, #3217): each item keeps its own wherever it goes.
-    pub fn carried_names(
-        &self,
-        sets: Option<&crate::sets::WeaponSets>,
-    ) -> std::collections::HashSet<String> {
-        let in_sets = sets
-            .into_iter()
-            .flat_map(|sets| sets.halves.iter().flatten().flatten());
-        self.carried()
-            .map(|(_, item)| item)
-            .chain(in_sets)
-            .filter_map(|item| item.script.clone())
-            .collect()
-    }
-
-    /// Takes the item of the script name `name`, lower case, out of the pack for good, as a
-    /// `DelNPC` of the name takes it out of the hero's slots (`0x497F80`, #3147): from the grid, a
-    /// worn slot or the cursor; its type, none where the pack holds none of the name.
-    pub fn take_named(&mut self, name: &str) -> Option<u32> {
-        let key = self
-            .carried()
-            .find(|(_, item)| named(item, name))
-            .map(|(key, _)| key)?;
-        self.uses.retain(|(k, _)| *k != key);
-        if let Some((_, dropped)) = self.take_out(key) {
-            return Some(dropped.item);
-        }
-        if let Some(worn) = self
-            .worn
-            .iter_mut()
-            .find(|worn| worn.as_ref().is_some_and(|(k, _)| *k == key))
-        {
-            return worn.take().map(|(_, dropped)| dropped.item);
-        }
-        self.held
-            .take_if(|held| held.key == key)
-            .map(|held| held.dropped.item)
-    }
-
-    /// Lets go the `Use:` function of the item of the key `key` as the item leaves the pack for
-    /// the world, the function itself, which its drop keeps ([`KeptUse`], #3099).
-    pub fn release_use(&mut self, key: u32) -> Option<String> {
-        let index = self.uses.iter().position(|(k, _)| *k == key)?;
-        Some(self.uses.remove(index).1)
-    }
-
-    /// Gives the item taken last, into the grid or onto the cursor, the `Use:` function
-    /// `function` (#1272).
-    pub fn bind_use(&mut self, function: String) {
-        if let Some(key) = self.next.checked_sub(1) {
-            self.uses.push((key, function));
-        }
-    }
-
-    /// The `Use:` function of the item of the key `key`, none for an item without one.
-    pub fn use_of(&self, key: u32) -> Option<&str> {
-        self.uses
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, function)| function.as_str())
-    }
-
-    /// Adds the book of the type `item` to the books read where it is not among them
-    /// (`0x5DD5D0`): whether it was new.
-    pub fn read(&mut self, item: u32) -> bool {
-        if self.books.contains(&item) {
-            return false;
-        }
-        self.books.push(item);
-        true
-    }
-
-    /// Puts `dropped`, picked up, on in `slot` where nothing is worn there (`sdk_EQUIP` of
-    /// `0x558080`, #1601): whether it went.
-    pub fn wear_picked(&mut self, dropped: Dropped, slot: u8) -> bool {
-        let Some(worn @ None) = self.worn.get_mut(usize::from(slot)) else {
-            return false;
-        };
-        *worn = Some((self.next, dropped));
-        self.next += 1;
-        true
-    }
-
-    /// Adds `amount` to the gold as the gold's handler does (`0x57FD80`): a loss held at the gold
-    /// held, a gain held at `0x7FFF_FFFE`; and the handler's gold's sound for the local hero at
-    /// each call, whatever the amount (the event (9, `0x83`), #1792), which [`gold_sounds`]
-    /// plays.
-    pub fn add_gold(&mut self, amount: i64) {
-        let gold = i64::from(self.gold).saturating_add(amount);
-        self.gold = u32::try_from(gold.clamp(0, MOST_GOLD)).unwrap_or(self.gold);
-        self.gold_sounds += 1;
-    }
-
-    /// Takes `dropped` of `size` onto the cursor where it holds nothing, as an item picked up
-    /// while the items' page shows goes (`0x5D9060`, `0x655580`): whether it did.
-    pub fn hold(&mut self, dropped: Dropped, size: (u8, u8)) -> bool {
-        if self.held.is_some() {
-            return false;
-        }
-        self.held = Some(Held {
-            key: self.next,
-            dropped,
-            size,
-        });
-        self.next += 1;
-        true
-    }
-
-    /// Takes the item over the cell `cell` out of the grid onto the cursor where it holds nothing
-    /// (`0x5DA3D0`): whether one went.
-    pub fn lift(&mut self, cell: (u8, u8)) -> bool {
-        let key = self.grid.at(cell).map(|placed| placed.key);
-        let lifted = lift_from((&mut self.items, &mut self.grid), &mut self.held, cell);
-        // Its mark goes as it is moved (`0x5D9F00` clears the bit as it places an item).
-        if lifted {
-            self.marked.retain(|&k| Some(k) != key);
-        }
-        lifted
-    }
-
-    /// Takes `dropped` of `size` into the grid at its first fit by columns, marked until it is
-    /// moved, with its `Use:` function `uses`, as a `CreateObj` of the tag `0x3F` gives its item
-    /// straight into the backpack (`0x48862D` to `0x48873E`, `0x5D9F00`; #3543): whether it
-    /// found room.
-    pub fn give_marked(&mut self, dropped: Dropped, size: (u8, u8), uses: Option<String>) -> bool {
-        if !self.take(dropped, size) {
-            return false;
-        }
-        if let Some(key) = self.next.checked_sub(1) {
-            self.marked.push(key);
-        }
-        if let Some(function) = uses {
-            self.bind_use(function);
-        }
-        true
-    }
-
-    /// Whether the item of the key `key` is marked as the scripts put it into the grid
-    /// ([`Pack::give_marked`]).
-    pub fn marked(&self, key: u32) -> bool {
-        self.marked.contains(&key)
-    }
-
-    /// Takes the marks of the items that left the grid off: an item worn, sold or used keeps its
-    /// key, and its mark goes with its move, so that it comes back unmarked (#3543); whether one
-    /// went.
-    pub fn unmark_moved(&mut self) -> bool {
-        let grid = &self.grid;
-        let before = self.marked.len();
-        self.marked
-            .retain(|&key| grid.items.iter().any(|placed| placed.key == key));
-        self.marked.len() != before
-    }
-
-    /// Puts the item on the cursor at the cell `at` of the grid (`0x6C0150`): where it fits, the
-    /// cursor emptied; over exactly one item, that one onto the cursor in its place; else
-    /// nothing.
-    pub fn put_held(&mut self, at: (i32, i32)) -> Put {
-        put_into((&mut self.items, &mut self.grid), &mut self.held, at)
-    }
-
-    /// Takes the item worn in `slot` off onto the empty cursor, of `size` in the grid (`0x556A30`):
-    /// whether one went.
-    pub fn take_off(&mut self, slot: u8, size: (u8, u8)) -> bool {
-        if self.held.is_some() {
-            return false;
-        }
-        let Some((key, dropped)) = self.worn.get_mut(usize::from(slot)).and_then(Option::take)
-        else {
-            return false;
-        };
-        self.held = Some(Held { key, dropped, size });
-        true
-    }
-
-    /// Puts the held item on in `slot` (`sdk_EQUIP`), the item worn there before onto the cursor,
-    /// of `size` in the grid: whether it went.
-    pub fn put_on(&mut self, slot: u8, size: (u8, u8)) -> bool {
-        let (Some(held), Some(worn)) = (self.held.clone(), self.worn.get_mut(usize::from(slot)))
-        else {
-            return false;
-        };
-        let old = worn.replace((held.key, held.dropped));
-        self.held = old.map(|(key, dropped)| Held { key, dropped, size });
-        true
-    }
-
-    /// Takes the item worn in `slot`, of `size`, into the grid at its first fit (the right
-    /// button, the UI event `0x2C` of the sub-kind 2): whether it went.
-    pub fn unwear(&mut self, slot: u8, size: (u8, u8)) -> bool {
-        let Some(Some((key, dropped))) = self.worn.get(usize::from(slot)).cloned() else {
-            return false;
-        };
-        if self.grid.take(key, size).is_none() {
-            return false;
-        }
-        self.items.push((key, dropped));
-        self.worn[usize::from(slot)] = None;
-        true
-    }
-
-    /// Puts the grid's item `key` on in `slot` (the UI event `0x2C` of the sub-kind 1), the item
-    /// worn there before, of `old_size`, into the cell that the new one left, else at its first
-    /// fit (the sub-kind 3): whether it went; nothing moves where the old one finds no room.
-    pub fn wear(&mut self, key: u32, slot: u8, old_size: (u8, u8)) -> bool {
-        let Some(index) = self.items.iter().position(|(held, _)| *held == key) else {
-            return false;
-        };
-        let Some(placed) = self.grid.remove(key) else {
-            return false;
-        };
-        if let Some(&Some((old, _))) = self.worn.get(usize::from(slot))
-            && !self.grid.place(old, placed.at, old_size)
-            && self.grid.take(old, old_size).is_none()
-        {
-            self.grid.place(key, placed.at, placed.size);
-            return false;
-        }
-        let (_, dropped) = self.items.remove(index);
-        if let Some(old) = self.worn[usize::from(slot)].replace((key, dropped)) {
-            self.items.push(old);
-        }
-        true
-    }
-
-    /// Puts `dropped` of `size` into the grid at the cell `at` where it fits: whether it did.
-    pub fn put(&mut self, dropped: Dropped, at: (u8, u8), size: (u8, u8)) -> bool {
-        let key = self.next;
-        if !self.grid.place(key, at, size) {
-            return false;
-        }
-        self.next += 1;
-        self.items.push((key, dropped));
-        true
-    }
-}
-
-/// Takes the marks of the items that left the backpack's grid off ([`Pack::unmark_moved`]),
-/// touching the pack only where one went.
+/// Takes the marks of the items that left the backpack's grid off
+/// ([`opensacred_rules::inventory::Pack::unmark_moved`]), touching the pack only where one went.
 fn unmark_moved(mut pack: ResMut<Pack>) {
     if pack.bypass_change_detection().unmark_moved() {
         pack.set_changed();
@@ -2804,7 +2293,7 @@ mod tests {
         let mut full = Pack::default();
         while full.take(dropped(Kind::Other, 1, 1), (1, 1)) {}
         assert!(!full.give_marked(dropped(Kind::Other, 5775, 1), (1, 1), None));
-        assert!(full.marked.is_empty());
+        assert!(full.items.iter().all(|&(key, _)| !full.marked(key)));
     }
 
     #[test]

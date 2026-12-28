@@ -78,6 +78,7 @@ use opensacred_rules::arts::Arts;
 use opensacred_rules::drops::Difficulty;
 use opensacred_rules::explored::{Explored, Sectors};
 use opensacred_rules::fight::Experience;
+use opensacred_rules::inventory::Kept as KeptPack;
 use opensacred_rules::quests::QuestBits;
 use opensacred_rules::trade::stock::Stock;
 use serde::de::DeserializeOwned;
@@ -94,7 +95,7 @@ use crate::game::{AppState, Class, NewGame};
 use crate::hero::{Arrival, Body};
 use crate::merchant::Wares;
 use crate::names::{Loading, Names, Refs, Saving};
-use crate::pickup::{self, Pack};
+use crate::pickup::Pack;
 use crate::save_picture::Picture;
 use crate::scripts::{HeroHome, Teleport};
 use crate::sets::WeaponSets;
@@ -178,7 +179,7 @@ pub struct Character {
     pub selected: Option<u16>,
     #[serde(default)]
     pub combos: HeroCombos,
-    pub pack: pickup::Kept,
+    pub pack: KeptPack,
     pub sets: WeaponSets,
     #[serde(default)]
     pub tally: Tally,
@@ -1300,7 +1301,7 @@ pub(crate) fn gather(
             .unwrap_or_default(),
         pack: world
             .get_resource::<Pack>()
-            .map(Pack::kept)
+            .map(|pack| pack.kept())
             .with_context(|| resource("pack"))?,
         sets: world
             .get_resource::<WeaponSets>()
