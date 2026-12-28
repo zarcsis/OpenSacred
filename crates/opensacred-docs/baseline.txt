@@ -130,7 +130,11 @@ address crates/opensacred-rules/src/fight/skills.rs 1
 address crates/opensacred-rules/src/fight/strikes.rs 11
 address crates/opensacred-rules/src/fight/templates.rs 1
 address crates/opensacred-rules/src/horses.rs 4
-address crates/opensacred-rules/src/minds.rs 42
+address crates/opensacred-rules/src/minds.rs 12
+address crates/opensacred-rules/src/minds/casting.rs 3
+address crates/opensacred-rules/src/minds/idle.rs 10
+address crates/opensacred-rules/src/minds/pursue.rs 10
+address crates/opensacred-rules/src/minds/senses.rs 7
 address crates/opensacred-rules/src/music.rs 5
 address crates/opensacred-rules/src/particles/auras.rs 1
 address crates/opensacred-rules/src/particles/blood.rs 1
@@ -195,8 +199,9 @@ phrasing crates/opensacred-game/src/under_cursor.rs 1
 phrasing crates/opensacred-rules/src/arts/tests.rs 1
 phrasing crates/opensacred-rules/src/fight/rules.rs 1
 phrasing crates/opensacred-rules/src/fight/strikes.rs 2
-phrasing crates/opensacred-rules/src/fight/tests.rs 1
-phrasing crates/opensacred-rules/src/minds.rs 2
+phrasing crates/opensacred-rules/src/fight/tests/scaling.rs 1
+phrasing crates/opensacred-rules/src/minds/idle.rs 1
+phrasing crates/opensacred-rules/src/minds/senses.rs 1
 phrasing crates/opensacred-rules/src/particles/tests.rs 1
 phrasing crates/opensacred-rules/src/particles/wood_elf.rs 1
 phrasing crates/opensacred-rules/src/pick.rs 1
@@ -320,9 +325,6 @@ line docs/re/items.md 37
 line docs/re/menus.md 22
 line docs/re/questbook.md 7
 line docs/re/sets.md 14
-size crates/opensacred-rules/src/minds.rs 1
-size crates/opensacred-rules/src/minds/tests.rs 1
-size crates/opensacred-rules/src/particles/tests.rs 1
 seen docs/re/ai.md 61
 seen docs/re/arts.md 120
 seen docs/re/effects.md 27

@@ -132,6 +132,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/ai/partners.rs`: The townsfolk's partners as their followers find them
 - `crates/opensacred-game/src/ai/pursuit.rs`: The pursuit of the awake hostile creatures
 - `crates/opensacred-game/src/ai/struck.rs`: The creatures that a strike turns on its attacker
+- `crates/opensacred-game/src/ai/tests/combat.rs`: Tests of AI combat, groups, targeting, and special actions
 - `crates/opensacred-game/src/ai/tests/disarm.rs`: Tests of post-disarm weapon recovery
 - `crates/opensacred-game/src/ambience.rs`: The world's ambience of the sound manager
 - `crates/opensacred-game/src/arrow_elements.rs`: The arrows' elements
@@ -346,6 +347,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/making/order.rs`: The hero's order to make an art
 - `crates/opensacred-game/src/making/strikes.rs`: The arts that strike once they play
 - `crates/opensacred-game/src/making/styles.rs`: The hero's order and its art's action by its style
+- `crates/opensacred-game/src/making/tests/effects.rs`: Tests of combat art execution, targeting, and timed effects
 - `crates/opensacred-game/src/making/vampiress.rs`: The Vampiress's arts once they play
 - `crates/opensacred-game/src/marks.rs`: The marks laid on the ground
 - `crates/opensacred-game/src/master.rs`: The combat master's window
@@ -397,6 +399,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/npcs/tests/health.rs`: Tests of script `SetHP` handling
 - `crates/opensacred-game/src/npcs/tests/horses.rs`: Tests of an owned horse loaded from a save and guarded from restabling
 - `crates/opensacred-game/src/npcs/tests/hunting.rs`: Tests of what an Underworld hunter earns of its hunted one it kills
+- `crates/opensacred-game/src/npcs/tests/levelling.rs`: Tests of NPC levelling, combat rewards, and kill accounting
 - `crates/opensacred-game/src/npcs/tests/pace.rs`: Tests of NPC pace
 - `crates/opensacred-game/src/npcs/tests/posing.rs`: Tests of how an NPC's model waits
 - `crates/opensacred-game/src/npcs/tests/preload.rs`: Tests of load-time preloading of dialogues and `TriggerPatch` cells from all `StartCode` + `FunkCode` records and `DefPos` position resolution
@@ -633,6 +636,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/fight/tests/hero_kills.rs`: Tests of the fixed amounts that a creature earns of a kill
 - `crates/opensacred-rules/src/fight/tests/items_high.rs`: Tests of [`Combat::striking_with`]
 - `crates/opensacred-rules/src/fight/tests/multipliers.rs`: Tests of the fight's four arrays of multipliers and the factors of `A` and `D`
+- `crates/opensacred-rules/src/fight/tests/scaling.rs`: Tests of combat scaling, weapon modifiers, and difficulty rules
 - `crates/opensacred-rules/src/fight/tests/templates.rs`: Tests of [`Templates::make`]
 - `crates/opensacred-rules/src/fixed.rs`: Fixed-width `u32` serialization adapters for `usize` fields in saved rule structures
 - `crates/opensacred-rules/src/flight.rs`: The effects' flights in their own frame
@@ -643,7 +647,15 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/kills.rs`: Who a kill's gains go to
 - `crates/opensacred-rules/src/lib.rs`: `opensacred-rules`: the game's rules with no engine
 - `crates/opensacred-rules/src/minds.rs`: The creatures' decisions
+- `crates/opensacred-rules/src/minds/casting.rs`: Casters' spell and art decisions, group sight, and special-attack marks
+- `crates/opensacred-rules/src/minds/idle.rs`: Creatures' timers
+- `crates/opensacred-rules/src/minds/pursue.rs`: Melee and ranged pursuit
+- `crates/opensacred-rules/src/minds/senses.rs`: Sight
+- `crates/opensacred-rules/src/minds/tests/behaviour.rs`: Tests of townsfolk routines, followers, and peaceful creatures
+- `crates/opensacred-rules/src/minds/tests/casters.rs`: Tests of casters, marks, group calls, and special behaviours
+- `crates/opensacred-rules/src/minds/tests/combat.rs`: Tests of melee combat decisions, pursuit, and weapon switching
 - `crates/opensacred-rules/src/minds/tests/dodging.rs`: Tests of a creature's dodge from a stronger target after its strikes
+- `crates/opensacred-rules/src/minds/tests/pursuit.rs`: Tests of ranged combat, charges, parting, and doors
 - `crates/opensacred-rules/src/mouths.rs`: The ways across a dungeon's mouth that the compass's markers point at (#3419; docs/re/ interface.md, "The markers
 - `crates/opensacred-rules/src/music.rs`: The peace stream's alternation
 - `crates/opensacred-rules/src/particles.rs`: The particle systems' machinery
@@ -692,6 +704,8 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/particles/summons.rs`: The summonings
 - `crates/opensacred-rules/src/particles/teleports.rs`: The teleport's sight
 - `crates/opensacred-rules/src/particles/tentacles.rs`: The Daemon's tentacles and the terror sprinters' aura
+- `crates/opensacred-rules/src/particles/tests/effects.rs`: Tests of combat, impact, and environmental particle systems
+- `crates/opensacred-rules/src/particles/tests/spells.rs`: Tests of hero and creature spell particle systems
 - `crates/opensacred-rules/src/particles/torches.rs`: The torches' flames and the breath of fire's wall
 - `crates/opensacred-rules/src/particles/traps.rs`: The thrown balls and the traps
 - `crates/opensacred-rules/src/particles/vampiress.rs`: The Vampiress's sights
