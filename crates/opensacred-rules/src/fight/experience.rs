@@ -39,7 +39,7 @@ impl Default for Experience {
 pub(crate) const TOP_LEVEL: u32 = 216;
 /// The levels that each open one more skill to learn where the balance lacks its `skilllearn1` to
 /// `skilllearn6` (the balance's `0x308` to `0x31C`; docs/re/fight.md, "The hero's levels").
-pub(super) const SKILL_LEVELS: [u32; 6] = [3, 6, 12, 20, 30, 50];
+pub const SKILL_LEVELS: [u32; 6] = [3, 6, 12, 20, 30, 50];
 
 impl Experience {
     /// The experience of a new hero under `skills`: the first level, no points, the skills it
