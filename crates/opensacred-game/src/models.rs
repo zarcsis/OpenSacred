@@ -2531,4 +2531,27 @@ mod tests {
             "Pass::Hologram must enable depth_write_enabled: {spec}"
         );
     }
+
+    #[test]
+    fn nearest_sample_mask_does_not_discard_before_texture_sampling() {
+        let shader = include_str!("standard.wesl");
+        let body = shader
+            .split("fn fragment(")
+            .nth(1)
+            .expect("fragment entry point in standard.wesl");
+        let before_sampling = body
+            .split("pbr_input_from_standard_material(")
+            .next()
+            .expect("pbr_input_from_standard_material call in standard.wesl");
+        let code: String = before_sampling
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(code.contains("out.samples = nearest_samples("));
+        assert!(
+            !code.contains("discard"),
+            "standard.wesl must not discard before implicit-LOD texture sampling"
+        );
+    }
 }
