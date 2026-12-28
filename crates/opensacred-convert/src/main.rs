@@ -1023,6 +1023,7 @@ fn install_run(
         return Ok(code);
     }
     work.finish(&opensacred_data::converted::Converted {
+        asset_format: opensacred_data::converted::ASSET_FORMAT_VERSION,
         version: env!("OPENSACRED_VERSION").to_owned(),
         release: match release {
             locate::Release::Gog => "gog",

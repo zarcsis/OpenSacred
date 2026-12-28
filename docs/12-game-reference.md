@@ -10,6 +10,7 @@ What no registry holds, why and how the parts fit, is in `docs/10-game-tools.md`
 | Option | What it does |
 |---|---|
 | `--assets ASSETS` | Directory of the converted assets (opensacred-convert all): assets (falling back to the main checkout's assets/ when run from a Git worktree), or in the packaged build assets in the user's data directory (%LOCALAPPDATA%\OpenSacred on Windows) |
+| `--reconvert` | Force reconverting the player's assets from the Sacred Gold installation (packaged builds) |
 | `--settings FILE` | The settings file, instead of settings.toml in the user's configuration directory (%APPDATA%\OpenSacred on Windows) |
 | `--log-file FILE` | The log file, instead of logs\opensacred.log in the user's state directory (%LOCALAPPDATA%\OpenSacred on Windows); the two before it are kept with a number before the extension (opensacred.1.log, opensacred.2.log) |
 | `--windowed` | A window for this run, whatever the settings say (F11 switches) |

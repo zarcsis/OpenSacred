@@ -15,7 +15,8 @@ Playing
    its assets from it, once: it takes some minutes and 11 GB of free disk space for its time, and
    leaves about 2.5 GB in %LOCALAPPDATA%\OpenSacred\assets. If it does not find the installation,
    it asks for its folder.
-3. After an update of OpenSacred the game makes its assets again at its first start.
+3. After an update of OpenSacred that changes the asset format, the game makes its assets again
+   at its first start; pass --reconvert to force a full reconversion manually.
 
 Windows may warn about the unsigned program at its first run: More info, then Run anyway.
 
