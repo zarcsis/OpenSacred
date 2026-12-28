@@ -648,29 +648,18 @@ fn state_level_clears_fled_remakes_hostile_boss_items_and_honours_rank_big_and_m
 
     // Switch to Silver (`cap = 50, scale = [1, 9]`) and check both boss tag 1 and missing sector.
     {
-        let mut image = vec![0_u32; 24];
-        let ints = |image: &mut Vec<u32>, at: usize, values: [i32; 6]| {
-            for (i, value) in values.into_iter().enumerate() {
-                image[at + i] = u32::from_ne_bytes(value.to_ne_bytes());
-            }
-        };
-        let row = |name: &str, offset: u16| opensacred_data::tables::BalanceVariable {
+        let row = |name: &str, values: [i32; 6]| opensacred_data::tables::BalanceVariable {
             name: name.to_owned(),
-            offset,
-            value: opensacred_data::tables::BalanceValue::I32(0),
+            offset: 0,
+            value: opensacred_data::tables::BalanceValue::I32s(values.to_vec()),
         };
-        ints(&mut image, 0, [1, 3, 5, 8, 0, 0]);
-        ints(&mut image, 6, [9, 14, 19, 25, 0, 0]);
-        ints(&mut image, 12, [50, 120, 190, 250, 0, 0]);
-        ints(&mut image, 18, [0, 35, 70, 128, 0, 0]);
         let balance = opensacred_data::tables::Balance {
             variables: vec![
-                row("BaseOffLevel", 0),
-                row("OffLevelProz", 24),
-                row("LevelKap", 48),
-                row("OffLevel", 72),
+                row("BaseOffLevel", [1, 3, 5, 8, 0, 0]),
+                row("OffLevelProz", [9, 14, 19, 25, 0, 0]),
+                row("LevelKap", [50, 120, 190, 250, 0, 0]),
+                row("OffLevel", [0, 35, 70, 128, 0, 0]),
             ],
-            image,
             ..opensacred_data::tables::Balance::default()
         };
         let mut npcs = app.world_mut().resource_mut::<Npcs>();

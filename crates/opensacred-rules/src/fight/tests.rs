@@ -1971,34 +1971,25 @@ fn a_creatures_strike_at_the_hero_is_times_the_factor_of_its_band_of_levels() {
 
 #[test]
 fn the_difficulty_takes_its_column_of_the_rows_and_scales_the_levels() {
-    let row = |name: &str, offset: u16| BalanceVariable {
+    let frow = |name: &str, values: &[f32]| BalanceVariable {
         name: name.to_owned(),
-        offset,
-        value: BalanceValue::F32(0.0),
+        offset: 0,
+        value: BalanceValue::F32s(values.to_vec()),
     };
-    let mut image = vec![0_u32; 40];
+    let irow = |name: &str, values: &[i32]| BalanceVariable {
+        name: name.to_owned(),
+        offset: 0,
+        value: BalanceValue::I32s(values.to_vec()),
+    };
     // `ProzAW` for silver to niobium, then bronze, as the original orders a row of six.
-    for (i, value) in [0.8_f32, 0.9, 1.0, 1.1, 0.0, 0.65].into_iter().enumerate() {
-        image[i] = value.to_bits();
-    }
-    let ints = |image: &mut Vec<u32>, at: usize, values: [i32; 6]| {
-        for (i, value) in values.into_iter().enumerate() {
-            image[at + i] = u32::from_ne_bytes(value.to_ne_bytes());
-        }
-    };
-    ints(&mut image, 6, [10, 20, 30, 40, 0, 0]);
-    ints(&mut image, 12, [25, 50, 75, 100, 0, 0]);
-    ints(&mut image, 18, [50, 120, 190, 0, 0, 0]);
-    ints(&mut image, 24, [0, 35, 70, 128, 0, 0]);
     let balance = Balance {
         variables: vec![
-            row("ProzAW", 0),
-            row("BaseOffLevel", 24),
-            row("OffLevelProz", 48),
-            row("LevelKap", 72),
-            row("OffLevel", 96),
+            frow("ProzAW", &[0.8, 0.9, 1.0, 1.1, 0.0, 0.65]),
+            irow("BaseOffLevel", &[10, 20, 30, 40, 0, 0]),
+            irow("OffLevelProz", &[25, 50, 75, 100, 0, 0]),
+            irow("LevelKap", &[50, 120, 190, 0, 0, 0]),
+            irow("OffLevel", &[0, 35, 70, 128, 0, 0]),
         ],
-        image,
         ..Balance::default()
     };
     let bronze = Rules::at(Some(&balance), Difficulty::Bronze);
@@ -2113,21 +2104,19 @@ fn the_difficulty_takes_its_column_of_the_rows_and_scales_the_levels() {
 
 #[test]
 fn the_bands_of_the_levels_are_the_balances_rows() {
-    let row = |name: &str, offset: u16| BalanceVariable {
-        name: name.to_owned(),
-        offset,
-        value: BalanceValue::F32(0.0),
-    };
-    let mut image = vec![0_u32; 40];
-    for (i, value) in [0.5_f32, 0.7, 0.8, 0.9, 1.0].into_iter().enumerate() {
-        image[i] = value.to_bits();
-    }
-    for (i, value) in [0_i32, 2, 10, 20, 35].into_iter().enumerate() {
-        image[20 + i] = u32::from_ne_bytes(value.to_ne_bytes());
-    }
     let balance = Balance {
-        variables: vec![row("WaffenAll", 0), row("AllOverLv", 80)],
-        image,
+        variables: vec![
+            BalanceVariable {
+                name: "WaffenAll".to_owned(),
+                offset: 0,
+                value: BalanceValue::F32s(vec![0.5, 0.7, 0.8, 0.9, 1.0]),
+            },
+            BalanceVariable {
+                name: "AllOverLv".to_owned(),
+                offset: 0,
+                value: BalanceValue::I32s(vec![0, 2, 10, 20, 35]),
+            },
+        ],
         ..Balance::default()
     };
     let rules = Rules::of(Some(&balance));
@@ -5164,4 +5153,23 @@ fn slowing_helpers_match_combat_shortfall_and_armour_bounds() {
     let high_scale = armour_slowing(21, 999, 5, 6).expect("scale 999 slows");
     assert!((f64::from(low_scale) - (1.0 - (1.0 - expected_q) * 0.01)).abs() < 1e-6);
     assert!((f64::from(high_scale) - (1.0 - (1.0 - expected_q) * 9.99)).abs() < 1e-5);
+}
+
+#[test]
+fn leech_reads_all_three_columns_of_leechfactor_row() {
+    let balance = Balance {
+        variables: vec![BalanceVariable {
+            name: "Leechfactor".to_owned(),
+            offset: 0,
+            value: BalanceValue::F32s(vec![2_000.0, 500.0, 0.5]),
+        }],
+        ..Balance::default()
+    };
+    let rules = Rules::of(Some(&balance));
+    // At distance 500: factor = 2000 / (500 + 500) = 2.0 >= 0.5 -> taken 100 * 10% = 10 -> 20.0.
+    assert!((leech((100, 100), (10.0, 1.0), 500.0, &rules) - 20.0).abs() < 1e-5);
+    // At distance 3500: factor = 2000 / (3500 + 500) = 0.5 == least -> kept (`factor < least` is false).
+    assert!((leech((100, 100), (10.0, 1.0), 3_500.0, &rules) - 5.0).abs() < 1e-5);
+    // At distance 4000: factor = 2000 / 4500 = 0.444 < 0.5 -> clamped to 0.0.
+    assert_eq!(leech((100, 100), (10.0, 1.0), 4_000.0, &rules), 0.0);
 }

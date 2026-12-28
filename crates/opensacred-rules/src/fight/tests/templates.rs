@@ -186,13 +186,13 @@ fn min_level_factor_and_word_39_level_floor_govern_cap_triples_and_magic_bonus()
             offset: 0,
             value: BalanceValue::F32(factor),
         });
-        let mut image = vec![0_u32; 0x9DC / 4 + 74 * 6];
         // Effect 801 (index 1): norm[2] = 10.0, norm[4] = 1.0 -> bonus scales with effective level.
-        let off = 0x9DC / 4 + 6;
-        for (i, v) in [0.0_f32, 0.0, 10.0, 0.0, 1.0, 1.0].iter().enumerate() {
-            image[off + i] = v.to_bits();
-        }
-        balance.image = image;
+        balance
+            .effect_norms
+            .push(opensacred_data::tables::EffectNorm {
+                slot: 1,
+                values: [0.0, 0.0, 10.0, 0.0, 1.0, 1.0],
+            });
         balance
     };
 

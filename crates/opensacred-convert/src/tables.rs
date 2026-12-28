@@ -17,12 +17,12 @@ use anyhow::{Context, Result};
 use opensacred_data::tables::{
     ARMOUR_SWITCHES, ARTS, Arts, BALANCE, BOSS_DROPS, Balance, BalanceItems, BalanceList,
     BalanceRow, BalanceValue, BalanceVariable, CREATURES, ColumnPortrait, Creature,
-    CreaturePortrait, EffectChance, FIGURES, Figure, IDLE_NOISES, ITEM_SETS, ITEMS, Item, ItemSet,
-    MERCENARIES, MERCENARIES_ADDON, MOTIONS, Mercenary, Motion, PORTRAITS, Portrait, Portraits,
-    QualityPass, QualityWeight, RUNES, STAIRS, START_POINTS, STATIC_REMAP, Spell, Stair,
-    StartPoint, TRIGGERS, TYPE_NAMES, Trigger, TypeName, UI_IMAGES, UiImage, VOICES, WEAPON_GROUPS,
-    WEAPON_MODIFIERS, WEAPONS, WEATHER_ROLLS, WORLD_INDEX, WORLD_MAP, Weapon, WeaponArt,
-    WeaponModifier,
+    CreaturePortrait, EffectChance, EffectNorm, FIGURES, Figure, HorsePrice, IDLE_NOISES,
+    ITEM_SETS, ITEMS, Item, ItemSet, MERCENARIES, MERCENARIES_ADDON, MOTIONS, Mercenary, Motion,
+    PORTRAITS, Portrait, Portraits, QualityPass, QualityWeight, RUNES, STAIRS, START_POINTS,
+    STATIC_REMAP, Spell, Stair, StartPoint, TRIGGERS, TYPE_NAMES, Trigger, TypeName, UI_IMAGES,
+    UiImage, VOICES, WEAPON_GROUPS, WEAPON_MODIFIERS, WEAPONS, WEATHER_ROLLS, WORLD_INDEX,
+    WORLD_MAP, Weapon, WeaponArt, WeaponModifier,
 };
 use opensacred_formats::arts::{self, Head};
 use opensacred_formats::bin_tables;
@@ -698,29 +698,56 @@ fn convert_bin_tables(game_dir: &Path, dir: &Path) -> Result<usize> {
     let variables = bin_tables::BALANCE_KEYS
         .iter()
         .map(|key| -> Result<BalanceVariable> {
-            let word = b
-                .word(key)
-                .with_context(|| format!("bin/Balance.bin: no word for {}", key.name))?;
+            let words = b
+                .words(key)
+                .with_context(|| format!("bin/Balance.bin: no words for {}", key.name))?;
+            let value = match (key.kind, words) {
+                (bin_tables::Kind::F32, &[word]) => BalanceValue::F32(f32::from_bits(word)),
+                (bin_tables::Kind::I32, &[word]) => {
+                    BalanceValue::I32(i32::from_le_bytes(word.to_le_bytes()))
+                }
+                (bin_tables::Kind::F32, many) => {
+                    BalanceValue::F32s(many.iter().copied().map(f32::from_bits).collect())
+                }
+                (bin_tables::Kind::I32, many) => BalanceValue::I32s(
+                    many.iter()
+                        .map(|&w| i32::from_le_bytes(w.to_le_bytes()))
+                        .collect(),
+                ),
+            };
             Ok(BalanceVariable {
                 name: key.name.to_owned(),
                 offset: key.offset,
-                value: match key.kind {
-                    bin_tables::Kind::F32 => BalanceValue::F32(f32::from_bits(word)),
-                    bin_tables::Kind::I32 => {
-                        BalanceValue::I32(i32::from_le_bytes(word.to_le_bytes()))
-                    }
-                },
+                value,
             })
         })
         .collect::<Result<_>>()?;
+    let horse_prices = b
+        .horse_prices()
+        .context("bin/Balance.bin: image too short for horse base prices")?
+        .into_iter()
+        .map(|(class, coefficients)| HorsePrice {
+            class,
+            coefficients,
+        })
+        .collect();
+    let effect_norms = b
+        .effect_norms()
+        .context("bin/Balance.bin: image too short for item effect norms")?
+        .into_iter()
+        .map(|(slot, values)| EffectNorm { slot, values })
+        .collect();
+    let queen_boss_bonus = b.queen_boss_bonus();
     let tail = b.tail;
     write(
         dir,
         BALANCE,
         &Balance {
             variables,
-            image: b.image,
-            tail_1: tail
+            horse_prices,
+            effect_norms,
+            queen_boss_bonus,
+            item_families: tail
                 .lists
                 .into_iter()
                 .map(|(key, records)| BalanceList { key, records })
@@ -735,7 +762,7 @@ fn convert_bin_tables(game_dir: &Path, dir: &Path) -> Result<usize> {
                 .into_iter()
                 .map(|(key, value)| QualityPass { key, value })
                 .collect(),
-            tail_4: tail
+            horse_data: tail
                 .rows
                 .into_iter()
                 .map(|(key, words)| BalanceRow { key, words })
@@ -904,9 +931,16 @@ mod tests {
     /// tables come back as they were written.
     #[test]
     fn a_balance_reads_with_or_without_its_tail() {
-        let old: Balance = ron::from_str("(variables: [], image: [1], rest: [2])").unwrap();
-        assert_eq!((old.image, old.rest), (vec![1], vec![2]));
+        let old: Balance = ron::from_str("(variables: [], rest: [2])").unwrap();
+        assert_eq!(old.rest, vec![2]);
         assert!(old.quality_weights.is_empty() && old.effect_chances.is_empty());
+        // Legacy `tail_1`/`tail_4` field names deserialize via serde aliases.
+        let legacy: Balance = ron::from_str(
+            "(variables: [], tail_1: [(key: 0, records: [(1, 2, 3)])], tail_4: [(key: 1, words: (1, 2, 3, 4, 5, 6, 7))])",
+        )
+        .unwrap();
+        assert_eq!(legacy.item_families.len(), 1);
+        assert_eq!(legacy.horse_data.len(), 1);
         let balance = Balance {
             quality_weights: vec![QualityWeight { key: 0, weight: 7 }],
             effect_chances: vec![EffectChance {
@@ -1460,7 +1494,18 @@ mod tests {
             (b.i32("GoldProLevel"), b.i32("GoldProLevel[1]")),
             (Some(20), Some(2000))
         );
-        assert_eq!((b.tail_1.len(), b.tail_4.len(), b.rest.len()), (33, 9, 0));
+        assert_eq!(
+            (b.item_families.len(), b.horse_data.len(), b.rest.len()),
+            (33, 9, 0)
+        );
+        assert_eq!(
+            (
+                b.horse_prices.len(),
+                b.effect_norms.len(),
+                b.queen_boss_bonus
+            ),
+            (9, 74, Some(25))
+        );
         assert_eq!((b.item_lists.len(), b.regions.len()), (6, 9));
         assert_eq!(
             b.regions.iter().map(|region| region.total).sum::<u32>(),

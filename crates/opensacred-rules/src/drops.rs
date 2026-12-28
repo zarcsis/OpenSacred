@@ -29,7 +29,7 @@ pub mod quality;
 mod sockets;
 mod tables;
 pub use names::name;
-pub(crate) use names::{norm, norms};
+pub(crate) use names::norm;
 pub use sockets::Sockets;
 pub use tables::{DEFAULT_PRICE, ItemRecord, ItemTables, ItemTablesInput, PLAIN_KEY};
 
@@ -421,8 +421,8 @@ pub struct Rules {
     weights: Vec<(u32, u32)>,
     offsets: [[i64; 2]; 6],
     runes: RuneRules,
-    /// The effects' records of six floats from the image's `+0x9DC` ([`names::NORMS`]), which the
-    /// namer weighs a bonus by; none without a balance.
+    /// The 74 item effect normalization records (`opensacred_data::tables::EffectNorm`), which
+    /// the namer weighs a bonus by; none without a balance.
     norms: Vec<[f32; 6]>,
     /// The rules of the sockets that the item maker rolls.
     sockets: Sockets,
@@ -526,10 +526,9 @@ impl Rules {
             };
             match bonus {
                 BossBonus::Key(key) => b.i32(key).and_then(|v| u32::try_from(v).ok()).unwrap_or(0),
-                BossBonus::Offset(offset) => usize::try_from(offset / 4)
-                    .ok()
-                    .and_then(|i| b.image.get(i))
-                    .copied()
+                BossBonus::Queen => b
+                    .queen_boss_bonus
+                    .and_then(|v| u32::try_from(v).ok())
                     .unwrap_or(0),
             }
         };
@@ -626,7 +625,7 @@ impl Rules {
                 most: f("RuneChanceFactorMax", default.runes.most),
                 boss: f("RunesPerBoss", default.runes.boss),
             },
-            norms: names::norms(&b.image),
+            norms: b.effect_norms_table(),
             sockets: Sockets::of(balance),
             bosses: Vec::new(),
             min_level_factor: b

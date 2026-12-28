@@ -224,10 +224,11 @@ pub struct Rules {
     rare: Vec<(u32, [f32; 3])>,
     tollwut: f32,
     /// The share of the effect 842's raise that the strike keeps (`Painkiller`, the balance's
-    /// `0x12B8`), and the life leech's factor of the distance (`Leechfactor`, `0x12BC`) and
-    /// whether the distance counts (`LeechWithDist`, `0x12C8`).
+    /// `0x12B8`), the life leech's 3-float row (`Leechfactor`, `0x12BC`..`0x12C4`: numerator,
+    /// distance offset, minimum factor), and whether the distance counts (`LeechWithDist`,
+    /// `0x12C8`).
     painkiller: f32,
-    leech_factor: f32,
+    leech_factor: [f32; 3],
     leech_with_distance: bool,
     /// The combat master's exchange's prices of two, three and four runes (`lotto2` to `lotto4`,
     /// the words from `0xAD4B34`; [`Rules::exchange_price`]).
@@ -291,7 +292,7 @@ impl Default for Rules {
             rare: Vec::new(),
             tollwut: 1.0,
             painkiller: 100.0,
-            leech_factor: 1_300.0,
+            leech_factor: [LEECH_DISTANCE, LEECH_DISTANCE, LEECH_LEAST],
             leech_with_distance: true,
             exchange: [100, 500, 2_000],
             riding: [67.0, 30.0, 100.0],

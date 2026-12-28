@@ -448,7 +448,10 @@ impl Rules {
                 .collect(),
             tollwut: b.f32("TollwutFactor").unwrap_or(default.tollwut),
             painkiller: b.f32("Painkiller").unwrap_or(default.painkiller),
-            leech_factor: b.f32("Leechfactor").unwrap_or(default.leech_factor),
+            leech_factor: std::array::from_fn(|i| {
+                b.row_f32("Leechfactor", i)
+                    .unwrap_or(default.leech_factor[i])
+            }),
             leech_with_distance: b
                 .i32("LeechWithDist")
                 .map_or(default.leech_with_distance, |on| on != 0),

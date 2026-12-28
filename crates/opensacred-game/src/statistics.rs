@@ -3674,15 +3674,14 @@ mod tests {
                 BalanceVariable {
                     name: "BaseOffLevel".to_owned(),
                     offset: 0,
-                    value: BalanceValue::I32(0),
+                    value: BalanceValue::I32s(vec![1, 3, 5, 8, 8, 0]),
                 },
                 BalanceVariable {
                     name: "OffLevelProz".to_owned(),
-                    offset: 24,
-                    value: BalanceValue::I32(0),
+                    offset: 0,
+                    value: BalanceValue::I32s(vec![9, 14, 20, 25, 25, 0]),
                 },
             ],
-            image: vec![1, 3, 5, 8, 8, 0, 9, 14, 20, 25, 25, 0],
             ..Balance::default()
         };
         let bronze = opensacred_rules::fight::Rules::at(Some(&balance), Difficulty::Bronze);

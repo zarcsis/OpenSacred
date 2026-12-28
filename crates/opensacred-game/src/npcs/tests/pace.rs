@@ -486,16 +486,16 @@ fn create_npc_remakes_only_category_5_weapons_with_quality_pass_unless_tag_0x7b(
         offset: 0,
         value: BalanceValue::I32(0),
     });
-    balance.tail_1.push(BalanceList {
+    balance.item_families.push(BalanceList {
         key: 0,
         records: vec![[u32::MAX, u32::MAX, 2], [809, 809, 100]],
     });
-    let mut image = vec![0_u32; 0x9DC / 4 + 74 * 6];
-    let norm_off = 0x9DC / 4 + 9 * 6;
-    for (i, v) in [0.0_f32, 0.0, 20.0, 10.0, 1.0, 1.0].iter().enumerate() {
-        image[norm_off + i] = v.to_bits();
-    }
-    balance.image = image;
+    balance
+        .effect_norms
+        .push(opensacred_data::tables::EffectNorm {
+            slot: 9,
+            values: [0.0, 0.0, 20.0, 10.0, 1.0, 1.0],
+        });
     let sockets = opensacred_rules::drops::Sockets::of(Some(&balance));
 
     let mut weapon_words = vec![0_u32; 53];

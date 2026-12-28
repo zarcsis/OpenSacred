@@ -69,27 +69,13 @@ const STAFF_NUMBERS: u32 = 2650;
 const GLOVES: usize = 27;
 /// The class 32's word.
 const CANNON: &str = "Kanone";
-/// The effects' records of the balance's image from `+0x9DC`, of six floats each (`0x5E22B0`):
-/// the effects 800 to 869, then those below 200, those above 999, 600 to 799, and the others.
+/// The effects' records of the balance (`Balance.bin +0x9DC`, `0x5E22B0`): 74 records of six
+/// floats each (effects 800..=869, spells `< 200`, weapon arts `> 999`, skills `600..=799`,
+/// default).
+#[cfg(test)]
 pub(super) const NORMS: usize = 74;
-/// The image's word of the first record.
-const NORMS_AT: usize = 0x9DC / 4;
 /// The share in per cent from which an element names an item: fire, magic, poison.
 const SHARES: [u32; 3] = [51, 41, 31];
-
-/// The effects' records of the balance's image `image` ([`NORMS`]); none where it is too short.
-pub(crate) fn norms(image: &[u32]) -> Vec<[f32; 6]> {
-    image
-        .get(NORMS_AT..NORMS_AT + 6 * NORMS)
-        .map(|words| {
-            let (records, _) = words.as_chunks::<6>();
-            records
-                .iter()
-                .map(|record| record.map(f32::from_bits))
-                .collect()
-        })
-        .unwrap_or_default()
-}
 
 /// The name's roll of one in two of an item that the maker made, of the values `values`.
 pub(super) fn roll(values: Option<&ItemValues>, dice: &mut impl Dice) -> Option<bool> {

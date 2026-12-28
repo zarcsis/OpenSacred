@@ -1019,16 +1019,26 @@ mod tests {
                 offset: 0,
                 value: BalanceValue::I32(0),
             }],
+            queen_boss_bonus: Some(25),
             ..Balance::default()
         };
         let switches = vec![vec![[0, 1000]], vec![[1, 1001], [2, 3100]]];
-        let boss_drops = [BossDrop {
-            types: vec![99],
-            bonus: Some(BossBonus::Key("DropAll".into())),
-            more: None,
-            treasure: None,
-            special: Some(BossSpecial::Doll),
-        }];
+        let boss_drops = [
+            BossDrop {
+                types: vec![99],
+                bonus: Some(BossBonus::Key("DropAll".into())),
+                more: None,
+                treasure: None,
+                special: Some(BossSpecial::Doll),
+            },
+            BossDrop {
+                types: vec![247, 354],
+                bonus: Some(BossBonus::Queen),
+                more: Some([1, 2]),
+                treasure: None,
+                special: None,
+            },
+        ];
         let type_names = [TypeName {
             kind: 1712,
             name: "SWORD".into(),
@@ -1248,13 +1258,11 @@ mod tests {
 
         // `worth` reflects both `quality` (bits 16..19) and `difficulty` (bits 24..27) in flags,
         // and runs the values path when `values` is `None` but `socketed` is non-empty.
-        let mut norm_image = vec![0_u32; 0x9DC / 4 + 74 * 6];
-        let rec70 = 0x9DC / 4 + 70 * 6;
-        norm_image[rec70 + 3] = 10.0_f32.to_bits();
-        norm_image[rec70 + 4] = 1.0_f32.to_bits();
-        norm_image[rec70 + 5] = 1.0_f32.to_bits();
         let norm_balance = Balance {
-            image: norm_image,
+            effect_norms: vec![opensacred_data::tables::EffectNorm {
+                slot: 70,
+                values: [0.0, 0.0, 0.0, 10.0, 1.0, 1.0],
+            }],
             ..Balance::default()
         };
         let mut norm_tables = ItemTables::new(ItemTablesInput {

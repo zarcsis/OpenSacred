@@ -19,7 +19,7 @@ struct Case {
 
 enum Bonus {
     Key(&'static str),
-    Offset(u32),
+    Queen,
 }
 
 /// The cases in the order of their code.
@@ -145,7 +145,7 @@ const CASES: &[Case] = &[
     },
     Case {
         types: &[247, 354],
-        bonus: Some(Bonus::Offset(0x1248)),
+        bonus: Some(Bonus::Queen),
         more: Some([1, 2]),
         treasure: None,
         special: None,
@@ -160,7 +160,7 @@ pub fn boss_drops() -> Vec<BossDrop> {
             types: case.types.to_vec(),
             bonus: case.bonus.as_ref().map(|bonus| match bonus {
                 Bonus::Key(key) => BossBonus::Key((*key).to_owned()),
-                Bonus::Offset(offset) => BossBonus::Offset(*offset),
+                Bonus::Queen => BossBonus::Queen,
             }),
             more: case.more,
             treasure: case.treasure,

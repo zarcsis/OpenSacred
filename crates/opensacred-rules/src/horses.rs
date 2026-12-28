@@ -71,9 +71,7 @@ impl Row {
     }
 }
 
-/// The balance image's word of the horses' base prices (`0xAD4CC0`, its `+0x830`): three floats
-/// a class from 1 to 9, `a`, `b` and `c₂`, which no name of the file's list keys.
-const PRICES_AT: usize = 0x830 / 4;
+/// Number of horse classes with base prices (classes 1 to 9, `Balance.bin +0x830`, `0x426920`).
 const PRICED_CLASSES: usize = 9;
 
 /// The horses' base prices' floats by the class (`a`, `b` and `c₂`: 1,000 times the class, 100
@@ -92,15 +90,15 @@ impl Default for Prices {
 }
 
 impl Prices {
-    /// The floats of the balance `balance`'s image, the file's where it lacks them.
+    /// The floats of `balance.horse_prices` by class 1 to 9, the file's defaults where lacking.
     pub fn of(balance: Option<&Balance>) -> Self {
         let mut prices = Self::default();
-        if let Some(words) =
-            balance.and_then(|b| b.image.get(PRICES_AT..PRICES_AT + 3 * PRICED_CLASSES))
-        {
-            for (row, floats) in prices.0.iter_mut().zip(words.as_chunks::<3>().0) {
-                for (value, &word) in row.iter_mut().zip(floats) {
-                    *value = f32::from_bits(word);
+        if let Some(balance) = balance {
+            for (index, row) in prices.0.iter_mut().enumerate() {
+                if let Ok(class) = u8::try_from(index + 1)
+                    && let Some(coeffs) = balance.horse_price(class)
+                {
+                    *row = coeffs;
                 }
             }
         }
@@ -534,16 +532,20 @@ mod tests {
     }
 
     #[test]
-    fn the_prices_are_read_from_the_balances_image() {
-        let mut image = vec![0_u32; PRICES_AT + 27];
-        image[PRICES_AT] = 500.0_f32.to_bits();
-        image[PRICES_AT + 1] = 10.0_f32.to_bits();
-        image[PRICES_AT + 2] = 1.0_f32.to_bits();
+    fn the_prices_are_read_from_the_balances_horse_prices() {
         let balance = Balance {
-            image,
+            horse_prices: vec![opensacred_data::tables::HorsePrice {
+                class: 1,
+                coefficients: [500.0, 10.0, 1.0],
+            }],
             ..Balance::default()
         };
         assert_eq!(Prices::of(Some(&balance)).price(1, 10), 500 + 9 * (10 + 9));
+        // Unpatched classes keep their defaults.
+        assert_eq!(
+            Prices::of(Some(&balance)).price(2, 10),
+            Prices::default().price(2, 10)
+        );
         assert_eq!(Prices::of(None), Prices::default());
     }
 
