@@ -220,6 +220,44 @@ fn a_slot_every_fifth_level_and_thirteen_offered_learn_the_whole_list() {
 }
 
 #[test]
+fn a_new_hero_with_fifteen_offered_sees_and_learns_the_whole_list() {
+    let hero = Hero {
+        skills: Skills {
+            opens_at: Some((5..=65).step_by(5).collect()),
+            offered: 15,
+            ..Skills::default()
+        },
+    };
+    assert_eq!(hero.check(), Ok(()));
+    let rules = Rules::default().with_hero(&hero);
+    let mut record = recordless(1);
+    record.class = crate::minds::HEROES;
+    record.skills = [12, 25];
+    record.skills_extra = seraphim().learnable;
+    let mut base = Base::hero(&record, rules.skills());
+    let mut experience = Experience::starting(rules.skills());
+    // With `held = 0` and `offered = 15`, all 15 class skills appear at level 1.
+    assert_eq!(base.learnable_now(rules.offered()).len(), 15);
+    assert_eq!(experience.to_learn(), 2);
+    while experience.to_learn() > 0 {
+        let skill = base.learnable_now(rules.offered())[0];
+        assert!(base.learn(skill, &mut experience));
+    }
+    let points = grown(&mut base, &mut experience, 65, &rules);
+    let mut held: Vec<u8> = base.skills.iter().copied().filter(|&s| s != 0).collect();
+    held.sort_unstable();
+    let mut listed: Vec<u8> = record
+        .skills_extra
+        .into_iter()
+        .filter(|&s| s != 0)
+        .collect();
+    listed.sort_unstable();
+    assert_eq!(held, listed);
+    assert!(base.learnable_now(rules.offered()).is_empty());
+    assert_eq!(points.last(), Some(&8));
+}
+
+#[test]
 fn a_new_hero_holds_none_and_learns_two_of_its_classs_list() {
     let rules = Rules::default();
     let mut record = recordless(1);
