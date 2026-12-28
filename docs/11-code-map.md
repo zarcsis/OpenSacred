@@ -603,6 +603,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/casts.rs`: The creatures' casts
 - `crates/opensacred-rules/src/combos.rs`: A hero's combos
 - `crates/opensacred-rules/src/containers.rs`: What a container gives as it opens
+- `crates/opensacred-rules/src/daynight.rs`: Day and night
 - `crates/opensacred-rules/src/drops.rs`: What a killed creature drops
 - `crates/opensacred-rules/src/drops/names.rs`: The names that the item maker gives the items it makes
 - `crates/opensacred-rules/src/drops/quality.rs`: The item maker's quality pass

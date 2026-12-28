@@ -10,10 +10,10 @@ use bevy::prelude::*;
 use opensacred_data::tables::{Balance, Creature};
 use opensacred_rules::fight::rare::Rare;
 pub use opensacred_rules::fight::{
-    BOSS_TAG, HERO_LEVEL, Holds, ItemValues, Played, Raise, Rank, Templates, combat,
-    creature_earns, experience_with, fill_level, filled_level, hero_health_held, hero_skills,
-    level_start, most_health, most_health_held, regeneration, scripted_level, skills, tagged_level,
-    takes_on,
+    BOSS_TAG, HERO_LEVEL, Holds, ItemValues, Kind, Landing, Played, Raise, Rank, Templates, Word,
+    caster_here, combat, creature_earns, experience_with, fill_level, filled_level, foe,
+    hero_health_held, hero_skills, level_start, most_health, most_health_held, object_strikes,
+    regeneration, scripted_level, skills, tagged_level, takes_on,
 };
 use opensacred_rules::fight::{
     HurledAt, Side, against_class, armour_comment, art_landed, poisons, range_factor,
@@ -66,121 +66,46 @@ pub struct Hit {
     pub weapon: Option<u32>,
 }
 
-/// The kind of a hit's record (`+0x14`; docs/re/fight.md, "The strikes' kinds"), which the
-/// resolution `0x56B130` asks for the hit's roll and the thrown item's damages.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Kind {
-    /// 0: the attack action's plain hit, a creature's melee, a plain arrow, a gun's shot, the
-    /// spells', the traps' and the effects' objects, the effects' ticks, the trample's knocks, the
-    /// Vampiress's bite 1030 and her 1032 at its landing and the Dwarf's cannon 1087; the plain
-    /// hit's roll (`0x56C0C7`).
-    #[default]
-    Plain,
-    /// 1: a combat art's strike of an executor's, a bow art's arrow at its hit, the Daemon's blast
-    /// 1168 and the horse's strike at a big creature; the arts' roll, or none with no art in play
-    /// (`0x56BF84`).
-    Art,
-    /// 2: the blow of a creature that the Dwarf's 1083 throws, at what it meets (`0x44F17A`).
-    Flung,
-    /// 3: a thrown item's (the Gladiator's 1013, a creature's dagger, `0x44E53F`), its own
-    /// damages taking the place of the four that the attacker's record rolled (`0x56BC81`), so
-    /// that they take neither the record's raises (the survival's, `0x56A50F`) nor the fixed
-    /// damages' (`0x56C156`).
-    Hurled([f32; 4]),
-    /// `0xFF`: set 58's kill of a creature that would flee its bearer (`0x4E10DA`).
-    StruckDown,
-}
-
-/// The second word of a hit's record (`+0x18`; docs/re/fight.md, "The strikes' kinds").
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Word {
-    /// 0: a strike of no effect's tick.
-    #[default]
-    None,
-    /// 17: an effect's tick, the poison's own strike (`0x5607C3`; #1354), which meets no
-    /// resistance (`0x56B6AA`), leeches nothing (`0x5708DA`) and poisons no more (`0x56DFB3`).
-    Tick,
-    /// 18: the Daemon's burn 62's own strike (`0x56387E`), which meets resistances (`0x56B6AA`
-    /// skips 17 alone) and triggers neither poison 30 (`0x56DFBF`) nor sets 27 and 31's effect 38
-    /// (`0x56E093`).
-    Burn,
-    /// `0xFF`, beside the kind `0xFF` ([`Kind::StruckDown`], `0x4E10DA`).
-    StruckDown,
-}
-
-/// How a hit's roll is asked (`0x56B130`; docs/re/fight.md, "A strike's resolution").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Landing {
-    /// It lands without a roll.
-    Sure,
-    /// The plain hit's roll (`0x56C0C7`).
-    Plain,
-    /// The arts' roll of the art's level in play (`0x56BF84`).
-    Art(u32),
-}
-
 impl Hit {
-    /// Its fixed damages where their four come to more than 0 (`0x56B939`): a record of fixed
-    /// damages that come to 0 is its attacker's own strike, its damages rolled and its hit chance
-    /// asked (`0x56B130` at `0x56B1B9`; #1856), the big demons' laser and fire.
+    /// Its fixed damages where their four come to more than 0 (`opensacred_rules::fight::fixed_damages`).
     pub fn fixed_damages(&self) -> Option<[f32; 4]> {
-        self.fixed
-            .filter(|fixed| fixed.iter().any(|damage| damage.trunc() != 0.0))
+        opensacred_rules::fight::fixed_damages(self.fixed)
     }
 
     /// The thrown item's own damages of a record of the kind 3 ([`Kind::Hurled`]).
     pub fn hurled(&self) -> Option<[f32; 4]> {
-        match self.kind {
-            Kind::Hurled(damages) => Some(damages),
-            _ => None,
-        }
+        self.kind.hurled()
     }
 
-    /// Whether a death by it marks the struck one: its record's kind is not 0 (`0x532AF5`,
-    /// [`KnockMarks::SECOND`]).
+    /// Whether a death by it marks the struck one ([`Kind::marks`], [`KnockMarks::SECOND`]).
     pub fn marks(&self) -> bool {
-        self.kind != Kind::Plain
+        self.kind.marks()
     }
 
-    /// Whether it is an effect's tick, of the second word 17 ([`Word::Tick`]).
+    /// Whether it is an effect's tick ([`Word::ticks`]).
     pub fn ticks(&self) -> bool {
-        self.word == Word::Tick
+        self.word.ticks()
     }
 
-    /// Whether its second word is 17 ([`Word::Tick`]) or 18 ([`Word::Burn`]), both skipped by
-    /// poison 30 (`0x56DFB3`, `0x56DFBF`) and sets 27 and 31's effect 38 (`0x56E08A`, `0x56E093`).
+    /// Whether its second word skips DoT triggers ([`Word::skips_dot_triggers`]).
     pub fn skips_dot_triggers(&self) -> bool {
-        matches!(self.word, Word::Tick | Word::Burn)
+        self.word.skips_dot_triggers()
     }
 
-    /// Whether its record carries a weapon, an item of the category 5, by which the stun is
-    /// weighed (`0x56D47C`, `0x56D4D1`–`0x56D678`; docs/re/fight.md, "The rare effects"): a
-    /// thrown item's, the item itself; a plain strike's, a combat art's, an arrow's and a bow
-    /// art's arrow's, its attacker's weapon in hand (`wields`); not the blow of a creature
-    /// flung (the kind 2), nor an object's strike or an effect's tick, whose records name the
-    /// object or none, nor a strike of fixed damages (**hypothesis** for the shells and the
-    /// arts' strikes of fixed damages).
+    /// Whether its record carries a weapon for stun weighing (`opensacred_rules::fight::carries_weapon`).
     pub fn carries_weapon(&self, wields: bool) -> bool {
-        match self.kind {
-            Kind::Hurled(_) => true,
-            Kind::Flung => false,
-            Kind::Plain | Kind::Art | Kind::StruckDown => {
-                wields && !self.object && !self.ticks() && self.fixed_damages().is_none()
-            }
-        }
+        opensacred_rules::fight::carries_weapon(
+            self.kind,
+            self.word,
+            self.fixed,
+            self.object,
+            wields,
+        )
     }
 
-    /// How its roll is asked: none for fixed damages (`0x56B939`), the plain hit's for the kind 0
-    /// (`0x56C0C7`), the arts' for any other where an art is in play, else none (`0x56BF84`).
+    /// How its roll is asked (`opensacred_rules::fight::landing`).
     pub(crate) fn landing(&self) -> Landing {
-        if self.fixed_damages().is_some() {
-            return Landing::Sure;
-        }
-        match (self.kind, self.art) {
-            (Kind::Plain, _) => Landing::Plain,
-            (_, Some(level)) => Landing::Art(level),
-            (_, None) => Landing::Sure,
-        }
+        opensacred_rules::fight::landing(self.kind, self.fixed, self.art)
     }
 }
 
@@ -1283,11 +1208,9 @@ fn maybe_melee_disarm(
     dice: &mut Dice,
 ) {
     let hit = strike.hit;
-    let is_melee = !hit.ranged
-        && !hit.object
-        && !hit.skips_dot_triggers()
-        && hit.fixed_damages().is_none()
-        && matches!(hit.kind, Kind::Plain | Kind::Art);
+    let is_melee = opensacred_rules::fight::is_melee_disarm_strike(
+        hit.kind, hit.word, hit.fixed, hit.ranged, hit.object,
+    );
     if !is_melee || strike.struck.hero || strike.struck.followed || strike.struck.rises {
         return;
     }
@@ -1436,49 +1359,6 @@ fn enters(strike: &Strike, around: &Around) -> bool {
         return false;
     }
     true
-}
-
-/// Whether a creature takes another for a foe (`0x548F60`, `0x423580`; docs/re/fight.md,
-/// "Sides"), each given as whether it stands on the heroes' side, a hero or a horse that the hero
-/// rides, and its mind: one of the heroes' side and a creature by the creature's hostility to the
-/// heroes, two creatures by their sides and types, turned over where either's sides are; two of
-/// the heroes' side never; and always where either is no creature, of neither.
-pub(crate) fn foe(
-    striker: (bool, Option<&opensacred_rules::minds::Mind>),
-    struck: (bool, Option<&opensacred_rules::minds::Mind>),
-) -> bool {
-    match (striker, struck) {
-        ((true, _), (true, _)) => false,
-        ((true, _), (false, Some(creature))) | ((false, Some(creature)), (true, _)) => {
-            creature.hostile()
-        }
-        ((false, Some(one)), (false, Some(other))) => {
-            one.hostile_to(other) != (one.turned || other.turned)
-        }
-        _ => true,
-    }
-}
-
-/// Whether the caster of a spell's object or the shooter of a bolt, given as [`foe`] takes it,
-/// is in the world: a hero, or a creature of a mind, dying or not. An object whose caster is gone
-/// ends at its next gathering of its targets and strikes none, at once for one that gathers at
-/// every frame, as the original's gathering ends its system where its caster's stamp differs from
-/// the one it kept (`0x5AB4ED`–`0x5AB508`; docs/re/arts.md, "The
-/// objects' systems").
-pub(crate) fn caster_here(caster: (bool, Option<&opensacred_rules::minds::Mind>)) -> bool {
-    caster.0 || caster.1.is_some()
-}
-
-/// Whether a spell's object or a bolt strikes `target`, of the caster `caster`, each given as
-/// [`foe`] takes it: the caster's foes, the hero's the creatures hostile to the heroes, and a
-/// creature's the creatures hostile to it, the hero's followers among them, and the hero where it
-/// is hostile to the heroes (`0x5AB490` by `0x548F30`;
-/// docs/re/arts.md, "The objects' systems"); none for a caster gone ([`caster_here`]).
-pub(crate) fn object_strikes(
-    caster: (bool, Option<&opensacred_rules::minds::Mind>),
-    target: (bool, Option<&opensacred_rules::minds::Mind>),
-) -> bool {
-    caster_here(caster) && foe(caster, target)
 }
 
 /// The targets on the level `on` that an object of `caster` strikes ([`object_strikes`]), alive:
@@ -1795,20 +1675,11 @@ fn weigh(
         (striker.level, struck.level),
         rules,
     );
-    // A poison's own strike makes no record of the struck one against its attacker, which
-    // gives the resistances, so that it meets none (`0x56B6AA`, `0x56B929`; docs/re/fight.md,
-    // "The poison", #3482).
-    if hit.ticks() {
-        defender.resistance = [0.0; opensacred_rules::fight::KINDS];
-    }
-    // The Dwarf's steel pierces what he strikes: its physical resistance over the effect's
-    // value over 100 (`0x56C723`).
-    if let Some(pierces) = around
-        .timed(hit.attacker, opensacred_rules::spells::PIERCES)
-        .filter(|&value| value > 0.0)
-    {
-        defender.resistance[0] *= 100.0 / pierces;
-    }
+    opensacred_rules::fight::adjust_defender_resistances(
+        &mut defender.resistance,
+        hit.ticks(),
+        around.timed(hit.attacker, opensacred_rules::spells::PIERCES),
+    );
     // The struck hero's sets against a ranged weapon (`0x56B6AA`, `0x56B6D1`; docs/re/sets.md §4,
     // M11): skipped for ticks (`second_word == 17`), otherwise holds when the attacker wields a
     // ranged weapon (`0x54A2A0`) or the strike's resolved weapon is a crossbow or musket
@@ -3656,11 +3527,8 @@ pub fn kill(
     Ok(lines)
 }
 
-/// The shares of a kill's base experience that its killer earns more (`0x57D860`'s bonuses, in
-/// their order): its items' effect 843 ([`items_experience`]), its sets' flag
-/// (`opensacred_rules::set_bonuses::Stats::kill_share`, for [`Bonus::Hero`] alone, never a
-/// follower's master: `0x5347DB`–`0x534828`; docs/re/fight.md, "Who is sent the experience"), and
-/// its blue potions' of `effects` (`potions::mentored`).
+/// The shares of a kill's base experience that its killer earns more
+/// (`opensacred_rules::kills::killers_bonus`).
 fn killers_bonus(
     kind: Bonus,
     holder: u32,
@@ -3668,21 +3536,13 @@ fn killers_bonus(
     attributes: [f32; 6],
     effects: &[opensacred_rules::fight::Effect],
 ) -> f32 {
-    let set_share = if kind == Bonus::Hero {
-        holding.map_or(0.0, |holding| holding.0.sets.kill_share())
-    } else {
-        0.0
-    };
-    items_experience(holder, holding, attributes) + set_share + potions::mentored(effects)
-}
-
-/// The share of a kill's base experience that the items of the hero of type `holder` and
-/// `holding`, of the stored attributes `attributes`, earn it more, their effect 843
-/// (`opensacred_rules::fight::items_experience`, #2805); none without them.
-fn items_experience(holder: u32, holding: Option<&Holding>, attributes: [f32; 6]) -> f32 {
-    holding.map_or(0.0, |holding| {
-        opensacred_rules::fight::items_experience(&holding.0.items, holder, attributes)
-    })
+    opensacred_rules::kills::killers_bonus(
+        kind,
+        holder,
+        holding.map(|holding| &holding.0),
+        attributes,
+        effects,
+    )
 }
 
 /// The hero's state that a creature's fall to it reads ([`kill`], [`terrify`]): whether its

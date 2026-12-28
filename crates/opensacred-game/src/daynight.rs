@@ -37,17 +37,6 @@ use crate::fixed_step::LoadTracked as _;
 /// The shader of [`Night`], embedded in the binary.
 pub const SHADER: &str = "embedded://opensacred_game/night.wesl";
 
-/// Seconds of the day that a second of the frames' time adds (the clock's `+0x0C`).
-const SPEED: f64 = 24.0;
-const DAY_SECONDS: f64 = 86_400.0;
-/// The renderer's times, in minutes of the day: the dawn's start, the day's, the dusk's, the
-/// night's.
-const DAWN: f64 = 200.0;
-const DAY: f64 = 320.0;
-const DUSK: f64 = 1220.0;
-const NIGHT: f64 = 1340.0;
-/// The night's level per minute of the dusk and of the dawn (255 over 120 minutes).
-const PER_MINUTE: f64 = 2.125;
 /// `NIGHT_DARKNESS` fraction held at the default 50 (docs/decisions/drawing.md, "Night darkness
 /// held at 50").
 const DARKNESS: f32 = 0.5;
@@ -64,96 +53,48 @@ const TAKEN_ABOVE: f32 = 10.0;
 /// The original's screen height, in whose pixels the radii are (`iso::SCREEN_HEIGHT`).
 const SCREEN: f32 = 768.0;
 
-/// The phase of the day, as the renderer tells the sound manager (`+0xA34`: 0 to 3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Phase {
-    Day,
-    Dusk,
-    Night,
-    Dawn,
-}
+pub use opensacred_rules::daynight::{Phase, level, phase};
 
-/// The game's clock: the seconds of the day (docs/decisions/saves.md, "Calendar date omitted from
-/// clock and saves").
-#[derive(Resource, Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct Clock {
-    seconds: f64,
-}
+/// The game's clock resource wrapping [`opensacred_rules::daynight::Clock`] (docs/decisions/saves.md,
+/// "Calendar date omitted from clock and saves").
+#[derive(Resource, Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+pub struct Clock(pub opensacred_rules::daynight::Clock);
 
 impl Clock {
     /// A clock at `hours:minutes`.
     pub fn at(hours: u32, minutes: u32) -> Self {
-        Self {
-            seconds: f64::from(hours * 3600 + minutes * 60) % DAY_SECONDS,
-        }
+        Self(opensacred_rules::daynight::Clock::at(hours, minutes))
     }
 
-    /// The minutes of the day, whole, as the original counts them (hours · 60 + minutes).
+    /// The minutes of the day, whole, as the original counts them (`hours · 60 + minutes`).
     pub fn minutes(&self) -> f64 {
-        (self.seconds / 60.0).floor()
+        self.0.minutes()
     }
 
     /// The minute of the day, 0 to 1439 (`minutes`).
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the minutes of a day are whole, from 0 to 1439"
-    )]
     pub fn minute(&self) -> u16 {
-        self.minutes() as u16
+        self.0.minute()
     }
 
-    /// The renderer's wind at this minute, in the models' frame (`0x41A4F0`,
-    /// `opensacred_rules::particles::renderer_wind`), which the particle systems that copy it
-    /// drift by.
+    /// The renderer's wind at this minute, in the models' frame (`opensacred_rules::daynight::Clock::wind`).
     pub fn wind(&self) -> [f32; 3] {
-        opensacred_rules::particles::renderer_wind(self.minute())
+        self.0.wind()
     }
 
+    /// The current [`Phase`] of the day.
     pub fn phase(&self) -> Phase {
-        phase(self.minutes())
+        self.0.phase()
     }
 
-    /// Whether the clock stands in the day (`0x41BA60`: strictly between [`DAY`] and [`DUSK`] in
-    /// whole minutes).
+    /// Whether the clock stands in the day (`opensacred_rules::daynight::Clock::is_day`).
     pub fn is_day(&self) -> bool {
-        self.phase() == Phase::Day
+        self.0.is_day()
     }
 
-    /// The clock after a frame's time of `seconds`.
+    /// Advances the clock by a frame's time of `seconds`.
     fn advance(&mut self, seconds: f64) {
-        self.seconds = (self.seconds + seconds * SPEED).rem_euclid(DAY_SECONDS);
-    }
-}
-
-impl Default for Clock {
-    /// 08:00, the original's start.
-    fn default() -> Self {
-        Self::at(8, 0)
-    }
-}
-
-/// The phase at a minute of the day (`0x41A4F0`).
-pub fn phase(minutes: f64) -> Phase {
-    if DAY < minutes && minutes < DUSK {
-        Phase::Day
-    } else if (DUSK..=NIGHT).contains(&minutes) {
-        Phase::Dusk
-    } else if !(DAWN..=NIGHT).contains(&minutes) {
-        Phase::Night
-    } else {
-        Phase::Dawn
-    }
-}
-
-/// The night's level at a minute of the day, 0 to 255 in floats (`0x41C2D0`;
-/// docs/decisions/drawing.md, "Night level and hero light radius in floats").
-pub fn level(minutes: f64) -> f64 {
-    match phase(minutes) {
-        Phase::Day => 0.0,
-        Phase::Dusk => (minutes - DUSK) * PER_MINUTE,
-        Phase::Night => 255.0,
-        Phase::Dawn => (DAY - minutes) * PER_MINUTE,
+        self.0.advance(seconds);
     }
 }
 
@@ -357,42 +298,26 @@ fn leave(mut nights: Query<&mut Night>) {
     }
 }
 
-/// `HH:MM` of a time of day.
+/// `HH:MM` of a time of day ([`opensacred_rules::daynight::parse_time`]).
 pub fn parse_time(text: &str) -> Result<Clock, String> {
-    let (h, m) = text.split_once(':').ok_or("expected HH:MM")?;
-    let number = |s: &str| s.trim().parse::<u32>().map_err(|e| format!("{s}: {e}"));
-    let (hours, minutes) = (number(h)?, number(m)?);
-    if hours > 23 || minutes > 59 {
-        return Err(format!("{text}: not a time of day"));
-    }
-    Ok(Clock::at(hours, minutes))
+    opensacred_rules::daynight::parse_time(text).map(Clock)
 }
 
-/// The clock's rates of the day, from 07:00 to 19:59, and of the night, the rest (`+0x10`,
-/// `+0x14`), which the local hero's items' effects 851 and 850 slow at each recomputation of its
-/// stats (`opensacred_rules::fight::clock_rates`, docs/re/daynight.md, "The clock", #3496); 1.0
-/// each without them.
+/// The clock's rates of the day and of the night ([`opensacred_rules::daynight::Rates`]),
+/// updated from the hero's worn items (`opensacred_rules::fight::clock_rates`).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct Rates(pub [f32; 2]);
 
 impl Default for Rates {
     fn default() -> Self {
-        Self([1.0; 2])
+        Self(opensacred_rules::daynight::Rates::default().0)
     }
 }
 
-/// The day's hours of the clock's rates, from 07:00 to 19:59, in minutes (`0x4176C0`).
-const DAYS_RATE: std::ops::Range<f64> = 420.0..1200.0;
-
 impl Rates {
-    /// The rate at the minute `minutes` of the day: the day's from 07:00 to 19:59, else the
-    /// night's.
+    /// The rate at the minute `minutes` of the day (`opensacred_rules::daynight::Rates::at`).
     pub fn at(&self, minutes: f64) -> f32 {
-        if DAYS_RATE.contains(&minutes) {
-            self.0[0]
-        } else {
-            self.0[1]
-        }
+        opensacred_rules::daynight::Rates(self.0).at(minutes)
     }
 }
 

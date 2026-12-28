@@ -2,7 +2,7 @@
 
 Behaviour of GOG `Sacred.exe` 2.28.
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-data` (`world`), `opensacred-formats` (`world`), `opensacred-game` (`atmosphere`, `daynight`, `light.wesl`, `night.wesl`, `statics`, `tooltip`) and `opensacred-rules` (`fight/items`) (generated from the code's citations of this note).
+Implemented in `opensacred-data` (`world`), `opensacred-formats` (`world`), `opensacred-game` (`atmosphere`, `daynight`, `light.wesl`, `night.wesl`, `statics`, `tooltip`) and `opensacred-rules` (`daynight`, `fight/items`) (generated from the code's citations of this note).
 
 ## The clock
 
