@@ -550,6 +550,7 @@ mod tests {
             HelpPlugin,
         ))
         .init_state::<crate::game::AppState>()
+        .add_sub_state::<crate::pause::Play>()
         .add_sub_state::<crate::pause::Exporting>()
         .init_resource::<Escaped>()
         .init_resource::<crate::help_boxes::Mode>()
@@ -671,13 +672,17 @@ mod tests {
             "pause::Exporting::Shown",
             |world| {
                 world
+                    .resource_mut::<NextState<crate::pause::Play>>()
+                    .set(crate::pause::Play::Paused);
+                world.run_schedule(StateTransition);
+                world
                     .resource_mut::<NextState<crate::pause::Exporting>>()
                     .set(crate::pause::Exporting::Shown);
             },
             |world| {
                 world
-                    .resource_mut::<NextState<crate::pause::Exporting>>()
-                    .set(crate::pause::Exporting::Hidden);
+                    .resource_mut::<NextState<crate::pause::Play>>()
+                    .set(crate::pause::Play::Running);
             },
         );
 

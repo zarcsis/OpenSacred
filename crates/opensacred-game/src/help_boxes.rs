@@ -472,6 +472,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(bevy::state::app::StatesPlugin)
             .insert_state(AppState::InGame)
+            .add_sub_state::<crate::pause::Play>()
             .add_sub_state::<crate::pause::Exporting>()
             .init_resource::<Mode>()
             .insert_resource(Help { shown: true })
@@ -479,6 +480,10 @@ mod tests {
         app.update();
         assert_eq!(*app.world().resource::<Mode>(), Mode::World);
 
+        app.world_mut()
+            .resource_mut::<NextState<crate::pause::Play>>()
+            .set(crate::pause::Play::Paused);
+        app.update();
         app.world_mut()
             .resource_mut::<NextState<crate::pause::Exporting>>()
             .set(crate::pause::Exporting::Shown);
@@ -488,8 +493,8 @@ mod tests {
         assert!(app.world().resource::<Help>().shown);
 
         app.world_mut()
-            .resource_mut::<NextState<crate::pause::Exporting>>()
-            .set(crate::pause::Exporting::Hidden);
+            .resource_mut::<NextState<crate::pause::Play>>()
+            .set(crate::pause::Play::Running);
         app.update();
         assert_eq!(*app.world().resource::<Mode>(), Mode::World);
     }
