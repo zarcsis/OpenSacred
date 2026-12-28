@@ -140,9 +140,9 @@ fn draw(
 }
 
 /// Its tooltip (`0x6B7700` at `0x6B8054`) after the rest (`0x7327B0`): the skill's lines
-/// (`UI_TOOLTIP_SCHMIEDEN`, its `_ITEM`, `_NEXT` and `_COST`, as the skill's panel tells them,
-/// `opensacred_rules::fight::skill_effects`), of the style `0x209` centred 48 along and 16 above
-/// its corner.
+/// (`UI_TOOLTIP_SCHMIEDEN`, its `_ITEM`, `_NEXT` below `opensacred_rules::smith::TOP_TIER` and
+/// `_COST`, as the skill's panel tells them, `opensacred_rules::fight::skill_effects`), of the
+/// style `0x209` centred 48 along and 16 above its corner.
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"
