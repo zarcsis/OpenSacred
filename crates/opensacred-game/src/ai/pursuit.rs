@@ -5,6 +5,52 @@
 
 use super::*;
 
+/// Snapshot of a creature's combat state for [`pursue`] target resolution, hostility checks,
+/// and group checks.
+#[derive(Clone, Copy)]
+struct FoeInfo {
+    /// Current world position.
+    at: Vec3,
+    /// Whether the creature is currently casting a spell.
+    casts: bool,
+    /// Current non-hero foe target, if fighting another creature.
+    foe: Option<Entity>,
+    /// Type size used for reach (`0x4DBC60`).
+    size: u32,
+    /// Combat level.
+    level: u32,
+    /// Whether it is a follower of the local hero.
+    led: bool,
+    /// Whether it is currently fighting (AI state 4 or 8).
+    fighting: bool,
+    /// Building floor level, or `None` on the ground.
+    layer: Level,
+    /// Side byte (`+0x1F0`).
+    side: u8,
+    /// `Creature.pak` type id.
+    creature: u32,
+    /// Whether its sides are turned over by effect 14 (`+0x1F4` bit `0x40000`).
+    turned: bool,
+    /// Script or fill group number (`+0x249`).
+    group: Option<u32>,
+    /// Whether its health is above 0 (`0x549080`).
+    alive: bool,
+}
+
+impl FoeInfo {
+    /// Whether `attacker` is hostile to this creature (`0x549000` / `0x548F60`).
+    fn hated_by(&self, attacker: &Mind) -> bool {
+        minds::hostile(attacker.side, attacker.creature, self.side, self.creature)
+            != (attacker.turned || self.turned)
+    }
+
+    /// Whether this creature is hostile to `attacker` (`0x4DB8ED`, `0x4DB8A0`).
+    fn hates(&self, attacker: &Mind) -> bool {
+        minds::hostile(self.side, self.creature, attacker.side, attacker.creature)
+            != (attacker.turned || self.turned)
+    }
+}
+
 /// Each creature that fights the hero keeps the band of its reach, flees wounded and goes home
 /// from too far, as the rules decide (`opensacred_rules::minds::Mind::pursue`, `0x4E0300`): it
 /// comes on, after the hero as it moves, steps back, flees and goes home at its walk or run, and
@@ -18,8 +64,9 @@ use super::*;
 /// or it stands for the tick of the strike's end and that of its decision and acts at the one
 /// after, as the rules decide (`Mind::ends_strike`, #466, #4308).
 /// One that fights a creature, its foe (#630), fights it so, in melee or at range (#670), steered
-/// by the foe alone without places about it; it leaves the fight once its foe is dead or gone
-/// (**hypothesis**).
+/// by the foe alone without places about it; any creature leaves the fight once its target is
+/// dead, gone, or no longer hostile to it (`0x4E0A06`, `0x4DC3D3`, `0x4E7B50`, `0x4E8505`;
+/// `0x54E6D0(1, 0)`).
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -180,32 +227,46 @@ pub(super) fn pursue(
         ))
     });
     let first = turned_nearest.map(|(_, at, ..)| spot(at));
-    // Where each creature stands, whether it casts, the creature it fights, its size, its level
-    // and whether it is the hero's follower, whether it fights and the level it stands on: the
-    // foes.
-    let foes: std::collections::HashMap<
-        Entity,
-        (Vec3, bool, Option<Entity>, u32, (u32, bool), bool, Level),
-    > = creatures
+    // The horse currently ridden by the local hero (`0x42381F`–`0x423846`): hostility tests
+    // against a ridden horse take its rider's side.
+    let hero_horse = seats
+        .get(the_hero)
+        .ok()
+        .and_then(crate::riding::Seat::ridden);
+    // Snapshot of every creature for target lookup, hostility checks, and group checks.
+    let foes: std::collections::HashMap<Entity, FoeInfo> = creatures
         .iter()
         .map(
-            |(entity, transform, way, mind, .., (_, casting, _, follower, ..))| {
+            |(entity, transform, way, mind, _, _, health, _, _, (_, casting, _, follower, ..))| {
                 let led = follower.is_some_and(|follower| follower.master == the_hero);
                 (
                     entity,
-                    (
-                        transform.translation,
-                        casting,
-                        mind.foe(),
-                        mind.size(),
-                        (mind.level, led),
-                        mind.fighting(),
-                        way.level,
-                    ),
+                    FoeInfo {
+                        at: transform.translation,
+                        casts: casting,
+                        foe: mind.foe(),
+                        size: mind.size(),
+                        level: mind.level,
+                        led,
+                        fighting: mind.fighting(),
+                        layer: way.level,
+                        side: mind.side,
+                        creature: mind.creature,
+                        turned: mind.turned,
+                        group: mind.group,
+                        alive: health.is_none_or(|h| h.current > 0),
+                    },
                 )
             },
         )
         .collect();
+    let hates_foe = |attacker: &Mind, foe: Entity, info: &FoeInfo| {
+        if Some(foe) == hero_horse {
+            attacker.hostile()
+        } else {
+            info.hated_by(attacker)
+        }
+    };
     // The hero's list of hostiles alive, in its order, of which a magician aids its friends
     // (#1854, `0xAD3CE0`).
     let friends: Vec<Friend> = nearest
@@ -301,13 +362,6 @@ pub(super) fn pursue(
         .iter()
         .map(|(entity, _, _, mind, ..)| (entity, mind.creature))
         .collect();
-    // Living creatures' positions and groups for `0x4DB8A0`'s strike-chain straight-way check
-    // against a target's group (`+0x249`, `0x4DBA7C`).
-    let alive_at: std::collections::HashMap<Entity, (Vec3, Option<u32>)> = creatures
-        .iter()
-        .filter(|(_, _, _, _, _, _, health, ..)| health.is_none_or(|h| h.current > 0))
-        .map(|(entity, transform, _, mind, ..)| (entity, (transform.translation, mind.group)))
-        .collect();
     // The hero's hostiles of the marks 8 and `0x200` themselves that fight hand to hand (the AI's
     // state 4: fighting with no ranged weapon), which a caster's deadline and its holds' roll
     // count (`0x4D4670`, #2944).
@@ -356,31 +410,96 @@ pub(super) fn pursue(
                     })
                 })
             };
-            let target_pos = mind
-                .foe()
-                .and_then(|foe| foes.get(&foe).map(|&(at, ..)| at))
-                .unwrap_or(hero);
-            // `0x4DB8A0` tests a straight way (`0x4FCC80`, own id, flag 0) to the target
-            // (`0x4DB946`), or else to any living member of the target's group (`+0x249`,
-            // `0x4DBA7C`).
-            let straight_way = straight_to(target_pos)
-                || mind
-                    .foe()
-                    .and_then(|foe| alive_at.get(&foe).and_then(|&(_, group)| group))
-                    .zip(lists.as_deref())
-                    .is_some_and(|(group, lists)| {
-                        lists.members(group).iter().any(|&member| {
-                            member != entity
-                                && alive_at
-                                    .get(&member)
-                                    .is_some_and(|&(at, _)| straight_to(at))
-                        })
-                    });
+            // `0x4DB8A0` tests alive, target hostility (`0x4DB8ED`), and straight walkable way
+            // (`0x4DB946`), or else any living hostile member of the target's group (`+0x249`,
+            // `0x4DBA7C`); `0x4E7B50` also requires attacker hostility.
+            let straight_way = match mind.foe() {
+                Some(foe) => foes.get(&foe).is_some_and(|info| {
+                    hates_foe(&mind, foe, info)
+                        && ((info.alive && info.hates(&mind) && straight_to(info.at))
+                            || info
+                                .group
+                                .zip(lists.as_deref())
+                                .is_some_and(|(group, lists)| {
+                                    lists.members(group).iter().any(|&member| {
+                                        member != entity
+                                            && foes.get(&member).is_some_and(|mate| {
+                                                mate.alive
+                                                    && mate.hates(&mind)
+                                                    && straight_to(mate.at)
+                                            })
+                                    })
+                                }))
+                }),
+                None => !unseen && mind.hostile() && straight_to(hero),
+            };
             if mind.ends_strike(straight_way, &mut minds.rng) {
                 mind.chains = true;
             }
             commands.entity(entity).remove::<crate::npcs::StrikeEnded>();
         }
+        if !mind.fighting() {
+            if shot_ended.is_some() {
+                commands.entity(entity).remove::<crate::npcs::ShotEnded>();
+            }
+            continue;
+        }
+        // Its target: its foe, a creature, or the hero. A target dead, gone, or no longer hostile
+        // stops the creature out of its fight (`0x4E0A06`, `0x4DC3D3`, `0x4E8505`;
+        // `0x54E6D0(1, 0)`), clearing walk, strike, and post-shot wait.
+        let foe = mind.foe();
+        let (target, aimed, target_makes, listed, targeted, target_size, target_level) = match foe {
+            Some(foe) => match foes.get(&foe) {
+                Some(info) if info.alive && hates_foe(&mind, foe, info) => (
+                    info.at,
+                    foe,
+                    info.casts,
+                    None,
+                    info.foe == Some(entity),
+                    info.size,
+                    info.layer,
+                ),
+                Some(info) if info.alive => {
+                    debug!("ai: {entity} leaves its fight with {foe}, no longer hostile");
+                    mind.stop();
+                    commands
+                        .entity(entity)
+                        .remove::<(Walk, Strikes, crate::npcs::ShotEnded)>();
+                    continue;
+                }
+                _ => {
+                    debug!("ai: {entity} leaves its fight with {foe}, dead or gone");
+                    mind.stop();
+                    commands
+                        .entity(entity)
+                        .remove::<(Walk, Strikes, crate::npcs::ShotEnded)>();
+                    continue;
+                }
+            },
+            None => {
+                if !mind.hostile() {
+                    debug!("ai: {entity} leaves its fight with the hero, no longer hostile");
+                    mind.stop();
+                    commands
+                        .entity(entity)
+                        .remove::<(Walk, Strikes, crate::npcs::ShotEnded)>();
+                    continue;
+                }
+                (
+                    hero,
+                    the_hero,
+                    hero_makes,
+                    nearest
+                        .hostiles
+                        .iter()
+                        .position(|&hostile| hostile == entity)
+                        .zip(first),
+                    fought(entity),
+                    hero_size,
+                    hero_layer,
+                )
+            }
+        };
         // After its shot it stands dormant until its own timer or the hero's look through its
         // gate wakes it at a later tick (`Mind::think`), its idle handler takes it up in the
         // wake's own tick, and its decisions shoot again a tick later, two for one with no ranged
@@ -426,46 +545,13 @@ pub(super) fn pursue(
             continue;
         }
         let here = transform.translation;
-        // Its target: its foe, a creature, or the hero. A foe dead or gone it leaves; the hero it
-        // leaves alone while its sides are turned over (the effect 14); confused (the effect 13)
-        // it strikes none, its melee stopped at each decision (`0x4E0509`, `0x4E05C5`, #3976).
-        let foe = mind.foe();
+        // Confused (the effect 13) it strikes none, its melee stopped at each decision
+        // (`0x4E0509`, `0x4E05C5`, #3976); an unseen hero it leaves alone (`0x4E0A18`).
         let confused =
             effects.is_some_and(|effects| effects.holds(opensacred_rules::arts::DOMINATED));
-        if confused || (foe.is_none() && (mind.turned || unseen)) {
+        if confused || (foe.is_none() && unseen) {
             continue;
         }
-        // Whether its target makes an art or a spell, which refuses its flight: the hero's art
-        // under way, a creature's cast (#2497).
-        let (target, aimed, target_makes, listed, targeted, target_size, target_level) = match foe {
-            Some(foe) => match foes.get(&foe) {
-                Some(&(at, casts, its_foe, size, _, _, level)) => {
-                    (at, foe, casts, None, its_foe == Some(entity), size, level)
-                }
-                _ => {
-                    debug!("ai: {entity} leaves its fight with {foe}, dead or gone");
-                    mind.loses_foe();
-                    mind.foe = None;
-                    if striking {
-                        commands.entity(entity).remove::<Strikes>();
-                    }
-                    continue;
-                }
-            },
-            None => (
-                hero,
-                the_hero,
-                hero_makes,
-                nearest
-                    .hostiles
-                    .iter()
-                    .position(|&hostile| hostile == entity)
-                    .zip(first),
-                fought(entity),
-                hero_size,
-                hero_layer,
-            ),
-        };
         // Gone into its fight at this tick or the ones before, it stands until its fight's first
         // decision acts, a walk it began before going on until its melee decides (`0x542B20`,
         // `0x4E0300`, #4289, #4300); so after a strike that did not chain, after its switch
@@ -532,7 +618,7 @@ pub(super) fn pursue(
             boss: rank.is_some_and(|rank| rank.0 == crate::fight::Rank::Boss),
             target_level: foe
                 .and_then(|foe| foes.get(&foe))
-                .map_or(hero_level, |&(_, _, _, _, (level, _), ..)| level),
+                .map_or(hero_level, |info| info.level),
             time: effects.map_or(1.0, |effects| {
                 opensacred_rules::fight::time_factor(&effects.list())
             }),
@@ -609,7 +695,7 @@ pub(super) fn pursue(
                 at_hero: foe.is_none(),
                 target_level: foe
                     .and_then(|foe| foes.get(&foe))
-                    .map_or(hero_level, |&(_, _, _, _, (level, _), ..)| level),
+                    .map_or(hero_level, |info| info.level),
                 held: hero_held,
                 // The hero of set 52's six pieces, whose holds may be turned (#3437).
                 uncaged: foe.is_none()
@@ -682,9 +768,9 @@ pub(super) fn pursue(
                 // Its foe a follower of the hero; its target fighting nothing (`0x4EB890`).
                 target_led: foe
                     .and_then(|foe| foes.get(&foe))
-                    .is_some_and(|&(.., (_, led), _, _)| led),
+                    .is_some_and(|info| info.led),
                 target_idle: foe.map_or(attacked.is_none() && making.is_none(), |foe| {
-                    foes.get(&foe).is_some_and(|&(.., fights, _)| !fights)
+                    foes.get(&foe).is_some_and(|info| !info.fighting)
                 }),
             };
             let line = || {
@@ -730,7 +816,7 @@ pub(super) fn pursue(
         let led = match foe {
             Some(foe) => foes
                 .get(&foe)
-                .and_then(|&(_, _, _, _, (level, led), ..)| led.then_some(level)),
+                .and_then(|info| info.led.then_some(info.level)),
             None => Some(hero_level),
         };
         let leashed = first.is_none()
@@ -1085,7 +1171,7 @@ pub(super) fn pursue(
                     // its defending clip once in place of the strike, neither striking nor
                     // speaking.
                     let target_fights = match foe {
-                        Some(foe) => foes.get(&foe).is_some_and(|&(.., fighting, _)| fighting),
+                        Some(foe) => foes.get(&foe).is_some_and(|info| info.fighting),
                         None => attacking,
                     };
                     if let Some(slot) = opensacred_rules::minds::parry(
@@ -1146,7 +1232,7 @@ pub(super) fn pursue(
                 };
                 let chains = std::mem::take(&mut mind.chains);
                 let target_fights = match foe {
-                    Some(foe) => foes.get(&foe).is_some_and(|&(.., fighting, _)| fighting),
+                    Some(foe) => foes.get(&foe).is_some_and(|info| info.fighting),
                     None => attacking,
                 };
                 if let Some(slot) = opensacred_rules::minds::parry(
@@ -1327,7 +1413,7 @@ pub(super) fn pursue(
                 } else if aimed == the_hero {
                     hero_layer
                 } else {
-                    foes.get(&aimed).map_or(way.level, |&(.., level)| level)
+                    foes.get(&aimed).map_or(way.level, |info| info.layer)
                 };
                 // It faces its target as it casts (docs/decisions/arts.md, "A creature's every
                 // cast faces its target"), and keeps its facing for one on itself.

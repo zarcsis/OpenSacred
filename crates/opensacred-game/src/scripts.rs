@@ -3511,7 +3511,8 @@ impl Spots<'_, '_> {
 /// ([`quests::DeathFunctions::take`], including class-5 rising undead on their first death,
 /// `0x533BAC`, `0x53E915`), the hero put where it teleports it. A creature whose function leaves
 /// `⌊most · share / 100⌋ > 0` (`0x53E93C`) rises through `0x53E460(1)`: effects 23, 30 and 31 are
-/// cleared (`effects::Effects::rise`), health refills to 100%, `Dies` and `undead::Rises` are
+/// cleared (`effects::Effects::rise`), health refills to 100%, its AI and actions are reset to
+/// idle (`Mind::stop`, clearing walk, strike, shot wait, and cast), `Dies` and `undead::Rises` are
 /// removed, and its `SetHealth` entries are consumed so `npcs::script_healths` does not replay
 /// them.
 #[expect(
@@ -3528,7 +3529,7 @@ fn deaths(
             Option<&ScriptName>,
             &mut Health,
             &Dies,
-            Option<&Mind>,
+            Option<&mut Mind>,
             Option<&mut crate::effects::Effects>,
         ),
         (Added<Dies>, Without<Body>),
@@ -3558,7 +3559,7 @@ fn deaths(
         // `SetOnKill` runs before the death function (`0x534795`, `0x52F453`) whenever the
         // creature was killed and is not a class-5 rising undead (`0x5337AB`), even if the death
         // function lifts it.
-        let mut effects = match mind.filter(|_| dies.killed && !dies.rises) {
+        let mut effects = match mind.as_deref().filter(|_| dies.killed && !dies.rises) {
             Some(mind) => state.kill(&vm, mind.creature),
             None => Effects::default(),
         };
@@ -3590,9 +3591,18 @@ fn deaths(
                 if let Some(mut creature_effects) = creature_effects {
                     creature_effects.rise();
                 }
-                commands
-                    .entity(entity)
-                    .remove::<(Dies, crate::undead::Rises)>();
+                if let Some(mut mind) = mind {
+                    mind.stop();
+                }
+                commands.entity(entity).remove::<(
+                    Dies,
+                    crate::undead::Rises,
+                    crate::npcs::Walk,
+                    crate::npcs::Strikes,
+                    crate::npcs::ShotEnded,
+                    crate::npcs::StrikeEnded,
+                    crate::creature_casts::Casting,
+                )>();
                 commands.trigger(crate::blood_stains::Wash(entity));
                 bevy::log::info!(
                     "scripts: {} rises at {}/{}",

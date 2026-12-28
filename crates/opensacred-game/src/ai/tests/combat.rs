@@ -2409,3 +2409,515 @@ fn mounted_black_rider_turns_mount_by_mount_facing_on_strikes_refused_and_shots(
         "Shoots: actual={shot_rot:?} expected={expected_shot:?}"
     );
 }
+
+#[test]
+fn a_follower_leaves_combat_when_its_foe_turns_peaceful_and_joins_the_party() {
+    // #7124 / #7076 (`0x4E0A06`, `0x4DC3D3`, `0x4DB8ED`, `0x4E7B50`, `0x4E8505`): a fighting
+    // follower (Wilbur, type 83, unmarked) attacking a hostile quest NPC (quest 603's groom,
+    // type 671) chains while the target stays hostile, and stops combat at once—clearing walk,
+    // strikes, strike-end, and post-shot wait—once the target turns peaceful and joins the party.
+    let chain_seed = (0_u32..1000)
+        .find(|&s| Rng::of(s, 0, 0).below(5) != 0)
+        .expect("seed rolling non-zero mod 5 for unmarked chain");
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::voices::Speak>()
+        .add_message::<Push>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<SwoopPassed>()
+        .add_message::<crate::fight::DecidesAtRange>()
+        .init_resource::<crate::frame::WorldTick>()
+        .insert_resource(Minds {
+            rng: Rng::of(chain_seed, 0, 0),
+            ..Default::default()
+        })
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .insert_resource(open_field())
+        .add_systems(Update, pursue.in_set(Thinks).in_set(Step::Crowd));
+    app.world_mut()
+        .resource_mut::<crate::frame::WorldTick>()
+        .seconds = Some(0.1);
+    let layered = crate::buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+    let hero_at = at_cell(10.5, 10.5);
+    let hero = app
+        .world_mut()
+        .spawn((Transform::from_translation(hero_at), Body::standing()))
+        .id();
+    let wilbur_at = at_cell(12.5, 10.5);
+    let mut wilbur_mind = Mind::new(
+        wilbur_at,
+        minds::FOLLOWS,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (83, 3),
+    );
+    wilbur_mind.side = crate::followers::HIRED_SIDE;
+    let mut groom_mind = Mind::new(
+        wilbur_at,
+        0x1,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (671, 14),
+    );
+    groom_mind.side = 2;
+    let reach = minds::reach_f32(wilbur_mind.size(), groom_mind.size());
+    let groom_at = wilbur_at + Vec3::X * reach;
+    let groom = app
+        .world_mut()
+        .spawn((
+            groom_mind,
+            Transform::from_translation(groom_at),
+            InTheWay::of(0, 0, None),
+            layered,
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 5,
+            },
+        ))
+        .id();
+    assert!(wilbur_mind.send_at(groom));
+    let wilbur = app
+        .world_mut()
+        .spawn((
+            wilbur_mind,
+            crate::followers::Follower::of(hero),
+            Transform::from_translation(wilbur_at),
+            InTheWay::of(0, 0, None),
+            layered,
+            crate::npcs::StrikeEnded,
+        ))
+        .id();
+    // While the groom is hostile, unmarked Wilbur stays in combat and chains his next strike.
+    app.update();
+    assert!(app.world().get::<Mind>(wilbur).unwrap().fighting());
+    assert_eq!(app.world().get::<Mind>(wilbur).unwrap().foe(), Some(groom));
+    assert!(app.world().get::<Strikes>(wilbur).is_some());
+
+    // Groom surrenders (`_0E` -> side 3) and joins the party as an escort (`_37`).
+    app.world_mut().get_mut::<Mind>(groom).unwrap().side = crate::followers::HIRED_SIDE;
+    app.world_mut()
+        .entity_mut(groom)
+        .insert(crate::followers::Follower::of(hero));
+    app.world_mut().resource_mut::<Minds>().rng = Rng::of(chain_seed, 0, 0);
+    app.world_mut()
+        .entity_mut(wilbur)
+        .insert((Walk::run(groom_at, None, 180.0), crate::npcs::StrikeEnded));
+    // Also check a ranged follower waiting in `ShotEnded` against the now-allied groom.
+    let mut archer_mind = Mind::new(
+        at_cell(16.5, 10.5),
+        minds::FOLLOWS,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (307, 3),
+    );
+    archer_mind.side = crate::followers::HIRED_SIDE;
+    archer_mind.ranged = true;
+    assert!(archer_mind.send_at(groom));
+    let archer = app
+        .world_mut()
+        .spawn((
+            archer_mind,
+            crate::followers::Follower::of(hero),
+            Transform::from_translation(at_cell(16.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+            crate::npcs::ShotEnded::default(),
+        ))
+        .id();
+    app.update();
+    let world = app.world();
+    let wilbur_after = world.get::<Mind>(wilbur).unwrap();
+    assert!(!wilbur_after.fighting());
+    assert!(wilbur_after.foe().is_none());
+    assert!(world.get::<Walk>(wilbur).is_none());
+    assert!(world.get::<Strikes>(wilbur).is_none());
+    assert!(world.get::<crate::npcs::StrikeEnded>(wilbur).is_none());
+    let archer_after = world.get::<Mind>(archer).unwrap();
+    assert!(!archer_after.fighting());
+    assert!(archer_after.foe().is_none());
+    assert!(world.get::<crate::npcs::ShotEnded>(archer).is_none());
+}
+
+#[test]
+fn a_creature_fighting_the_hero_leaves_combat_when_it_turns_peaceful() {
+    // `0x4E0A06`, `0x4DC3D3`, `0x4E8505`: melee and ranged creatures fighting the hero leave
+    // combat when they turn peaceful or when a hostile is turned by effect 14, while a turned
+    // peaceful creature stays hostile to the hero.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::voices::Speak>()
+        .add_message::<Push>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<SwoopPassed>()
+        .add_message::<crate::fight::DecidesAtRange>()
+        .init_resource::<crate::frame::WorldTick>()
+        .init_resource::<Minds>()
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .insert_resource(open_field())
+        .add_systems(Update, pursue.in_set(Thinks).in_set(Step::Crowd));
+    app.world_mut()
+        .resource_mut::<crate::frame::WorldTick>()
+        .seconds = Some(0.1);
+    let layered = crate::buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+    let hero_at = at_cell(10.5, 10.5);
+    let hero = app
+        .world_mut()
+        .spawn((Transform::from_translation(hero_at), Body::standing()))
+        .id();
+    let mut melee_mind = Mind::new(
+        at_cell(12.5, 10.5),
+        0x1,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (671, 14),
+    );
+    melee_mind.side = 2;
+    assert!(melee_mind.send_at_hero());
+    melee_mind.side = 3;
+    let melee = app
+        .world_mut()
+        .spawn((
+            melee_mind,
+            Transform::from_translation(at_cell(12.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+            Walk::run(hero_at, None, 180.0),
+            Strikes::for_test(hero),
+            crate::npcs::StrikeEnded,
+        ))
+        .id();
+    let mut ranged_mind = Mind::new(
+        at_cell(16.5, 10.5),
+        0x1,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (307, 2),
+    );
+    ranged_mind.ranged = true;
+    ranged_mind.side = 2;
+    assert!(ranged_mind.send_at_hero());
+    ranged_mind.side = 3;
+    let ranged = app
+        .world_mut()
+        .spawn((
+            ranged_mind,
+            Transform::from_translation(at_cell(16.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+            crate::npcs::ShotEnded::default(),
+        ))
+        .id();
+    let mut turned_hostile_mind = Mind::new(
+        at_cell(13.5, 10.5),
+        0x1,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (76, 2),
+    );
+    turned_hostile_mind.side = 2;
+    assert!(turned_hostile_mind.send_at_hero());
+    turned_hostile_mind.turned = true;
+    let turned_hostile = app
+        .world_mut()
+        .spawn((
+            turned_hostile_mind,
+            Transform::from_translation(at_cell(13.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    let mut turned_peaceful_mind = Mind::new(
+        at_cell(14.5, 10.5),
+        0x1,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (671, 14),
+    );
+    turned_peaceful_mind.side = 3;
+    turned_peaceful_mind.turned = true;
+    assert!(turned_peaceful_mind.send_at_hero());
+    let turned_peaceful = app
+        .world_mut()
+        .spawn((
+            turned_peaceful_mind,
+            Transform::from_translation(at_cell(14.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    app.update();
+    let world = app.world();
+    assert!(!world.get::<Mind>(melee).unwrap().fighting());
+    assert!(world.get::<Walk>(melee).is_none());
+    assert!(world.get::<Strikes>(melee).is_none());
+    assert!(world.get::<crate::npcs::StrikeEnded>(melee).is_none());
+    assert!(!world.get::<Mind>(ranged).unwrap().fighting());
+    assert!(world.get::<crate::npcs::ShotEnded>(ranged).is_none());
+    assert!(!world.get::<Mind>(turned_hostile).unwrap().fighting());
+    assert!(world.get::<Mind>(turned_peaceful).unwrap().fighting());
+}
+
+#[test]
+fn a_strike_chain_group_fallback_skips_non_hostile_group_members() {
+    // `0x4DB8A0` (`0x4DB8ED`, `0x4DBA7C`): group-member fallback for strike chaining requires the
+    // group member to be hostile to the attacker, not merely alive with a clear straight way.
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    let walkable = Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let wall = Cell {
+        ground: 0x01,
+        ..walkable.clone()
+    };
+    let mut cells = vec![walkable; SIDE * SIDE];
+    for y in 18..=22 {
+        cells[y * SIDE + 12] = wall.clone();
+    }
+    let mut heights = Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells,
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    });
+    let seed = (0_u32..1000)
+        .find(|&s| Rng::of(s, 0, 0).below(4) == 0)
+        .expect("seed rolling 0 mod 4");
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, crate::groups::GroupsPlugin))
+        .add_message::<crate::voices::Speak>()
+        .add_message::<Push>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<SwoopPassed>()
+        .add_message::<crate::fight::DecidesAtRange>()
+        .init_resource::<crate::frame::WorldTick>()
+        .insert_resource(Minds {
+            rng: Rng::of(seed, 0, 0),
+            ..Default::default()
+        })
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .insert_resource(heights)
+        .add_systems(Update, pursue.in_set(Thinks).in_set(Step::Crowd));
+    app.world_mut()
+        .resource_mut::<crate::frame::WorldTick>()
+        .seconds = Some(0.1);
+    app.world_mut().spawn((
+        Transform::from_translation(at_cell(14.0, 20.0)),
+        Body::standing(),
+    ));
+    let layered = crate::buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+    let striker_at = crate::iso::ground(11.7, 20.5);
+    let mut foe_mind = Mind::new(striker_at, 0x1, (false, true), None, [70.0, 180.0], (76, 2));
+    foe_mind.side = 1;
+    foe_mind.group = Some(7);
+    let mut striker_mind = Mind::new(striker_at, 0x1, (false, true), None, [70.0, 180.0], (76, 2));
+    striker_mind.side = 2;
+    let reach = minds::reach_f32(striker_mind.size(), foe_mind.size());
+    let foe_at = striker_at + Vec3::X * reach;
+    let foe = app
+        .world_mut()
+        .spawn((
+            foe_mind,
+            crate::groups::Listed::default(),
+            Transform::from_translation(foe_at),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    // Group mate has an open straight way, but shares side 2 with striker (non-hostile).
+    let mate_at = crate::iso::ground(10.5, 20.5);
+    let mut mate_mind = Mind::new(mate_at, 0x1, (false, true), None, [70.0, 180.0], (76, 2));
+    mate_mind.side = 2;
+    mate_mind.group = Some(7);
+    app.world_mut().spawn((
+        mate_mind,
+        crate::groups::Listed::default(),
+        Transform::from_translation(mate_at),
+        InTheWay::of(0, 0, None),
+        layered,
+    ));
+    assert!(striker_mind.send_at(foe));
+    let striker = app
+        .world_mut()
+        .spawn((
+            striker_mind,
+            Transform::from_translation(striker_at),
+            InTheWay::of(0, 0, None),
+            layered,
+            crate::npcs::StrikeEnded,
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<Strikes>(striker).is_none());
+}
+
+#[test]
+fn a_creature_leaves_combat_on_zero_hp_foe_or_dismounted_hero_horse() {
+    // `0x4E06A2` (`0x549080`) stops pursuit against a 0-HP foe before `Dies` removes its `Mind`,
+    // and `0x42381F`–`0x423846` keeps a hostile attacker on a hero-ridden horse only while ridden.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::voices::Speak>()
+        .add_message::<Push>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<SwoopPassed>()
+        .add_message::<crate::fight::DecidesAtRange>()
+        .init_resource::<crate::frame::WorldTick>()
+        .init_resource::<Minds>()
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .insert_resource(open_field())
+        .add_systems(Update, pursue.in_set(Thinks).in_set(Step::Crowd));
+    app.world_mut()
+        .resource_mut::<crate::frame::WorldTick>()
+        .seconds = Some(0.1);
+    let layered = crate::buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+    let horse_at = at_cell(12.5, 10.5);
+    let mut horse_mind = Mind::new(horse_at, 0, (false, false), None, [100.0, 200.0], (518, 4));
+    horse_mind.side = 4;
+    let horse = app
+        .world_mut()
+        .spawn((
+            horse_mind,
+            Transform::from_translation(horse_at),
+            InTheWay::of(0, 0, None),
+            layered,
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    let hero = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(horse_at),
+            Body::standing(),
+            crate::riding::Seat::Riding {
+                horse,
+                speeds: [100.0, 200.0],
+                offset: Vec3::ZERO,
+            },
+        ))
+        .id();
+    let mut vs_horse_mind = Mind::new(
+        at_cell(14.5, 10.5),
+        0x1,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (76, 2),
+    );
+    vs_horse_mind.side = 2;
+    assert!(vs_horse_mind.send_at(horse));
+    let vs_horse = app
+        .world_mut()
+        .spawn((
+            vs_horse_mind,
+            Transform::from_translation(at_cell(14.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    let mut dying_foe_mind = Mind::new(
+        at_cell(18.5, 10.5),
+        0x1,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (76, 2),
+    );
+    dying_foe_mind.side = 2;
+    let dying_foe = app
+        .world_mut()
+        .spawn((
+            dying_foe_mind,
+            Transform::from_translation(at_cell(18.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+            crate::fight::Health {
+                current: 0,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    let mut follower_mind = Mind::new(
+        at_cell(16.5, 10.5),
+        minds::FOLLOWS,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (83, 3),
+    );
+    follower_mind.side = crate::followers::HIRED_SIDE;
+    assert!(follower_mind.send_at(dying_foe));
+    let follower = app
+        .world_mut()
+        .spawn((
+            follower_mind,
+            Transform::from_translation(at_cell(16.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+            Walk::run(at_cell(18.5, 10.5), None, 180.0),
+            Strikes::for_test(dying_foe),
+        ))
+        .id();
+    // Tick 1: hero rides horse -> goblin stays fighting horse; 0-HP foe -> follower leaves fight.
+    app.update();
+    assert!(app.world().get::<Mind>(vs_horse).unwrap().fighting());
+    assert!(!app.world().get::<Mind>(follower).unwrap().fighting());
+    assert!(app.world().get::<Walk>(follower).is_none());
+    assert!(app.world().get::<Strikes>(follower).is_none());
+
+    // Tick 2: hero dismounts -> unridden side-4 horse is friendly to side-2 goblin, who stops.
+    app.world_mut()
+        .entity_mut(hero)
+        .remove::<crate::riding::Seat>();
+    app.update();
+    assert!(!app.world().get::<Mind>(vs_horse).unwrap().fighting());
+    assert!(app.world().get::<Mind>(vs_horse).unwrap().foe().is_none());
+}
