@@ -461,6 +461,10 @@ mod tests {
             }),
             ("Exporting::Shown", |app| {
                 app.world_mut()
+                    .resource_mut::<NextState<crate::pause::Play>>()
+                    .set(crate::pause::Play::Paused);
+                app.update();
+                app.world_mut()
                     .resource_mut::<NextState<crate::pause::Exporting>>()
                     .set(crate::pause::Exporting::Shown);
                 app.update();

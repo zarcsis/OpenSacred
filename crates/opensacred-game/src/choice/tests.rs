@@ -553,32 +553,77 @@ fn the_figures_texture_follows_the_windows_height() {
 }
 
 #[test]
-fn the_export_runs_over_the_game_its_back_returns_to_it_and_esc_to_the_menu() {
-    // docs/re/underworld.md, "When the original writes one": under the export the game's time
-    // runs; Back hides the choice alone (`0x70D6E0`'s action 0), Esc brings the menu back paused.
+fn the_export_pauses_the_game_its_back_resumes_it_and_esc_reopens_the_menu() {
+    // docs/decisions/interface.md, "Export screen pauses the game": under the export the game
+    // stays paused; Back resumes the game (`0x70D6E0`'s action 0), and Esc dismisses an open
+    // overwrite dialog or reopens the Esc menu over the still-paused game.
+    #[derive(Resource, Default)]
+    struct WorldTicks(u32);
+
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
-        .insert_state(AppState::InGame)
-        .add_plugins(crate::pause::PausePlugin)
-        .init_resource::<ButtonInput<KeyCode>>()
-        .insert_resource(Choice {
-            scope: Some(Scope::Export),
-            ..Default::default()
-        })
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::state::app::StatesPlugin,
+        AssetPlugin::default(),
+    ))
+    .init_asset::<Font>()
+    .init_asset::<Image>()
+    .insert_state(AppState::InGame)
+    .add_plugins((crate::pause::PausePlugin, crate::esc_menu::EscMenuPlugin))
+    .init_resource::<ButtonInput<KeyCode>>()
+    .init_resource::<ButtonInput<MouseButton>>()
+    .init_resource::<Images>()
+    .init_resource::<UiImages>()
+    .init_resource::<crate::hud::Pointer>()
+    .init_resource::<UiScale>()
+    .init_resource::<WorldTicks>()
+    .add_message::<crate::sfx::Play>()
+    .insert_resource(Choice {
+        scope: Some(Scope::Export),
+        ..Default::default()
+    });
+    crate::frame::held_back(&mut app);
+    app.hold_control(|exporting: Option<Res<State<Exporting>>>| !exported(exporting))
         .add_systems(
             Update,
-            export_keys
-                .before(crate::pause::toggle)
-                .run_if(in_state(Exporting::Shown)),
+            (
+                (|mut ticks: ResMut<WorldTicks>| ticks.0 += 1).in_set(crate::frame::Unpaused),
+                export_keys
+                    .before(crate::pause::toggle)
+                    .run_if(in_state(Exporting::Shown)),
+            ),
         );
     app.update();
     let states = |app: &App| {
         (
-            *app.world().resource::<State<Exporting>>().get(),
+            app.world()
+                .get_resource::<State<Exporting>>()
+                .map(|s| *s.get()),
             *app.world().resource::<State<crate::pause::Play>>().get(),
+            app.world().resource::<Time<Virtual>>().is_paused(),
         )
     };
+    let esc_menus = |app: &mut App| {
+        app.world_mut()
+            .query_filtered::<(), With<crate::esc_menu::Window>>()
+            .iter(app.world())
+            .count()
+    };
+    let ticks = |app: &App| app.world().resource::<WorldTicks>().0;
+    assert!(ticks(&app) > 0);
     let show = |app: &mut App| {
+        app.world_mut()
+            .resource_mut::<NextState<crate::pause::Play>>()
+            .set(crate::pause::Play::Paused);
+        app.update();
+        for entity in app
+            .world_mut()
+            .query_filtered::<Entity, With<crate::esc_menu::Window>>()
+            .iter(app.world())
+            .collect::<Vec<_>>()
+        {
+            app.world_mut().entity_mut(entity).despawn();
+        }
         app.world_mut()
             .resource_mut::<NextState<Exporting>>()
             .set(Exporting::Shown);
@@ -587,26 +632,139 @@ fn the_export_runs_over_the_game_its_back_returns_to_it_and_esc_to_the_menu() {
     show(&mut app);
     assert_eq!(
         states(&app),
-        (Exporting::Shown, crate::pause::Play::Running)
+        (Some(Exporting::Shown), crate::pause::Play::Paused, true)
     );
-    // Back: the game again, running.
+    assert_eq!(esc_menus(&mut app), 0);
+    let frozen = ticks(&app);
+    app.update();
+    app.update();
+    assert_eq!(ticks(&app), frozen);
+    // Back: exits Exporting and resumes the game and its `Unpaused` systems.
     app.world_mut().run_system_cached(back).unwrap();
     app.update();
-    assert_eq!(
-        states(&app),
-        (Exporting::Hidden, crate::pause::Play::Running)
-    );
-    // Esc: the menu over the game, paused.
+    assert_eq!(states(&app), (None, crate::pause::Play::Running, false));
+    assert_eq!(esc_menus(&mut app), 0);
+    assert!(ticks(&app) > frozen);
+    let press_esc = |app: &mut App| {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Escape);
+        app.update();
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(KeyCode::Escape);
+        keys.clear();
+        app.update();
+    };
+    // Esc with an overwrite Question open closes the Question alone while staying in Export.
     show(&mut app);
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::Escape);
-    app.update();
-    app.update();
+    let paused_ticks = ticks(&app);
+    let question = app.world_mut().spawn(Question).id();
+    press_esc(&mut app);
+    assert!(app.world().get_entity(question).is_err());
     assert_eq!(
         states(&app),
-        (Exporting::Hidden, crate::pause::Play::Paused)
+        (Some(Exporting::Shown), crate::pause::Play::Paused, true)
     );
+    assert_eq!(esc_menus(&mut app), 0);
+    assert_eq!(ticks(&app), paused_ticks);
+    // Esc with no Question leaves Export and reopens the Esc menu over the still-paused game.
+    press_esc(&mut app);
+    assert_eq!(
+        states(&app),
+        (Some(Exporting::Hidden), crate::pause::Play::Paused, true)
+    );
+    assert_eq!(esc_menus(&mut app), 1);
+    assert_eq!(ticks(&app), paused_ticks);
+}
+
+#[test]
+fn idle_paused_advances_pedestal_figures_on_real_time_alone() {
+    use std::time::Duration;
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<AnimationClip>()
+        .init_asset::<AnimationGraph>()
+        .init_resource::<crate::pause::FocusPause>()
+        .add_systems(Update, idle_paused);
+
+    let mut clip = AnimationClip::default();
+    clip.set_duration(2.0);
+    let clip = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(clip);
+    let (graph, node) = AnimationGraph::from_clip(clip);
+    let graph = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationGraph>>()
+        .add(graph);
+
+    let mut figure_player = AnimationPlayer::default();
+    figure_player.play(node).repeat();
+    let figure_anim = app
+        .world_mut()
+        .spawn((figure_player, AnimationGraphHandle(graph.clone())))
+        .id();
+    let _figure = app
+        .world_mut()
+        .spawn(Figure {
+            pedestal: 0,
+            gltf: None,
+            idle: String::new(),
+        })
+        .add_child(figure_anim)
+        .id();
+
+    let mut world_player = AnimationPlayer::default();
+    world_player.play(node).repeat();
+    let world_anim = app
+        .world_mut()
+        .spawn((world_player, AnimationGraphHandle(graph)))
+        .id();
+
+    let seek = |app: &App, entity: Entity| {
+        app.world()
+            .get::<AnimationPlayer>(entity)
+            .unwrap()
+            .animation(node)
+            .unwrap()
+            .seek_time()
+    };
+
+    // Prime TimePlugin on frame 0 before applying manual real-time steps.
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::ZERO,
+    ));
+    app.world_mut().resource_mut::<Time<Virtual>>().pause();
+    app.update();
+
+    // Advance real time by 0.5 s while virtual time is paused: only the pedestal figure advances.
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::from_secs_f32(0.5),
+    ));
+    app.update();
+    let t1 = seek(&app, figure_anim);
+    assert!((t1 - 0.5).abs() < 1e-4, "expected 0.5, got {t1}");
+    assert_eq!(seek(&app, world_anim), 0.0);
+
+    // Wraps modulo clip duration (2.0 s).
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::from_secs_f32(1.75),
+    ));
+    app.update();
+    let t2 = seek(&app, figure_anim);
+    assert!((t2 - 0.25).abs() < 1e-4, "expected 0.25, got {t2}");
+    assert_eq!(seek(&app, world_anim), 0.0);
+
+    // While virtual time is unpaused, `idle_paused` leaves clips alone.
+    app.world_mut().resource_mut::<Time<Virtual>>().unpause();
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::from_secs_f32(0.5),
+    ));
+    app.update();
+    let t3 = seek(&app, figure_anim);
+    assert!((t3 - 0.25).abs() < 1e-4, "expected 0.25, got {t3}");
 }
 
 #[test]

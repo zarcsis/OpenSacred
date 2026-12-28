@@ -11,7 +11,7 @@
 //! exported, or one of the installation's two that the game wrote there as it made the folder.
 //! The Ancaria campaign's Import shows the same choice of the saved heroes, of any level, for a
 //! game of the Ancaria campaign (#2552), and the menu over a game's Export shows it over the
-//! game, which runs on under it and takes none of the player's keys or clicks, where any pedestal
+//! paused game (docs/decisions/interface.md, "Export screen pauses the game"), where any pedestal
 //! takes the game's hero (#2554). A chosen saved hero shows an
 //! erase button with its tooltip (#2556), which asks in the busy dialog before it erases the
 //! hero. A choice's screen stays under a black veil until all that it draws has loaded (#2490),
@@ -2394,24 +2394,20 @@ fn export_controls(
         .insert((Part::Start, UiName::new("UI_BTN_ACCEPT")));
 }
 
-/// Back to the main menu, from the import back to the classes (seen), from the export back to
-/// the game, which ran on under it (seen).
+/// Back to the main menu, from the import back to the classes (seen), or from the export back to
+/// the game, resuming from the pause (`0x70D6E0`'s action 0, `0x7325C0`;
+/// docs/decisions/interface.md, "Export screen pauses the game").
 fn back(
     choice: Res<Choice>,
     screen: Option<ResMut<NextState<Screen>>>,
-    export: Option<ResMut<NextState<Exporting>>>,
+    play: Option<ResMut<NextState<crate::pause::Play>>>,
 ) {
-    match (choice.scope, screen, export) {
+    match (choice.scope, screen, play) {
         (Some(Scope::Menu(Screen::Import)), Some(mut screen), _) => screen.set(Screen::Heroes),
         (Some(Scope::Menu(_)), Some(mut screen), _) => screen.set(Screen::Main),
-        (Some(Scope::Export), _, Some(mut export)) => leave_export(&mut export),
+        (Some(Scope::Export), _, Some(mut play)) => play.set(crate::pause::Play::Running),
         _ => {}
     }
-}
-
-/// The export left for the game, which runs on (`0x70D6E0`'s action 0, `0x7325C0`).
-fn leave_export(export: &mut NextState<Exporting>) {
-    export.set(Exporting::Hidden);
 }
 
 /// Esc on Underworld or Import choice dismisses an open confirmation dialog ([`Question`])
@@ -2431,26 +2427,63 @@ fn question_keys(
 }
 
 /// Esc in the export closes its question as Cancel does (docs/decisions/interface.md, "Esc
-/// dismisses confirmation dialogs"), else leaves the export for the menu over the game, which
-/// pauses it (`pause::Play`; seen), before the pause takes the key.
+/// dismisses confirmation dialogs"), else leaves the export for the menu over the still-paused
+/// game (`esc_menu::reopen`; docs/decisions/interface.md, "Export screen pauses the game"), before
+/// the pause takes the key.
 fn export_keys(
     mut commands: Commands,
     mut keys: crate::controls::KeysMut,
     questions: Query<Entity, With<Question>>,
-    (mut export, mut play): (
-        ResMut<NextState<Exporting>>,
-        ResMut<NextState<crate::pause::Play>>,
-    ),
+    mut export: ResMut<NextState<Exporting>>,
 ) {
     if !keys.take(crate::controls::Action::Back) {
         return;
     }
     if questions.is_empty() {
-        leave_export(&mut export);
-        play.set(crate::pause::Play::Paused);
+        export.set(Exporting::Hidden);
+        commands.run_system_cached(crate::esc_menu::reopen);
     }
     for question in &questions {
         commands.entity(question).despawn();
+    }
+}
+
+/// While the game's time stands under the export, the pedestal figures keep idling by real time
+/// (docs/decisions/interface.md, "Export screen pauses the game"): their clips are sought on by
+/// real-clock steps, standing only while OS focus loss holds the window paused.
+fn idle_paused(
+    (real, game): (Res<Time<Real>>, Res<Time<Virtual>>),
+    focus: Option<Res<crate::pause::FocusPause>>,
+    (clips, graphs): (Res<Assets<AnimationClip>>, Res<Assets<AnimationGraph>>),
+    figures: Query<Entity, With<Figure>>,
+    children: Query<&Children>,
+    mut players: Query<(&mut AnimationPlayer, &AnimationGraphHandle)>,
+) {
+    if !game.is_paused() || focus.is_some_and(|focus| focus.paused()) {
+        return;
+    }
+    let delta = real.delta_secs();
+    for figure in &figures {
+        for entity in children.iter_descendants(figure) {
+            let Ok((mut player, graph)) = players.get_mut(entity) else {
+                continue;
+            };
+            let Some(graph) = graphs.get(graph) else {
+                continue;
+            };
+            for (&node, active) in player.playing_animations_mut() {
+                let duration = match graph.get(node).map(|node| &node.node_type) {
+                    Some(bevy::animation::graph::AnimationNodeType::Clip(clip)) => {
+                        clips.get(clip).map_or(0.0, AnimationClip::duration)
+                    }
+                    _ => 0.0,
+                };
+                if duration > 0.0 {
+                    let time = (active.seek_time() + delta * active.speed()).rem_euclid(duration);
+                    active.seek_to(time);
+                }
+            }
+        }
     }
 }
 
@@ -3237,10 +3270,16 @@ impl Plugin for ChoicePlugin {
         // Before the cameras' targets are measured, its change told with the frame's assets'.
         .add_systems(
             PostUpdate,
-            follow_window
-                .before(bevy::asset::AssetEventSystems)
-                .before(bevy::camera::CameraUpdateSystems)
-                .run_if(choosing),
+            (
+                follow_window
+                    .before(bevy::asset::AssetEventSystems)
+                    .before(bevy::camera::CameraUpdateSystems)
+                    .run_if(choosing),
+                idle_paused
+                    .after(bevy::animation::advance_animations)
+                    .before(bevy::animation::animate_targets)
+                    .run_if(in_state(Exporting::Shown)),
+            ),
         )
         .add_systems(
             Update,

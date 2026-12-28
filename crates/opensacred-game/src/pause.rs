@@ -8,8 +8,8 @@
 //!
 //! The module also keeps the pauses that show no menu, a still frame's, a movie's and the world
 //! map's ([`Still`]) and the scripts' `GameActive`'s ([`Halt`], #2425), which ends only its own;
-//! and the choice of the hero in its export mode ([`Exporting`], #2554), under which the game runs
-//! on.
+//! and the choice of the hero in its export mode ([`Exporting`], #2554), over the paused game
+//! (docs/decisions/interface.md, "Export screen pauses the game").
 
 use std::time::Duration;
 
@@ -30,13 +30,13 @@ pub enum Play {
     Paused,
 }
 
-/// The choice of the hero in its export mode over the game (`choice`, #2554; `0x70E8A0`'s mode 5
-/// while a game runs): the menu over the game's Export hides the menu and shows it, the game's
-/// time running under it; its Back returns to the game, and Esc to the menu, the time standing
-/// again (`0x70D6E0`'s action 0, `0x7325C0`; docs/re/underworld.md, "When the original writes
-/// one").
+/// The choice of the hero in its export mode over the paused game (`choice`, #2554; `0x70E8A0`'s
+/// mode 5 while a game runs; docs/decisions/interface.md, "Export screen pauses the game"): the
+/// menu over the game's Export hides the menu and shows it while the game stays paused; its Back
+/// resumes the game (`0x70D6E0`'s action 0, `0x7325C0`), and Esc brings the menu back over the
+/// still-paused game (docs/re/underworld.md, "When the original writes one").
 #[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-#[source(AppState = AppState::InGame)]
+#[source(Play = Play::Paused)]
 pub enum Exporting {
     #[default]
     Hidden,
