@@ -111,6 +111,12 @@ pub struct Interface {
     /// original's `AUTOTRACKENEMY`, on as `loadSettings` writes it when missing (`0x813CB0`,
     /// `0x81A330`; the options window).
     pub follow_foe: bool,
+    /// Active sort mode for the hero's backpack sort button (docs/decisions/interface.md, "Town
+    /// stash sort button and right-click sort modes").
+    pub backpack_sort: opensacred_rules::inventory::SortMode,
+    /// Active sort mode for the town stash sort button (docs/decisions/interface.md, "Town stash
+    /// sort button and right-click sort modes").
+    pub stash_sort: opensacred_rules::inventory::SortMode,
 }
 
 impl Default for Interface {
@@ -121,6 +127,8 @@ impl Default for Interface {
             map_alpha: 127,
             explore_map: true,
             follow_foe: true,
+            backpack_sort: opensacred_rules::inventory::SortMode::Category,
+            stash_sort: opensacred_rules::inventory::SortMode::Category,
         }
     }
 }
@@ -650,6 +658,8 @@ mod tests {
                 map_alpha: 254,
                 explore_map: false,
                 follow_foe: false,
+                backpack_sort: opensacred_rules::inventory::SortMode::Rarity,
+                stash_sort: opensacred_rules::inventory::SortMode::Value,
             },
             sound: Sound {
                 on: false,
@@ -692,6 +702,8 @@ mod tests {
                 "interface.map_alpha",
                 "interface.explore_map",
                 "interface.follow_foe",
+                "interface.backpack_sort",
+                "interface.stash_sort",
                 "sound.on",
                 "sound.quality",
                 "sound.effects",

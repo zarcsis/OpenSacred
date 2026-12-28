@@ -35,6 +35,8 @@ use crate::lines::Texts;
 use crate::sfx;
 use crate::ui_tree::UiName;
 
+pub(crate) mod sort_menu;
+
 /// The inventory's window and the equipment's on the original's screen (`0x6C5930`,
 /// `0x6B6410`).
 const INVENTORY: Rect = Rect {
@@ -111,7 +113,7 @@ const TAB_SHADOW: (Vec2, Color) = (Vec2::new(2.0, 3.0), Color::srgba_u8(0, 0, 0,
 /// The sort's button (`cUI_Button2` at `+0x158`), at (−2, 254) of the window, its picture with
 /// its state clear (the image 71, two arrows to the right), and its picture with its state set,
 /// of the sort by rows (73, an arrow down; seen, #1669).
-const SORT: (u32, Vec2) = (71, Vec2::new(-2.0, 254.0));
+pub(crate) const SORT: (u32, Vec2) = (71, Vec2::new(-2.0, 254.0));
 const SORT_BY_ROWS: u32 = 73;
 
 /// The sort's button's state (its flags' bit 4, the window's `+0x168`): set, the sort goes by
@@ -125,7 +127,7 @@ pub struct SortByRows(pub bool);
 struct SortButton;
 
 /// The picture of the sort's button in the state `by_rows`.
-fn sort_image(by_rows: bool) -> u32 {
+pub(crate) fn sort_image(by_rows: bool) -> u32 {
     if by_rows { SORT_BY_ROWS } else { SORT.0 }
 }
 /// The equipment's ornament (`GUI_main_ornament`), drawn at an alpha of `0x9F` (`0x6BAC80`).
@@ -337,61 +339,69 @@ fn equipment_frame(
 /// (`cInventoryEntry::autoSortItems`, `0x5DB6B0`, `0x6C61C0`, #1321, #1669): by the items'
 /// categories and areas, at their first fits by rows where the state is set, else by columns;
 /// the grid as it was where the sort leaves an item out.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes its UI, settings, pack, and sort context resources as arguments"
+)]
 fn sort(
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     (shown, page, images): (Res<Shown>, Res<Page>, Res<UiImages>),
     modals: Modals,
+    menu: Option<Res<sort_menu::SortMenu>>,
+    settings: Option<Res<crate::settings::Settings>>,
     (mut pack, mut by_rows): (ResMut<crate::pickup::Pack>, ResMut<SortByRows>),
-    (tables, mut sounds): (
-        Option<Res<crate::drops::Tables>>,
-        MessageWriter<crate::sfx::Play>,
-    ),
+    (sort_read, mut sounds): (sort_menu::SortRead, MessageWriter<crate::sfx::Play>),
 ) {
-    if modals.blocks() || !shown.0 || page.0 != 0 || !buttons.just_pressed(MouseButton::Left) {
+    if modals.blocks()
+        || menu.as_deref().is_some_and(|menu| menu.open.is_some())
+        || !shown.0
+        || page.0 != 0
+        || !buttons.just_pressed(MouseButton::Left)
+    {
         return;
     }
     let corner = INVENTORY.min + SORT.1;
     let size = images.size(sort_image(by_rows.0));
     let on_button = screen_point(&pointer, &ui_scale, &windows)
         .is_some_and(|at| Rect::from_corners(corner, corner + size).contains(at));
-    if on_button {
-        // Not followed (#6663): in a network game a second auto-sort click within 2 s waits 5 s
-        // (0x6C61C0).
-        play(&mut sounds, CLICK);
-    }
-    let Some(tables) = tables.filter(|_| on_button) else {
+    if !on_button {
         return;
-    };
+    }
+    // Not followed (#6663): in a network game a second auto-sort click within 2 s waits 5 s
+    // (0x6C61C0).
+    play(&mut sounds, CLICK);
+    let mode = sort_menu::mode_of(settings.as_deref(), sort_menu::Target::Backpack);
     by_rows.0 = !by_rows.0;
-    let category = |key: u32| {
-        pack.items
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map_or(0, |(_, dropped)| tables.category(dropped.item))
-    };
-    match pack.grid.sorted(category, by_rows.0) {
-        Some(sorted) => {
-            let by = if by_rows.0 { "rows" } else { "columns" };
-            info!("inventory: the backpack sorted by {by}");
-            pack.grid = sorted;
-        }
-        None => info!("inventory: the backpack left as it was: the sort leaves an item out"),
+    let pack = &mut pack.pack;
+    if sort_read.sort_container(&pack.items, &mut pack.grid, mode, by_rows.0) {
+        let by = if by_rows.0 { "rows" } else { "columns" };
+        info!("inventory: the backpack sorted by {by} ({})", mode.as_str());
+    } else {
+        info!("inventory: the backpack left as it was: the sort leaves an item out");
     }
 }
 
 /// The sort's button's tooltip: its text (`0x6C6A1D`) and its top left corner from the button's
 /// (`0x6C63C0`, the style `0xB`).
-const SORT_TIP: &str = "UI_TOOLTIP_AUTOSORT";
-const SORT_TIP_FROM: Vec2 = Vec2::new(60.0, 24.0);
+pub(crate) const SORT_TIP: &str = "UI_TOOLTIP_AUTOSORT";
+pub(crate) const SORT_TIP_FROM: Vec2 = Vec2::new(60.0, 24.0);
 
 /// The sort's button's tooltip (#2772), shown on the items' page once the pointer rests on the
 /// button a third of a second and taken away as it leaves, switches page, or the window hides
 /// (`tooltip::Rest`, `0x6C63C0`), with the border.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a Bevy tooltip system takes its UI, settings, menu, and asset resources as arguments"
+)]
 fn sort_tip(
     mut commands: Commands,
     time: Res<Time<Real>>,
     (shown, page, by_rows): (Res<Shown>, Res<Page>, Option<Res<SortByRows>>),
+    (menu, settings): (
+        Option<Res<sort_menu::SortMenu>>,
+        Option<Res<crate::settings::Settings>>,
+    ),
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     (images, assets, texts): (Option<Res<UiImages>>, Res<AssetServer>, Option<Res<Texts>>),
     tips: Query<Entity, With<crate::tooltip::TipRoot>>,
@@ -403,6 +413,7 @@ fn sort_tip(
         .map(|images| images.size(sort_image(by_rows.as_deref().is_some_and(|b| b.0))));
     let over = shown.0
         && page.0 == 0
+        && menu.as_deref().is_none_or(|menu| menu.open.is_none())
         && sort_size
             .zip(screen_point(&pointer, &ui_scale, &windows))
             .is_some_and(|(size, at)| Rect::from_corners(corner, corner + size).contains(at));
@@ -418,10 +429,12 @@ fn sort_tip(
     let Some(text) = texts.as_deref().and_then(|texts| texts.named(SORT_TIP)) else {
         return;
     };
+    let mode = sort_menu::mode_of(settings.as_deref(), sort_menu::Target::Backpack);
+    let label = sort_menu::tooltip_text(text, mode);
     let panel = crate::tooltip::spawn_tip_left_in(
         &mut commands,
         &assets,
-        (text, corner + SORT_TIP_FROM),
+        (&label, corner + SORT_TIP_FROM),
         crate::tooltip::Frame::Screen,
     );
     if let Some(images) = images {
@@ -956,13 +969,20 @@ type BesideWindows<'w> = (
 /// swallows all world clicks screen-wide (`0x618090` -> `0x75AED0`).
 fn off_the_windows(
     shown: Option<Res<Shown>>,
-    (images, by_rows): (Res<UiImages>, Option<Res<SortByRows>>),
+    (images, by_rows, sort_menu): (
+        Res<UiImages>,
+        Option<Res<SortByRows>>,
+        Option<Res<sort_menu::SortMenu>>,
+    ),
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     tabs: Query<(&ComputedNode, &UiGlobalTransform), With<SheetTab>>,
     (stash, master, merchant, smith): BesideWindows,
 ) -> bool {
     if !shown.is_some_and(|shown| shown.0) {
         return true;
+    }
+    if sort_menu.is_some_and(|menu| menu.open.is_some()) {
+        return false;
     }
     // `0x618090` -> `0x75AED0`: while any modal beside-window is open, no click reaches the world.
     // Not followed (#6662): multiplayer `UI_WND_TRADE` (`+0xD8`) is not implemented yet.
@@ -1037,19 +1057,27 @@ impl Plugin for InventoryPlugin {
         app.init_resource::<Shown>()
             .init_resource::<Page>()
             .init_resource::<SortByRows>()
+            .init_resource::<sort_menu::SortMenu>()
             .init_resource::<Opening>()
             .init_resource::<PendingPageSound>()
             .init_resource::<SuppressPageSound>()
             .hold_clicks(off_the_windows)
-            .add_systems(OnEnter(AppState::InGame), hide)
-            .add_systems(OnExit(AppState::InGame), leave)
+            .add_systems(OnEnter(AppState::InGame), (hide, sort_menu::reset))
+            .add_systems(OnExit(AppState::InGame), (leave, sort_menu::reset))
             .add_systems(
                 PreUpdate,
-                toggle
-                    .after(InputSystems)
-                    .after(crate::console::keys)
-                    // The book takes Esc before the inventory (`0x7572C0`).
-                    .after(crate::quest_book::toggle)
+                (
+                    sort_menu::close_on_escape
+                        .after(InputSystems)
+                        .after(crate::console::keys)
+                        .after(crate::quest_book::toggle)
+                        .before(toggle),
+                    toggle
+                        .after(InputSystems)
+                        .after(crate::console::keys)
+                        // The book takes Esc before the inventory (`0x7572C0`).
+                        .after(crate::quest_book::toggle),
+                )
                     .run_if(in_state(AppState::InGame))
                     .run_if(crate::cinema::free),
             )
@@ -1064,10 +1092,20 @@ impl Plugin for InventoryPlugin {
                     page_sounds.after(Opened),
                     (choose_tab, tint_tabs).chain().after(Opened),
                     tile_tabs.after(Opened),
-                    (sort.in_set(crate::frame::Unpaused), sort_picture)
+                    sort_menu::handle
+                        .in_set(sort_menu::Handled)
+                        .in_set(crate::frame::Unpaused)
+                        .before(crate::held::Click)
+                        .after(Opened),
+                    sort_menu::draw.after(sort_menu::Handled),
+                    (
+                        sort.in_set(crate::frame::Unpaused)
+                            .after(sort_menu::Handled),
+                        sort_picture,
+                    )
                         .chain()
                         .after(Opened),
-                    sort_tip.after(Opened),
+                    sort_tip.after(sort_menu::Handled).after(Opened),
                 )
                     .run_if(in_state(AppState::InGame)),
             );
