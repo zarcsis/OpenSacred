@@ -6,6 +6,7 @@ use super::*;
 /// emptying it; a pool past them stays the scripts' (#2651).
 #[test]
 fn the_weapon_groups_replace_the_scripts_pools() {
+    use opensacred_data::tables::WeaponGroup;
     let scripts = HashMap::from([
         (0, vec![10, 11]),
         (1, vec![20]),
@@ -13,18 +14,30 @@ fn the_weapon_groups_replace_the_scripts_pools() {
         (200, vec![1773]),
     ]);
     assert_eq!(with_groups(scripts.clone(), None), scripts);
-    let mut groups = vec![Vec::new(); 3];
-    groups[0] = vec![10, 11];
-    groups[2] = vec![31, 31];
+    let mut groups = vec![
+        WeaponGroup {
+            id: 0,
+            items: vec![10, 11],
+        },
+        WeaponGroup {
+            id: 1,
+            items: Vec::new(),
+        },
+        WeaponGroup {
+            id: 2,
+            items: vec![31, 31],
+        },
+    ];
     let pools = with_groups(scripts.clone(), Some(&groups));
     assert_eq!(
         pools,
         HashMap::from([(0, vec![10, 11]), (2, vec![31, 31]), (200, vec![1773])])
     );
-    // The installation's: pool 200 of the Schädelreißer's first item, 1833 for the scripts'
-    // 1773, and the 256 lists.
-    groups.resize(256, Vec::new());
-    groups[200] = vec![1833];
+    // Pool 200 addressed directly by `WeaponGroup::id` without padding intermediate pools.
+    groups.push(WeaponGroup {
+        id: 200,
+        items: vec![1833],
+    });
     assert_eq!(with_groups(scripts, Some(&groups))[&200], [1833]);
 }
 
@@ -181,6 +194,7 @@ fn fills_use_fill_items_level_and_hostile_ruled_bosses_remake_all_items_at_grade
         words[8..11].copy_from_slice(&[100, dmg, dmg]);
         words[20..23].copy_from_slice(&[100, res, res]);
         opensacred_data::tables::WeaponModifier {
+            id: 0,
             words,
             entries: Vec::new(),
         }
@@ -797,7 +811,16 @@ fn npc_armour_switch_resolves_groups_from_armour_switches_and_walks_fixed_parent
     let (v4201, v4202) = (item(4201, "armour_314.grn"), item(4202, "armour_38.grn"));
     let items_map = HashMap::from([(4201, &v4201), (4202, &v4202)]);
     let weapons = [weapon(2100, 4202), weapon(4201, 0), weapon(4202, 0)];
-    let switches = vec![vec![], vec![[314, 4201], [38, 4202]]];
+    let switches = vec![
+        opensacred_data::tables::ArmourSwitch {
+            group: 0,
+            variants: vec![],
+        },
+        opensacred_data::tables::ArmourSwitch {
+            group: 1,
+            variants: vec![[314, 4201], [38, 4202]],
+        },
+    ];
     let gear = gear_table(
         &items_map,
         &weapons,

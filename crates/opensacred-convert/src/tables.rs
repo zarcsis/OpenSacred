@@ -15,14 +15,14 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use opensacred_data::tables::{
-    ARMOUR_SWITCHES, ARTS, Arts, BALANCE, BOSS_DROPS, Balance, BalanceItems, BalanceList,
-    BalanceRow, BalanceValue, BalanceVariable, CREATURES, ColumnPortrait, Creature,
+    ARMOUR_SWITCHES, ARTS, ArmourSwitch, Arts, BALANCE, BOSS_DROPS, Balance, BalanceItems,
+    BalanceList, BalanceRow, BalanceValue, BalanceVariable, CREATURES, ColumnPortrait, Creature,
     CreaturePortrait, EffectChance, EffectNorm, FIGURES, Figure, HorsePrice, IDLE_NOISES,
     ITEM_SETS, ITEMS, Item, ItemSet, MERCENARIES, MERCENARIES_ADDON, MOTIONS, Mercenary, Motion,
     PORTRAITS, Portrait, Portraits, QualityPass, QualityWeight, RUNES, STAIRS, START_POINTS,
     STATIC_REMAP, Spell, Stair, StartPoint, TRIGGERS, TYPE_NAMES, Trigger, TypeName, UI_IMAGES,
     UiImage, VOICES, WEAPON_GROUPS, WEAPON_MODIFIERS, WEAPONS, WEATHER_ROLLS, WORLD_INDEX,
-    WORLD_MAP, Weapon, WeaponArt, WeaponModifier,
+    WORLD_MAP, Weapon, WeaponArt, WeaponGroup, WeaponModifier,
 };
 use opensacred_formats::arts::{self, Head};
 use opensacred_formats::bin_tables;
@@ -320,16 +320,20 @@ pub fn convert(game_dir: &Path, out: &Path) -> Result<Summary> {
     let motions: Vec<Motion> = names
         .into_iter()
         .zip(params)
-        .map(|(name, m)| Motion {
-            // The bows' clips whose arrows leave before their fractions (#3983).
-            release: releases::release(&name),
-            name,
-            value_06: m.value_06,
-            floats_46: m.floats_46,
-            floats_62: m.floats_62,
-            value_be: m.value_be,
+        .enumerate()
+        .map(|(id, (name, m))| {
+            Ok(Motion {
+                id: u32::try_from(id)?,
+                // The bows' clips whose arrows leave before their fractions (#3983).
+                release: releases::release(&name),
+                name,
+                value_06: m.value_06,
+                floats_46: m.floats_46,
+                floats_62: m.floats_62,
+                value_be: m.value_be,
+            })
         })
-        .collect();
+        .collect::<Result<_>>()?;
     write(&dir, MOTIONS, &motions)?;
 
     let triggers = tables::triggers(&read(game_dir, "World/Triggers.PAK")?)
@@ -487,6 +491,7 @@ fn ui_image(image: &opensacred_formats::portraits::InterfaceImage) -> UiImage {
     let (left, width, across) = axis(x0, x1);
     let (top, height, along) = axis(y0, y1);
     UiImage {
+        id: image.index,
         texture,
         rect: [left, top, width, height],
         turned: [across, along],
@@ -814,15 +819,39 @@ fn convert_bin_tables(game_dir: &Path, dir: &Path) -> Result<usize> {
     let modifiers: Vec<WeaponModifier> = bin_tables::weapon_modifiers(&file("bin/wpmod.bin")?)
         .context("bin/wpmod.bin")?
         .into_iter()
-        .map(|m| WeaponModifier {
-            words: m.words.to_vec(),
-            entries: m.entries,
+        .enumerate()
+        .map(|(id, m)| {
+            Ok(WeaponModifier {
+                id: u32::try_from(id)?,
+                words: m.words.to_vec(),
+                entries: m.entries,
+            })
         })
-        .collect();
+        .collect::<Result<_>>()?;
     write(dir, WEAPON_MODIFIERS, &modifiers)?;
-    let groups = bin_tables::weapon_groups(&file("bin/wea.bin")?).context("bin/wea.bin")?;
+    let groups: Vec<WeaponGroup> = bin_tables::weapon_groups(&file("bin/wea.bin")?)
+        .context("bin/wea.bin")?
+        .into_iter()
+        .enumerate()
+        .map(|(id, items)| {
+            Ok(WeaponGroup {
+                id: u32::try_from(id)?,
+                items,
+            })
+        })
+        .collect::<Result<_>>()?;
     write(dir, WEAPON_GROUPS, &groups)?;
-    let switches = bin_tables::armour_switches(&file("bin/Rust.bin")?).context("bin/Rust.bin")?;
+    let switches: Vec<ArmourSwitch> = bin_tables::armour_switches(&file("bin/Rust.bin")?)
+        .context("bin/Rust.bin")?
+        .into_iter()
+        .enumerate()
+        .map(|(group, variants)| {
+            Ok(ArmourSwitch {
+                group: u16::try_from(group)?,
+                variants,
+            })
+        })
+        .collect::<Result<_>>()?;
     write(dir, ARMOUR_SWITCHES, &switches)?;
     let stairs: Vec<Stair> = bin_tables::stairs(&file("bin/treppe.bin")?)
         .context("bin/treppe.bin")?
@@ -972,6 +1001,7 @@ mod tests {
         assert_eq!(
             corner,
             UiImage {
+                id: 0,
                 texture: "gui_main_12".into(),
                 rect: [150, 178, 39, 44],
                 turned: [true, false],
@@ -989,7 +1019,8 @@ mod tests {
             ([148, 178, 41, 44], [false, false])
         );
         assert!(!ron::to_string(&plain).unwrap().contains("turned"));
-        let old: UiImage = ron::from_str("(texture: \"gui_main_12\", rect: (1, 2, 3, 4))").unwrap();
+        let old: UiImage =
+            ron::from_str("(id: 0, texture: \"gui_main_12\", rect: (1, 2, 3, 4))").unwrap();
         assert_eq!(old.turned, [false, false]);
         let text = ron::to_string(&corner).unwrap();
         assert_eq!(ron::from_str::<UiImage>(&text).unwrap(), corner);
@@ -1231,6 +1262,7 @@ mod tests {
         assert_eq!(
             ui_images[319],
             UiImage {
+                id: 319,
                 texture: "gui_main_12".into(),
                 rect: [150, 178, 39, 44],
                 turned: [true, false],
@@ -1324,12 +1356,124 @@ mod tests {
         };
         assert_eq!(release("ELFF_ATTACK_BOGEN_A.GRN"), Some(0.49));
         assert_eq!(release("ELFF_ATTACK_ARMBRUST_A.GRN"), None);
-        let _: Vec<Creature> = ron::from_str(&read(CREATURES)).unwrap();
-        let _: Vec<Trigger> = ron::from_str(&read(TRIGGERS)).unwrap();
+        let creatures: Vec<Creature> = ron::from_str(&read(CREATURES)).unwrap();
+        let triggers: Vec<Trigger> = ron::from_str(&read(TRIGGERS)).unwrap();
+        let balance: Balance = ron::from_str(&read(BALANCE)).unwrap();
+        let item_sets: Vec<ItemSet> = ron::from_str(&read(ITEM_SETS)).unwrap();
+        let weapon_modifiers: Vec<WeaponModifier> = ron::from_str(&read(WEAPON_MODIFIERS)).unwrap();
+        let weapon_groups: Vec<WeaponGroup> = ron::from_str(&read(WEAPON_GROUPS)).unwrap();
+        let armour_switches: Vec<ArmourSwitch> = ron::from_str(&read(ARMOUR_SWITCHES)).unwrap();
+        let stairs: Vec<Stair> = ron::from_str(&read(STAIRS)).unwrap();
+        let mercenaries: Vec<Mercenary> = ron::from_str(&read(MERCENARIES)).unwrap();
+        let voices: opensacred_data::tables::Voices = ron::from_str(&read(VOICES)).unwrap();
+        let idle_noises: opensacred_data::tables::IdleNoises =
+            ron::from_str(&read(IDLE_NOISES)).unwrap();
+        let boss_drops: Vec<opensacred_data::tables::BossDrop> =
+            ron::from_str(&read(BOSS_DROPS)).unwrap();
         // The arts come back from their text as they were read.
         let arts: Arts = ron::from_str(&read(ARTS)).unwrap();
         assert_eq!(arts, super::arts(&game).unwrap());
+        // Every converted table carries a unique scalar or composite key per record (#7061).
+        assert_unique_keys("creatures.ron", creatures.iter().map(|c| c.id));
+        assert_unique_keys("weapons.ron", weapons.iter().map(|w| w.id));
+        assert_unique_keys("items.ron", items.iter().map(|i| i.slot));
+        assert_unique_keys("motions.ron", motions.iter().map(|m| m.id));
+        assert_unique_keys("triggers.ron", triggers.iter().map(|t| t.slot));
+        assert_unique_keys(
+            "balance.ron variables",
+            balance.variables.iter().map(|v| v.name.as_str()),
+        );
+        assert_unique_keys(
+            "balance.ron horse_prices",
+            balance.horse_prices.iter().map(|p| p.class),
+        );
+        assert_unique_keys(
+            "balance.ron effect_norms",
+            balance.effect_norms.iter().map(|n| n.slot),
+        );
+        assert_unique_keys(
+            "balance.ron item_families",
+            balance.item_families.iter().map(|l| l.key),
+        );
+        assert_unique_keys(
+            "balance.ron quality_weights",
+            balance.quality_weights.iter().map(|w| w.key),
+        );
+        assert_unique_keys(
+            "balance.ron quality_passes",
+            balance.quality_passes.iter().map(|p| p.key),
+        );
+        assert_unique_keys(
+            "balance.ron horse_data",
+            balance.horse_data.iter().map(|r| r.key),
+        );
+        assert_unique_keys(
+            "balance.ron effect_chances",
+            balance.effect_chances.iter().map(|c| c.effect),
+        );
+        assert_unique_keys(
+            "balance.ron item_lists",
+            balance.item_lists.iter().map(|l| l.key),
+        );
+        assert_unique_keys(
+            "balance.ron regions",
+            balance.regions.iter().map(|r| r.index),
+        );
+        assert_unique_keys("item_sets.ron", item_sets.iter().map(|s| s.slot));
+        assert_unique_keys(
+            "weapon_modifiers.ron",
+            weapon_modifiers.iter().map(|m| m.id),
+        );
+        assert_unique_keys("weapon_groups.ron", weapon_groups.iter().map(|g| g.id));
+        assert_unique_keys(
+            "armour_switches.ron",
+            armour_switches.iter().map(|s| s.group),
+        );
+        assert_unique_keys("stairs.ron", stairs.iter().map(|s| (s.cell, s.floor)));
+        assert_unique_keys("mercenaries.ron", mercenaries.iter().map(|m| (m.x, m.y)));
+        assert_unique_keys("arts.ron spells", arts.spells.iter().map(|s| s.id));
+        assert_unique_keys(
+            "arts.ron weapon_arts",
+            arts.weapon_arts.iter().map(|a| a.id),
+        );
+        assert_unique_keys("voices.ron", voices.voices.iter().map(|v| v.creature));
+        assert_unique_keys(
+            "portraits.ron creatures",
+            portraits.creatures.iter().map(|p| p.creature),
+        );
+        assert_unique_keys(
+            "portraits.ron column",
+            portraits.column.iter().map(|p| p.creature),
+        );
+        assert_unique_keys("figures.ron", figures.iter().map(|f| f.class));
+        assert_unique_keys("runes.ron", runes.iter().copied());
+        assert_unique_keys("ui_images.ron", ui_images.iter().map(|u| u.id));
+        assert_unique_keys("type_names.ron", names.iter().map(|n| n.kind));
+        assert_unique_keys(
+            "idle_noises.ron hostile",
+            idle_noises.hostile.iter().map(|n| n.creature),
+        );
+        assert_unique_keys(
+            "idle_noises.ron peaceful",
+            idle_noises.peaceful.iter().map(|n| n.creature),
+        );
+        assert_unique_keys("boss_drops.ron", boss_drops.iter().map(|b| b.creature));
+        assert_eq!(weapon_modifiers.len(), 572);
+        assert_eq!(weapon_groups.len(), 256);
+        assert_eq!(armour_switches.len(), 85);
+        assert_eq!(boss_drops.len(), 25);
         fs::remove_dir_all(out).unwrap();
+    }
+
+    /// Asserts that `keys` contains no duplicates for table `label`.
+    fn assert_unique_keys<K: Eq + std::hash::Hash + std::fmt::Debug>(
+        label: &str,
+        keys: impl IntoIterator<Item = K>,
+    ) {
+        let mut seen = HashSet::new();
+        for key in keys {
+            assert!(seen.insert(key), "{label}: duplicate key");
+        }
     }
 
     /// The tables that the converter carries are those of the GOG `Sacred.exe`'s code: the

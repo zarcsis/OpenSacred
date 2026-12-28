@@ -2989,6 +2989,7 @@ fn dagger_template() -> WeaponModifier {
     ];
     words.resize(53, 0);
     WeaponModifier {
+        id: 29,
         words,
         entries: Vec::new(),
     }

@@ -308,7 +308,7 @@ fn crisp(assets: &AssetServer, path: String) -> Handle<Image> {
 /// its file is not of 8-bit texels (it is, as its alpha is not all 255, docs/02 §12.2).
 #[derive(Resource, Default)]
 pub struct UiImages {
-    images: Vec<UiImage>,
+    images: HashMap<u32, UiImage>,
     files: HashMap<String, String>,
     rail_texels: Option<texture::Rgba>,
 }
@@ -317,13 +317,16 @@ impl UiImages {
     /// Reads `tables/ui_images.ron` through `tables` and finds its textures in `assets`; none
     /// without the table (assets converted before it).
     pub fn read(tables: &crate::tables::Tables, assets: &Path) -> Result<Self> {
-        let Some(images) = tables.ui_images()? else {
+        let Some(entries) = tables.ui_images()? else {
             return Ok(Self::default());
         };
-        let images = images.to_vec();
+        let images: HashMap<u32, UiImage> = entries
+            .iter()
+            .map(|image| (image.id, image.clone()))
+            .collect();
         let tiles = crate::world_map::tiles();
         let mut names: Vec<&str> = images
-            .iter()
+            .values()
             .map(|image| image.texture.as_str())
             .chain([
                 DISC,
@@ -349,9 +352,8 @@ impl UiImages {
             .zip(found)
             .filter_map(|(name, file)| Some((name.to_owned(), file?)))
             .collect();
-        let rail_texels = usize::try_from(RAIL_LEFT.0)
-            .ok()
-            .and_then(|index| images.get(index))
+        let rail_texels = images
+            .get(&RAIL_LEFT.0)
             .and_then(|image| files.get(&image.texture))
             .and_then(|file| crate::files::read(assets.join(file)).ok())
             .and_then(|data| texture::read(&data).ok());
@@ -371,23 +373,19 @@ impl UiImages {
     /// A minimal table for tests with `(index, [x, y, w, h], turned)` entries on `"gui"`.
     #[cfg(test)]
     pub(crate) fn for_test_entries(entries: &[(usize, [u16; 4], [bool; 2])]) -> Self {
-        let len = entries.iter().map(|&(i, ..)| i + 1).max().unwrap_or(0);
-        let mut images = vec![
-            UiImage {
-                texture: String::new(),
-                rect: [0; 4],
-                turned: [false; 2],
-                anchors: [0; 4],
-            };
-            len
-        ];
+        let mut images = HashMap::new();
         for &(index, rect, turned) in entries {
-            images[index] = UiImage {
-                texture: "gui".to_owned(),
-                rect,
-                turned,
-                anchors: [0; 4],
-            };
+            let id = u32::try_from(index).expect("test image index fits in u32");
+            images.insert(
+                id,
+                UiImage {
+                    id,
+                    texture: "gui".to_owned(),
+                    rect,
+                    turned,
+                    anchors: [0; 4],
+                },
+            );
         }
         Self {
             images,
@@ -401,12 +399,16 @@ impl UiImages {
     #[cfg(test)]
     pub(crate) fn for_test_with_sonar() -> Self {
         Self {
-            images: vec![UiImage {
-                texture: "gui".to_owned(),
-                rect: [0, 0, 16, 16],
-                turned: [false; 2],
-                anchors: [0; 4],
-            }],
+            images: HashMap::from([(
+                0,
+                UiImage {
+                    id: 0,
+                    texture: "gui".to_owned(),
+                    rect: [0, 0, 16, 16],
+                    turned: [false; 2],
+                    anchors: [0; 4],
+                },
+            )]),
             files: HashMap::from([
                 ("gui".to_owned(), "gui.png".to_owned()),
                 (crate::low_health::SONAR.to_owned(), "sonar.png".to_owned()),
@@ -441,7 +443,7 @@ impl UiImages {
     /// The image `index`: its texture's file and its part in it, its left, top, width and height
     /// in whole pixels.
     pub(crate) fn pixels(&self, index: u32) -> Option<(&str, [u16; 4])> {
-        let image = self.images.get(usize::try_from(index).ok()?)?;
+        let image = self.images.get(&index)?;
         Some((self.files.get(&image.texture)?.as_str(), image.rect))
     }
 
@@ -453,7 +455,7 @@ impl UiImages {
     /// The image `index`: its texture's file, its part in it, and whether it is turned about
     /// across and along (#1236).
     pub(crate) fn turned_part(&self, index: u32) -> Option<(&str, Rect, [bool; 2])> {
-        let image = self.images.get(usize::try_from(index).ok()?)?;
+        let image = self.images.get(&index)?;
         let file = self.files.get(&image.texture)?;
         let [x, y, w, h] = image.rect.map(f32::from);
         Some((file.as_str(), Rect::new(x, y, x + w, y + h), image.turned))
@@ -462,9 +464,8 @@ impl UiImages {
     /// The image `index`'s anchors relative to its part's top left (#1267), none for an image
     /// it does not have.
     pub(crate) fn anchors(&self, index: u32) -> [f32; 4] {
-        usize::try_from(index)
-            .ok()
-            .and_then(|index| self.images.get(index))
+        self.images
+            .get(&index)
             .map_or([0.0; 4], |image| image.anchors.map(f32::from))
     }
 
@@ -1013,7 +1014,7 @@ fn compose(
     texels: &texture::Rgba,
     pieces: &[(u32, Vec2)],
 ) -> Option<(Rect, texture::Rgba)> {
-    let image = |index: u32| images.images.get(usize::try_from(index).ok()?);
+    let image = |index: u32| images.images.get(&index);
     let name = &image(pieces.first()?.0)?.texture;
     let parts = pieces
         .iter()
@@ -1777,12 +1778,18 @@ mod tests {
         assert_eq!(button_image(5, true), None);
         // Each image its own part of one texture, its index its left.
         let images = UiImages {
-            images: (0..200)
-                .map(|index| UiImage {
-                    texture: "gui".to_owned(),
-                    rect: [index, 0, 1, 1],
-                    turned: [false; 2],
-                    anchors: [0; 4],
+            images: (0..200_u16)
+                .map(|index| {
+                    (
+                        u32::from(index),
+                        UiImage {
+                            id: u32::from(index),
+                            texture: "gui".to_owned(),
+                            rect: [index, 0, 1, 1],
+                            turned: [false; 2],
+                            anchors: [0; 4],
+                        },
+                    )
                 })
                 .collect(),
             files: HashMap::from([("gui".to_owned(), "gui.png".to_owned())]),
@@ -1859,12 +1866,18 @@ mod tests {
     fn a_sets_choice_changes_its_orbs_alone_and_the_rail_stays() {
         // Each image its own part of one texture, its index its left.
         let images = UiImages {
-            images: (0..700)
-                .map(|index| UiImage {
-                    texture: "gui".to_owned(),
-                    rect: [index, 0, 1, 1],
-                    turned: [false; 2],
-                    anchors: [0; 4],
+            images: (0..700_u16)
+                .map(|index| {
+                    (
+                        u32::from(index),
+                        UiImage {
+                            id: u32::from(index),
+                            texture: "gui".to_owned(),
+                            rect: [index, 0, 1, 1],
+                            turned: [false; 2],
+                            anchors: [0; 4],
+                        },
+                    )
                 })
                 .collect(),
             files: HashMap::from([("gui".to_owned(), "gui.png".to_owned())]),
@@ -1935,15 +1948,18 @@ mod tests {
     /// A table of twelve images, `parts` of their textures at their parts by their indices, the
     /// others a texel of "gui".
     fn table(parts: &[(u32, &str, [u16; 4])]) -> UiImages {
-        let image = |texture: &str, rect: [u16; 4]| UiImage {
+        let image = |id: u32, texture: &str, rect: [u16; 4]| UiImage {
+            id,
             texture: texture.to_owned(),
             rect,
             turned: [false; 2],
             anchors: [0; 4],
         };
-        let mut images = vec![image("gui", [0, 0, 1, 1]); 12];
+        let mut images: HashMap<u32, UiImage> = (0..12_u32)
+            .map(|id| (id, image(id, "gui", [0, 0, 1, 1])))
+            .collect();
         for &(index, texture, rect) in parts {
-            images[usize::try_from(index).unwrap()] = image(texture, rect);
+            images.insert(index, image(index, texture, rect));
         }
         let files = ["gui", "rail", "other"]
             .map(|name| (name.to_owned(), format!("{name}.png")))
@@ -1953,6 +1969,13 @@ mod tests {
             files,
             rail_texels: None,
         }
+    }
+
+    #[test]
+    fn ui_images_resolves_non_contiguous_ids() {
+        let images = UiImages::for_test_entries(&[(42, [10, 20, 30, 40], [false, false])]);
+        assert!(images.pixels(0).is_none());
+        assert_eq!(images.pixels(42), Some(("gui.png", [10, 20, 30, 40])));
     }
 
     #[test]

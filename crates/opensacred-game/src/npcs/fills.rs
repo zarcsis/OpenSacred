@@ -90,16 +90,16 @@ pub(super) fn pools(records: &[&Record]) -> HashMap<i32, Vec<u32>> {
 /// them.
 pub(super) fn with_groups(
     mut pools: HashMap<i32, Vec<u32>>,
-    groups: Option<&[Vec<u32>]>,
+    groups: Option<&[opensacred_data::tables::WeaponGroup]>,
 ) -> HashMap<i32, Vec<u32>> {
-    for (pool, items) in groups.unwrap_or_default().iter().enumerate() {
-        let Ok(pool) = i32::try_from(pool) else {
-            break;
+    for group in groups.unwrap_or_default() {
+        let Ok(pool) = i32::try_from(group.id) else {
+            continue;
         };
-        if items.is_empty() {
+        if group.items.is_empty() {
             pools.remove(&pool);
         } else {
-            pools.insert(pool, items.clone());
+            pools.insert(pool, group.items.clone());
         }
     }
     pools
@@ -301,7 +301,7 @@ pub(super) fn worn_of<'a>(
     rules: &[Rule],
     creature: u32,
     (pools, gear): (&HashMap<i32, Vec<u32>>, &'a HashMap<u32, Gear>),
-    switches: &[Vec<[u32; 2]>],
+    switches: &[opensacred_data::tables::ArmourSwitch],
     rng: &mut spawning::Rng,
 ) -> Option<(u32, &'a Gear)> {
     let rule = rules.iter().find(|r| r.types.contains(&creature))?;
@@ -320,7 +320,7 @@ pub(super) fn switched<'a>(
     item: u32,
     creature: u32,
     gear: &'a HashMap<u32, Gear>,
-    switches: &[Vec<[u32; 2]>],
+    switches: &[opensacred_data::tables::ArmourSwitch],
 ) -> Option<(u32, &'a Gear)> {
     let derived = |item: u32| (2000..=2999).contains(&item) || (6500..=7999).contains(&item);
     let mut root = item;
@@ -357,7 +357,10 @@ pub(super) fn switched<'a>(
 pub(super) fn general_of<'a>(
     (creature, elf): (u32, bool),
     (slots, shots): (Option<&motions::Slots>, spawning::Shots),
-    (gear, switches): (&'a HashMap<u32, Gear>, &[Vec<[u32; 2]>]),
+    (gear, switches): (
+        &'a HashMap<u32, Gear>,
+        &[opensacred_data::tables::ArmourSwitch],
+    ),
     (mut weapon, mut shield): (
         impl FnMut(u8, &mut spawning::Rng) -> Option<u32>,
         impl FnMut(&mut spawning::Rng) -> Option<u32>,
@@ -404,7 +407,7 @@ pub(super) struct RuledItems {
 pub(super) type Armouries<'a> = (
     &'a HashMap<i32, Vec<u32>>,
     &'a HashMap<u32, Gear>,
-    &'a [Vec<[u32; 2]>],
+    &'a [opensacred_data::tables::ArmourSwitch],
     &'a HashMap<String, motions::Slots>,
     &'a HashMap<u32, String>,
 );
@@ -501,31 +504,32 @@ pub(super) fn arm_by_rules(
     held.into_iter().map(|(item, _)| item).collect()
 }
 
-/// Maps each variant item id to its last `bin/Rust.bin` group index (`0x42FAB0`), matching
+/// Maps each variant item id to its last `bin/Rust.bin` group id (`0x42FAB0`), matching
 /// `drops::Tables`'s `switch_of` (`armour_switches.ron`).
-pub(super) fn switch_map(switches: &[Vec<[u32; 2]>]) -> HashMap<u32, u16> {
+pub(super) fn switch_map(switches: &[opensacred_data::tables::ArmourSwitch]) -> HashMap<u32, u16> {
     switches
         .iter()
-        .enumerate()
-        .flat_map(|(group, pairs)| {
-            let group = u16::try_from(group).unwrap_or(0);
-            pairs.iter().map(move |&[_, variant]| (variant, group))
+        .flat_map(|entry| {
+            entry
+                .variants
+                .iter()
+                .map(move |&[_, variant]| (variant, entry.group))
         })
         .collect()
 }
 
-/// The last `bin/Rust.bin` armour-switch group index naming `item` (`0x42FAB0`), or 0 where none
+/// The last `bin/Rust.bin` armour-switch group id naming `item` (`0x42FAB0`), or 0 where none
 /// names it.
-pub(super) fn switch_group(item: u32, switches: &[Vec<[u32; 2]>]) -> u16 {
+pub(super) fn switch_group(item: u32, switches: &[opensacred_data::tables::ArmourSwitch]) -> u16 {
     switches
         .iter()
-        .enumerate()
         .rev()
-        .find_map(|(group, pairs)| {
-            pairs
+        .find_map(|entry| {
+            entry
+                .variants
                 .iter()
                 .any(|&[_, variant]| variant == item)
-                .then(|| u16::try_from(group).unwrap_or(0))
+                .then_some(entry.group)
         })
         .unwrap_or(0)
 }

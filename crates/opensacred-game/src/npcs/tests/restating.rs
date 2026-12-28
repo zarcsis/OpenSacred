@@ -467,6 +467,7 @@ fn state_level_clears_fled_remakes_hostile_boss_items_and_honours_rank_big_and_m
         words[8..11].copy_from_slice(&[100, dmg, dmg]);
         words[20..23].copy_from_slice(&[100, res, res]);
         opensacred_data::tables::WeaponModifier {
+            id: 0,
             words,
             entries: Vec::new(),
         }

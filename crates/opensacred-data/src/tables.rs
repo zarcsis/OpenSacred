@@ -46,7 +46,7 @@ pub const FIGURES: &str = "figures.ron";
 /// (`0x9565A0`, `0x559BF0`; #1183), as a list of their 123 types.
 pub const RUNES: &str = "runes.ron";
 /// The interface's images that `Sacred.exe` holds (`0x9ECEB0`; #1087), which the interface's
-/// controls name by their indices, as a list of [`UiImage`]s in the order of the indices.
+/// controls name by their [`UiImage::id`], as a list of [`UiImage`]s.
 pub const UI_IMAGES: &str = "ui_images.ron";
 /// The types' names that `Sacred.exe` holds (`0x8EC328`; #1171), by which the client's code
 /// sorts some types (the footsteps' sounds), as a list of [`TypeName`]s in the table's order.
@@ -252,12 +252,14 @@ pub struct TypeName {
     pub name: String,
 }
 
-/// An image of the interface: the texture of `texture.pak` it is a part of, by its name
-/// lower-cased (`gui_main_03`), and its part, its left, top, width and height in pixels; the
-/// entry 0, `INVALID`, of no size.
+/// An image of the interface: its table index [`Self::id`], the texture of `texture.pak` it is a
+/// part of, by its name lower-cased (`gui_main_03`), and its part, its left, top, width and height
+/// in pixels; the entry 0, `INVALID`, of no size.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(proptest_derive::Arbitrary))]
 pub struct UiImage {
+    /// Its slot index in `Sacred.exe`'s interface images table (`0x9ECEB0`, 0 to 1,886).
+    pub id: u32,
     pub texture: String,
     pub rect: [u16; 4],
     /// Whether the original draws its part turned about across and along, as the table's
@@ -301,16 +303,15 @@ impl Portraits {
     }
 }
 
-/// What a boss of some types adds to its death's drops, `boss_drops.ron` (#2269; docs/re/items.md,
-/// "How many drops, and the bonus"): the switch by the type at `0x533E2E`, which the converter
-/// carries as its constants (docs/08 §3).
+/// What a boss creature type adds to its death's drops, `boss_drops.ron` (#2269; docs/re/
+/// items.md, "How many drops, and the bonus"): one record per boss creature type from the switch
+/// at `0x533E2E`, which the converter carries as its constants (docs/08 §3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(proptest_derive::Arbitrary))]
 pub struct BossDrop {
-    /// The boss types that take it.
-    pub types: Vec<u16>,
-    /// What it adds to the calls' bonus: a balance key's value, or the balance image's value at a
-    /// byte offset that no key names.
+    /// The boss creature type.
+    pub creature: u16,
+    /// What it adds to the calls' bonus: a balance key's value, or the unnamed queen bonus.
     pub bonus: Option<BossBonus>,
     /// The calls more, `R(least, most)`.
     pub more: Option<[u8; 2]>,
@@ -404,11 +405,13 @@ pub enum IdleSound {
     Ids { first: u16, count: u16 },
 }
 
-/// The parameters of a motion of `MOTIONS.PAK`, in the global motion order: those of
-/// `models.pak`, then those of `models03.pak`.
+/// The parameters of a motion of `MOTIONS.PAK`, keyed by its global motion [`Self::id`] across
+/// `models.pak` and `models03.pak`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(proptest_derive::Arbitrary))]
 pub struct Motion {
+    /// Global motion index across `models.pak` and `models03.pak` (`MOTIONS.PAK` record index).
+    pub id: u32,
     /// The motion's `.GRN` file.
     pub name: String,
     pub value_06: u16,
@@ -663,18 +666,41 @@ pub struct ItemSet {
     pub bytes: [u8; 4],
 }
 
-/// A weapon modifier of `bin/wpmod.bin`.
+/// A weapon modifier of `bin/wpmod.bin`, keyed by [`Self::id`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(proptest_derive::Arbitrary))]
 pub struct WeaponModifier {
+    /// Zero-based record index in `bin/wpmod.bin`.
+    pub id: u32,
     /// The 53 words of the fixed part.
     pub words: Vec<u32>,
     pub entries: Vec<[u32; 6]>,
 }
 
-/// A pair of `bin/treppe.bin` (#2508): a cell of a floor, 0 the ground and `n` a building's floor
-/// `n`, and the cell on that floor that a click on it sends the hero to, a stair's or a teleport's
-/// (`0x617030`); the cursor shows the hand over it (`0x612CBC`).
+/// A weapon pool list of `bin/wea.bin` (`tables/weapon_groups.ron`, #2651), keyed by [`Self::id`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(proptest_derive::Arbitrary))]
+pub struct WeaponGroup {
+    /// Zero-based pool index in `bin/wea.bin`.
+    pub id: u32,
+    /// Item type ids in this weapon pool (empty clears the script pool).
+    pub items: Vec<u32>,
+}
+
+/// An armour class-variant switch group of `bin/Rust.bin` (`tables/armour_switches.ron`,
+/// `0x42FAB0`, `0x43CA20`; #1516), keyed by [`Self::group`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(proptest_derive::Arbitrary))]
+pub struct ArmourSwitch {
+    /// Zero-based switch group id (`items.pak +0x74`, index in `bin/Rust.bin`).
+    pub group: u16,
+    /// Pairs `[creature_key, variant_item_id]` mapping creature keys to their variant item ids.
+    pub variants: Vec<[u32; 2]>,
+}
+
+/// A pair of `bin/treppe.bin` (#2508), keyed by `(cell, floor)`: a cell of a floor, 0 the ground
+/// and `n` a building's floor `n`, and the cell on that floor that a click on it sends the hero
+/// to, a stair's or a teleport's (`0x617030`); the cursor shows the hand over it (`0x612CBC`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(proptest_derive::Arbitrary))]
 pub struct Stair {
@@ -683,8 +709,9 @@ pub struct Stair {
     pub to: [u16; 2],
 }
 
-/// A record of `bin/merc.bin`: the cell of a trader, a smith, a combat master or a horse trader,
-/// whose icon the world map shows (`0x46F9B0`, `0x49A350`; #1567, docs/re/maps.md).
+/// A record of `bin/merc.bin`, keyed by `(x, y)`: the cell of a trader, a smith, a combat master
+/// or a horse trader, whose icon the world map shows (`0x46F9B0`, `0x49A350`; #1567,
+/// docs/re/maps.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(proptest_derive::Arbitrary))]
 pub struct Mercenary {

@@ -93,8 +93,22 @@ It has the table's own shape with what it leaves alone left out: a record is nam
 | a field that is a list of keyed records | is merged by key |
 | any other list, a tuple or a plain value | is replaced whole |
 
-Each table names its key: a record's `id`, a balance variable's `name`.
+Each keyed table names its key: a single field such as `id`, `slot`, `group`, `creature`, `class`, `kind`, or `name`, or a composite key where two fields together identify a row.
 A patch adds and changes; it takes no record out, which other records may name.
+
+| Table (`opensacred_data::tables`) | Key |
+|---|---|
+| `tables/creatures.ron` (`Creature`), `tables/weapons.ron` (`Weapon`), `tables/motions.ron` (`Motion`), `tables/weapon_modifiers.ron` (`WeaponModifier`), `tables/weapon_groups.ron` (`WeaponGroup`), `tables/ui_images.ron` (`UiImage`) | `id` |
+| `tables/arts.ron` (`Arts`: `spells`, `weapon_arts`) | `id` |
+| `tables/items.ron` (`Item`), `tables/item_sets.ron` (`ItemSet`) | `slot` |
+| `tables/boss_drops.ron` (`BossDrop`), `tables/voices.ron` (`Voices`: `voices`), `tables/idle_noises.ron` (`IdleNoises`: `hostile`, `peaceful`), `tables/portraits.ron` (`Portraits`: `creatures`, `column`) | `creature` |
+| `tables/armour_switches.ron` (`ArmourSwitch`) | `group` |
+| `tables/figures.ron` (`Figure`) | `class` |
+| `tables/type_names.ron` (`TypeName`) | `kind` |
+| `tables/balance.ron` (`Balance`) | `variables` by `name`, `horse_prices` by `class`, `effect_norms` by `slot`, `effect_chances` by `effect`, `regions` by `index`, and `item_families`, `quality_weights`, `quality_passes`, `horse_data`, `item_lists` by `key` |
+| `tables/stairs.ron` (`Stair`) | `(cell, floor)` |
+| `tables/mercenaries.ron` (`Mercenary`) | `(x, y)` |
+| `tables/runes.ron`, `tables/weather_rolls.ron` | plain lists (replaced whole) |
 
 ```ron
 // patches/tables/balance.ron: one variable of the balance, by its name

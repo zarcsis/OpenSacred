@@ -200,7 +200,10 @@ Implemented the same day: `opensacred_formats::mdl`, cross-checked against the s
   So no object of the model `KROMBACHER.GRN` stands in the world to be activated, its custom slots are never played, and the converter leaves them out with no loss.
   `grn_dump.py` checked the cache against the paks until it left the manifest (#1482); `mhp_vs_mdt.py` still reads it.
 
-`MOTIONS.PAK` (`MHP` v1, 3,423 × 198 B; **checked on every record 2026-10-17** by `tables_dump.py`: `u16 index; u16 0; u16 index; u16 v` (v = 0 but in one record), zeros to `+0x46`, `f32[4]` at `+0x46`, zeros, `f32[9]` at `+0x62`, zeros, `u16` at `+0xBE` (0 but in two), zeros; the parameter blocks of the motions in `models.pak` itself are all zero, so this file is their only source; `opensacred-convert tables` writes them with the motion names to `tables/motions.ron`) is a byte-for-byte copy of `MotionDesc[0x42:0x100]` for all 3,423 records (confirmed on file by `tools/analysis/formats/mhp_vs_mdt.py`).
+`MOTIONS.PAK` (`MHP` v1, 3,423 × 198 B) is a byte-for-byte copy of `MotionDesc[0x42:0x100]` for all 3,423 records (**confirmed** on file by `tools/analysis/formats/tables_dump.py` and `tools/analysis/formats/mhp_vs_mdt.py`).
+Each record holds `u16 index; u16 0; u16 index; u16 v` (`v = 0` except in one record), zeros to `+0x46`, `f32[4]` at `+0x46`, zeros, `f32[9]` at `+0x62`, zeros, `u16` at `+0xBE` (0 except in two), and trailing zeros; the parameter blocks in `models.pak` itself are all zero, so this file is their only source.
+Motion names are not unique across the 3,423 records (**confirmed** on file): 16 names repeat twice each (3,407 distinct names), and 9 of those 16 pairs carry differing parameters.
+`opensacred-convert tables` writes them into `tables/motions.ron` (`opensacred_data::tables::Motion`), each record keyed by its 0-based global motion `id: u32` (`0..3423` across `models.pak` and `models03.pak`, matching `MOTIONS.PAK` record order) alongside its motion `name`.
 It is the output of `cGrannyModelManager::saveMotionParams()`: motion parameters compiled from `CUSTOMMOTION.TXT`, which is not shipped.
 The float table (0.005–1.4) correlates with the motion type: WALK/RUN use `+0x80/+0x84` (402 of 495), ATTACK/SPECIAL use up to 8 values at `+0xA0…+0xBC` (827 of 989 attacks).
 A record's offset `o` is `MotionDesc`'s `o + 0x3A` (its first 8 bytes its own): `f32[4]` at `+0x46` is `MotionDesc +0x80`, `f32[9]` at `+0x62` is `+0x9C`, so that the attack's hit fractions `+0xA0` and `+0xA4` are `floats_62[1]` and `[2]` of `tables/motions.ron` (**confirmed** by code 2026-10-20, `0x4EA1F0`, docs/re/fight.md).
@@ -827,14 +830,20 @@ Confirmed on file (`tools/analysis/formats/bin_tables_dump.py`):
 | `sets.bin` | 7,396 | `u32 66` + 66 × 112 B: the first all 0xCC, the others `{u32 items[10]; u32 hash; u8 bytes[4]; 64 zero bytes}`. **Confirmed** by code 2026-10-20 (#357, the loader `0x42C3E0`): the hash is the key of the set's name (its low 31 bits the name's `global.res` id), `bytes[0]` the count of pieces and `bytes[1]` the set's number, equal to its slot (all three on all 65 sets), which the loader writes to each piece's `Weapon.pak +0x23`; the set bonuses are not in the file but compiled into the client (`0x571710`, docs/re/items.md) | item sets |
 | `wpmod.bin` | 147,796 | `u32 572` + 572 × `{u32 words[53]; u32 k; k × u32[6]}` (the client's loader `0x42F8CE`) | weapon modifiers: the templates of the items' values, the words' meanings in docs/re/items.md (#294) |
 | `wea.bin` | 4,648 | 256 lists `{u32 k; u32 ids[k]}` to the end (the leading 10 is the first list's count) | the weapon pools, which replace the start script's once it has run (docs/re/spawning.md, `MakeGroup`, #2651) |
-| `treppe.bin` | 19,952 | 2,494 × (u32 key, u32 value) | "stairs": a cell and the cell on its floor that a click on it sends the hero to, each packed as `floor << 26 \| y << 13 \| x` (0 the ground, `n` a building's floor `n`); keys strictly ascending, each pair on one floor; 661 targets, each its own key too, in groups of 2 to 27 cells: 306 on the ground (282 of them in a base trigger's box, the teleports into the caves and dungeons), 355 on floors (176 on floor 1, 169 on 2, 9 on 3, 1 on 4), the stairs' cells, their keys the cells before them (#2508, **confirmed** by `bin_tables_dump.py`) |
+| `treppe.bin` | 19,952 | 2,494 × (u32 key, u32 value) | "stairs": a cell and the cell on its floor that a click on it sends the hero to, each packed as `floor << 26 \| y << 13 \| x` (0 the ground, `n` a building's floor `n`); all 2,494 `(cell, floor)` keys unique and strictly ascending, each pair on one floor; 661 targets, each its own key too, in groups of 2 to 27 cells: 306 on the ground (282 of them in a base trigger's box, the teleports into the caves and dungeons), 355 on floors (176 on floor 1, 169 on 2, 9 on 3, 1 on 4), the stairs' cells, their keys the cells before them (#2508, **confirmed** by `bin_tables_dump.py`) |
 | `static10_18.bin` | 41,440 | `map\0`, u32 2574, zeros to 0x100, 2,574 × `u32[4]`: two (old, new) pairs, the second 0xCCCCCCCC twice when unset (8 rows) | remap of static ids v1.0 → v1.8 |
-| `merc.bin`, `Addon/merc.bin` | 1,872 | 117 × `(0, x, y, type)` | the cells of the traders (type 0), the smiths (1), the combat masters (2) and the horse traders (3), whose icons the world map shows (docs/re/maps.md) |
+| `merc.bin`, `Addon/merc.bin` | 1,872 | 117 × `(0, x, y, type)` | the cells of the traders (type 0), the smiths (1), the combat masters (2) and the horse traders (3), whose icons the world map shows (docs/re/maps.md); all 117 `(x, y)` pairs are unique (**confirmed** on file) |
 | `MultiStart.bin` | 768 | 48 × `(0, x≈174118, y≈153134, 0)` | multiplayer start points |
 | `Rust.bin` | 4,392 | `u32 85` + 85 × `{u32 k; k × (u32, u32)}` | armor switching |
 
-**Confirmed to the last byte of every file 2026-10-17** by `tools/analysis/formats/bin_tables_dump.py` (the rows above as corrected); `opensacred_formats::bin_tables` reads them and `opensacred-convert tables` writes each to its RON file under `tables/`, every word kept.
+**Confirmed to the last byte of every file** by `tools/analysis/formats/bin_tables_dump.py`; `opensacred_formats::bin_tables` reads them and `opensacred-convert tables` writes each to its RON file under `tables/`, every word kept.
 `merc.bin` and `Addon/merc.bin` are identical.
+Keyed `tables/*.ron` schemas written from `bin/*.bin` (besides `balance.ron` below and `item_sets.ron`, keyed by `slot`):
+- `tables/weapon_modifiers.ron` (`opensacred_data::tables::WeaponModifier`): 572 records from `bin/wpmod.bin`, each carrying `id: u32` (0-based record index `0..572`), `words`, and `entries`.
+- `tables/weapon_groups.ron` (`opensacred_data::tables::WeaponGroup`): 256 named records `{ id: u32, items: Vec<u32> }` for pools `0..256` from `bin/wea.bin`.
+- `tables/armour_switches.ron` (`opensacred_data::tables::ArmourSwitch`): 85 named records `{ group: u16, variants: Vec<[u32; 2]> }` for groups `0..85` from `bin/Rust.bin`.
+- `tables/stairs.ron` (`opensacred_data::tables::Stair`): 2,494 records from `bin/treppe.bin`, keyed by the composite `(cell, floor)` (unique across all 2,494 rows).
+- `tables/mercenaries.ron` (`opensacred_data::tables::Mercenary`): 117 records from `bin/merc.bin`, keyed by the composite `(x, y)` (unique across all 117 rows).
 
 **`treppe.bin`'s stored cells on the world**, **confirmed** on the sector files and `World/Static.PAK` by `0x636C10`'s rule on each pair's floor (the ground, or that floor of the building there), against the base triggers of the 20 trees' start scripts (#5060):
 
@@ -944,7 +953,10 @@ Its pieces lie in 280 distinct names (274 in `0..=1823`, plus five Underworld po
 The `u32` at `+4` is 0 or 9 (9 setting both anchors to the piece's centre), and the six `u32` from `+0x3C` hold two anchor points in atlas pixels (`+0x3C`..`+0x48`, zero in most entries and small numbers in some of `GUI_main_03`'s) plus the runtime width and height (`+0x4C`, `+0x50`) computed by `0x761580` (docs/re/interface.md, "The images' table at run time").
 The client sets each entry up at its start (`0x761580`): its width is `|right + 1 − left|` and its height `|bottom + 1 − top|`, and its texture's coordinates run from `left/256, top/256` to `(right + 1)/256 + 1/512, (bottom + 1)/256 + 1/512`.
 An entry whose right stands left of its left, or whose bottom above its top, so draws its part turned about: the texels from two past its right (or bottom) to its left (or top), reversed; 22 entries are (37, 38, 252, 277–279, 303–305, 307–309, 312, 313, 315–317, 319–321, 332, 361), eight of them the frame of the choice of the hero's panel (**confirmed** by code and against the original's frames 2026-10-27, #1221).
-`opensacred-convert tables` writes the whole table into `tables/ui_images.ron` (`opensacred_data::tables::UiImage`, #1087), in the order of the indices: each image's texture by its name lower-cased and its part's left, top, width and height, the entry 0 of no size, and, for the 22, whether it is turned about across and along (`turned`, #1236); and its two anchors (`anchors`, #1267): the entry's `+0x3C` to `+0x48`, each not 0 less the table's left or top, both at the part's centre for an entry of the kind 9 (`+0x04`, the buttons and icons), as `0x761580` makes them, left out where all are 0.
+`opensacred-convert tables` writes the whole table into `tables/ui_images.ron` (`opensacred_data::tables::UiImage`), keyed by `id: u32` (table slot `0..=1886` in `0x9ECEB0`) and looked up by `id` rather than list position.
+Each record holds its `id`, its texture name lower-cased without `.tga`, and its `rect` (`[left, top, width, height]`, entry 0 of no size).
+For the 22 reversed entries, `turned` records whether the part is flipped across and along (omitted when `[false, false]`).
+`anchors` holds the entry's `+0x3C` to `+0x48` offsets relative to its left or top (zero where zero, and both at the part's centre for kind 9 buttons and icons, as `0x761580` computes them; omitted when all four are 0).
 
 ### 6.8 The figures of the choice of the hero in Sacred.exe
 
@@ -971,8 +983,9 @@ It drops the same 17 non-working category-28 runes from `tables/type_names.ron`,
 
 The weather's rolls (#1072; docs/re/weather.md): 256 bytes at VA `0x95FA84`, from which the weather's choice (`0x625290`) takes its times and its intensities by a rolling index.
 `opensacred-convert tables` writes them into `tables/weather_rolls.ron`, a list of numbers.
-The bosses' drops (#2269; docs/re/items.md, "How many drops, and the bonus") lie in code: a switch over the type in the deaths' handler (`0x533E2E`, its jump tables at `0x536EBC` and `0x536F48`) tells what a boss of some twenty types adds to its death's drops.
-The converter carries its cases as constants, numbers and the balance's key names alone, and `tables` writes them into `tables/boss_drops.ron` (`opensacred_data::tables::BossDrop`); a test on the game files compares how they group the types with the jump tables.
+The bosses' drops (docs/re/items.md, "How many drops, and the bonus") lie in code: a switch over the creature type in the deaths' handler (`0x533E2E`, its jump tables at `0x536EBC` and `0x536F48`) covers 25 boss creature types across 18 cases (**confirmed** by code).
+The converter carries those 18 cases as constants (numbers and balance key names alone) and writes one `opensacred_data::tables::BossDrop` record per boss creature type into `tables/boss_drops.ron`: 25 unique records keyed by `creature: u16`, matching `Voice`, `CreaturePortrait`, and `IdleNoise`.
+A test on the game files compares how the cases group the 25 types with the jump tables.
 
 ## 7. NetScript scripts
 
