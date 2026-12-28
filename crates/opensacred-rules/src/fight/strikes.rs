@@ -5,6 +5,197 @@
 
 use super::*;
 
+/// The kind of a hit's record (`+0x14`; docs/re/fight.md, "The strikes' kinds"), which the
+/// resolution `0x56B130` asks for the hit's roll and the thrown item's damages.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Kind {
+    /// 0: the attack action's plain hit, a creature's melee, a plain arrow, a gun's shot, the
+    /// spells', the traps' and the effects' objects, the effects' ticks, the trample's knocks, the
+    /// Vampiress's bite 1030 and her 1032 at its landing and the Dwarf's cannon 1087; the plain
+    /// hit's roll (`0x56C0C7`).
+    #[default]
+    Plain,
+    /// 1: a combat art's strike of an executor's, a bow art's arrow at its hit, the Daemon's blast
+    /// 1168 and the horse's strike at a big creature; the arts' roll, or none with no art in play
+    /// (`0x56BF84`).
+    Art,
+    /// 2: the blow of a creature that the Dwarf's 1083 throws, at what it meets (`0x44F17A`).
+    Flung,
+    /// 3: a thrown item's (the Gladiator's 1013, a creature's dagger, `0x44E53F`), its own
+    /// damages taking the place of the four that the attacker's record rolled (`0x56BC81`), so
+    /// that they take neither the record's raises (the survival's, `0x56A50F`) nor the fixed
+    /// damages' (`0x56C156`).
+    Hurled([f32; 4]),
+    /// `0xFF`: set 58's kill of a creature that would flee its bearer (`0x4E10DA`).
+    StruckDown,
+}
+
+impl Kind {
+    /// The thrown item's own damages of a record of the kind 3 ([`Kind::Hurled`]).
+    pub fn hurled(self) -> Option<[f32; 4]> {
+        match self {
+            Self::Hurled(damages) => Some(damages),
+            _ => None,
+        }
+    }
+
+    /// Whether a death by it marks the struck one: its record's kind is not 0 (`0x532AF5`).
+    pub fn marks(self) -> bool {
+        self != Self::Plain
+    }
+}
+
+/// The second word of a hit's record (`+0x18`; docs/re/fight.md, "The strikes' kinds").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Word {
+    /// 0: a strike of no effect's tick.
+    #[default]
+    None,
+    /// 17: an effect's tick, the poison's own strike (`0x5607C3`; #1354), which meets no
+    /// resistance (`0x56B6AA`), leeches nothing (`0x5708DA`) and poisons no more (`0x56DFB3`).
+    Tick,
+    /// 18: the Daemon's burn 62's own strike (`0x56387E`), which meets resistances (`0x56B6AA`
+    /// skips 17 alone) and triggers neither poison 30 (`0x56DFBF`) nor sets 27 and 31's effect 38
+    /// (`0x56E093`).
+    Burn,
+    /// `0xFF`, beside the kind `0xFF` ([`Kind::StruckDown`], `0x4E10DA`).
+    StruckDown,
+}
+
+impl Word {
+    /// Whether it is an effect's tick, of the second word 17 ([`Word::Tick`]).
+    pub fn ticks(self) -> bool {
+        self == Self::Tick
+    }
+
+    /// Whether its second word is 17 ([`Word::Tick`]) or 18 ([`Word::Burn`]), both skipped by
+    /// poison 30 (`0x56DFB3`, `0x56DFBF`) and sets 27 and 31's effect 38 (`0x56E08A`, `0x56E093`).
+    pub fn skips_dot_triggers(self) -> bool {
+        matches!(self, Self::Tick | Self::Burn)
+    }
+}
+
+/// How a hit's roll is asked (`0x56B130`; docs/re/fight.md, "A strike's resolution").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Landing {
+    /// It lands without a roll.
+    Sure,
+    /// The plain hit's roll (`0x56C0C7`).
+    Plain,
+    /// The arts' roll of the art's level in play (`0x56BF84`).
+    Art(u32),
+}
+
+/// Fixed damages of a strike where at least one truncated component is non-zero (`0x56B939`):
+/// fixed damages that all truncate to 0 resolve as the attacker's own strike (`0x56B1B9`, #1856).
+pub fn fixed_damages(fixed: Option<[f32; 4]>) -> Option<[f32; 4]> {
+    fixed.filter(|damages| damages.iter().any(|damage| damage.trunc() != 0.0))
+}
+
+/// Whether a strike's record carries a weapon (category 5) for stun weighing (`0x56D47C`,
+/// `0x56D4D1`–`0x56D678`; docs/re/fight.md, "The rare effects"): hurled items always carry one,
+/// flung creatures never do, and plain/art/struck-down hits carry one when the striker `wields` a
+/// weapon and the hit is neither an object's strike, nor a tick, nor fixed damages.
+pub fn carries_weapon(
+    kind: Kind,
+    word: Word,
+    fixed: Option<[f32; 4]>,
+    object: bool,
+    wields: bool,
+) -> bool {
+    match kind {
+        Kind::Hurled(_) => true,
+        Kind::Flung => false,
+        Kind::Plain | Kind::Art | Kind::StruckDown => {
+            wields && !object && !word.ticks() && fixed_damages(fixed).is_none()
+        }
+    }
+}
+
+/// How a hit's roll is asked (`0x56B130`): sure for fixed damages (`0x56B939`), plain hit roll
+/// for [`Kind::Plain`] (`0x56C0C7`), art hit roll for any other kind with an `art` level in play,
+/// else sure (`0x56BF84`).
+pub fn landing(kind: Kind, fixed: Option<[f32; 4]>, art: Option<u32>) -> Landing {
+    if fixed_damages(fixed).is_some() {
+        return Landing::Sure;
+    }
+    match (kind, art) {
+        (Kind::Plain, _) => Landing::Plain,
+        (_, Some(level)) => Landing::Art(level),
+        (_, None) => Landing::Sure,
+    }
+}
+
+/// Whether a hit qualifies as a melee strike that can trigger the Disarming skill (`0x4EA702`).
+pub fn is_melee_disarm_strike(
+    kind: Kind,
+    word: Word,
+    fixed: Option<[f32; 4]>,
+    ranged: bool,
+    object: bool,
+) -> bool {
+    !ranged
+        && !object
+        && !word.skips_dot_triggers()
+        && fixed_damages(fixed).is_none()
+        && matches!(kind, Kind::Plain | Kind::Art)
+}
+
+/// Applies per-hit defender resistance adjustments before rolling damage:
+/// - poison ticks (`ticks == true`) meet no resistance (`0x56B6AA`, `0x56B929`; docs/re/fight.md,
+///   "The poison", #3482);
+/// - the Dwarf's steel (`pierces > 0`) scales physical resistance by `100 / pierces` (`0x56C723`).
+pub fn adjust_defender_resistances(
+    resistance: &mut [f32; KINDS],
+    ticks: bool,
+    pierces: Option<f32>,
+) {
+    if ticks {
+        *resistance = [0.0; KINDS];
+    }
+    if let Some(pierces) = pierces.filter(|&value| value > 0.0) {
+        resistance[0] *= 100.0 / pierces;
+    }
+}
+
+/// Whether a creature takes another for a foe (`0x548F60`, `0x423580`; docs/re/fight.md,
+/// "Sides"), each given as whether it stands on the heroes' side (a hero or a horse the hero
+/// rides) and its [`crate::minds::Mind`]: hero-side vs creature by hostility to heroes, creature
+/// vs creature by `hostile_to` XOR whether either is turned, hero-side vs hero-side never, and
+/// always when either is neither hero-side nor a creature.
+pub fn foe(
+    striker: (bool, Option<&crate::minds::Mind>),
+    struck: (bool, Option<&crate::minds::Mind>),
+) -> bool {
+    match (striker, struck) {
+        ((true, _), (true, _)) => false,
+        ((true, _), (false, Some(creature))) | ((false, Some(creature)), (true, _)) => {
+            creature.hostile()
+        }
+        ((false, Some(one)), (false, Some(other))) => {
+            one.hostile_to(other) != (one.turned || other.turned)
+        }
+        _ => true,
+    }
+}
+
+/// Whether the caster of a spell's object or the shooter of a bolt, given as [`foe`] takes it,
+/// is still in the world: a hero, or a creature with a mind (`0x5AB4ED`–`0x5AB508`;
+/// docs/re/arts.md, "The objects' systems").
+pub fn caster_here(caster: (bool, Option<&crate::minds::Mind>)) -> bool {
+    caster.0 || caster.1.is_some()
+}
+
+/// Whether a spell's object or a bolt strikes `target`, of the caster `caster`, each given as
+/// [`foe`] takes it (`0x5AB490` by `0x548F30`; docs/re/arts.md, "The objects' systems"): none
+/// when the caster is gone ([`caster_here`]).
+pub fn object_strikes(
+    caster: (bool, Option<&crate::minds::Mind>),
+    target: (bool, Option<&crate::minds::Mind>),
+) -> bool {
+    caster_here(caster) && foe(caster, target)
+}
+
 /// What a strike's resolution (`0x56B130`) takes besides its two sides' values.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Blow {
@@ -1251,5 +1442,222 @@ mod tests {
         assert!(!melee_disarms(10, 10, 100));
         assert!(melee_disarms(10, 10, DISARM_ROLL_FACES + 99));
         assert!(!melee_disarms(10, 10, DISARM_ROLL_FACES + 100));
+    }
+
+    #[test]
+    fn strike_kind_word_landing_carries_weapon_and_disarm_predicates() {
+        assert_eq!(Kind::Plain.hurled(), None);
+        assert_eq!(Kind::Art.hurled(), None);
+        assert_eq!(Kind::Flung.hurled(), None);
+        assert_eq!(Kind::StruckDown.hurled(), None);
+        assert_eq!(
+            Kind::Hurled([1.0, 2.0, 3.0, 4.0]).hurled(),
+            Some([1.0, 2.0, 3.0, 4.0])
+        );
+
+        assert!(!Kind::Plain.marks());
+        assert!(Kind::Art.marks());
+        assert!(Kind::Flung.marks());
+        assert!(Kind::StruckDown.marks());
+
+        assert!(!Word::None.ticks());
+        assert!(Word::Tick.ticks());
+        assert!(!Word::Burn.ticks());
+        assert!(!Word::StruckDown.ticks());
+
+        assert!(!Word::None.skips_dot_triggers());
+        assert!(Word::Tick.skips_dot_triggers());
+        assert!(Word::Burn.skips_dot_triggers());
+        assert!(!Word::StruckDown.skips_dot_triggers());
+
+        // `fixed_damages` rejects all-fractional (<1) sums and keeps any truncated non-zero.
+        assert_eq!(fixed_damages(None), None);
+        assert_eq!(fixed_damages(Some([0.9, -0.9, 0.0, 0.5])), None);
+        assert_eq!(
+            fixed_damages(Some([0.0, 1.0, 0.0, 0.0])),
+            Some([0.0, 1.0, 0.0, 0.0])
+        );
+
+        // `carries_weapon`
+        assert!(carries_weapon(
+            Kind::Hurled([5.0; 4]),
+            Word::Tick,
+            Some([1.0; 4]),
+            true,
+            false
+        ));
+        assert!(!carries_weapon(Kind::Flung, Word::None, None, false, true));
+        assert!(carries_weapon(Kind::Plain, Word::None, None, false, true));
+        assert!(carries_weapon(
+            Kind::Art,
+            Word::Burn,
+            Some([0.5; 4]),
+            false,
+            true
+        ));
+        assert!(!carries_weapon(Kind::Plain, Word::None, None, false, false));
+        assert!(!carries_weapon(Kind::Plain, Word::None, None, true, true));
+        assert!(!carries_weapon(Kind::Plain, Word::Tick, None, false, true));
+        assert!(!carries_weapon(
+            Kind::Plain,
+            Word::None,
+            Some([2.0, 0.0, 0.0, 0.0]),
+            false,
+            true
+        ));
+
+        // `landing`
+        assert_eq!(
+            landing(Kind::Plain, Some([3.0, 0.0, 0.0, 0.0]), Some(5)),
+            Landing::Sure
+        );
+        assert_eq!(
+            landing(Kind::Plain, Some([0.5, 0.0, 0.0, 0.0]), Some(5)),
+            Landing::Plain
+        );
+        assert_eq!(landing(Kind::Art, None, Some(4)), Landing::Art(4));
+        assert_eq!(landing(Kind::Art, None, None), Landing::Sure);
+        assert_eq!(landing(Kind::Flung, None, Some(2)), Landing::Art(2));
+
+        // `is_melee_disarm_strike`
+        assert!(is_melee_disarm_strike(
+            Kind::Plain,
+            Word::None,
+            None,
+            false,
+            false
+        ));
+        assert!(is_melee_disarm_strike(
+            Kind::Art,
+            Word::None,
+            Some([0.2; 4]),
+            false,
+            false
+        ));
+        assert!(!is_melee_disarm_strike(
+            Kind::Plain,
+            Word::None,
+            None,
+            true,
+            false
+        ));
+        assert!(!is_melee_disarm_strike(
+            Kind::Plain,
+            Word::None,
+            None,
+            false,
+            true
+        ));
+        assert!(!is_melee_disarm_strike(
+            Kind::Plain,
+            Word::Tick,
+            None,
+            false,
+            false
+        ));
+        assert!(!is_melee_disarm_strike(
+            Kind::Plain,
+            Word::Burn,
+            None,
+            false,
+            false
+        ));
+        assert!(!is_melee_disarm_strike(
+            Kind::Plain,
+            Word::None,
+            Some([1.0, 0.0, 0.0, 0.0]),
+            false,
+            false
+        ));
+        assert!(!is_melee_disarm_strike(
+            Kind::Flung,
+            Word::None,
+            None,
+            false,
+            false
+        ));
+        assert!(!is_melee_disarm_strike(
+            Kind::Hurled([2.0; 4]),
+            Word::None,
+            None,
+            false,
+            false
+        ));
+        assert!(!is_melee_disarm_strike(
+            Kind::StruckDown,
+            Word::None,
+            None,
+            false,
+            false
+        ));
+    }
+
+    #[test]
+    fn adjust_defender_resistances_zeros_on_tick_and_pierces_physical_only_when_positive() {
+        let mut res = [80.0, 40.0, 20.0, 10.0];
+        adjust_defender_resistances(&mut res, false, Some(200.0));
+        assert_eq!(res, [40.0, 40.0, 20.0, 10.0]);
+
+        let mut zero_pierce = [80.0, 40.0, 20.0, 10.0];
+        adjust_defender_resistances(&mut zero_pierce, false, Some(0.0));
+        assert_eq!(zero_pierce, [80.0, 40.0, 20.0, 10.0]);
+
+        let mut neg_pierce = [80.0, 40.0, 20.0, 10.0];
+        adjust_defender_resistances(&mut neg_pierce, false, Some(-50.0));
+        assert_eq!(neg_pierce, [80.0, 40.0, 20.0, 10.0]);
+
+        let mut ticked = [80.0, 40.0, 20.0, 10.0];
+        adjust_defender_resistances(&mut ticked, true, Some(200.0));
+        assert_eq!(ticked, [0.0, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn foe_caster_here_and_object_strikes_follow_side_and_turned_rules() {
+        use crate::minds::{Mind, Spot};
+
+        let make = |side: u8, turned: bool| {
+            let mut mind = Mind::new(
+                Spot::new(0.0, 0.0),
+                0,
+                (false, false),
+                None,
+                [100.0, 200.0],
+                (100, 1),
+            );
+            mind.side = side;
+            mind.turned = turned;
+            mind
+        };
+        let enemy = make(2, false);
+        let ally = make(1, false);
+        let turned_enemy = make(2, true);
+        let turned_ally = make(1, true);
+
+        // Hero-side never foes hero-side.
+        assert!(!foe((true, None), (true, None)));
+        // Hero-side vs creature follows `hostile()` (both directions).
+        assert!(foe((true, None), (false, Some(&enemy))));
+        assert!(foe((false, Some(&enemy)), (true, None)));
+        assert!(!foe((true, None), (false, Some(&ally))));
+        assert!(!foe((false, Some(&ally)), (true, None)));
+        // Creature vs creature: `hostile_to` XOR `(one.turned || other.turned)`.
+        assert!(foe((false, Some(&enemy)), (false, Some(&ally))));
+        assert!(!foe((false, Some(&enemy)), (false, Some(&enemy))));
+        assert!(foe((false, Some(&turned_enemy)), (false, Some(&enemy))));
+        assert!(foe((false, Some(&enemy)), (false, Some(&turned_enemy))));
+        assert!(!foe((false, Some(&turned_enemy)), (false, Some(&ally))));
+        assert!(!foe((false, Some(&enemy)), (false, Some(&turned_ally))));
+        // Non-creature fallback is always true.
+        assert!(foe((false, None), (true, None)));
+        assert!(foe((true, None), (false, None)));
+        assert!(foe((false, None), (false, None)));
+
+        assert!(caster_here((true, None)));
+        assert!(caster_here((false, Some(&enemy))));
+        assert!(!caster_here((false, None)));
+
+        assert!(object_strikes((true, None), (false, Some(&enemy))));
+        assert!(!object_strikes((true, None), (false, Some(&ally))));
+        assert!(!object_strikes((false, None), (false, Some(&enemy))));
     }
 }
