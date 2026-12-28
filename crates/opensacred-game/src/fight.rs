@@ -1071,7 +1071,7 @@ fn apply_hit(
             talks,
             functions: on_death.is_some_and(|on_death| on_death.0.holds()),
             undead_marked,
-            name: crate::statistics::Foe::refkey(script_name, called),
+            name: crate::statistics::foe_refkey(script_name, called),
             level: health.level,
         },
         side: match (hero, hero_hit) {
@@ -2854,7 +2854,7 @@ fn death(
         if creature != 0
             && let Some(records) = statistics.records.as_deref_mut()
         {
-            let foe = crate::statistics::Foe::of(
+            let foe = crate::statistics::foe_of(
                 creature,
                 struck.name,
                 health,
@@ -2863,8 +2863,8 @@ fn death(
                 rules,
             );
             let chances = (
-                crate::statistics::chance(hero_combat.attack, foe.defence),
-                crate::statistics::chance(foe.attack, hero_combat.defence),
+                opensacred_rules::statistics::chance(hero_combat.attack, foe.defence),
+                opensacred_rules::statistics::chance(foe.attack, hero_combat.defence),
             );
             records.record(foe, chances);
         }
@@ -3501,7 +3501,7 @@ pub fn kill(
         if !mind.hostile() || (cell.0 - home.0).abs() > radius || (cell.1 - home.1).abs() > radius {
             continue;
         }
-        let name = crate::statistics::Foe::refkey(script_name, called);
+        let name = crate::statistics::foe_refkey(script_name, called);
         let earned = slayer.slay(
             &mut commands,
             (&mut dice, &mut experience, &rules),
@@ -3663,7 +3663,7 @@ impl<'a> Slayer<'a> {
         if mind.creature != 0
             && let (Some(records), Some(hero)) = (records, self.combat)
         {
-            let foe = crate::statistics::Foe::of(
+            let foe = crate::statistics::foe_of(
                 mind.creature,
                 name,
                 health,
@@ -3672,8 +3672,8 @@ impl<'a> Slayer<'a> {
                 rules,
             );
             let chances = (
-                crate::statistics::chance(hero.attack, foe.defence),
-                crate::statistics::chance(foe.attack, hero.defence),
+                opensacred_rules::statistics::chance(hero.attack, foe.defence),
+                opensacred_rules::statistics::chance(foe.attack, hero.defence),
             );
             records.record(foe, chances);
         }
@@ -3797,7 +3797,7 @@ pub fn terrify(
             health.level,
             dice.0.below(101),
         );
-        let name = crate::statistics::Foe::refkey(script_name, called);
+        let name = crate::statistics::foe_refkey(script_name, called);
         slayer.slay(
             &mut commands,
             (&mut dice, &mut experience, &rules),

@@ -3,7 +3,7 @@
 Status: **confirmed** by code in GOG `Sacred.exe` 2.28 unless marked otherwise.
 "Measured" means compared against frames of the running original at 1024 × 768.
 All places are pixels of the 1024 × 768 screen; "image N" is the entry N of the interface's images' table at `0x9ECEB0` (docs/02 §11, docs/re/interface.md).
-Implemented in `opensacred-game` (`drops`, `minimap`, `quest_book`) and `opensacred-rules` (`drops`, `explored`, `fight`, `quests`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`drops`, `minimap`, `quest_book`) and `opensacred-rules` (`drops`, `explored`, `fight`, `quests`, `statistics`) (generated from the code's citations of this note).
 
 ## The window
 

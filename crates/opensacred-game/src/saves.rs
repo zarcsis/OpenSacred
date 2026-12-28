@@ -80,6 +80,7 @@ use opensacred_rules::explored::{Explored, Sectors};
 use opensacred_rules::fight::Experience;
 use opensacred_rules::inventory::Kept as KeptPack;
 use opensacred_rules::quests::QuestBits;
+use opensacred_rules::statistics::{History, Kills, Tally, Wins};
 use opensacred_rules::trade::stock::Stock;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -100,7 +101,6 @@ use crate::save_picture::Picture;
 use crate::scripts::{HeroHome, Teleport};
 use crate::sets::WeaponSets;
 use crate::settings::SettingsFile;
-use crate::statistics::{History, Kills, Tally, Wins};
 use crate::terrain::Heights;
 use crate::town_stash::Chest;
 use crate::world_map::Map;
@@ -1307,10 +1307,18 @@ pub(crate) fn gather(
             .get_resource::<WeaponSets>()
             .cloned()
             .unwrap_or_default(),
-        tally: world.get_resource::<Tally>().copied().unwrap_or_default(),
-        kills: world.get_resource::<Kills>().cloned().unwrap_or_default(),
-        history: world.get_resource::<History>().cloned().unwrap_or_default(),
-        wins: world.get_resource::<Wins>().copied().unwrap_or_default(),
+        tally: world
+            .get_resource::<crate::statistics::Tally>()
+            .map_or_default(|tally| tally.0),
+        kills: world
+            .get_resource::<crate::statistics::Kills>()
+            .map_or_default(|kills| kills.0.clone()),
+        history: world
+            .get_resource::<crate::statistics::History>()
+            .map_or_default(|history| history.0.clone()),
+        wins: world
+            .get_resource::<crate::statistics::Wins>()
+            .map_or_default(|wins| wins.0),
         runes_given: world
             .get_resource::<crate::rewards::RunesGiven>()
             .map_or(0, |given| given.0),
@@ -2206,7 +2214,7 @@ fn put_character(
     }));
     // Keeps full seconds played on imported heroes (docs/decisions/interface.md, "The
     // installation's heroes' seconds played").
-    world.insert_resource(hero.tally);
+    world.insert_resource(crate::statistics::Tally(hero.tally));
     // An import's game keeps no kills by type and no levels' records: the original's new game
     // clears its statistics record, and its hero's file carries neither (docs/re/underworld.md,
     // "What the hero's file carries").
@@ -2214,9 +2222,9 @@ fn put_character(
         Some(_) => (hero.kills.clone(), hero.history.clone()),
         None => (Kills::default(), History::default()),
     };
-    world.insert_resource(kills);
-    world.insert_resource(history);
-    world.insert_resource(hero.wins);
+    world.insert_resource(crate::statistics::Kills(kills));
+    world.insert_resource(crate::statistics::History(history));
+    world.insert_resource(crate::statistics::Wins(hero.wins));
     // Not followed (#6845): carry the hardcore flag (0xC3 byte 0xF3) on Character and restore it
     // into 0x182EE50 on import (0x6058A0).
     world.insert_resource(crate::rewards::RunesGiven(hero.runes_given));

@@ -1701,7 +1701,7 @@ impl Stats {
     fn of(
         texts: Option<&Texts>,
         creature: Option<u32>,
-        tally: &crate::statistics::Tally,
+        tally: &opensacred_rules::statistics::Tally,
         (entered, sectors): (usize, usize),
     ) -> Self {
         let share = if sectors == 0 {
@@ -1865,7 +1865,7 @@ fn chances(hit: u32, its_hit: u32) -> String {
 /// highest kept and the values now, and that level.
 #[derive(Clone, Debug, PartialEq)]
 struct Graph {
-    points: Vec<crate::statistics::LevelRecord>,
+    points: Vec<opensacred_rules::statistics::LevelRecord>,
 }
 
 impl Graph {
@@ -1914,7 +1914,7 @@ impl Graph {
                 (
                     damage,
                     HISTORY_RED,
-                    (|p: &crate::statistics::LevelRecord| p.damage()) as fn(&_) -> u32,
+                    (|p: &opensacred_rules::statistics::LevelRecord| p.damage()) as fn(&_) -> u32,
                 ),
                 (resistance, HISTORY_BLUE, |p| p.resistance()),
             ] {
@@ -2180,7 +2180,7 @@ fn history_panel(
 /// The latest foes' rows (`0x6DDCC0`): each record's level, health, the hit chances between it
 /// and the hero now (`0x424700` makes them again at each draw), its damage and its resistances.
 fn latest_rows(
-    kills: &crate::statistics::Kills,
+    kills: &opensacred_rules::statistics::Kills,
     hero: Option<&opensacred_rules::fight::Combat>,
 ) -> Vec<FoeRow> {
     kills
@@ -2188,8 +2188,8 @@ fn latest_rows(
         .map(|foe| {
             let (hit, its_hit) = hero.map_or((0, 0), |hero| {
                 (
-                    crate::statistics::chance(hero.attack, foe.defence),
-                    crate::statistics::chance(foe.attack, hero.defence),
+                    opensacred_rules::statistics::chance(hero.attack, foe.defence),
+                    opensacred_rules::statistics::chance(foe.attack, hero.defence),
                 )
             });
             FoeRow {
@@ -2208,7 +2208,7 @@ fn latest_rows(
 
 /// The most frequent foes' rows (`0x6DE2B0`): each type's highest level, the hit chances at its
 /// first kill and its count.
-fn frequent_rows(kills: &crate::statistics::Kills) -> Vec<FoeRow> {
+fn frequent_rows(kills: &opensacred_rules::statistics::Kills) -> Vec<FoeRow> {
     kills
         .frequent()
         .into_iter()
@@ -2511,7 +2511,12 @@ fn show(
             let (hero, holding) = heroes.iter().next()?;
             let gold = pack.as_deref().map_or(0, |pack| pack.gold);
             let share = holding.map_or(1.0, |holding| holding.0.share());
-            let now = crate::statistics::LevelRecord::of(hero.damage, hero.resistance, gold, share);
+            let now = opensacred_rules::statistics::LevelRecord::of(
+                hero.damage,
+                hero.resistance,
+                gold,
+                share,
+            );
             Some(Graph {
                 points: history.as_deref()?.points(now),
             })
@@ -2985,7 +2990,7 @@ fn foe_tip(
     let Some(name) = texts
         .as_deref()
         .zip(foes.get(row))
-        .and_then(|(texts, foe)| foe.display_name(texts))
+        .and_then(|(texts, foe)| crate::statistics::foe_display_name(foe, texts))
     else {
         return;
     };

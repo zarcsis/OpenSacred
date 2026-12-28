@@ -453,19 +453,27 @@ fn an_import_starts_with_no_kills_by_type_and_no_levels_records_which_a_load_put
         let entity = world.spawn_empty().id();
         put_character(&mut world, entity, &saved, health);
         (
-            world.resource::<Kills>().clone(),
-            world.resource::<History>().clone(),
+            world.resource::<crate::statistics::Kills>().0.clone(),
+            world.resource::<crate::statistics::History>().0.clone(),
         )
     };
     assert_eq!(put(Some(99)), (kills.clone(), history));
     assert_eq!(put(None), (Kills::default(), History::default()));
     // Loading a character with no kills replaces a prior character's kills and last foe.
     let mut world = bevy::prelude::World::new();
-    world.insert_resource(kills);
-    assert!(world.resource::<Kills>().last_foe().is_some());
+    world.insert_resource(crate::statistics::Kills(kills));
+    assert!(
+        world
+            .resource::<crate::statistics::Kills>()
+            .last_foe()
+            .is_some()
+    );
     let entity = world.spawn_empty().id();
     put_character(&mut world, entity, &character(), Some(99));
-    assert_eq!(world.resource::<Kills>().last_foe(), None);
+    assert_eq!(
+        world.resource::<crate::statistics::Kills>().last_foe(),
+        None
+    );
 }
 
 #[test]

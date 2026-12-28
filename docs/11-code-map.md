@@ -716,6 +716,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/spells/mage.rs`: The Mage's spells' objects
 - `crates/opensacred-rules/src/spells/skins.rs`: The skins that the spells draw over their bearers and the visions' looks
 - `crates/opensacred-rules/src/spells/wood_elf.rs`: The Wood Elf's spells' objects
+- `crates/opensacred-rules/src/statistics.rs`: The hero's progression statistics and kill records
 - `crates/opensacred-rules/src/timers.rs`: Whether a creature stands off the timer by where its sector lies from the hero's
 - `crates/opensacred-rules/src/trade.rs`: The prices
 - `crates/opensacred-rules/src/trade/stock.rs`: The merchants' stock
