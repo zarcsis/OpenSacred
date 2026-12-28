@@ -882,7 +882,7 @@ fn stats_block_omits_character_row_when_no_local_hero_exists() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
         .init_asset::<Font>();
-    let tally = crate::statistics::Tally {
+    let tally = opensacred_rules::statistics::Tally {
         kills: 7,
         rises: 2,
         played: 65.0,

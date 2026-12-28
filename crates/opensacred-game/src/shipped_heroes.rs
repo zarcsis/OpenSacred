@@ -82,7 +82,7 @@ pub fn character(
         crate::arts::HeroArts::of_hero(asset_tables, kind, &saved.hero.arts, skills, balance).arts;
     let mut pack = Pack::default();
     hero.pack(&mut pack, tables);
-    let mut wins = crate::statistics::Wins::default();
+    let mut wins = opensacred_rules::statistics::Wins::default();
     for (count, &won) in wins.0.iter_mut().zip(&saved.won) {
         *count = u8::from(won);
     }
@@ -103,7 +103,7 @@ pub fn character(
         combos: Default::default(),
         pack: pack.kept(),
         sets: hero.sets(tables),
-        tally: crate::statistics::Tally {
+        tally: opensacred_rules::statistics::Tally {
             kills: statistics.kills,
             rises: statistics.rises,
             played: f64::from(statistics.played),
@@ -502,7 +502,7 @@ mod tests {
         // Its statistics' section's counters.
         assert_eq!(
             character.tally,
-            crate::statistics::Tally {
+            opensacred_rules::statistics::Tally {
                 kills: 2,
                 rises: 1,
                 played: 2797.0,

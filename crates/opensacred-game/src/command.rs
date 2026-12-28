@@ -2444,7 +2444,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             wins.win(difficulty);
             Ok(Outcome::say(format!(
                 "the hero wins on {difficulty:?}; wins by the difficulty {:?}",
-                wins.0
+                wins.0.0
             )))
         }
         Command::Level { level } => {
