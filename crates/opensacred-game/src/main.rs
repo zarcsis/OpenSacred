@@ -1118,7 +1118,14 @@ fn main() -> ExitCode {
             let log_file = cli.log_file.clone().or_else(|| {
                 settings::state_dir().map(|dir| dir.join("logs").join("opensacred.log"))
             });
-            return first_start::run((need, assets), cli.hidden, log_file, cli.screenshot.clone());
+            let (_, settings) = settings::SettingsFile::read(cli.settings.clone());
+            return first_start::run(
+                (need, assets),
+                cli.hidden,
+                log_file,
+                cli.screenshot.clone(),
+                (cli.gpu.as_deref(), &settings.graphics.gpu),
+            );
         }
     }
     let ended = run(cli);

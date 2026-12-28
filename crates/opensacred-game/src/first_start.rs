@@ -365,6 +365,18 @@ fn minutes(seconds: f32) -> String {
     }
 }
 
+/// Builds Bevy's render plugin for the first-start window using the same GPU adapter priority
+/// (`--gpu`, `[graphics] gpu`, Windows multi-GPU auto-selection) as the main game
+/// (`crate::gpu::wgpu_settings`).
+fn render_plugin(cli_gpu: Option<&str>, settings_gpu: &str) -> bevy::render::RenderPlugin {
+    bevy::render::RenderPlugin {
+        render_creation: bevy::render::settings::RenderCreation::Automatic(Box::new(
+            crate::gpu::wgpu_settings(cli_gpu, settings_gpu),
+        )),
+        ..default()
+    }
+}
+
 /// Runs the first start's window for `need`; once the assets are made, starts the game again
 /// with the same arguments.
 pub fn run(
@@ -372,6 +384,7 @@ pub fn run(
     hidden: bool,
     log_file: Option<PathBuf>,
     shot: Option<PathBuf>,
+    (cli_gpu, settings_gpu): (Option<&str>, &str),
 ) -> ExitCode {
     let mut app = App::new();
     app.insert_resource(crate::journal::Journal::new(log_file));
@@ -390,8 +403,10 @@ pub fn run(
                     ..default()
                 }),
                 ..default()
-            }),
+            })
+            .set(render_plugin(cli_gpu, settings_gpu)),
     )
+    .add_plugins(crate::gpu::GpuPlugin)
     .insert_resource(ClearColor(Color::srgb(0.06, 0.05, 0.04)))
     .insert_resource(Screen {
         phase: Phase::Locating,
@@ -863,6 +878,19 @@ mod tests {
         assert_eq!(answered(&picking), None);
         drop(send);
         assert_eq!(answered(&picking), Some(None));
+    }
+
+    #[test]
+    fn first_start_render_plugin_honors_cli_and_settings_gpu() {
+        let adapter = |cli: Option<&str>, cfg: &str| match render_plugin(cli, cfg).render_creation {
+            bevy::render::settings::RenderCreation::Automatic(settings) => settings.adapter_name,
+            _ => panic!("expected Automatic render creation"),
+        };
+        assert_eq!(
+            adapter(Some("RTX 4090"), "RTX 3060").as_deref(),
+            Some("RTX 4090")
+        );
+        assert_eq!(adapter(None, "RTX 3060").as_deref(), Some("RTX 3060"));
     }
 
     #[test]
