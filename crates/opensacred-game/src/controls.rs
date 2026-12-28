@@ -505,7 +505,7 @@ const ACTIONS: [(Action, Section, &str, &[&str], &str); 57] = [
         Section::Interface,
         "send_item",
         &["Shift"],
-        "held with a click on an item: the stash's to the backpack, a potion to a follower",
+        "held with a click on an item: move between backpack and stash, quick-sell, quick-drop (or turn to gold), or give a potion to a follower",
     ),
     (
         Action::MenuScreenshot,
