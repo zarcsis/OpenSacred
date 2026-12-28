@@ -14,9 +14,9 @@
 //! makes it, and a game started with one puts its character on its hero as any of the folder's
 //! (`saves::Chosen`), its health full once its items' values are in it.
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use bevy::log::warn;
-use opensacred_data::heroes::{HeroEntry, Heroes, SavedHero, Socketed, Worn};
+use opensacred_data::heroes::{HeroEntry, SavedHero, Socketed, Worn};
 use opensacred_data::tables::Balance;
 use opensacred_rules::drops::{Dropped, Kind};
 
@@ -30,17 +30,8 @@ use crate::sets::{SETS, WeaponSets};
 /// character, its items made by `tables`; none where the index lacks them, and one that cannot be
 /// made left out, its error in the log.
 pub fn characters(shared: &crate::sectors::Shared, tables: &Tables) -> Vec<(u8, Character)> {
-    let path = shared
-        .assets
-        .join("heroes")
-        .join(opensacred_data::heroes::INDEX);
-    let index = crate::files::read_to_string(&path)
-        .map_err(|e| anyhow!("reading {}: {e}", path.display()))
-        .and_then(|text| {
-            ron::from_str::<Heroes>(&text).map_err(|e| anyhow!("parsing {}: {e}", path.display()))
-        });
-    let saved = match index {
-        Ok(index) => index.saved,
+    let saved = match shared.tables.heroes() {
+        Ok(index) => &index.saved,
         Err(e) => {
             warn!("shipped_heroes: none: {e:#}");
             return Vec::new();

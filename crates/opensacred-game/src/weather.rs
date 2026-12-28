@@ -23,7 +23,7 @@ use opensacred_rules::weather::{self, Event};
 
 use crate::frame::Playing;
 use crate::game::{AppState, Data};
-use crate::{files, hero, paths};
+use crate::{hero, paths};
 
 /// The seed of the storm's lightning's `rand()` (**estimate**: any).
 const SEED: usize = 0x5C;
@@ -38,15 +38,16 @@ impl Rolls {
     /// Reads `tables/weather_rolls.ron` through `tables`, falling back to an empty list when the
     /// file is absent.
     pub fn read(tables: &crate::tables::Tables) -> anyhow::Result<Self> {
-        let path = tables.path(WEATHER_ROLLS);
-        if !files::exists(&path) && tables.weather_rolls().is_err() {
-            bevy::log::warn!(
-                "weather: no {}; weather runs at shortest durations and least intensity",
-                path.display()
-            );
-            return Ok(Self::default());
+        match tables.weather_rolls()? {
+            Some(rolls) => Ok(Self(rolls.to_vec())),
+            None => {
+                bevy::log::warn!(
+                    "weather: no {}; weather runs at shortest durations and least intensity",
+                    tables.path(WEATHER_ROLLS).display()
+                );
+                Ok(Self::default())
+            }
         }
-        Ok(Self(tables.weather_rolls()?.to_vec()))
     }
 
     /// The loaded roll bytes.

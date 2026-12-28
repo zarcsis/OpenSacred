@@ -432,16 +432,14 @@ fn creature_types(tables: &Tables) -> Result<std::collections::HashSet<u32>> {
 /// The template of the hero of `class` (`heroes.ron`, docs/02 §9): the items it wears and holds
 /// at the start and its combat arts; none where the index or the class's template is lacking
 /// (docs/decisions/interface.md, "A new game's hero of its class's template").
-fn template(assets: &Path, class: Class) -> Option<opensacred_data::heroes::HeroEntry> {
-    files::read_to_string(assets.join("heroes").join(opensacred_data::heroes::INDEX))
-        .ok()
-        .and_then(|text| ron::from_str::<opensacred_data::heroes::Heroes>(&text).ok())
-        .and_then(|index| {
-            index
-                .heroes
-                .into_iter()
-                .find(|hero| hero.class == class.creature())
-        })
+fn template(tables: &Tables, class: Class) -> Option<opensacred_data::heroes::HeroEntry> {
+    tables
+        .heroes()
+        .ok()?
+        .heroes
+        .iter()
+        .find(|hero| hero.class == class.creature())
+        .cloned()
 }
 
 /// Loads the game `game` would start, of the seed `seed`: the hero at its start, the first sector
@@ -556,7 +554,7 @@ fn load(
     };
     // The hero's template's items (#486): their values in its fight, the class of those in its
     // hands, by which it picks its clips, and their models (#488).
-    let template = template(assets, class);
+    let template = template(tables, class);
     let backpack = crate::pickup::Starting(
         template
             .as_ref()
