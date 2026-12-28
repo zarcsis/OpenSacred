@@ -29,7 +29,7 @@ use bevy::image::{ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui_render::prelude::MaterialNode;
-use opensacred_data::tables::{UI_IMAGES, UiImage};
+use opensacred_data::tables::UiImage;
 use opensacred_data::texture;
 use opensacred_rules::spawning::Rng;
 
@@ -37,7 +37,6 @@ use crate::ai::Mind;
 use crate::arts::HeroArts;
 use crate::daynight::Clock;
 use crate::fight::{Experience, Health};
-use crate::files;
 use crate::fixed_step::LoadTracked as _;
 use crate::followers::Follower;
 use crate::frame::HoldsControl;
@@ -318,10 +317,10 @@ impl UiImages {
     /// Reads `tables/ui_images.ron` through `tables` and finds its textures in `assets`; none
     /// without the table (assets converted before it).
     pub fn read(tables: &crate::tables::Tables, assets: &Path) -> Result<Self> {
-        if !files::exists(tables.path(UI_IMAGES)) {
+        let Some(images) = tables.ui_images()? else {
             return Ok(Self::default());
-        }
-        let images = tables.ui_images()?.to_vec();
+        };
+        let images = images.to_vec();
         let tiles = crate::world_map::tiles();
         let mut names: Vec<&str> = images
             .iter()

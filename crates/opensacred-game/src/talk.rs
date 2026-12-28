@@ -26,7 +26,6 @@ use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::text::{FontSize, LineHeight};
 use bevy_kira_audio::prelude::{Audio, AudioChannel};
-use opensacred_data::tables::PORTRAITS;
 use opensacred_rules::minds;
 
 use crate::ai::Mind;
@@ -34,7 +33,6 @@ use crate::attack::{self, Aim};
 use crate::bar::UiImages;
 use crate::events::{PlayNoted, Played};
 use crate::fight::Health;
-use crate::files;
 use crate::fixed_step::LoadTracked as _;
 use crate::frame::{Control, HoldsControl, Playing, Step, Unpaused};
 use crate::game::{AppState, FONT};
@@ -289,10 +287,10 @@ pub struct Portraits {
 impl Portraits {
     /// Reads `tables/portraits.ron` through `tables` and finds its textures under `assets`.
     pub fn read(tables: &crate::tables::Tables, assets: &std::path::Path) -> anyhow::Result<Self> {
-        if !files::exists(tables.path(PORTRAITS)) {
+        let Some(table) = tables.portraits()? else {
             return Ok(Self::default());
-        }
-        let table = tables.portraits()?.clone();
+        };
+        let table = table.clone();
         let mut names: Vec<&str> = table
             .creatures
             .iter()

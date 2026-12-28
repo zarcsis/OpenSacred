@@ -526,7 +526,7 @@ fn run(cli: Cli) -> Result<AppExit> {
         assets: assets.clone(),
         shadows: shadows.clone(),
     });
-    let sound_index = sound::Index::read(&assets)?;
+    let sound_index = sound::Index::read(&shared.tables)?;
     // The game's texts from the start, which the menus' windows take as a game's do: the saves'
     // window and its questions (#2345); a game's loading reads them again.
     let texts = lines::Texts::read(&assets);

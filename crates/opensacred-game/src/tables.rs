@@ -2,16 +2,18 @@
 //! `weapons.ron`, `creatures.ron`, `motions.ron`, `balance.ron`, `type_names.ron`,
 //! `mercenaries.ron`, `stairs.ron`, `item_sets.ron`, `weapon_modifiers.ron`, `runes.ron`,
 //! `armour_switches.ron`, `weapon_groups.ron`, `portraits.ron`, `boss_drops.ron`, `voices.ron`,
-//! `idle_noises.ron`, `ui_images.ron`, `figures.ron`, `weather_rolls.ron`), and the rules' own
-//! table of `rules/` (`hero.ron`, the game's defaults where
-//! the assets hold none; docs/13 §2.2): each read and parsed once, when first asked for, and
-//! shared through `sectors::Shared` (#830, #6062).
+//! `idle_noises.ron`, `ui_images.ron`, `figures.ron`, `weather_rolls.ron`), the hero and sound
+//! indexes (`heroes/heroes.ron`, `sound/sound.ron`), and the rules' own table of `rules/`
+//! (`hero.ron`, the game's defaults where the assets hold none; docs/13 §2.2): each read and
+//! parsed once, when first asked for, and shared through `sectors::Shared` (#830, #6062).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{Result, anyhow};
+use opensacred_data::heroes::{self, Heroes};
+use opensacred_data::sound::{self, Sound};
 use opensacred_data::tables::{
     ARMOUR_SWITCHES, ARTS, Arts, BALANCE, BOSS_DROPS, Balance, BossDrop, CREATURES, Creature,
     FIGURES, Figure, IDLE_NOISES, ITEM_SETS, ITEMS, IdleNoises, Item, ItemSet, MERCENARIES,
@@ -27,15 +29,22 @@ use crate::files;
 /// A table parsed once, or why it could not be.
 type Parsed<T> = OnceLock<Result<T, String>>;
 
+/// An optional table parsed once: `Ok(None)` when absent, `Ok(Some(_))` when parsed, `Err(_)`
+/// when present on disk but unreadable or malformed.
+type Optional<T> = OnceLock<Result<Option<T>, String>>;
+
 /// One `stairs.ron` (`bin/treppe.bin`) entry for tests: `((x, y, floor), [to_x, to_y])`.
 #[cfg(test)]
 pub(crate) type StairMapping = ((u16, u16, u8), [u16; 2]);
 
 /// The tables, parsed when first asked for: none of their files changes while the game runs.
 pub struct Tables {
+    assets: PathBuf,
     dir: PathBuf,
     /// The rules' own tables' directory, `rules/`.
     rules: PathBuf,
+    heroes: Parsed<Heroes>,
+    sound: Parsed<Arc<Sound>>,
     hero: Parsed<Hero>,
     arts: Parsed<Arts>,
     items: Parsed<Vec<Item>>,
@@ -51,13 +60,13 @@ pub struct Tables {
     runes: Parsed<Vec<u32>>,
     armour_switches: Parsed<Vec<Vec<[u32; 2]>>>,
     weapon_groups: Parsed<Vec<Vec<u32>>>,
-    portraits: Parsed<Portraits>,
+    portraits: Optional<Portraits>,
     boss_drops: Parsed<Vec<BossDrop>>,
-    voices: Parsed<Voices>,
-    idle_noises: Parsed<IdleNoises>,
-    ui_images: Parsed<Vec<UiImage>>,
+    voices: Optional<Voices>,
+    idle_noises: Optional<IdleNoises>,
+    ui_images: Optional<Vec<UiImage>>,
     figures: Parsed<Vec<Figure>>,
-    weather_rolls: Parsed<Vec<u8>>,
+    weather_rolls: Optional<Vec<u8>>,
     /// `stairs.ron` by its cells and floors.
     stairs_by_cell: OnceLock<HashMap<(u16, u16, u8), [u16; 2]>>,
 }
@@ -66,8 +75,11 @@ impl Tables {
     /// The tables of the asset directory `assets`, none read yet.
     pub fn new(assets: &Path) -> Self {
         Self {
+            assets: assets.to_path_buf(),
             dir: assets.join("tables"),
             rules: assets.join("rules"),
+            heroes: OnceLock::new(),
+            sound: OnceLock::new(),
             hero: OnceLock::new(),
             arts: OnceLock::new(),
             items: OnceLock::new(),
@@ -92,6 +104,24 @@ impl Tables {
             weather_rolls: OnceLock::new(),
             stairs_by_cell: OnceLock::new(),
         }
+    }
+
+    /// `heroes/heroes.ron`, the starting hero templates and shipped Underworld heroes.
+    pub fn heroes(&self) -> Result<&Heroes> {
+        self.parsed_at(&self.heroes, self.assets.join("heroes").join(heroes::INDEX))
+    }
+
+    /// `sound/sound.ron`, the sound profiles, music, and ambient sample index.
+    pub fn sound(&self) -> Result<&Arc<Sound>> {
+        self.sound
+            .get_or_init(|| {
+                let path = self.assets.join("sound").join(sound::INDEX);
+                let table: Sound = parse(&path)?;
+                bevy::log::debug!("tables: {} parsed", path.display());
+                Ok(Arc::new(table))
+            })
+            .as_ref()
+            .map_err(|e| anyhow!("{e}"))
     }
 
     /// `arts.ron`, the spells' and weapon arts' tables.
@@ -188,9 +218,10 @@ impl Tables {
             .map(Vec::as_slice)
     }
 
-    /// `portraits.ron`, the creatures' dialogue and column portraits (#1032).
-    pub fn portraits(&self) -> Result<&Portraits> {
-        self.parsed(&self.portraits, PORTRAITS)
+    /// `portraits.ron`, the creatures' dialogue and column portraits (#1032); `Ok(None)` when
+    /// absent.
+    pub fn portraits(&self) -> Result<Option<&Portraits>> {
+        self.optional(&self.portraits, PORTRAITS)
     }
 
     /// `boss_drops.ron`, the bosses' drops by their creature type (#2269).
@@ -198,20 +229,24 @@ impl Tables {
         self.parsed(&self.boss_drops, BOSS_DROPS).map(Vec::as_slice)
     }
 
-    /// `voices.ron`, the creatures' voices (`0x6852B0`, docs/re/sound.md, "The fight's sounds").
-    pub fn voices(&self) -> Result<&Voices> {
-        self.parsed(&self.voices, VOICES)
+    /// `voices.ron`, the creatures' voices (`0x6852B0`, docs/re/sound.md, "The fight's sounds");
+    /// `Ok(None)` when absent.
+    pub fn voices(&self) -> Result<Option<&Voices>> {
+        self.optional(&self.voices, VOICES)
     }
 
     /// `idle_noises.ron`, the creatures' idle noises (`0x69B770`, docs/re/sound.md, "The idle
-    /// noises").
-    pub fn idle_noises(&self) -> Result<&IdleNoises> {
-        self.parsed(&self.idle_noises, IDLE_NOISES)
+    /// noises"); `Ok(None)` when absent.
+    pub fn idle_noises(&self) -> Result<Option<&IdleNoises>> {
+        self.optional(&self.idle_noises, IDLE_NOISES)
     }
 
-    /// `ui_images.ron`, the interface's images (`0x9ECEB0`, docs/re/interface.md).
-    pub fn ui_images(&self) -> Result<&[UiImage]> {
-        self.parsed(&self.ui_images, UI_IMAGES).map(Vec::as_slice)
+    /// `ui_images.ron`, the interface's images (`0x9ECEB0`, docs/re/interface.md); `Ok(None)` when
+    /// absent.
+    pub fn ui_images(&self) -> Result<Option<&[UiImage]>> {
+        Ok(self
+            .optional(&self.ui_images, UI_IMAGES)?
+            .map(Vec::as_slice))
     }
 
     /// The cell that a click on the global cell `cell` of the floor `floor` (0 the ground, `n` a
@@ -243,10 +278,12 @@ impl Tables {
         self.parsed(&self.figures, FIGURES).map(Vec::as_slice)
     }
 
-    /// `weather_rolls.ron`, `Sacred.exe`'s 256 weather and flier roll bytes (`0x95FA84`).
-    pub fn weather_rolls(&self) -> Result<&[u8]> {
-        self.parsed(&self.weather_rolls, WEATHER_ROLLS)
-            .map(Vec::as_slice)
+    /// `weather_rolls.ron`, `Sacred.exe`'s 256 weather and flier roll bytes (`0x95FA84`);
+    /// `Ok(None)` when absent.
+    pub fn weather_rolls(&self) -> Result<Option<&[u8]>> {
+        Ok(self
+            .optional(&self.weather_rolls, WEATHER_ROLLS)?
+            .map(Vec::as_slice))
     }
 
     /// `rules/hero.ron`, the rules' own table of the hero, within its fields' ranges
@@ -283,12 +320,42 @@ impl Tables {
 
     /// The table `file`, read and parsed into `cell` the first time.
     fn parsed<'a, T: DeserializeOwned>(&self, cell: &'a Parsed<T>, file: &str) -> Result<&'a T> {
+        self.parsed_at(cell, self.path(file))
+    }
+
+    /// The file at `path`, read and parsed into `cell` the first time.
+    fn parsed_at<'a, T: DeserializeOwned>(
+        &self,
+        cell: &'a Parsed<T>,
+        path: PathBuf,
+    ) -> Result<&'a T> {
         cell.get_or_init(|| {
-            let table = parse(&self.path(file))?;
-            bevy::log::debug!("tables: {file} parsed");
+            let table = parse(&path)?;
+            bevy::log::debug!("tables: {} parsed", path.display());
             Ok(table)
         })
         .as_ref()
+        .map_err(|e| anyhow!("{e}"))
+    }
+
+    /// The optional table `file`, read and parsed into `cell` the first time; `Ok(None)` when the
+    /// file does not exist, `Err` when present but unreadable or malformed.
+    fn optional<'a, T: DeserializeOwned>(
+        &self,
+        cell: &'a Optional<T>,
+        file: &str,
+    ) -> Result<Option<&'a T>> {
+        cell.get_or_init(|| {
+            let path = self.path(file);
+            if !files::exists(&path) {
+                return Ok(None);
+            }
+            let table = parse(&path)?;
+            bevy::log::debug!("tables: {file} parsed");
+            Ok(Some(table))
+        })
+        .as_ref()
+        .map(Option::as_ref)
         .map_err(|e| anyhow!("{e}"))
     }
 }
@@ -424,13 +491,13 @@ mod tests {
         let runes = tables.runes().unwrap();
         let switches = tables.armour_switches().unwrap();
         let groups = tables.weapon_groups().unwrap();
-        let portraits = tables.portraits().unwrap();
+        let portraits = tables.portraits().unwrap().unwrap();
         let bosses = tables.boss_drops().unwrap();
-        let voices = tables.voices().unwrap();
-        let idle_noises = tables.idle_noises().unwrap();
-        let ui_images = tables.ui_images().unwrap();
+        let voices = tables.voices().unwrap().unwrap();
+        let idle_noises = tables.idle_noises().unwrap().unwrap();
+        let ui_images = tables.ui_images().unwrap().unwrap();
         let figures = tables.figures().unwrap();
-        let weather_rolls = tables.weather_rolls().unwrap();
+        let weather_rolls = tables.weather_rolls().unwrap().unwrap();
         assert_eq!(runes, &[100, 200]);
         assert_eq!(switches, &[vec![[1, 2]]]);
         assert_eq!(groups, &[vec![10, 20]]);
@@ -458,13 +525,25 @@ mod tests {
         assert!(std::ptr::eq(runes, tables.runes().unwrap()));
         assert!(std::ptr::eq(switches, tables.armour_switches().unwrap()));
         assert!(std::ptr::eq(groups, tables.weapon_groups().unwrap()));
-        assert!(std::ptr::eq(portraits, tables.portraits().unwrap()));
+        assert!(std::ptr::eq(
+            portraits,
+            tables.portraits().unwrap().unwrap()
+        ));
         assert!(std::ptr::eq(bosses, tables.boss_drops().unwrap()));
-        assert!(std::ptr::eq(voices, tables.voices().unwrap()));
-        assert!(std::ptr::eq(idle_noises, tables.idle_noises().unwrap()));
-        assert!(std::ptr::eq(ui_images, tables.ui_images().unwrap()));
+        assert!(std::ptr::eq(voices, tables.voices().unwrap().unwrap()));
+        assert!(std::ptr::eq(
+            idle_noises,
+            tables.idle_noises().unwrap().unwrap()
+        ));
+        assert!(std::ptr::eq(
+            ui_images,
+            tables.ui_images().unwrap().unwrap()
+        ));
         assert!(std::ptr::eq(figures, tables.figures().unwrap()));
-        assert!(std::ptr::eq(weather_rolls, tables.weather_rolls().unwrap()));
+        assert!(std::ptr::eq(
+            weather_rolls,
+            tables.weather_rolls().unwrap().unwrap()
+        ));
         assert_eq!(
             crate::weather::Rolls::read(&tables).unwrap().as_slice(),
             &[12, 34, 56]
@@ -546,5 +625,53 @@ mod tests {
         assert!(missing.arts().is_err());
         let fallback = crate::arts::HeroArts::new_game(&missing, 1, &[], Vec::new(), None);
         assert_eq!(fallback.tables.as_ref(), &Arts::default());
+    }
+
+    #[test]
+    fn heroes_sound_and_optional_tables_cache_and_surface_parse_errors() {
+        let dir = std::env::temp_dir().join(format!(
+            "opensacred-game-tables-heroes-sound-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("heroes")).unwrap();
+        std::fs::create_dir_all(dir.join("sound")).unwrap();
+        std::fs::create_dir_all(dir.join("tables")).unwrap();
+        std::fs::write(
+            dir.join("heroes").join(heroes::INDEX),
+            "(heroes: [], saved: [])",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("sound").join(sound::INDEX),
+            "(samples: [], profiles: [], music: [], names: [])",
+        )
+        .unwrap();
+
+        let tables = Tables::new(&dir);
+        let heroes_ref = tables.heroes().unwrap();
+        let sound_ref = tables.sound().unwrap();
+        let index = crate::sound::Index::read(&tables).unwrap();
+        assert!(Arc::ptr_eq(&index.0, sound_ref));
+
+        // Optional tables return `Ok(None)` when absent.
+        assert!(tables.ui_images().unwrap().is_none());
+        assert!(tables.portraits().unwrap().is_none());
+        assert!(tables.voices().unwrap().is_none());
+        assert!(tables.idle_noises().unwrap().is_none());
+        assert!(tables.weather_rolls().unwrap().is_none());
+
+        // Cached `heroes` and `sound` survive disk removal.
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(std::ptr::eq(heroes_ref, tables.heroes().unwrap()));
+        assert!(Arc::ptr_eq(sound_ref, tables.sound().unwrap()));
+
+        // Malformed optional table surfaces a parse error instead of silently falling back.
+        std::fs::create_dir_all(dir.join("tables")).unwrap();
+        std::fs::write(dir.join("tables").join(WEATHER_ROLLS), "not valid ron").unwrap();
+        let bad = Tables::new(&dir);
+        let err = bad.weather_rolls().unwrap_err().to_string();
+        assert!(err.contains("parsing"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
