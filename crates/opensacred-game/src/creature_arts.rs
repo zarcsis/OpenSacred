@@ -161,14 +161,17 @@ impl crate::doings::Saves for Makes {
 )]
 fn start(
     mut commands: Commands,
-    mut ordered: Query<(
-        Entity,
-        &Ordered,
-        &mut Mind,
-        Option<&fight::Ranked>,
-        Option<&npcs::Arms>,
-        Option<&mut Transform>,
-    )>,
+    mut ordered: Query<
+        (
+            Entity,
+            &Ordered,
+            &mut Mind,
+            Option<&fight::Ranked>,
+            Option<&npcs::Arms>,
+            Option<&mut Transform>,
+        ),
+        Without<npcs::Dies>,
+    >,
     places: Query<&GlobalTransform>,
     (arts_tables, rules, mut dice, mut lines, mut made): (
         Option<Res<crate::arts::HeroArts>>,
@@ -384,9 +387,16 @@ const BLADES: u16 = 1008;
 /// (`0x582D50`), the energy bolts' sights at its hands with 1019's; the art ends with them where
 /// it does so, the others' clips playing on to their ends (the Seraphim's 1018 and 1019,
 /// `0x503B52`, #4065).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
 fn give(
     mut commands: Commands,
-    mut makers: Query<(Entity, &Makes, Option<&mut Mind>), With<npcs::ClipActs>>,
+    mut makers: Query<
+        (Entity, &Makes, Option<&mut Mind>),
+        (With<npcs::ClipActs>, Without<npcs::Dies>),
+    >,
 ) {
     for (entity, makes, mind) in &mut makers {
         let Some((art, boon)) = &makes.boon else {
@@ -479,7 +489,10 @@ fn turned(here: Vec3, there: Vec3, angle: f32) -> Option<Quat> {
 )]
 fn strike(
     mut points: MessageReader<ArtHit>,
-    mut makers: Query<(&mut Makes, Option<&mut Transform>, &GlobalTransform, &Mind)>,
+    mut makers: Query<
+        (&mut Makes, Option<&mut Transform>, &GlobalTransform, &Mind),
+        Without<npcs::Dies>,
+    >,
     targets: Query<(
         Entity,
         &GlobalTransform,
@@ -594,7 +607,7 @@ struct KickDice(crate::spawning::Rng);
 )]
 fn kick(
     mut commands: Commands,
-    makers: Query<(Entity, &Makes), With<npcs::ClipActs>>,
+    makers: Query<(Entity, &Makes), (With<npcs::ClipActs>, Without<npcs::Dies>)>,
     mut targets: Query<(
         Option<&Health>,
         Option<&Mind>,
@@ -903,7 +916,7 @@ fn leaps(
             Has<npcs::ClipActs>,
             Has<crate::making::Leap>,
         ),
-        Without<crate::sectors::OffTimer>,
+        (Without<crate::sectors::OffTimer>, Without<npcs::Dies>),
     >,
 ) {
     for (entity, mut leap, transform, mut mind, clip, acts, flying) in &mut leapers {
@@ -1101,7 +1114,7 @@ fn volleys(
             Option<&fight::Ranked>,
             Option<&crate::crowd::InTheWay>,
         ),
-        Without<crate::sectors::OffTimer>,
+        (Without<crate::sectors::OffTimer>, Without<npcs::Dies>),
     >,
     targets: Query<&GlobalTransform, With<crate::hero::Body>>,
 ) {
