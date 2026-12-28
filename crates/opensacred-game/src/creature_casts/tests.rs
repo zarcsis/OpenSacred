@@ -868,7 +868,6 @@ fn a_goblin_mages_ball_strikes_the_hero_and_her_follower_not_its_friends() {
             flown: 1.0,
             damages: [1.0; 4],
             level: None,
-            heal: None,
         },
         Transform::default(),
     ));
@@ -922,6 +921,13 @@ fn a_peaceful_goblin_mages_ball_heals_the_hero_by_it() {
         classes: 0,
         flags: 0,
     };
+    app.insert_resource(crate::arts::HeroArts {
+        tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: vec![heal],
+            weapon_arts: Vec::new(),
+        }),
+        ..default()
+    });
 
     app.world_mut().spawn((
         Ball {
@@ -931,7 +937,6 @@ fn a_peaceful_goblin_mages_ball_heals_the_hero_by_it() {
             flown: 1.0,
             damages: [1.0; 4],
             level: None,
-            heal: Some(heal),
         },
         Transform::default(),
     ));
@@ -1198,7 +1203,6 @@ fn a_goblin_mages_ball_breaks_at_a_cell_that_may_not_be_passed() {
                 flown: 0.49,
                 damages: [10.0; 4],
                 level: None,
-                heal: None,
             },
             Transform::from_translation(from),
         ))
