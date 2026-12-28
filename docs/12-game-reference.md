@@ -207,7 +207,7 @@ The defaults of `controls.toml`, each action under its section, its keys named b
 | `[interface]` | `page_down` | `PageDown` | a list or slider on by five |
 | `[interface]` | `scroll_start` | `Home` | a list or slider to its start |
 | `[interface]` | `scroll_end` | `End` | a list or slider to its end |
-| `[interface]` | `send_item` | `Shift` | held with a click on an item: the stash's to the backpack, a potion to a follower |
+| `[interface]` | `send_item` | `Shift` | held with a click on an item: move between backpack and stash, quick-sell, quick-drop (or turn to gold), or give a potion to a follower |
 | `[interface]` | `screenshot` | `PrintScreen` | take a screenshot in the menus |
 | `[world]` | `help` | `H` | the keys' help |
 | `[tools]` | `overlay` | `F7` | the debug overlay |
