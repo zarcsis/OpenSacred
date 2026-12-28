@@ -1354,9 +1354,13 @@ impl Plugin for MasterPlugin {
                 .run_if(in_state(AppState::InGame)),
         )
         .init_resource::<RuneChoice>()
-        .add_systems(OnExit(AppState::InGame), |mut commands: Commands| {
-            commands.remove_resource::<Master>();
-        });
+        .add_systems(
+            OnExit(AppState::InGame),
+            |mut commands: Commands, mut choice: ResMut<RuneChoice>| {
+                commands.remove_resource::<Master>();
+                *choice = RuneChoice::default();
+            },
+        );
     }
 }
 

@@ -316,9 +316,13 @@ impl Plugin for PausePlugin {
             .add_systems(
                 OnExit(AppState::InGame),
                 |mut halt: ResMut<Halt>,
+                 mut still: ResMut<Still>,
+                 mut busy: ResMut<Busy>,
                  focus: Res<FocusPause>,
                  mut time: ResMut<Time<Virtual>>| {
                     *halt = Halt::default();
+                    still.0 = false;
+                    busy.0 = false;
                     if !focus.paused {
                         time.unpause();
                     }
@@ -599,5 +603,23 @@ mod tests {
         app.update();
         assert!(!app.world().resource::<FocusPause>().paused());
         assert!(!app.world().resource::<Time<Virtual>>().is_paused());
+    }
+
+    #[test]
+    fn exiting_in_game_clears_still_and_busy() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_plugins(PausePlugin)
+            .init_resource::<ButtonInput<KeyCode>>();
+        app.update();
+        app.world_mut().resource_mut::<Still>().0 = true;
+        app.world_mut().resource_mut::<Busy>().0 = true;
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Menu);
+        app.update();
+        assert!(!app.world().resource::<Still>().0);
+        assert!(!app.world().resource::<Busy>().0);
     }
 }

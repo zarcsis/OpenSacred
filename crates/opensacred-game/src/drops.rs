@@ -2024,6 +2024,9 @@ impl Plugin for DropsPlugin {
                 OnEnter(AppState::InGame),
                 |mut survival: ResMut<Survival>| survival.0 = 0.0,
             )
+            .add_systems(OnExit(AppState::InGame), |mut last: ResMut<LastJewel>| {
+                *last = LastJewel::default()
+            })
             .add_systems(
                 Update,
                 (survive, clear, jump, fly, piles_from_hits)

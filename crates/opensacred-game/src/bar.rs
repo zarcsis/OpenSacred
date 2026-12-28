@@ -1731,6 +1731,13 @@ impl Plugin for BarPlugin {
             .hold_clicks(off_the_bar)
             .add_systems(OnEnter(AppState::InGame), spawn)
             .add_systems(
+                OnExit(AppState::InGame),
+                |mut flash: ResMut<ExperienceFlash>, mut collect: ResMut<CollectDown>| {
+                    *flash = ExperienceFlash::default();
+                    *collect = CollectDown::default();
+                },
+            )
+            .add_systems(
                 Update,
                 (
                     rebuild,

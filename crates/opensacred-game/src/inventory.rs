@@ -116,8 +116,7 @@ const SORT_BY_ROWS: u32 = 73;
 
 /// The sort's button's state (its flags' bit 4, the window's `+0x168`): set, the sort goes by
 /// rows. Each press turns it before the sort reads it (`0x6C61C0`), so that the sorts go by rows
-/// and by columns in turn, the first by rows (seen, #1669); the window lives as long as the
-/// play, so the state stays from game to game (**hypothesis**).
+/// and by columns in turn, the first by rows (seen, #1669), reset when leaving a game.
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SortByRows(pub bool);
 
@@ -1013,6 +1012,23 @@ fn hide(mut shown: ResMut<Shown>, mut pending: ResMut<PendingPageSound>) {
     pending.0 = None;
 }
 
+/// Resets the inventory UI resources when leaving a game.
+fn leave(
+    mut shown: ResMut<Shown>,
+    mut page: ResMut<Page>,
+    mut sort: ResMut<SortByRows>,
+    mut opening: ResMut<Opening>,
+    mut pending: ResMut<PendingPageSound>,
+    mut suppress: ResMut<SuppressPageSound>,
+) {
+    shown.0 = false;
+    *page = Page::default();
+    *sort = SortByRows::default();
+    *opening = Opening::default();
+    pending.0 = None;
+    *suppress = SuppressPageSound::default();
+}
+
 /// The inventory's windows.
 pub struct InventoryPlugin;
 
@@ -1026,6 +1042,7 @@ impl Plugin for InventoryPlugin {
             .init_resource::<SuppressPageSound>()
             .hold_clicks(off_the_windows)
             .add_systems(OnEnter(AppState::InGame), hide)
+            .add_systems(OnExit(AppState::InGame), leave)
             .add_systems(
                 PreUpdate,
                 toggle
@@ -1838,5 +1855,30 @@ mod tests {
         check_blocked(|app| {
             app.insert_resource(crate::saves_window::Listing::empty());
         });
+    }
+
+    #[test]
+    fn exiting_in_game_resets_inventory_ui_resources() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .insert_resource(Shown(true))
+            .insert_resource(Page(2))
+            .insert_resource(SortByRows(true))
+            .insert_resource(Opening(Some(1)))
+            .insert_resource(PendingPageSound(Some(7000)))
+            .insert_resource(SuppressPageSound(true))
+            .add_systems(OnExit(AppState::InGame), leave);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Menu);
+        app.update();
+        assert!(!app.world().resource::<Shown>().0);
+        assert_eq!(app.world().resource::<Page>().0, 0);
+        assert!(!app.world().resource::<SortByRows>().0);
+        assert_eq!(app.world().resource::<Opening>().0, None);
+        assert_eq!(app.world().resource::<PendingPageSound>().0, None);
+        assert!(!app.world().resource::<SuppressPageSound>().0);
     }
 }

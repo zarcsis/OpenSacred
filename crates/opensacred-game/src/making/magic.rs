@@ -215,11 +215,14 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
             // height in the frame her ground's (`0x51AA29` to `0x51AB59`).
             let grounded =
                 |at: Vec3| at.with_y(heights.standing(at.x, at.z, body.level()).unwrap_or(at.y));
-            commands.spawn(crate::breath::Breath::new(
-                fire,
-                grounded(here),
-                grounded(playing.point),
-                body.level(),
+            commands.spawn((
+                crate::breath::Breath::new(
+                    fire,
+                    grounded(here),
+                    grounded(playing.point),
+                    body.level(),
+                ),
+                DespawnOnExit(crate::game::AppState::InGame),
             ));
         } else if playing.style == Style::Ring {
             let seconds = to_f32(arts::daemon_ratio(record, playing.level));

@@ -457,6 +457,9 @@ impl Plugin for TownStashPlugin {
         app.init_resource::<Chest>()
             .init_resource::<Opened>()
             .add_systems(OnEnter(AppState::InGame), empty)
+            .add_systems(OnExit(AppState::InGame), |mut opened: ResMut<Opened>| {
+                opened.0 = None
+            })
             .add_systems(
                 Update,
                 (show, lay_out, click, tint)

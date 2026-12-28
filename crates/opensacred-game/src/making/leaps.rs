@@ -163,12 +163,9 @@ pub(super) fn charge(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     if let Some(record) = arts.tables.weapon_arts.iter().find(|a| a.id == making.art) {
         let blast = arts::Blast::of(record, playing.level);
         info!("making: the hero's charge lands, its blast {blast:?}");
-        commands.spawn(crate::blast::Blasting::new(
-            hero,
-            blast,
-            body.level(),
-            playing.level,
-            here,
+        commands.spawn((
+            crate::blast::Blasting::new(hero, blast, body.level(), playing.level, here),
+            DespawnOnExit(crate::game::AppState::InGame),
         ));
     }
     // Landed, she plays her fight stance (slot 14, [`hero::Clips::fight_stance`]) once over the

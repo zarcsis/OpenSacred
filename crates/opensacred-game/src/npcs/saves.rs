@@ -286,6 +286,11 @@ pub struct Following {
 }
 
 impl Following {
+    /// The follower's saved active effects, if any.
+    pub(crate) fn effects(&self) -> Option<&crate::effects::Effects> {
+        self.effects.as_ref()
+    }
+
     /// Takes the sources of its effects that a load found no creature for for none
     /// (`effects::Effects::forget_lost`).
     pub fn forget_lost(&mut self) {
@@ -860,6 +865,13 @@ pub fn spawn_exported_horse(
     let entity = world
         .run_system_cached_with(spawn_exported_horse_system, (placement, horse_level))
         .ok()?;
+    let serial = world.resource_mut::<Npcs>().kept.mint();
+    if let Ok(mut entity_mut) = world.get_entity_mut(entity) {
+        entity_mut.insert((
+            Named(Id::Born(serial)),
+            bevy::prelude::DespawnOnExit(crate::game::AppState::InGame),
+        ));
+    }
     if exported.health > 0
         && let Some(mut health) = world.get_mut::<fight::Health>(entity)
     {
@@ -1110,13 +1122,17 @@ pub(super) fn named(
 /// (`followers::take_hires`); its kept placement stays out of its sector ([`Npcs::remember`]).
 /// One kept to rise again keeps it ([`RisesAgain`]), and one that lay dead to rise lies down again
 /// at once, to rise once it has lain its whole time (`followers::rise_again`, #2947).
-pub fn follow_again(world: &mut bevy::prelude::World, followers: Vec<Following>) {
+pub fn follow_again(
+    world: &mut bevy::prelude::World,
+    followers: Vec<Following>,
+) -> Vec<Option<Entity>> {
     let mut heroes = world.query_filtered::<Entity, With<hero::Body>>();
     let Some(master) = heroes.iter(world).next() else {
-        return;
+        return Vec::new();
     };
     let count = followers.len();
     let mut hired = Vec::new();
+    let mut spawned = Vec::with_capacity(count);
     for following in followers {
         let (flags, side, stands, escorted, listed) = (
             following.flags,
@@ -1130,16 +1146,20 @@ pub fn follow_again(world: &mut bevy::prelude::World, followers: Vec<Following>)
             Ok(Ok(entity)) => entity,
             Ok(Err(e)) => {
                 bevy::log::warn!("npcs: a saved follower is not made: {e}");
+                spawned.push(None);
                 continue;
             }
             Err(e) => {
                 bevy::log::warn!("npcs: a saved follower is not made: {e}");
+                spawned.push(None);
                 continue;
             }
         };
         let Ok(mut creature) = world.get_entity_mut(entity) else {
+            spawned.push(None);
             continue;
         };
+        spawned.push(Some(entity));
         creature.remove::<(crate::followers::Hired, fight::Unfought)>();
         crate::followers::rehire(world, entity, master, (escorted, listed));
         hired.push(entity);
@@ -1177,4 +1197,5 @@ pub fn follow_again(world: &mut bevy::prelude::World, followers: Vec<Following>)
         list.0 = hired;
     }
     bevy::log::info!("npcs: the save's {count} followers back beside the hero");
+    spawned
 }

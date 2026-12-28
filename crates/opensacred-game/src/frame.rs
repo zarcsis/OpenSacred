@@ -234,7 +234,11 @@ impl Plugin for FramePlugin {
                     .chain()
                     .in_set(Playing),
             )
-            .add_systems(Update, tick.in_set(Step::Tick));
+            .add_systems(Update, tick.in_set(Step::Tick))
+            .add_systems(
+                bevy::prelude::OnExit(crate::game::AppState::InGame),
+                |mut tick: ResMut<WorldTick>| *tick = WorldTick::default(),
+            );
     }
 }
 
