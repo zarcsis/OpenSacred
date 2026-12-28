@@ -1259,6 +1259,40 @@ mod tests {
     }
 
     #[test]
+    fn a_kind_2_weapon_shows_cantuse_for_the_dwarf_alone() {
+        // An all-class two-handed sword (kind 2, 1726) shows UI_ITEM_CANTUSE in red for the
+        // Dwarf (creature 8) and not for another hero (#7135).
+        let item = Item {
+            item: 1726,
+            name: "Greatsword",
+            category: WEAPON,
+            record: Record {
+                word: CLASSES,
+                kind: 2,
+                ..Record::default()
+            },
+            price: 0,
+            buying: false,
+            quality: 0,
+            values: ItemValues::default(),
+            level: 1,
+            asked: 1,
+            drink: None,
+            sockets: (0, 0),
+            takers: None,
+            set: None,
+        };
+        let dwarf = Hero {
+            creature: 8,
+            ..hero(&[])
+        };
+        let dwarf_lines = lines(&item, Some(&dwarf), &words(), GRID_ASK);
+        assert!(dwarf_lines.contains(&Line::of("<UI_ITEM_CANTUSE>", RED)));
+        let seraphim_lines = lines(&item, Some(&hero(&[])), &words(), GRID_ASK);
+        assert!(!seraphim_lines.contains(&Line::of("<UI_ITEM_CANTUSE>", RED)));
+    }
+
+    #[test]
     fn a_weapons_kind_lines_take_their_bonuses_and_the_level_turns_red() {
         let mut values = ItemValues {
             damage: [[21.0, 23.0], [0.0; 2], [0.0; 2], [0.0; 2]],

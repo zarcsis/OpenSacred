@@ -3,7 +3,8 @@
 //! and the class's builder), and the use's test of an item's classes, its weapon's kind and what
 //! it asks, the level, the attributes and a skill (`0x54ABE0`, `0x5BF810`, `0x5BEB30`). With
 //! them: the slot an item goes into, the slots' glow, the hands a weapon is held in and what a
-//! hireling's hands take (`0x6D6760`), and the armour switch (`0x43CA20`).
+//! hireling's hands take (`0x6D6760`), and the armour switch (`0x43CA20`). The Dwarf is also
+//! refused weapon kind 2 (docs/decisions/items.md, "Dwarf refused weapon kind 2").
 
 /// The slots of a creature's equipment (docs/re/equipment.md).
 pub const SLOTS: u8 = 19;
@@ -452,15 +453,16 @@ fn meets(wearer: &Wearer, asks: &Asks) -> bool {
 /// 1800 to 1804 take it with their classes' bits cleared, so that any of the type 32 and above
 /// takes them (`0x5BF810` at `0x5BF8D5`); else the creature's own, a
 /// hero's or that of a type of [`taker_bit`], none for another; `0x5BF810`), the weapons' kinds
-/// (the Dwarf not the kinds 4, 7 and 12 nor the bridles 29, the Daemon not 7, the kind 3 the
-/// Gladiator's and the Dwarf's alone). An item of some classes but not all that has a group of
-/// its class's variants (`0x43CA20`) is refused to a creature whose key ([`taker_key`]) the
-/// group does not list, and a creature of a key of 32 and above that it lists takes it whatever
-/// its classes, its variant its own (`0x5BF810`).
+/// (the Dwarf not the kinds 2, 4, 7 and 12 nor the bridles 29—kind 2 refused beside the
+/// original's 4, 7 and 12, docs/decisions/items.md, "Dwarf refused weapon kind 2"—the Daemon not
+/// 7, the kind 3 the Gladiator's and the Dwarf's alone). An item of some classes but not all
+/// that has a group of its class's variants (`0x43CA20`) is refused to a creature whose key
+/// ([`taker_key`]) the group does not list, and a creature of a key of 32 and above that it
+/// lists takes it whatever its classes, its variant its own (`0x5BF810`).
 pub fn class_allows(creature: u32, asks: &Asks) -> bool {
     let dwarf = creature == 8;
     let refused_kind = match asks.kind {
-        4 | 12 => dwarf,
+        2 | 4 | 12 => dwarf,
         7 => dwarf || creature == 9,
         3 => !(creature == 2 || dwarf),
         _ => false,
@@ -941,6 +943,34 @@ mod tests {
                 && may_use(&Wearer::of(8, 30), &three)
                 && !may_use(&Wearer::of(1, 30), &three)
         );
+        // The Dwarf is refused weapon kinds 2, 4, 7 and 12 (kind 2: #7135) and bridles (29),
+        // while keeping one-handed, kind-3 and gun kinds; other heroes and hirelings keep kind 2.
+        for kind in [2, 4, 7, 12] {
+            let refused = Asks { kind, ..sword };
+            assert!(!class_allows(8, &refused), "dwarf kind {kind}");
+            assert_eq!(refusal(&Wearer::of(8, 30), &refused), Some(Refusal::Class));
+        }
+        for kind in [0, 1, 3, 5, 6, 13, 14] {
+            let allowed = Asks { kind, ..sword };
+            assert!(class_allows(8, &allowed), "dwarf kind {kind}");
+        }
+        let kind_two = Asks {
+            item: 1726,
+            kind: 2,
+            ..sword
+        };
+        for creature in [1, 2, 3, 4, 5, 6, 7, 9, 77] {
+            assert!(
+                may_use(&Wearer::of(creature, 30), &kind_two),
+                "creature {creature} kind 2"
+            );
+        }
+        let bridle = Asks {
+            category: 29,
+            kind: 0,
+            ..sword
+        };
+        assert!(!class_allows(8, &bridle) && class_allows(1, &bridle));
         // No class at all.
         assert!(!may_use(
             &Wearer::of(1, 30),

@@ -33,6 +33,26 @@ The claims it bears: docs/re/motions.md, "Where the model lacks the slot".
 
 The claims it bears: docs/re/motions.md, "The Dwarf's guns in his hands"; docs/re/inventory.md §5.
 
+## The Dwarf's two-handed sword 1726 beside kind-3 weapons
+
+**Seen** 2026-12-28 for #7135 under the driver (docs/03 §3.8), in a Dwarf's new game of the Ancaria campaign on bronze, the hero under the god mode.
+
+- The driver's `wear 1726 --slot 13` put the kind-2 two-handed sword 1726 (`sword_2handed.GRN`) into his right hand at 3470,2779, followed by short moves (`go`) to 3472,2781.
+- An immortal hostile goblin warrior of type 76 and level 1 (`id 1307`) was made by `spawn` two cells off at 3474,2782 and held still by `hold`.
+- After plain strikes and combat arts 1079, 1080, 1078, 1084 and 1083 (`arts learn` and `arts make`) with 1726, `level 15` unlocked empty weapon sets 2 to 4.
+- Tested alone on separate weapon sets: 1726 (slot 13, set 2), kind-3 hammer 1848 (`Hammer_heavy.grn`, slot 12, set 3) and kind-3 executioner's axe 1738 (`execaxe.grn`, slot 12, set 4), plus `cell 3470,2755` away from the goblin for kind-3 idles and runs.
+- Traced: `0x593320`, `0x555300`, `0x44C670` and strikes (`0x56B130`); frames were captured for idle, fight stance and mid-swing strikes.
+- With 1726 in slot 13, `0x555300` attached it via `0x44C670` from `"Bone_weapon_01"` to `"Bone_weapon_01"` (mask `0x3F`).
+- `0x593320` played slot 3 standing idle (blend 0.15, rate 1.0), slot 40 running (blend 0.125, rate 1.3), slot 27 walking (blend 0.2, rate 1.3) and slot 16 in fight stance beside the goblin (blend 0.15, rate 1.0).
+- In both the idle (slot 3) and fight-stance (slot 16) frames, the Dwarf posed his hands wide apart as for a two-handed axe while the sword pointed sideways and upward out of his right fist with his left hand empty.
+- Plain melee clicks on the goblin with 1726 asked slot 89 (blend 0.25, rate 0.65), swinging one-handed with his left arm out to the side (stand-in slot 84) and delivering two hits per swing (0.632 s and 0.832 s after the swing start at level 1, and 0.651 s and 0.766 s after the swing start at level 15).
+- With 1726, combat arts 1079 (`Hardhit`), 1080 (`Attacke`), 1078 (`Rundum`), 1084 (`Sweep`) and 1083 (`Hurl`) played slots 202, 211 (4 hits), 220, 144 and 201 (each blend 0.5, rate 1.0).
+- With 1848 or 1738 alone in slot 12, `0x555300` attached each via `0x44C670` from `"Bone_weapon_02"` to `"Bone_weapon_02"` (mask `0x3F`), and `0x593320` played slot 17 in fight stance, slot 4 standing idle and slot 43 running (rate 1.3).
+- A plain melee attack with 1848 played slot 94 (blend 0.25, rate 1.4), swinging with both hands and delivering one hit (0.565 s after the swing start).
+- In 1738's idle and stance frames the axe shaft ran across both hands; in 1848's idle and stance frames the hammer hung on `Bone_weapon_02` on the left hand's side and swung with both hands in slot 94.
+
+The claims it bears: docs/re/motions.md, "The Dwarf's two-handed weapons of kind 2".
+
 ## A rabbit's run wrapped by Granny's clock
 
 **Seen** 2026-12-20 for #5810 under the driver (docs/03 §3.8), in a Seraphim's new game of the Ancaria campaign on bronze, the hero of the level 1 under the god mode.
