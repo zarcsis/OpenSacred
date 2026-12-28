@@ -789,12 +789,23 @@ pub const BIG_HITS_WITHIN: f32 = 0.357;
 pub const PARRY_SLOTS_ABOVE: u16 = 27;
 
 /// Whether the hero, its attack aimed at a point `distance` away on the ground, comes on toward
-/// it (`0x6172C0`, the AI's state 4 for a hero): farther than its band about the reach `reach`,
-/// or on another level than its target's (`levels_meet`, the layer and the floor, as the melee's
-/// decision weighs them, `0x4E1DE8`–`0x4E1E12`; docs/re/fight.md, "Across a building's levels"),
-/// unless it strikes at once, where it stands; else it stops, turns to it and strikes.
+/// it (`0x6172C0`, the AI's state 4 for a hero): farther than its band about the reach `reach`
+/// (`0x4E1367`–`0x4E1387`, `0x4E4536`–`0x4E4562`, rounded to the nearest whole unit by
+/// `0x4B2350`), or on another level than its target's (`levels_meet`, the layer and the floor,
+/// `0x4E1DE8`–`0x4E1E12`; docs/re/fight.md, "Across a building's levels"), unless it strikes at
+/// once, where it stands; else it stops, turns to it and strikes.
 pub fn hero_comes_on(at_once: bool, distance: f32, reach: u32, levels_meet: bool) -> bool {
-    !at_once && (distance > units(reach) + HERO_BAND || !levels_meet)
+    !at_once && (distance.round() > units(reach) + HERO_BAND || !levels_meet)
+}
+
+/// Whether the hero's melee come-on walk ends between world ticks (`0x5987E8`–`0x5989C1`,
+/// `0x59892D`–`0x598936`, mode 15 with stop distance `R` written at `0x4E207D`–`0x4E2089`;
+/// docs/re/fight.md, "Where a creature that comes on stops"; docs/re/movement.md, "Searching
+/// again (`0x4F4770`)"): strictly nearer than the reach `reach` (`distance.round() < R`, 45 units
+/// inside the hero's strike band) on the target's level (`levels_meet`, docs/decisions/fight.md,
+/// "A target on another floor is come at on its floor").
+pub fn hero_come_on_arrives(distance: f32, reach: u32, levels_meet: bool) -> bool {
+    levels_meet && distance.round() < units(reach)
 }
 
 /// Where the hero at `here`, moving (`moving`) as a tick finds it in its melee, coming on to

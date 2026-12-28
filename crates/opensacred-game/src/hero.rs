@@ -670,13 +670,19 @@ impl Body {
     }
 
     /// It has arrived, or can go no farther: its clip goes on to the second tick after (#640).
-    fn arrives(&mut self) {
+    pub(crate) fn arrives(&mut self) {
         self.target = None;
         self.course = None;
         self.steered_searched = false;
         if self.moving.is_some() {
             self.stopping = Some(STOPS);
         }
+    }
+
+    /// Whether it arrived and its gait clip still plays out through its stopping ticks.
+    #[cfg(test)]
+    pub(crate) fn is_stopping(&self) -> bool {
+        self.stopping.is_some()
     }
 
     /// Puts it at `position` on the ground, going nowhere, as the object manager's put

@@ -313,7 +313,8 @@ The moving action's sub-states (`+0x152`): 0 an order, 1 moving, 2 the end (then
     Else the walk ends nearer than `+0x176` to that creature, on its point's floor, unless the walker's AI's sub-state (`+0xFE`) is 2 or 3.
 - **The walk's own stop** (`0x5941A0`, `0x5987E8`–`0x5989C1`; **confirmed** by code): at each update of the walk that passes the block of its steps' sounds (`0x598264`–`0x5987E8`), with the action 1 in its sub-state 1, the stop mode `+0x174` above 0 and the stop distance `+0x176` above 0, the walk takes a distance.
   - It is `0x5370B0`'s to the creature `+0x17E` for the mode 15, else in the AI's state 10 to the creature `+0x100`, else `0x4B2350`'s to its point `+0x158`, `+0x15C`.
-  - Walking forward it ends nearer than `+0x176`, walking backwards (`+0x200` bit `0x800`) farther than it: the action's sub-state 2 and its way's index at its last point (`0x5988FD`, `0x598915`).
+  - Walking forward it ends strictly nearer than `+0x176` (`0x59892D`–`0x598936`), walking backwards (`+0x200` bit `0x800`) strictly farther (`0x59887C`–`0x598885`), writing `+0x152` 2 and `+0x36D` to `+0x371` (`0x5988FD`, `0x598915`).
+    It leaves `+0x150` 1 and touches no clip (`0x598910` jumps to `0x5995D0`), so further rendered frames skip movement (`0x59532F`–`0x59533E`) while the run clip plays on until the next tick.
   - It ends so in the AI's states 1, 4, 10 and 12; in another state but 8, only a creature of `+0x1F4` bit `0x4` or `0x100` within 170 of its master `+0x251` (`0x5370B0`) and on its point's floor (`+0x160` its `+0x24`), `+0x164` 0.
   - So the melee's come-on (the mode 15, `R`, its target) ends nearer than `R` to the target, and its walk backwards to a mirrored place beyond `R` (docs/re/fight.md, "Stepping off its target").
   Else, outside the straight mode, it searches again (`0x4F7710` at `0x4F6426`, its last argument 1 where `+0x175` is `0x7B`; the tests `0x4F5EF3` to `0x4F5FF7`) when:
@@ -489,9 +490,9 @@ A click on a closed cell sends the hero to the walkable neighbour of the eight n
 A creature in the cell stops the step when all of these hold:
 
 - it is not the stepping creature, nor the one whose id the stepper's `+0x259` holds, its goal, and the stepper's `+0x259` is not the stepper's own id;
-  Callers asking for a way write their target's id into `+0x259` first: the melee state (`0x4E0300`), the fight's specials (`0x4D4E50`), the going state (`0x53A170`), the order of a weapon art (`0x4FD0F0`), the launch's test of an art on an enemy (`0x51DD8B`), and the moving action for a follower's master (`+0x251`; `0x4F4999`, `0x4F4F6F`, `0x4F51E6`, `0x4F60D0`).
+  Callers asking for a way write their target's id into `+0x259` first: melee sub-state 1 (`0x4E20A9`, `0x4E1F14`), fight specials (`0x4D4E50`), state 1 (`0x53A170`), weapon art orders (`0x4FD0F0`), enemy art launch tests (`0x51DD8B`), and the moving action for a follower's master (`+0x251`; `0x4F4999`, `0x4F4F6F`, `0x4F51E6`, `0x4F60D0`).
   The way's order `0x4F7710` clears `+0x259` as its search ends, with a way or with none (`0x4F7996`, `0x4F7B96`), and the straight way's test sets it for its own run ("The straight way" above).
-  So the goal holds through the search that follows its write, whose way may so end in the target's own cell (**hypothesis**: the walk's steps between two decisions are taken with none);
+  So the goal holds through the initial search alone: neither `0x4E4726` nor `0x4F4770`'s re-search in AI state 4 (`0x4F6090`–`0x4F609B`) writes `+0x259` again, leaving it 0 for later frame steps (`0x5941A0`) and moving re-searches (`0x4F6426`);
 - the cell is not the stepper's own;
 - the stepper does not pass through creatures (`+0x1F4` bit `0x200000`, a flyer aloft's, set by the constructor `0x52DE40` for hornets and toggled by movement, docs/re/ai.md, "The flyers") and does not trample (`+0x2B7` bit `0x10`, a horse's override cleared on both horse and rider by the two dismounts `0x551E40` and `0x552050`, docs/re/horses.md);
 - the creature is alive (`0x549080`: its AI's state `+0xFC` is not 9, its action `+0x150` not 6, its health `+0x4D8` not 0; `+0x4D4` the maximum) and is not big (its `Creature.pak` record's flags byte, `+6`, lacks bit `0x02`, `0x426CB0`: the ogres, the minotaurs, the trolls, the dragons, the big demons, the giant spiders, about 60 types);

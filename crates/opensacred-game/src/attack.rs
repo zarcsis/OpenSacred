@@ -55,7 +55,9 @@ enum Phase {
     Ordered,
     /// Deciding (the sub-state 0, or 6 after a strike that did not chain).
     Deciding,
-    /// Coming on to the band (the sub-state 1), its move ending in it.
+    /// Coming on to the band (the sub-state 1 into 2, `0x4E2066`–`0x4E210A`): its move stops
+    /// between ticks only nearer than the reach (`0x5987E8`, keeping its gait clip until the
+    /// tick), and at the first tick in the band it strikes at once (`0x4E4536`–`0x4E46C0`).
     ComesOn,
     /// In the band, turned to its target (the sub-state 2): it strikes at the next tick.
     InBand,
@@ -443,11 +445,21 @@ pub(crate) fn aim(
             goes_on: false,
         };
         match (aim.0, attack) {
-            // A click on the same target goes on with its attack, which spoke at its first
-            // strike (the original's sub-state 1 anew, `0x4E4CF0`).
+            // A click on a foe while an attack is already under way updates its target without
+            // resetting the AI's sub-state (`0x52FD8F`–`0x52FDE3`; docs/re/fight.md, "From the
+            // AI's states 4 and 8"), and on the same target keeps that its first strike spoke.
             (true, Some(mut attack)) => {
                 let spoke = attack.spoke && attack.target == next.target;
-                *attack = Attack { spoke, ..next };
+                let phase = if !next.at_once && !attack.at_once && attack.special.is_none() {
+                    attack.phase
+                } else {
+                    next.phase
+                };
+                *attack = Attack {
+                    spoke,
+                    phase,
+                    ..next
+                };
             }
             (true, None) => {
                 let mut hero = commands.entity(hero);
@@ -522,9 +534,10 @@ fn gun_strike(
 /// The hero's attack (the AI's state 4 for a hero, docs/re/fight.md), deciding at the world's
 /// ticks ([`Phase`], #617): the click's order taken at a tick, it decides at the next, but a
 /// strike in the air, which strikes at the first tick ([`Attack::in_the_air`]); farther
-/// than its band from its target it runs to it, after it as it moves, its move ending in the band
-/// at any frame; in the band, or at once, it stops and turns to the target, and at the next tick
-/// strikes: one of its attack clips, its first four times in five (`minds::hero_attack`), once,
+/// than its band from its target it runs to it, after it as it moves, its move ending between
+/// ticks only nearer than its reach while keeping its gait clip (`0x5987E8`) and striking at once
+/// at the first tick in its band (`0x4E4536`–`0x4E46C0`); deciding in the band, it stops and turns
+/// to the target, and at the next tick strikes: one of its attack clips, its first four times in five (`minds::hero_attack`), once,
 /// at the game's speed, which hits at the first tick past the clip's fractions (0.5 for a first of 0; a second where there is one) when the
 /// target is then within 1.5 times the reach, its strikes at an even pace; a shot's arrow leaves
 /// the bow at the frame its clip reaches its share for it (`minds::loose_at`), or its motion's
@@ -1057,19 +1070,23 @@ fn engage(
             }
         }
         if !now && !ticked {
-            // Between the ticks only its move to the band ends there (`0x4F4770`).
+            // Between the ticks only the come-on walk's own stop ends movement (`0x5987E8`–
+            // `0x5989C1`, `0x59892D`–`0x598936`): for melee, strictly nearer than `R` (`+0x176`,
+            // 45 units inside the hero's strike band) on the target's level, leaving the gait clip
+            // playing until the next tick (`+0x152 = 2`, `body.arrives()`).
             if attack.phase == Phase::ComesOn
                 && !attack.ends
+                && body.target().is_some()
                 && let Some(at) = target
             {
                 let distance = (at - here).with_y(0.0).length();
-                let comes_on = if ranged {
-                    minds::hero_comes_on_to_shoot(false, distance, true)
+                let arrived = if ranged {
+                    !minds::hero_comes_on_to_shoot(false, distance, true)
                 } else {
-                    minds::hero_comes_on(false, distance, reach, levels_meet)
+                    minds::hero_come_on_arrives(distance, reach, levels_meet)
                 };
-                if !comes_on {
-                    body.stop();
+                if arrived {
+                    body.arrives();
                 }
             }
             continue;
@@ -1161,8 +1178,10 @@ fn engage(
                 transform.rotation = facing;
             }
         }
-        if !now && pushed.is_none() && attack.phase != Phase::InBand && !attack.in_the_air() {
-            // In the band, turned to its target, it strikes at the next tick.
+        if !now && attack.phase == Phase::Deciding && !attack.in_the_air() {
+            // Deciding in the band (sub-state 0 -> 2, `0x4E139C`), turned to its target, it
+            // strikes at the next tick; coming on (already in sub-state 2, `0x4E210A`), it
+            // strikes at once (`0x4E4536`–`0x4E46C0`).
             attack.phase = Phase::InBand;
             continue;
         }
