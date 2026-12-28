@@ -179,12 +179,7 @@ pub(crate) fn keep_list(
 /// What a script's `CreateNPC` or `SetNPCState` does to its creature (#657): hires it as the
 /// hero's follower (`0x4B`), or as one of the flag 4 (`0x37`, `0x71`), or lets it go (`0x39`,
 /// `0x65`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum Hire {
-    Fights,
-    Escorts,
-    LetsGo,
-}
+pub use opensacred_rules::quests::npcs::Hire;
 
 /// A creature that a script hires or lets go, which [`take_hires`] carries out.
 #[derive(Component, Clone, Copy, Debug)]

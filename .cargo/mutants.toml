@@ -74,4 +74,7 @@ exclude_re = [
     # Equivalent: `ItemTables::record_of` clears each bitfield with `& !MASK` before combining the
     # masked/shifted replacement with `|`, so left and right bits never overlap (#7045).
     'replace \| with \^ in ItemTables::record_of$',
+    # Equivalent: `script_group` combines `SCRIPT_GROUP` (`0x8000_0000`) with `(n & !SCRIPT_GROUP)`,
+    # whose bit 31 is masked off (and `u32::try_from(i32)` is always `< 0x8000_0000`, #7046).
+    'replace \| with \^ in script_group$',
 ]

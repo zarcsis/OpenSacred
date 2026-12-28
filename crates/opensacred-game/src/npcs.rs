@@ -226,7 +226,7 @@ struct Placement {
     worn: Vec<(u32, u8)>,
     /// A fill's boss or champion, or a script's boss (`fight::Rank`).
     rank: fight::Rank,
-    /// An NPC's `CreateNPC` level tag ([`LEVEL`]), its last, or the last `SetNPCState`'s that
+    /// An NPC's `CreateNPC` level tag ([`opensacred_rules::quests::npcs::LEVEL`]), its last, or the last `SetNPCState`'s that
     /// names it ([`set_states`]), 0 for none, by which it takes its level and may be a boss
     /// (`fight::tagged_level`, `fight::Rank::of_tag`).
     tag: u32,
@@ -288,7 +288,7 @@ struct Placement {
     /// An NPC's side (`+0x1F0`), by which it is hostile to the hero or not
     /// (`opensacred_rules::minds::hostile_to_heroes`; #580).
     side: u8,
-    /// Whether its `CreateNPC` carries a `0x6B` other than 0 ([`RISES`]), which keeps it from
+    /// Whether its `CreateNPC` carries a `0x6B` other than 0 ([`opensacred_rules::quests::npcs::RISES`]), which keeps it from
     /// `RegionChange` ([`Placement::changes`]), whether it carries one of 0, which lets the list
     /// of its area turn its type ([`Placement::turns`]), and its record's hostility
     /// (`minds::created_hostility`), by which a turned type takes its side ([`Makers::retype`]).
@@ -347,7 +347,7 @@ struct Placement {
     /// Whether it has a dialogue, a `CreateNPC` with one (the operand `0x09`; `0x483AFA`;
     /// `ai::Mind`).
     dialogue: bool,
-    /// Its trades, by its tags ([`TRADES`]; `opensacred_rules::minds::Mind::trader`), and whether
+    /// Its trades, by its tags (`opensacred_rules::quests::npcs::TRADES`; `opensacred_rules::minds::Mind::trader`), and whether
     /// its tags keep it out of its first update's flags ([`KEEPS`]).
     trades: u32,
     kept: bool,
@@ -420,7 +420,8 @@ struct Placement {
     /// An NPC's script's spell, its `CreateNPC`'s last [`ART`] ([`script_spell`], `+0x2B6`), which
     /// a magician's chooser takes first (`0x4D31C0`, #1869); 0 for none.
     spell: u8,
-    /// Whether the spell given it cleared its mark ([`records::Given::Unmarked`]), so that it runs
+    /// Whether the spell given it cleared its mark
+    /// (`opensacred_rules::quests::npcs::Given::Unmarked`), so that it runs
     /// no specials.
     #[serde(default)]
     unmarked: bool,
