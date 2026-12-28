@@ -210,7 +210,8 @@ pub fn convert_pak(
                 skeleton: &m.skeleton,
                 animation: &m.animation,
             }));
-            // Embedded textures without an image of their name in texture.pak.
+            // Embedded textures without an image of their name in texture.pak
+            // (docs/decisions/models.md, "Missing textures from the embedded images").
             let images = model
                 .textures
                 .iter()

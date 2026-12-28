@@ -39,7 +39,8 @@ const FAINT: (&str, u8) = ("gui_uw_option12", 195);
 /// `BLACKSMITH_BELT.TGA` (record 8202), the blacksmith's apron, whose alpha is 0 over two strokes
 /// across it, 1,176 texels, 406 of them under 16 triangles of the flaps below the belt, while its
 /// colour runs on unbroken beneath them: the hole in the blacksmith's model that the community
-/// reports (#401, docs/02 §4.6). Every other texel is opaque; it is made opaque whole.
+/// reports (#401, docs/02 §4.6; docs/decisions/models.md, "Blacksmith's apron made opaque"). Every
+/// other texel is opaque; it is made opaque whole.
 const HOLED: &str = "blacksmith_belt";
 
 /// Records of one container by format.

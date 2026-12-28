@@ -1,9 +1,5 @@
 # The documents' debt that opensacred-docs' ratchets allow: a kind, a file, a count.
 # Generated: UPDATE_DOCS_BASELINE=1 cargo nextest run -p opensacred-docs writes it from the tree while no kind's count grows.
-path crates/opensacred-game/src/remote.rs 1
-path crates/opensacred-game/src/sfx.rs 1
-path docs/10-game-tools.md 1
-row docs/decisions/models.md 11
 address crates/opensacred-convert/src/idle_noises.rs 2
 address crates/opensacred-convert/src/netscript.rs 1
 address crates/opensacred-convert/src/tables.rs 2
@@ -208,7 +204,6 @@ phrasing crates/opensacred-rules/src/smith.rs 1
 phrasing crates/opensacred-rules/src/spells/tests.rs 1
 phrasing crates/opensacred-rules/src/trade.rs 1
 phrasing crates/opensacred-scripts/src/record.rs 1
-phrasing docs/decisions/fight.md 1
 phrasing docs/re/arts.md 1
 header crates/opensacred-convert/src/build.rs 1
 header crates/opensacred-convert/src/ktx.rs 1

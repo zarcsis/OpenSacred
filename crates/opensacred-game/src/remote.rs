@@ -195,8 +195,8 @@ fn events(In(params): In<Option<Value>>, world: &mut World) -> BrpResult {
 }
 
 /// `world.mutate_components`, Bevy's own once its entity is found: `bevy_remote` 0.20 takes the
-/// entity with `World::entity_mut`, which panics on one despawned (a sector unloaded under the
-/// client), where its other methods answer `ENTITY_NOT_FOUND`, as this does.
+/// entity with `bevy_ecs::world::World::entity_mut`, which panics on one despawned (a sector
+/// unloaded under the client), where its other methods answer `ENTITY_NOT_FOUND`, as this does.
 /// Bevy's fix, bevyengine/bevy#26438, makes this redundant: the test
 /// `bevys_own_mutate_components_still_panics_on_an_entity_that_is_gone` fails once a release
 /// carries it.
