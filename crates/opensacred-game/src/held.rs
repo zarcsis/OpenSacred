@@ -15,7 +15,7 @@
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::ui_render::prelude::MaterialNode;
-use bevy::window::{CursorOptions, PrimaryWindow};
+use bevy::window::PrimaryWindow;
 use opensacred_rules::inventory::{Put, drop_cell, held_at};
 use opensacred_rules::set_bonuses;
 
@@ -283,20 +283,18 @@ fn follow(
     }
 }
 
-/// Hides the system's cursor while an item is held (unless the world map shows, `0x6C7BB0`), the
-/// item the cursor, and while the stand stands (`stage`), whose frames show none.
+/// Hides the cursor while an item is held (unless the world map shows, `0x6C7BB0`), the item the
+/// cursor, and while the stand stands (`stage`), whose frames show none. Uses
+/// [`crate::hud::CursorHidden`] (a transparent custom cursor) instead of `CursorOptions::visible`
+/// so Windows `winit` does not narrow borderless fullscreen confinement to a 1 × 1 center lock.
 fn cursor(
     pack: Res<Pack>,
     map: Option<Res<crate::world_map::Map>>,
     stand: Option<Res<crate::stage::Stand>>,
-    mut options: Query<&mut CursorOptions, With<PrimaryWindow>>,
+    mut hidden: ResMut<crate::hud::CursorHidden>,
 ) {
-    let visible = (pack.held.is_none() || map.is_some_and(|map| map.shown)) && stand.is_none();
-    for mut options in &mut options {
-        if options.visible != visible {
-            options.visible = visible;
-        }
-    }
+    let hide = (pack.held.is_some() && !map.is_some_and(|map| map.shown)) || stand.is_some();
+    hidden.set_if_neq(crate::hud::CursorHidden(hide));
 }
 
 /// A left click on the world with an item held consumes the click (`0x6172C0`; docs/re/items.md,
@@ -455,14 +453,10 @@ fn drop_shifted(
     }
 }
 
-/// Restores the system's cursor when leaving a game so quitting to the menus while holding an
-/// item never leaves the cursor hidden (docs/re/window.md).
-fn restore_cursor(mut options: Query<&mut CursorOptions, With<PrimaryWindow>>) {
-    for mut options in &mut options {
-        if !options.visible {
-            options.visible = true;
-        }
-    }
+/// Restores the cursor when leaving a game so quitting to the menus while holding an item never
+/// leaves the cursor hidden (docs/re/window.md).
+fn restore_cursor(mut hidden: ResMut<crate::hud::CursorHidden>) {
+    hidden.set_if_neq(crate::hud::CursorHidden(false));
 }
 
 /// The cursor's item.
@@ -470,7 +464,8 @@ pub struct HeldPlugin;
 
 impl Plugin for HeldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnExit(AppState::InGame), restore_cursor)
+        app.init_resource::<crate::hud::CursorHidden>()
+            .add_systems(OnExit(AppState::InGame), restore_cursor)
             .add_systems(
                 Update,
                 (
@@ -479,6 +474,7 @@ impl Plugin for HeldPlugin {
                     (show, follow, cursor)
                         .chain()
                         .before(backpack::layer)
+                        .before(crate::hud::cursor)
                         .after(crate::inventory::Opened),
                     drop_held
                         .in_set(Control)
@@ -680,6 +676,7 @@ mod tests {
             .init_asset::<Layer>()
             .init_asset::<bevy::gltf::Gltf>()
             .init_asset::<bevy::world_serialization::WorldAsset>()
+            .init_resource::<crate::hud::CursorHidden>()
             .insert_resource(pack)
             .insert_resource(Tables::of_items(&[(1711, 5, 0)]).with_looks(&[(1711, "sword.glb")]))
             .insert_resource(Pointer(Some(Vec2::new(200.0, 200.0))))
@@ -694,12 +691,13 @@ mod tests {
                     resolution: (1024, 768).into(),
                     ..default()
                 },
-                CursorOptions::default(),
+                bevy::window::CursorOptions::default(),
             ))
             .id();
 
-        // Frame 1 (map hidden): spawns ViewNode and Model, shows both, hides OS cursor, and
-        // clears Pack's change flag for subsequent frames.
+        // Frame 1 (map hidden): spawns ViewNode and Model, shows both, hides cursor via
+        // `CursorHidden` while leaving `CursorOptions::visible` true, and clears Pack's change
+        // flag for subsequent frames.
         app.update();
         assert_eq!(
             *app.world_mut()
@@ -715,10 +713,16 @@ mod tests {
                 .unwrap(),
             Visibility::Inherited
         );
-        assert!(!app.world().get::<CursorOptions>(window).unwrap().visible);
+        assert!(app.world().resource::<crate::hud::CursorHidden>().0);
+        assert!(
+            app.world()
+                .get::<bevy::window::CursorOptions>(window)
+                .unwrap()
+                .visible
+        );
 
         // Frame 2: opening the world map without mutating Pack hides both ViewNode and Model and
-        // restores the OS cursor while keeping Pack::held intact.
+        // restores the cursor while keeping Pack::held intact.
         app.world_mut()
             .resource_mut::<crate::world_map::Map>()
             .shown = true;
@@ -737,11 +741,17 @@ mod tests {
                 .unwrap(),
             Visibility::Hidden
         );
-        assert!(app.world().get::<CursorOptions>(window).unwrap().visible);
+        assert!(!app.world().resource::<crate::hud::CursorHidden>().0);
+        assert!(
+            app.world()
+                .get::<bevy::window::CursorOptions>(window)
+                .unwrap()
+                .visible
+        );
         assert!(app.world().resource::<Pack>().held.is_some());
 
-        // Frame 3: closing the world map restores ViewNode and Model visibility and hides the OS
-        // cursor again.
+        // Frame 3: closing the world map restores ViewNode and Model visibility and hides the
+        // cursor again without clearing `CursorOptions::visible`.
         app.world_mut()
             .resource_mut::<crate::world_map::Map>()
             .shown = false;
@@ -760,7 +770,13 @@ mod tests {
                 .unwrap(),
             Visibility::Inherited
         );
-        assert!(!app.world().get::<CursorOptions>(window).unwrap().visible);
+        assert!(app.world().resource::<crate::hud::CursorHidden>().0);
+        assert!(
+            app.world()
+                .get::<bevy::window::CursorOptions>(window)
+                .unwrap()
+                .visible
+        );
     }
 
     #[test]
@@ -818,7 +834,7 @@ mod tests {
                     resolution: (1024, 768).into(),
                     ..default()
                 },
-                CursorOptions {
+                bevy::window::CursorOptions {
                     visible: true,
                     ..default()
                 },
@@ -830,12 +846,24 @@ mod tests {
             .resource_mut::<NextState<AppState>>()
             .set(AppState::InGame);
         app.update();
-        assert!(!app.world().get::<CursorOptions>(window).unwrap().visible);
+        assert!(app.world().resource::<crate::hud::CursorHidden>().0);
+        assert!(
+            app.world()
+                .get::<bevy::window::CursorOptions>(window)
+                .unwrap()
+                .visible
+        );
 
         app.world_mut()
             .resource_mut::<NextState<AppState>>()
             .set(AppState::Menu);
         app.update();
-        assert!(app.world().get::<CursorOptions>(window).unwrap().visible);
+        assert!(!app.world().resource::<crate::hud::CursorHidden>().0);
+        assert!(
+            app.world()
+                .get::<bevy::window::CursorOptions>(window)
+                .unwrap()
+                .visible
+        );
     }
 }

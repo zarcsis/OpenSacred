@@ -17,7 +17,6 @@ use bevy::gltf::Gltf;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::time::Real;
-use bevy::window::{CursorOptions, PrimaryWindow};
 use serde_json::{Value, json};
 
 use crate::cinema::Look;
@@ -439,13 +438,13 @@ fn play(
     played.seeks += 1;
 }
 
-/// Takes the stand down as its game ends: the backdrop's colour given back, and the system's
-/// cursor shown again, which `held` hides while the stand stands.
+/// Takes the stand down as its game ends: the backdrop's colour given back, and the cursor shown
+/// again, which `held` hides while the stand stands.
 fn end(
     mut commands: Commands,
     stand: Option<Res<Stand>>,
     mut clear: ResMut<ClearColor>,
-    mut cursors: Query<&mut CursorOptions, With<PrimaryWindow>>,
+    hidden: Option<ResMut<crate::hud::CursorHidden>>,
 ) {
     let Some(stand) = stand else {
         return;
@@ -454,8 +453,8 @@ fn end(
     commands.remove_resource::<Stand>();
     commands.remove_resource::<Next>();
     commands.remove_resource::<Sheet>();
-    for mut cursor in &mut cursors {
-        cursor.visible = true;
+    if let Some(mut hidden) = hidden {
+        hidden.set_if_neq(crate::hud::CursorHidden(false));
     }
 }
 
