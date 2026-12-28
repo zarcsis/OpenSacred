@@ -25,7 +25,7 @@ Open an issue with the Bug form and give:
 
 - what happens, and what you expected; how the original behaves in the same place, if that matters;
 - how to reproduce it: where in the world, which quest, what you did; your save, zipped, if the problem needs a certain moment of the game (`%APPDATA%\OpenSacred\saves`);
-- the version (the release's name, or `opensacred-game.exe --version`), Windows, your GPU, and whether the installation is GOG's or Steam's;
+- the version (shown in the main menu, at the top of `opensacred.log`, or from `opensacred-convert.exe --version`), Windows, your GPU, and whether the installation is GOG's or Steam's;
 - the newest log of `%LOCALAPPDATA%\OpenSacred\logs`, attached (look it over for anything private first);
 - a screenshot or a short video of the problem, attached: GitHub takes PNG and JPEG pictures and MP4, MOV and WebM videos.
 

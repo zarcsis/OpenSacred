@@ -400,7 +400,7 @@ pub fn run(
         shot,
         picking: None,
     })
-    .add_systems(Startup, (spawn, locate))
+    .add_systems(Startup, (report, spawn, locate))
     .add_systems(Update, (pump, answer, show, keys, photograph));
     let exit = app.run();
     // The window and the converter are gone with the app.
@@ -420,6 +420,11 @@ fn relaunch() -> ExitCode {
         Ok(_) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
     }
+}
+
+/// Logs engine version, OS/arch and build mode at the start of the first-start converter window.
+fn report(journal: Res<crate::journal::Journal>) {
+    crate::journal::log_startup(&journal, "first start", None);
 }
 
 fn locate(mut commands: Commands, mut screen: ResMut<Screen>) {
