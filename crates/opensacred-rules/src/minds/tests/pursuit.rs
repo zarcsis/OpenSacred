@@ -869,9 +869,20 @@ fn the_reach_is_the_mean_of_the_two_types_sizes() {
     assert_eq!(mind.size(), 80);
     mind.armed = true;
     assert_eq!(mind.size(), 110);
-    // The hero's band and hits by its reach with its target.
+    // The hero's band and hits by its reach with its target (`0x4B2350` rounded distance).
     assert!(!hero_comes_on(false, 160.0, 115, true));
+    assert!(!hero_comes_on(false, 160.4, 115, true));
+    assert!(hero_comes_on(false, 160.6, 115, true));
     assert!(hero_comes_on(false, 161.0, 115, true));
+    // Between world ticks, a melee come-on walk stops only strictly nearer than `R` (`0x5987E8`),
+    // on the target's level.
+    assert!(hero_come_on_arrives(114.0, 115, true));
+    assert!(hero_come_on_arrives(114.4, 115, true));
+    assert!(!hero_come_on_arrives(114.6, 115, true));
+    assert!(!hero_come_on_arrives(115.0, 115, true));
+    assert!(!hero_come_on_arrives(130.0, 115, true));
+    assert!(!hero_come_on_arrives(160.0, 115, true));
+    assert!(!hero_come_on_arrives(100.0, 115, false));
     // On another level within its band it comes on, its way through the door (#4379); striking
     // at once, it strikes where it stands.
     assert!(hero_comes_on(false, 100.0, 115, false));

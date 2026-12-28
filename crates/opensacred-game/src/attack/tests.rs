@@ -558,8 +558,8 @@ fn the_heros_melee_comes_on_at_a_foe_on_another_level_and_strikes_on_its_level()
     // Between the ticks its way does not stop at the band.
     frame::<crate::voices::Speak>(&mut app, false);
     assert!(app.world().get::<Body>(hero).unwrap().ordered());
-    // Once it stands on that floor, it stands in its band at the next tick and strikes at the one
-    // after.
+    // Once it stands on that floor, already in sub-state 2 (`Phase::ComesOn`), it strikes at the
+    // very next tick (`0x4E4536`–`0x4E46C0`, `0x4E4953`).
     app.world_mut()
         .entity_mut(hero)
         .insert(Body::standing_on(floor));
@@ -569,7 +569,87 @@ fn the_heros_melee_comes_on_at_a_foe_on_another_level_and_strikes_on_its_level()
             striking(&app)
         })
         .unwrap();
-    assert_eq!(ticks, 2);
+    assert_eq!(ticks, 1);
+}
+
+#[test]
+fn melee_come_on_keeps_running_through_outer_band_between_ticks_and_strikes_at_once_on_tick() {
+    // docs/re/fight.md, "Where a creature that comes on stops" (`0x4E207D`, `0x5987E8`,
+    // `0x4E4536`–`0x4E46C0`): coming on keeps running between ticks inside `R..=R+45` (stopping
+    // only strictly nearer than `R` while keeping its gait clip), and strikes at once on the
+    // first world tick within `R + 45` with no extra `InBand` wait tick.
+    let r = reach();
+    let (mut app, hero, foe, _) = ordered_at(r + 60.0);
+    app.world_mut().get_mut::<Attack>(hero).unwrap().phase = Phase::ComesOn;
+    let mut body = Body::moving_with(hero::Gait::Run);
+    body.send(Vec3::X * (r + 60.0));
+    app.world_mut().entity_mut(hero).insert(body);
+    app.world_mut().run_system_once(hero::take_orders).unwrap();
+    assert!(app.world().get::<Body>(hero).unwrap().target().is_some());
+
+    // Between ticks at `R + 40` (just inside `R + 45`, still `>= R`): walk does NOT stop.
+    *app.world_mut().get_mut::<GlobalTransform>(foe).unwrap() =
+        GlobalTransform::from_translation(Vec3::X * (r + 40.0));
+    frame::<crate::voices::Speak>(&mut app, false);
+    assert!(app.world().get::<Body>(hero).unwrap().target().is_some());
+    assert!(!app.world().get::<Body>(hero).unwrap().is_stopping());
+    assert!(app.world().get::<Striking>(hero).is_none());
+
+    // Even at exact `R` between ticks: strict `< R` does not stop it yet.
+    *app.world_mut().get_mut::<GlobalTransform>(foe).unwrap() =
+        GlobalTransform::from_translation(Vec3::X * r);
+    frame::<crate::voices::Speak>(&mut app, false);
+    assert!(app.world().get::<Body>(hero).unwrap().target().is_some());
+    assert!(!app.world().get::<Body>(hero).unwrap().is_stopping());
+
+    // At the world tick, even if the retreating archer moved back out to `R + 44` (`<= R + 45`),
+    // the hero strikes immediately in that tick without waiting in `Phase::InBand`.
+    *app.world_mut().get_mut::<GlobalTransform>(foe).unwrap() =
+        GlobalTransform::from_translation(Vec3::X * (r + 44.0));
+    let spoken = frame::<crate::voices::Speak>(&mut app, true);
+    assert!(app.world().get::<Striking>(hero).is_some());
+    assert_eq!(spoken.len(), 1);
+}
+
+#[test]
+fn melee_come_on_stopping_nearer_than_reach_keeps_gait_clip_and_pushes_on_tick() {
+    // `0x5987E8`–`0x5989C1`: arriving strictly nearer than `R` between ticks stops advancing
+    // (`target = None`) while keeping the gait clip (`stopping = Some`), so `body.moving()`
+    // stays `Some` for `hero_pushes` and the next tick strikes at once.
+    let r = reach();
+    let (mut app, hero, foe, _) = ordered_at(r - 20.0);
+    app.world_mut().get_mut::<Attack>(hero).unwrap().phase = Phase::ComesOn;
+    let mut body = Body::moving_with(hero::Gait::Run);
+    body.send(Vec3::X * (r - 20.0));
+    app.world_mut().entity_mut(hero).insert(body);
+    app.world_mut().run_system_once(hero::take_orders).unwrap();
+
+    // Non-tick frame at `R - 20 < R`: clears `target`, sets `stopping`, keeps `moving`.
+    frame::<crate::ai::Push>(&mut app, false);
+    let body = app.world().get::<Body>(hero).unwrap();
+    assert!(body.target().is_none());
+    assert!(body.is_stopping());
+    assert!(body.moving().is_some());
+    assert!(app.world().get::<Striking>(hero).is_none());
+
+    // Next world tick: pushes foe back to `R - 15` and strikes immediately.
+    let pushes = frame::<crate::ai::Push>(&mut app, true);
+    assert_eq!(pushes.len(), 1);
+    assert_eq!(pushes[0].creature, foe);
+    assert!(app.world().get::<Striking>(hero).is_some());
+}
+
+#[test]
+fn clicking_a_foe_while_chasing_preserves_comes_on_phase() {
+    // `0x52FD8F`–`0x52FDE3`: re-clicking a hostile target while already in AI state 4 updates
+    // the target without resetting sub-state back to `Phase::Ordered`.
+    let (mut app, hero, foe) = aiming(true);
+    click(&mut app, true, true);
+    app.world_mut().get_mut::<Attack>(hero).unwrap().phase = Phase::ComesOn;
+    click(&mut app, true, true);
+    let attack = app.world().get::<Attack>(hero).unwrap();
+    assert_eq!(attack.target, Some(foe));
+    assert_eq!(attack.phase, Phase::ComesOn);
 }
 
 /// The hero of [`ordered_at`] at a creature `distance` away, holding the Seraphim's effects
