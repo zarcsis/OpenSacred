@@ -295,10 +295,11 @@ impl Tables {
             &[]
         });
         // The classes' variants (#1516), none from assets made before them.
-        let switches: &[Vec<[u32; 2]>] = shared.tables.armour_switches().unwrap_or_else(|e| {
-            warn!("drops: {e}; no item has a class's variant");
-            &[]
-        });
+        let switches: &[opensacred_data::tables::ArmourSwitch] =
+            shared.tables.armour_switches().unwrap_or_else(|e| {
+                warn!("drops: {e}; no item has a class's variant");
+                &[]
+            });
         // The bosses' drops by their type (#2269), none from assets converted before them.
         let boss_drops = shared.tables.boss_drops().unwrap_or_default();
         let inner = ItemTables::new(ItemTablesInput {
@@ -2200,6 +2201,7 @@ mod tests {
         words[5] = 1;
         words[6] = scale;
         let modifiers = [opensacred_data::tables::WeaponModifier {
+            id: 0,
             words,
             entries: Vec::new(),
         }];

@@ -13,7 +13,7 @@ pub(super) fn build_gear<'a>(
     items: &'a HashMap<u32, &Item>,
     weapons: &[opensacred_data::tables::Weapon],
     kinds: &HashMap<u32, u8>,
-    switches: &[Vec<[u32; 2]>],
+    switches: &[opensacred_data::tables::ArmourSwitch],
     files: (&HashMap<String, String>, &HashMap<u32, String>),
     type_names: &HashMap<u32, String>,
     extra_slots: impl IntoIterator<Item = &'a u32>,
@@ -212,9 +212,9 @@ impl Npcs {
         let kinds: HashMap<u32, u8> = weapons.iter().map(|w| (w.id, w.bytes_1c[2])).collect();
         let models = model_files(assets)?;
         let textures = texture_files(assets)?;
-        let switches: Vec<Vec<[u32; 2]>> = tables
+        let switches: Vec<opensacred_data::tables::ArmourSwitch> = tables
             .armour_switches()
-            .map(<[Vec<[u32; 2]>]>::to_vec)
+            .map(<[opensacred_data::tables::ArmourSwitch]>::to_vec)
             .unwrap_or_default();
         let makers = Makers {
             assets: assets.clone(),
@@ -412,7 +412,13 @@ impl Npcs {
                 .chain(&opensacred_rules::minds::SWITCHED)
                 .chain(worn)
                 .chain(weapons.iter().map(|w| &w.id))
-                .chain(makers.switches.iter().flatten().map(|[_, v]| v)),
+                .chain(
+                    makers
+                        .switches
+                        .iter()
+                        .flat_map(|entry| &entry.variants)
+                        .map(|[_, v]| v),
+                ),
         );
         let side = u32::try_from(SIDE)?;
         let mut by_sector: HashMap<(u32, u32), Vec<usize>> = HashMap::new();

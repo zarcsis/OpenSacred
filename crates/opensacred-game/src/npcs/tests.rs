@@ -5061,6 +5061,7 @@ fn a_first_fight_makes_the_worn_items_again_at_the_new_level() {
     words[6] = 100;
     words[20] = 100;
     let modifiers = [opensacred_data::tables::WeaponModifier {
+        id: 0,
         words,
         entries: Vec::new(),
     }];

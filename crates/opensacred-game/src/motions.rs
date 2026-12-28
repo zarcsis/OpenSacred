@@ -868,6 +868,7 @@ mod tests {
     #[test]
     fn the_motions_own_factors_that_apply_are_kept_by_name() {
         let motion = |name: &str, factor| opensacred_data::tables::Motion {
+            id: 0,
             name: name.to_owned(),
             value_06: 0,
             floats_46: [0.0; 4],
@@ -900,6 +901,7 @@ mod tests {
     #[test]
     fn the_shots_releases_are_kept_by_name() {
         let motion = |name: &str, release| opensacred_data::tables::Motion {
+            id: 0,
             name: name.to_owned(),
             value_06: 0,
             floats_46: [0.0; 4],

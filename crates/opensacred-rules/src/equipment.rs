@@ -251,17 +251,22 @@ pub fn taker_key(creature: u32) -> u32 {
 }
 
 /// The group of an item's class's variants that the use's test takes (`0x43CA20`): none for a
-/// ring or an amulet (the categories 8 and 20), else the group of the index `group` (`+0x74`),
-/// none for the index 0.
-pub fn takers_of(category: u8, group: u16, groups: &[Vec<[u32; 2]>]) -> Option<Takers> {
+/// ring or an amulet (the categories 8 and 20), else the group matching `group` (`+0x74`), none
+/// for the index 0.
+pub fn takers_of(
+    category: u8,
+    group: u16,
+    groups: &[opensacred_data::tables::ArmourSwitch],
+) -> Option<Takers> {
     if matches!(category, 8 | 20) || group == 0 {
         return None;
     }
     // An index past the groups finds no taker (`0x43CA20` answers `0x7E60`).
     Some(
         groups
-            .get(usize::from(group))
-            .map_or_else(Takers::default, |pairs| Takers::of(pairs)),
+            .iter()
+            .find(|entry| entry.group == group)
+            .map_or_else(Takers::default, |entry| Takers::of(&entry.variants)),
     )
 }
 
@@ -771,16 +776,16 @@ pub fn switch_type(creature: u32) -> u32 {
 pub fn armour_switch(
     creature: u32,
     (category, group): (u8, u16),
-    groups: &[Vec<[u32; 2]>],
+    groups: &[opensacred_data::tables::ArmourSwitch],
 ) -> Switched {
     if matches!(category, 8 | 20) || group == 0 {
         return Switched::Itself;
     }
-    let Some(pairs) = groups.get(usize::from(group)) else {
+    let Some(entry) = groups.iter().find(|entry| entry.group == group) else {
         return Switched::Nothing;
     };
     let creature = switch_type(creature);
-    match pairs.iter().find(|&&[kind, _]| kind == creature) {
+    match entry.variants.iter().find(|&&[kind, _]| kind == creature) {
         Some(_) if creature < 32 => Switched::Itself,
         Some(&[_, variant]) => Switched::Variant(variant),
         None => Switched::Nothing,
@@ -828,7 +833,18 @@ mod tests {
 
     #[test]
     fn the_armour_switch_gives_a_creatures_variant_or_nothing() {
-        let groups = vec![vec![], vec![[314, 4201], [4, 4202], [39, 4203], [5, 4204]]];
+        use opensacred_data::tables::ArmourSwitch;
+        // Lookups match by `ArmourSwitch::group`, not slice position.
+        let groups = vec![
+            ArmourSwitch {
+                group: 1,
+                variants: vec![[314, 4201], [4, 4202], [39, 4203], [5, 4204]],
+            },
+            ArmourSwitch {
+                group: 0,
+                variants: vec![],
+            },
+        ];
         // The soldiers 304 to 306 take the 314's, the 77 the 39's; the dark elves, folded onto
         // the 4, a type below 32, keep the item.
         assert_eq!(armour_switch(305, (6, 1), &groups), Switched::Variant(4201));
@@ -974,9 +990,17 @@ mod tests {
 
     #[test]
     fn an_items_class_variants_keep_it_to_their_takers() {
+        use opensacred_data::tables::ArmourSwitch;
+        // Out-of-order group keys ensure `takers_of` matches by `group` id rather than position.
         let groups = vec![
-            vec![[316, 3080], [5, 3100], [4, 3160]],
-            vec![[316, 3081], [5, 3101], [1, 3798], [39, 3150]],
+            ArmourSwitch {
+                group: 1,
+                variants: vec![[316, 3081], [5, 3101], [1, 3798], [39, 3150]],
+            },
+            ArmourSwitch {
+                group: 0,
+                variants: vec![[316, 3080], [5, 3100], [4, 3160]],
+            },
         ];
         // The Seraphim's and the Wood Elf's armour of the group 1.
         let armour = Asks {

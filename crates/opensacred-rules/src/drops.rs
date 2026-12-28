@@ -437,12 +437,12 @@ pub struct Rules {
     drop_all: i32,
 }
 
-/// What a boss of some types adds to its death's drops (`0x533E2E`, #2269): its types, its
-/// bonus's value, its calls more `R(a, b)`, its treasure (`0x5516B0`: its chance per mille, its
-/// least and most key and its level's jitter) and its drop of its own.
+/// What a boss creature type adds to its death's drops (`0x533E2E`, #2269): its creature type,
+/// its bonus's value, its calls more `R(a, b)`, its treasure (`0x5516B0`: its chance per mille,
+/// its least and most key and its level's jitter) and its drop of its own.
 #[derive(Clone, Debug, PartialEq)]
 struct Boss {
-    types: Vec<u32>,
+    creature: u32,
     bonus: u32,
     more: Option<[u32; 2]>,
     treasure: Option<[u32; 4]>,
@@ -535,7 +535,7 @@ impl Rules {
         self.bosses = drops
             .iter()
             .map(|drop| Boss {
-                types: drop.types.iter().copied().map(u32::from).collect(),
+                creature: u32::from(drop.creature),
                 bonus: drop.bonus.as_ref().map_or(0, value),
                 more: drop.more.map(|ends| ends.map(u32::from)),
                 treasure: drop.treasure.map(|words| words.map(u32::from)),
@@ -547,9 +547,7 @@ impl Rules {
 
     /// The boss case of the type `creature`, none for a type the switch does not name.
     fn boss_of(&self, creature: u32) -> Option<&Boss> {
-        self.bosses
-            .iter()
-            .find(|boss| boss.types.contains(&creature))
+        self.bosses.iter().find(|boss| boss.creature == creature)
     }
 
     /// The rules of the balance `balance`, the original's values where it lacks them.
@@ -662,10 +660,7 @@ impl Rules {
     /// Whether no boss drop entry exists for `creature` (for unit tests).
     #[cfg(test)]
     pub(crate) fn bosses_empty_for_test(&self, creature: u32) -> bool {
-        !self
-            .bosses
-            .iter()
-            .any(|boss| boss.types.contains(&creature))
+        !self.bosses.iter().any(|boss| boss.creature == creature)
     }
 
     /// A rune's chance per mille in a pass of a creature of level `level`, a boss or a

@@ -203,6 +203,7 @@ fn min_level_factor_and_word_39_level_floor_govern_cap_triples_and_magic_bonus()
     assert_eq!(default_tpl.effective_level(9999, 300), 270);
 
     let mut tpl = WeaponModifier {
+        id: 0,
         words: vec![0_u32; 53],
         entries: vec![[100, 801, 0x0014_0014, 0, 20, 10]],
     };
@@ -336,6 +337,7 @@ fn templates_make_leaves_category_16_and_28_unchanged() {
         words[6] = 60;
         words[8..11].copy_from_slice(&[100, 100, 100]);
         WeaponModifier {
+            id: 0,
             words,
             entries: Vec::new(),
         }

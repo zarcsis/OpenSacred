@@ -320,6 +320,7 @@ fn minimummy_dagger_rearm_collapses_most_damage_into_chosen_kind() {
     let mut npcs = Npcs::bare(&[]);
     npcs.items = fight::Templates::new(
         &[opensacred_data::tables::WeaponModifier {
+            id: 0,
             words,
             entries: Vec::new(),
         }],
@@ -403,10 +404,12 @@ fn fill_sector_items_use_shared_level_capped_at_300_not_per_creature_grade() {
     let templates = fight::Templates::new(
         &[
             opensacred_data::tables::WeaponModifier {
+                id: 0,
                 words: weapon_words,
                 entries: Vec::new(),
             },
             opensacred_data::tables::WeaponModifier {
+                id: 1,
                 words: armour_words,
                 entries: Vec::new(),
             },
@@ -520,10 +523,12 @@ fn create_npc_remakes_only_category_5_weapons_with_quality_pass_unless_tag_0x7b(
     let templates = fight::Templates::new(
         &[
             WeaponModifier {
+                id: 0,
                 words: weapon_words,
                 entries: Vec::new(),
             },
             WeaponModifier {
+                id: 1,
                 words: armour_words,
                 entries: Vec::new(),
             },

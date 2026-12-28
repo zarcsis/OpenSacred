@@ -145,6 +145,7 @@ fn a_derived_type_is_listed_with_its_roots_entry_and_shows_its_model() {
     words.resize(53, 0);
     let templates = Templates::new(
         &[WeaponModifier {
+            id: 0,
             words,
             entries: Vec::new(),
         }],
@@ -813,6 +814,7 @@ fn dagger_template() -> WeaponModifier {
     let mut words = vec![1712, 0, 0, 0, 0, 1, 50, 10, 100, 64, 77];
     words.resize(53, 0);
     WeaponModifier {
+        id: 29,
         words,
         entries: Vec::new(),
     }
@@ -972,6 +974,7 @@ fn a_unique_and_a_set_piece_drop_raised_to_the_drops_level() {
         words[6] = 50;
         words[38] = 1;
         WeaponModifier {
+            id: 0,
             words,
             entries: Vec::new(),
         }
@@ -1034,8 +1037,8 @@ fn a_unique_and_a_set_piece_drop_raised_to_the_drops_level() {
 
 #[test]
 fn a_boss_of_a_type_adds_its_calls_its_treasure_and_its_own_drops() {
-    let case = |types: &[u16], more, treasure, special| BossDrop {
-        types: types.to_vec(),
+    let case = |creature: u16, more, treasure, special| BossDrop {
+        creature,
         bonus: None,
         more,
         treasure,
@@ -1043,9 +1046,9 @@ fn a_boss_of_a_type_adds_its_calls_its_treasure_and_its_own_drops() {
     };
     let rules = Rules::default().with_bosses(
         &[
-            case(&[52], Some([2, 3]), Some([500, 12, 14, 2]), None),
-            case(&[145], None, None, Some(BossSpecial::Undo)),
-            case(&[182], None, None, Some(BossSpecial::Anducar)),
+            case(52, Some([2, 3]), Some([500, 12, 14, 2]), None),
+            case(145, None, None, Some(BossSpecial::Undo)),
+            case(182, None, None, Some(BossSpecial::Anducar)),
         ],
         None,
     );
@@ -2145,6 +2148,7 @@ fn named_template(item: u32, word_38: i32) -> WeaponModifier {
     words.resize(53, 0);
     words[38] = word_38.cast_unsigned();
     WeaponModifier {
+        id: 0,
         words,
         entries: Vec::new(),
     }
@@ -2585,13 +2589,22 @@ fn the_effects_records_and_queen_boss_bonus_read_typed_balance_fields() {
     assert_eq!((norms[0][0], norms[1][0]), (1.5, 2.5));
     assert!(Balance::default().effect_norms_table().is_empty());
 
-    let queen_drop = [BossDrop {
-        types: vec![247, 354],
-        bonus: Some(BossBonus::Queen),
-        more: Some([1, 2]),
-        treasure: None,
-        special: None,
-    }];
+    let queen_drop = [
+        BossDrop {
+            creature: 247,
+            bonus: Some(BossBonus::Queen),
+            more: Some([1, 2]),
+            treasure: None,
+            special: None,
+        },
+        BossDrop {
+            creature: 354,
+            bonus: Some(BossBonus::Queen),
+            more: Some([1, 2]),
+            treasure: None,
+            special: None,
+        },
+    ];
     let with_bonus = Rules::default().with_bosses(&queen_drop, Some(&balance));
     let without_bonus = Rules::default().with_bosses(&queen_drop, Some(&Balance::default()));
     let negative_bonus = Rules::default().with_bosses(
@@ -2763,6 +2776,7 @@ fn make_with_quality_runs_sockets_and_quality_pass_and_keeps_untemplated_records
     static_words[23] = 25; // resistance[0] at +0x32 (word offset 23 in words_84)
     let templates = Templates::new(
         &[WeaponModifier {
+            id: 0,
             words,
             entries: Vec::new(),
         }],
@@ -3352,12 +3366,14 @@ fn min_level_factor_and_effective_level_apply_to_catalogue_set_piece_and_quality
     tpl_words[38] = 0;
     tpl_words[39] = 40;
     let tpl_floored = WeaponModifier {
+        id: 0,
         words: tpl_words.clone(),
         entries: Vec::new(),
     };
     let mut tpl_plain_words = tpl_words;
     tpl_plain_words[39] = 0;
     let tpl_plain = WeaponModifier {
+        id: 1,
         words: tpl_plain_words,
         entries: Vec::new(),
     };
@@ -3630,21 +3646,21 @@ fn drops_with_random_runes_handles_doll_anducar_and_anducar_demon_boss_specials(
     };
     rules.bosses = vec![
         Boss {
-            types: vec![136],
+            creature: 136,
             bonus: 0,
             more: None,
             treasure: None,
             special: Some(BossSpecial::Doll),
         },
         Boss {
-            types: vec![182],
+            creature: 182,
             bonus: 0,
             more: None,
             treasure: None,
             special: Some(BossSpecial::Anducar),
         },
         Boss {
-            types: vec![183],
+            creature: 183,
             bonus: 0,
             more: None,
             treasure: None,
@@ -3761,6 +3777,7 @@ fn catalogue_choose_compares_template_word_40_unsigned() {
         words[5] = 1;
         words[40] = w40;
         WeaponModifier {
+            id: 0,
             words,
             entries: Vec::new(),
         }

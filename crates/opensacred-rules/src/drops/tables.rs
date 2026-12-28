@@ -6,7 +6,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use opensacred_data::tables::{Balance, BossDrop, Item, ItemSet, TypeName, Weapon, WeaponModifier};
+use opensacred_data::tables::{
+    ArmourSwitch, Balance, BossDrop, Item, ItemSet, TypeName, Weapon, WeaponModifier,
+};
 
 use super::{Catalogue, Difficulty, Dropped, Kind, RECATEGORISED, RUNES, Rules};
 use crate::fight;
@@ -81,7 +83,7 @@ pub struct ItemTablesInput<'a> {
     /// Model type names from `tables/type_names.ron`.
     pub type_names: &'a [TypeName],
     /// Armour class-variant switch groups from `tables/armour_switches.ron`.
-    pub switches: &'a [Vec<[u32; 2]>],
+    pub switches: &'a [ArmourSwitch],
     /// Boss drop definitions from `tables/boss_drops.ron`.
     pub boss_drops: &'a [BossDrop],
 }
@@ -143,7 +145,7 @@ pub struct ItemTables {
     /// loader `0x42C3E0` writes to the piece's `Weapon.pak +0x23`; #1727).
     pub set_numbers: HashMap<u32, u8>,
     /// The groups of the items' classes' variants (`bin/Rust.bin`, #1516).
-    pub switches: Vec<Vec<[u32; 2]>>,
+    pub switches: Vec<ArmourSwitch>,
     /// Each variant's group, the last that lists it, as the loader gives it `+0x74` (`0x42FAB0`).
     pub switch_of: HashMap<u32, u16>,
     /// Each set's pieces' types by its number, in its record's order, which the list of the sets
@@ -226,10 +228,11 @@ impl ItemTables {
         let switches = input.switches.to_vec();
         let switch_of: HashMap<u32, u16> = switches
             .iter()
-            .enumerate()
-            .flat_map(|(group, pairs)| {
-                let group = u16::try_from(group).unwrap_or(0);
-                pairs.iter().map(move |&[_, variant]| (variant, group))
+            .flat_map(|entry| {
+                entry
+                    .variants
+                    .iter()
+                    .map(move |&[_, variant]| (variant, entry.group))
             })
             .collect();
         // Each type's group of the classes' variants, a fixed item's its root's (`0x43CA20`, as
@@ -900,6 +903,7 @@ mod tests {
         words[5] = 1;
         words[6] = scale;
         WeaponModifier {
+            id: 0,
             words,
             entries: Vec::new(),
         }
@@ -1022,17 +1026,33 @@ mod tests {
             queen_boss_bonus: Some(25),
             ..Balance::default()
         };
-        let switches = vec![vec![[0, 1000]], vec![[1, 1001], [2, 3100]]];
+        let switches = vec![
+            ArmourSwitch {
+                group: 0,
+                variants: vec![[0, 1000]],
+            },
+            ArmourSwitch {
+                group: 1,
+                variants: vec![[1, 1001], [2, 3100]],
+            },
+        ];
         let boss_drops = [
             BossDrop {
-                types: vec![99],
+                creature: 99,
                 bonus: Some(BossBonus::Key("DropAll".into())),
                 more: None,
                 treasure: None,
                 special: Some(BossSpecial::Doll),
             },
             BossDrop {
-                types: vec![247, 354],
+                creature: 247,
+                bonus: Some(BossBonus::Queen),
+                more: Some([1, 2]),
+                treasure: None,
+                special: None,
+            },
+            BossDrop {
+                creature: 354,
                 bonus: Some(BossBonus::Queen),
                 more: Some([1, 2]),
                 treasure: None,

@@ -15,11 +15,11 @@ use anyhow::{Result, anyhow};
 use opensacred_data::heroes::{self, Heroes};
 use opensacred_data::sound::{self, Sound};
 use opensacred_data::tables::{
-    ARMOUR_SWITCHES, ARTS, Arts, BALANCE, BOSS_DROPS, Balance, BossDrop, CREATURES, Creature,
-    FIGURES, Figure, IDLE_NOISES, ITEM_SETS, ITEMS, IdleNoises, Item, ItemSet, MERCENARIES,
-    MOTIONS, Mercenary, Motion, PORTRAITS, Portraits, RUNES, STAIRS, Stair, TYPE_NAMES, TypeName,
-    UI_IMAGES, UiImage, VOICES, Voices, WEAPON_GROUPS, WEAPON_MODIFIERS, WEAPONS, WEATHER_ROLLS,
-    Weapon, WeaponModifier,
+    ARMOUR_SWITCHES, ARTS, ArmourSwitch, Arts, BALANCE, BOSS_DROPS, Balance, BossDrop, CREATURES,
+    Creature, FIGURES, Figure, IDLE_NOISES, ITEM_SETS, ITEMS, IdleNoises, Item, ItemSet,
+    MERCENARIES, MOTIONS, Mercenary, Motion, PORTRAITS, Portraits, RUNES, STAIRS, Stair,
+    TYPE_NAMES, TypeName, UI_IMAGES, UiImage, VOICES, Voices, WEAPON_GROUPS, WEAPON_MODIFIERS,
+    WEAPONS, WEATHER_ROLLS, Weapon, WeaponGroup, WeaponModifier,
 };
 use opensacred_rules::hero::{HERO, Hero};
 use serde::de::DeserializeOwned;
@@ -58,8 +58,8 @@ pub struct Tables {
     item_sets: Parsed<Vec<ItemSet>>,
     weapon_modifiers: Parsed<Vec<WeaponModifier>>,
     runes: Parsed<Vec<u32>>,
-    armour_switches: Parsed<Vec<Vec<[u32; 2]>>>,
-    weapon_groups: Parsed<Vec<Vec<u32>>>,
+    armour_switches: Parsed<Vec<ArmourSwitch>>,
+    weapon_groups: Parsed<Vec<WeaponGroup>>,
     portraits: Optional<Portraits>,
     boss_drops: Parsed<Vec<BossDrop>>,
     voices: Optional<Voices>,
@@ -207,13 +207,13 @@ impl Tables {
     }
 
     /// `armour_switches.ron`, the classes' armour variant switch groups (#1516).
-    pub fn armour_switches(&self) -> Result<&[Vec<[u32; 2]>]> {
+    pub fn armour_switches(&self) -> Result<&[ArmourSwitch]> {
         self.parsed(&self.armour_switches, ARMOUR_SWITCHES)
             .map(Vec::as_slice)
     }
 
     /// `weapon_groups.ron`, `bin/wea.bin`'s weapon pool lists (#2651).
-    pub fn weapon_groups(&self) -> Result<&[Vec<u32>]> {
+    pub fn weapon_groups(&self) -> Result<&[WeaponGroup]> {
         self.parsed(&self.weapon_groups, WEAPON_GROUPS)
             .map(Vec::as_slice)
     }
@@ -448,8 +448,16 @@ mod tests {
         std::fs::write(dir.join("tables").join(ITEM_SETS), "[]").unwrap();
         std::fs::write(dir.join("tables").join(WEAPON_MODIFIERS), "[]").unwrap();
         std::fs::write(dir.join("tables").join(RUNES), "[100, 200]").unwrap();
-        std::fs::write(dir.join("tables").join(ARMOUR_SWITCHES), "[[(1, 2)]]").unwrap();
-        std::fs::write(dir.join("tables").join(WEAPON_GROUPS), "[[10, 20]]").unwrap();
+        std::fs::write(
+            dir.join("tables").join(ARMOUR_SWITCHES),
+            "[(group: 0, variants: [(1, 2)])]",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("tables").join(WEAPON_GROUPS),
+            "[(id: 0, items: [10, 20])]",
+        )
+        .unwrap();
         std::fs::write(
             dir.join("tables").join(PORTRAITS),
             "(default: (texture: \"p\", rect: (0, 0, 96, 128)), creatures: [])",
@@ -468,7 +476,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             dir.join("tables").join(UI_IMAGES),
-            "[(texture: \"gui\", rect: (0, 0, 16, 16), turned: (false, false), anchors: (0, 0, 0, 0))]",
+            "[(id: 0, texture: \"gui\", rect: (0, 0, 16, 16), turned: (false, false), anchors: (0, 0, 0, 0))]",
         )
         .unwrap();
         std::fs::write(
@@ -499,8 +507,20 @@ mod tests {
         let figures = tables.figures().unwrap();
         let weather_rolls = tables.weather_rolls().unwrap().unwrap();
         assert_eq!(runes, &[100, 200]);
-        assert_eq!(switches, &[vec![[1, 2]]]);
-        assert_eq!(groups, &[vec![10, 20]]);
+        assert_eq!(
+            switches,
+            &[ArmourSwitch {
+                group: 0,
+                variants: vec![[1, 2]]
+            }]
+        );
+        assert_eq!(
+            groups,
+            &[WeaponGroup {
+                id: 0,
+                items: vec![10, 20]
+            }]
+        );
         assert_eq!(portraits.default.texture, "p");
         assert_eq!(voices.voices.len(), 1);
         assert!(idle_noises.hostile.is_empty());

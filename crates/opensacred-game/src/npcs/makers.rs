@@ -70,7 +70,7 @@ pub(super) struct Makers {
     pub(super) assets: std::path::PathBuf,
     /// The armour switch's groups (`bin/Rust.bin`, `armour_switches.ron`; `0x43CA20`), none
     /// from assets made before them.
-    pub(super) switches: Vec<Vec<[u32; 2]>>,
+    pub(super) switches: Vec<opensacred_data::tables::ArmourSwitch>,
     pub(super) items: HashMap<u32, Item>,
     pub(super) kinds: HashMap<u32, u8>,
     /// Each `Weapon.pak` type's parent (`+0x24`), 0 for none.
