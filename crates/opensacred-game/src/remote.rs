@@ -554,9 +554,12 @@ impl RemoteControlPlugin {
         if let Some(port) = port {
             return Ok(Self::on(port));
         }
+        #[cfg(not(feature = "packaged"))]
         let worktree = std::env::current_dir()
             .ok()
-            .and_then(|dir| opensacred_locate::worktree_root(&dir));
+            .and_then(|dir| crate::worktree::worktree_root(&dir));
+        #[cfg(feature = "packaged")]
+        let worktree: Option<PathBuf> = None;
         match worktree {
             None => Ok(Self::on(PORT)),
             Some(worktree) => {

@@ -324,6 +324,8 @@ mod waterfalls;
 mod weapon_effects;
 mod weapon_streaks;
 mod weather;
+#[cfg(not(feature = "packaged"))]
+mod worktree;
 mod world_map;
 mod zhadums;
 
@@ -490,10 +492,14 @@ fn default_assets() -> PathBuf {
     if local.is_dir() {
         return local;
     }
-    std::env::current_dir()
+    #[cfg(not(feature = "packaged"))]
+    if let Some(found) = std::env::current_dir()
         .ok()
-        .and_then(|dir| opensacred_locate::main_assets(&dir))
-        .unwrap_or(local)
+        .and_then(|dir| worktree::main_assets(&dir))
+    {
+        return found;
+    }
+    local
 }
 
 fn run(cli: Cli) -> Result<AppExit> {
@@ -718,8 +724,9 @@ fn run(cli: Cli) -> Result<AppExit> {
         demon_illusions::DemonIllusionsPlugin,
         doom_signs::DoomSignsPlugin,
         doors::DoorsPlugin,
+        dragon_fires::DragonFiresPlugin,
+        drawn::DrawnPlugin,
     ))
-    .add_plugins((dragon_fires::DragonFiresPlugin, drawn::DrawnPlugin))
     .add_plugins((
         drops::DropsPlugin,
         dryad_ghosts::DryadGhostsPlugin,
@@ -777,30 +784,28 @@ fn run(cli: Cli) -> Result<AppExit> {
         gun_fires::GunFiresPlugin,
         guns::GunsPlugin,
         hard_rays::HardRaysPlugin,
-        health_rings::HealthRingsPlugin,
-        hell_gates::HellGatesPlugin,
-    ))
-    .add_plugins(holding_sights::HoldingSightsPlugin)
-    .add_plugins((
         healings::HealingsPlugin,
+        health_rings::HealthRingsPlugin,
+        held::HeldPlugin,
         hell_disks::HellDisksPlugin,
         hell_forces::HellForcesPlugin,
+        hell_gates::HellGatesPlugin,
         hell_screams::HellScreamsPlugin,
-        held::HeldPlugin,
         help::HelpPlugin,
         help_boxes::HelpBoxesPlugin,
         hero::HeroPlugin,
-        hero_defence::HeroDefencePlugin,
-        hero_held::HeroHeldPlugin,
     ))
     .add_plugins((
+        hero_defence::HeroDefencePlugin,
+        hero_held::HeroHeldPlugin,
         hit_clips::HitClipsPlugin,
         hit_sparks::HitSparksPlugin,
+        holding_sights::HoldingSightsPlugin,
         holy_lights::HolyLightsPlugin,
         homing_fires::HomingFiresPlugin,
         hover::HoverPlugin,
-        hums::HumsPlugin,
         hud::HudPlugin,
+        hums::HumsPlugin,
         hurled::HurledPlugin,
     ))
     .add_plugins((
@@ -880,11 +885,11 @@ fn run(cli: Cli) -> Result<AppExit> {
         purchase::PurchasePlugin,
         purgatories::PurgatoriesPlugin,
         quest_book::QuestBookPlugin,
-        reanimations::ReanimationsPlugin,
-        regions::RegionsPlugin,
     ))
     .add_plugins((
         rank_symbols::RankSymbolsPlugin,
+        reanimations::ReanimationsPlugin,
+        regions::RegionsPlugin,
         remarks::RemarksPlugin,
         rewards::RewardsPlugin,
         riding::RidingPlugin,
@@ -924,11 +929,12 @@ fn run(cli: Cli) -> Result<AppExit> {
         sparkles::SparklesPlugin,
         speed_sights::SpeedSightsPlugin,
     ))
-    .add_plugins((spikes::SpikesPlugin, spits::SpitsPlugin))
     .add_plugins((
         spells::SpellsPlugin,
         spells_page::SpellsPagePlugin,
         spider_leaps::SpiderLeapsPlugin,
+        spikes::SpikesPlugin,
+        spits::SpitsPlugin,
         srgb::SrgbPlugin,
         stables::StablesPlugin,
         stage::StagePlugin,
@@ -1301,5 +1307,45 @@ mod tests {
         assert!(without_log.contains("gpu lost"));
         assert!(!without_log.contains("Details were written to:"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn plugins_are_registered_in_alphabetical_order() {
+        let src = include_str!("main.rs");
+        let start = src
+            .find("// Bevy takes 15 plugins at a time.")
+            .expect("plugin registration section");
+        let end = src[start..]
+            .find("zhadums::ZhadumsPlugin")
+            .expect("last registered plugin");
+        let section = &src[start..start + end + "zhadums::ZhadumsPlugin".len()];
+        let plugins: Vec<&str> = section
+            .lines()
+            .flat_map(|line| {
+                let trimmed = line.trim();
+                let stripped = trimmed.strip_prefix(".add_plugins(").unwrap_or(trimmed);
+                stripped.split(',')
+            })
+            .filter_map(|piece| {
+                let candidate = piece.trim().trim_matches(|c| c == '(' || c == ')').trim();
+                (candidate.contains("::")
+                    && !candidate.starts_with("//")
+                    && !candidate.starts_with(".add_plugins"))
+                .then_some(candidate)
+            })
+            .collect();
+        assert!(
+            plugins.len() > 200,
+            "expected full plugin list, got {}",
+            plugins.len()
+        );
+        for pair in plugins.windows(2) {
+            assert!(
+                pair[0] < pair[1],
+                "main.rs plugins out of alphabetical order: {} must come after {}",
+                pair[0],
+                pair[1]
+            );
+        }
     }
 }
