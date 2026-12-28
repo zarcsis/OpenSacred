@@ -355,6 +355,9 @@ struct Cli {
     /// the user's data directory (%LOCALAPPDATA%\OpenSacred on Windows)
     #[arg(long)]
     assets: Option<PathBuf>,
+    /// Force reconverting the player's assets from the Sacred Gold installation (packaged builds)
+    #[arg(long)]
+    reconvert: bool,
     /// The settings file, instead of settings.toml in the user's configuration directory
     /// (%APPDATA%\OpenSacred on Windows)
     #[arg(long, value_name = "FILE")]
@@ -1114,12 +1117,17 @@ fn main() -> ExitCode {
     };
     let interactive_packaged = cfg!(feature = "packaged") && !cli.hidden && !is_driven(&cli);
     SHOW_DIALOG.store(interactive_packaged, Ordering::Release);
-    // The packaged game's assets made first, or made again after an update (#1498).
+    // The packaged game's assets made first, made again after an asset-format bump, or forced via
+    // `--reconvert` (#1498, #7071).
     if cfg!(feature = "packaged")
         && cli.assets.is_none()
         && let Some(assets) = opensacred_data::converted::assets_dir()
     {
-        let need = first_start::need(&assets, env!("OPENSACRED_VERSION"));
+        let need = if cli.reconvert {
+            first_start::Need::Reconvert
+        } else {
+            first_start::need(&assets, opensacred_data::converted::ASSET_FORMAT_VERSION)
+        };
         if need != first_start::Need::Nothing {
             let log_file = cli.log_file.clone().or_else(|| {
                 settings::state_dir().map(|dir| dir.join("logs").join("opensacred.log"))

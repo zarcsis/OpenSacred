@@ -52,6 +52,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-data/src/archive.rs`: The game's asset archives
 - `crates/opensacred-data/src/converted.rs`: The assets converted for a player
 - `crates/opensacred-data/src/heroes.rs`: The converted heroes
+- `crates/opensacred-data/src/layouts.rs`: Asset format schema snapshot guard
 - `crates/opensacred-data/src/lib.rs`: Open-format types shared by the converter and the game
 - `crates/opensacred-data/src/luau.rs`: The scripts translated into Luau
 - `crates/opensacred-data/src/netscript.rs`: The converted scripts

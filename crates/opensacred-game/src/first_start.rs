@@ -1,9 +1,10 @@
-//! The packaged game's first start (#1498, #1494): when the player's assets are not there, or a
-//! converter of another version made them, a window of its own runs the converter that the
-//! release carries beside the game: `locate --json` finds the installation, `install --json`
-//! converts it, its stages shown as a bar with the time left; with none found, or one refused,
-//! the player picks the installation's folder; a failure says what failed. Once the assets are
-//! made, the game starts again on them, as one process makes one window's event loop alone.
+//! The packaged game's first start (#1498, #1494, #7071): when the player's assets are not
+//! there, a converter of another [`opensacred_data::converted::ASSET_FORMAT_VERSION`] made them,
+//! or `--reconvert` is passed, a window of its own runs the converter that the release carries
+//! beside the game: `locate --json` finds the installation, `install --json` converts it, its
+//! stages shown as a bar with the time left; with none found, or one refused, the player picks
+//! the installation's folder; a failure says what failed. Once the assets are made, the game
+//! starts again on them, as one process makes one window's event loop alone.
 
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read};
@@ -18,7 +19,7 @@ use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::window::WindowResolution;
-use opensacred_data::converted::{Converted, MARK};
+use opensacred_data::converted::{ASSET_FORMAT_VERSION, Converted, MARK};
 use serde_json::Value;
 
 /// The converter's run on the development machine, in seconds (docs/03 §1, #1497), by which the
@@ -28,21 +29,23 @@ const RUN_SECONDS: f32 = 483.0;
 /// Why the assets are to be made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Need {
-    /// They are there, of this version.
+    /// They are there, matching [`ASSET_FORMAT_VERSION`].
     Nothing,
     /// They are not there, or not whole.
     First,
-    /// A converter of another version made them: the game was updated.
+    /// A converter of another asset format made them: the asset schema changed on update.
     Update { from: String },
+    /// The player explicitly requested reconversion with `--reconvert`.
+    Reconvert,
 }
 
-/// What the assets in `assets` need for the game of `version`, by their mark.
-pub fn need(assets: &Path, version: &str) -> Need {
+/// What the assets in `assets` need for a game expecting `expected_format`, by their mark.
+pub fn need(assets: &Path, expected_format: u32) -> Need {
     let Ok(text) = std::fs::read_to_string(assets.join(MARK)) else {
         return Need::First;
     };
     match ron::from_str::<Converted>(&text) {
-        Ok(mark) if mark.version == version => Need::Nothing,
+        Ok(mark) if mark.asset_format == expected_format => Need::Nothing,
         Ok(mark) => Need::Update { from: mark.version },
         Err(_) => Need::First,
     }
@@ -69,17 +72,25 @@ pub enum Told {
     Said(String),
 }
 
-/// Whether the assets in `assets` that the converter has just made are the game's of `version`:
-/// a converter of another version beside the game makes assets that the game would make again at
-/// each of its starts, without end (#1510).
-pub fn made(assets: &Path, version: &str) -> Result<(), String> {
-    match need(assets, version) {
-        Need::Nothing => Ok(()),
-        Need::Update { from } => Err(format!(
-            "the converter beside the game is of version {from}, and the game of version \
-             {version}: unpack the release again, the game and its converter together"
+/// Whether the assets in `assets` that the converter has just made match `expected_format`:
+/// a converter of another format beside the game makes assets that the game would make again at
+/// each of its starts, without end (#1510, #7071).
+pub fn made(assets: &Path, expected_format: u32) -> Result<(), String> {
+    let Ok(text) = std::fs::read_to_string(assets.join(MARK)) else {
+        return Err(format!(
+            "the converter wrote no assets that the game reads in {}",
+            assets.display()
+        ));
+    };
+    match ron::from_str::<Converted>(&text) {
+        Ok(mark) if mark.asset_format == expected_format => Ok(()),
+        Ok(mark) => Err(format!(
+            "the converter beside the game wrote asset format {} (version {}), and the game \
+             expects asset format {expected_format}: unpack the release again, the game and its \
+             converter together",
+            mark.asset_format, mark.version
         )),
-        Need::First => Err(format!(
+        Err(_) => Err(format!(
             "the converter wrote no assets that the game reads in {}",
             assets.display()
         )),
@@ -426,12 +437,24 @@ pub fn run(
     }
 }
 
-/// Starts the game again with this run's arguments, on the assets now made.
+/// Filters the process arguments passed to the relaunched game, stripping `--reconvert` so an
+/// explicit reconversion runs once rather than looping.
+fn relaunch_args(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
+    args.into_iter()
+        .skip(1)
+        .filter(|arg| arg != "--reconvert")
+        .collect()
+}
+
+/// Starts the game again with this run's arguments (minus `--reconvert`), on the assets now made.
 fn relaunch() -> ExitCode {
     let Ok(exe) = std::env::current_exe() else {
         return ExitCode::FAILURE;
     };
-    match Command::new(exe).args(std::env::args_os().skip(1)).spawn() {
+    match Command::new(exe)
+        .args(relaunch_args(std::env::args_os()))
+        .spawn()
+    {
         Ok(_) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
     }
@@ -662,7 +685,7 @@ fn pump(
                     since: Instant::now(),
                 };
             }
-            Told::Done => match made(&screen.assets, env!("OPENSACRED_VERSION")) {
+            Told::Done => match made(&screen.assets, ASSET_FORMAT_VERSION) {
                 Ok(()) => {
                     info!(
                         "first start: the assets are made in {:.0} s",
@@ -703,7 +726,13 @@ fn show(
     let elapsed = run.map_or(0.0, |run| run.started.elapsed().as_secs_f32());
     let reason = match &screen.need {
         Need::Update { from } => {
-            format!("The game was updated from {from}: its assets are made again from your copy.")
+            format!(
+                "The game's asset format was updated (assets from {from}): its assets are made \
+                 again from your copy."
+            )
+        }
+        Need::Reconvert => {
+            "Reconverting the game's assets from your copy of Sacred Gold 2.28.".to_owned()
         }
         _ => "The game makes its assets from your copy of Sacred Gold 2.28, once.".to_owned(),
     };
@@ -844,19 +873,25 @@ mod tests {
         assert_eq!(told("{ not json"), Told::Said("{ not json".into()));
     }
 
-    /// Assets made by a converter of another version are refused, not made again (#1510).
+    /// Assets made by a converter of another format are refused, not made again (#1510, #7071).
     #[test]
     fn assets_of_another_version_are_refused_once_made() {
         let dir = std::env::temp_dir().join(format!("opensacred-made-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(made(&dir, "1.0.0").unwrap_err().contains("no assets"));
-        std::fs::write(dir.join(MARK), "(version: \"1.1.0\", release: \"gog\")").unwrap();
-        let error = made(&dir, "1.0.0").unwrap_err();
+        assert!(made(&dir, 2).unwrap_err().contains("no assets"));
+        std::fs::write(
+            dir.join(MARK),
+            "(asset_format: 1, version: \"1.1.0\", release: \"gog\")",
+        )
+        .unwrap();
+        let error = made(&dir, 2).unwrap_err();
         assert!(
-            error.contains("1.1.0") && error.contains("1.0.0"),
+            error.contains("asset format 1")
+                && error.contains("1.1.0")
+                && error.contains("asset format 2"),
             "{error}"
         );
-        assert_eq!(made(&dir, "1.1.0"), Ok(()));
+        assert_eq!(made(&dir, 1), Ok(()));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -922,18 +957,50 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("opensacred-first-start-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(need(&dir, "1.0.0"), Need::First);
+        assert_eq!(need(&dir, 1), Need::First);
+        // Legacy mark written before `asset_format` existed defaults to 0 and triggers update once.
         std::fs::write(dir.join(MARK), "(version: \"1.0.0\", release: \"gog\")").unwrap();
-        assert_eq!(need(&dir, "1.0.0"), Need::Nothing);
         assert_eq!(
-            need(&dir, "1.1.0"),
+            need(&dir, 1),
+            Need::Update {
+                from: "1.0.0".into()
+            }
+        );
+        // Matching `asset_format` skips reconversion even when `version` differs across patches.
+        std::fs::write(
+            dir.join(MARK),
+            "(asset_format: 1, version: \"1.0.0\", release: \"gog\")",
+        )
+        .unwrap();
+        assert_eq!(need(&dir, 1), Need::Nothing);
+        assert_eq!(
+            need(&dir, 2),
             Need::Update {
                 from: "1.0.0".into()
             }
         );
         std::fs::write(dir.join(MARK), "not ron").unwrap();
-        assert_eq!(need(&dir, "1.0.0"), Need::First);
+        assert_eq!(need(&dir, 1), Need::First);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn relaunch_args_strip_reconvert_flag() {
+        let args = [
+            OsString::from("opensacred-game"),
+            OsString::from("--reconvert"),
+            OsString::from("--hidden"),
+            OsString::from("--gpu"),
+            OsString::from("RTX"),
+        ];
+        assert_eq!(
+            relaunch_args(args),
+            vec![
+                OsString::from("--hidden"),
+                OsString::from("--gpu"),
+                OsString::from("RTX"),
+            ]
+        );
     }
 
     #[test]
