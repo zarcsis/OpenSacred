@@ -704,10 +704,27 @@ pub(crate) fn brought_back_with(
     Some((placement.cell.0 / side, placement.cell.1 / side))
 }
 
-/// A special of the type, an object of category 15 (`cSpecial3D`: the signposts), which takes a
-/// label while Alt is held (`labels`, #1425).
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Special(pub u32);
+/// A special of the type, an object of category 15 (`cSpecial3D`: the signposts 4993 to 4999),
+/// which takes a label while Alt is held (`labels`, #1425) and, for signposts, shows the open hand
+/// (`cursors`) and runs its `Take:` function when clicked (`0x43F6C0`, `0x53C6B2`; `signposts`).
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct Special {
+    /// Its `items.pak` type id (`0x451300`).
+    pub kind: u32,
+    /// The `Take:` script function attached by `CreateObj`'s `0x41` (`0x4862C3`, `0x4A71F0`).
+    pub take: Option<String>,
+}
+
+impl Special {
+    /// Signpost and bounty-board types recognised by `0x43F6C0` (`0x1381..=0x1387`, 4993 to 4999):
+    /// `items.pak` bit 5 set (`0x4263C0`) and AI state 1 sub-state 8 (`0x53C6B2`).
+    pub const SIGNPOSTS: std::ops::RangeInclusive<u32> = 4993..=4999;
+
+    /// Whether this special is one of the interactive signposts or bounty boards (`0x43F6C0`).
+    pub fn is_signpost(&self) -> bool {
+        Self::SIGNPOSTS.contains(&self.kind)
+    }
+}
 
 /// The placement a creature was placed of, by its index, which a loaded save's start makes again
 /// at the same index (#1958): by it the merchants' stock knows its merchant again after a load

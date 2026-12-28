@@ -1,7 +1,7 @@
 # The cursor's looks
 
 Status: **confirmed** by code in GOG `Sacred.exe` 2.28 unless marked otherwise; **seen** where marked.
-Implemented in `opensacred-game` (`attack`, `cursors`, `foe_panel`, `hover`, `hud`, `making/aiming`, `portals`, `terrain`, `under_cursor`) and `opensacred-rules` (`pick`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`attack`, `cursors`, `foe_panel`, `hover`, `hud`, `making/aiming`, `portals`, `signposts`, `terrain`, `under_cursor`) and `opensacred-rules` (`pick`) (generated from the code's citations of this note).
 
 ## Where the cursor comes from
 
@@ -23,7 +23,8 @@ Implemented in `opensacred-game` (`attack`, `cursors`, `foe_panel`, `hover`, `hu
 2. The view turns the cursor into a point of the world (its virtual `+0x18`, `0x629F30`: the pixel's offset from the window's centre times the zoom, plus the view's origin `+0x14`, `+0x18`, taken back through the isometric plane by `0x622660`; a point on the ground's plane at height 0, docs/re/objects.md, "The view and the zoom").
 3. While the cursor carries an item (`0x655560(1)`) it does nothing more: the item's image, which `0x655580` pushed with flag 2, stays the cursor.
 4. **The pick** (`0x626C50`): every object drawn in the last frame left its screen rectangle in a list of the view (`+0x96B24`, entries of 28 bytes: the id, the rectangle and a second one for its label; filled as `cObject3D`s and `cObjectFX`s are drawn, `0x62E410`, and swapped in at the frame's end, `0x62FF60`).
-   The rectangles under the cursor are sorted into four classes by the object's query 1 (its virtual `+0x24`): 0 a living creature hostile to the local player (`cCreature`, `0x55D3F2`, by `0x549000`), 2 an item (`cItemBase`, `0x5C70E0`) and every entry whose id has bit 31, and 3 the rest (`cObject3D`'s default `0x450930`: peaceful and dead creatures, chests, doors).
+   The rectangles under the cursor are sorted into four classes by the object's query 1 (its virtual `+0x24`): 0 a living creature hostile to the local player (`cCreature`, `0x55D3F2`, by `0x549000`), 2 an item (`cItemBase`, `0x5C70C0` at `0x5C70E0`) and every entry whose id has bit 31, and 3 the rest (`cObject3D`'s default `0x450930`: peaceful and dead creatures, chests, doors).
+   Category 15 specials (`cSpecial3D`, including signposts 4993–4999) inherit `cItemBase::0x5C70C0` and likewise answer 2.
    The first non-empty class in the order 0, 1, 2, 3 (table `0x95F934`), or 2, 1, 0, 3 while Alt is held (`0x95F944`), wins, and within it the rectangle whose centre is nearest the cursor; more than 1,000 rectangles pick nothing.
    A rectangle holds the cursor with its edges included; the centre is the corner plus half the size (integer), and the distance is squared.
    The nearest is taken only where the squared distance is below 9,999, so an object whose centre lies 100 pixels or more from the cursor is not picked and the next class is not tried.
@@ -64,7 +65,8 @@ Implemented in `opensacred-game` (`attack`, `cursors`, `foe_panel`, `hover`, `hu
      A creature never reaches this branch, so the red name never shows.
      The scripts' field reader keys a name with the prefix `res:` alone (`0x4737CA`): the text's key for a name, the number for digits, and 0 for any other name.
      `CreateObj`'s object keeps its first `0x01`'s key, so an item laid with a `res:` name goes by that name's text (empty where the texts lack it, `0x672C90`), and one with another name (`NON_UNIQUE` among them) goes by its type's name.
-   - **An object of a type whose first byte has bit 5** (`0x4263C0`; `items.pak` kind 34, `.grn` objects: chests, barrels, doors, shrines): **the hand** and the hover's highlight, but not for a chest (category 4, `0x428440`) whose object has `+0x14` bit `0x4000`, emptied (docs/re/containers.md; a town stash's too while its window shows).
+   - **An object of a type whose first byte has bit 5** (`0x4263C0`; `items.pak` kind 34, `.grn` objects: chests, barrels, doors, shrines, signposts 4993–4999): **the hand** and the hover's highlight, but not for a chest (category 4, `0x428440`) whose object has `+0x14` bit `0x4000`, emptied (docs/re/containers.md; a town stash's too while its window shows).
+     Signposts 4993–4999 set both bit 5 and bit 22 of `dw0` (`0x08400122`), so `0x427920` skips the pickable-item branch and they show the hand and hover highlight with no hover name label (**seen**: docs/re/evidence/items.md, "Bounty board 4998 hover and click beside Richford").
    - Any other object: the default.
 7. Nothing picked: the cell of step 2's point on the ground's plane at height 0 (`0x6224E0`), on the hero's layer (`0x634C50` with `0x449930`), taking the hero's floor byte (`+0x24`) as the point's floor:
    - A cell with `+0x1E` bit `0x80`, the mark of a scripts' mouse event's cell (set by `0x4AB160` and the records — a hidden stash of `MachVersteck` or a `MouseEvent` record, docs/re/containers.md, "The mark of an event's cell"), is looked up by cell and hero floor in the script manager's table (`0xAACF80`, `0x4A6770`, records of `0x58` bytes at `0xAB45B8`), skipping events with a box.

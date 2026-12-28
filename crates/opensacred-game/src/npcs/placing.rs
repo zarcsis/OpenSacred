@@ -717,11 +717,13 @@ pub(super) fn place_index(
             },
         ));
     }
-    // A special, which takes a label under Alt by its name or its type's (#1425).
+    // A special, which takes a label under Alt by its name or its type's (#1425) and, for
+    // signposts, runs its `Take:` function when clicked (`signposts`).
     if placement.special {
-        commands
-            .entity(entity)
-            .insert(Special(placement.creature.0));
+        commands.entity(entity).insert(Special {
+            kind: placement.creature.0,
+            take: placement.taking.clone(),
+        });
     }
     // A lying item of a `res:` name goes by its text (#1360), and so does a creature, whose click
     // names it so (#1674), and a special, whose label shows it (#1425).

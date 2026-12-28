@@ -547,7 +547,7 @@ fn label(
         // The specials, the signposts: their script's name or their type's, in the records'
         // colour, about their models (`0x451300`, `0x5C13C0`).
         for (entity, at, special, name, visible) in &specials {
-            if !visible_in_world(visible) || skipped.contains(&special.0) {
+            if !visible_in_world(visible) || skipped.contains(&special.kind) {
                 continue;
             }
             let Some(corner) = modelled(entity, at.translation()) else {
@@ -555,7 +555,7 @@ fn label(
             };
             let named = name
                 .and_then(|name| texts.named(&name.0))
-                .or_else(|| texts.named(&special.0.to_string()))
+                .or_else(|| texts.named(&special.kind.to_string()))
                 .filter(|text| !text.is_empty());
             let Some(text) = named else {
                 continue;
@@ -563,7 +563,7 @@ fn label(
             let colour = tables
                 .as_deref()
                 .map_or(crate::tooltip::lines::PLAIN, |tables| {
-                    crate::tooltip::type_colour(tables, special.0)
+                    crate::tooltip::type_colour(tables, special.kind)
                 });
             wanted.push(Wanted {
                 entity,

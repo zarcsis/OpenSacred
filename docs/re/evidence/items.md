@@ -2,6 +2,16 @@
 
 What runs of the original showed, as docs/re/evidence/README.md tells.
 
+## Bounty board 4998 hover and click beside Richford
+
+**Seen** 2026-12-28 for #7126 under the driver (docs/03 §3.8) in a Seraphim's new game of the Ancaria campaign on bronze, teleported (`god on`, `cell 1628,2706`) beside Richford (id 552, type 323, cell 1627,2706) in sector 25,42.
+
+- `cell-info 1630,2705` showed ground cell `IND-STONE` (`0xD0`, flags `0x01`, building 313911 anchor `+3, −2`) holding object 553 of type 4998 (`TYPE_OBJECT_SCHWARZES_BRETT`) on the ground (floor 0), visible outdoors outside the building wall.
+- Moving the cursor onto the board at `(643, 355)` showed `mouse_action.tga` (the open hand) and the hover highlight on the model, with no item-name label beside the cursor.
+- Left-clicking `(643, 355)` walked the Seraphim on the ground to `(1630, 2706)` and opened `UI_WND_TOOLTIP` (`192,280`, `640×208`) carrying the link `goodies_ok` (function 4470).
+
+The claims it bears: docs/re/items.md, "The walk"; docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)".
+
 ## The Collect button's pressed image
 
 **Seen** 2026-12-09 for #4763 under the driver of #448 (a Seraphim's new game on bronze at the start, 50,39):

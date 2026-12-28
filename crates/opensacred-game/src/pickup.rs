@@ -428,7 +428,7 @@ fn unmark_moved(mut pack: ResMut<Pack>) {
 /// footprint (`0x635240`, `Heights::is_building_cell`), resolves the building's active floor from
 /// its state (`0x416570`, `buildings::layer(buildings.state(anchor))`); outside a building, keeps
 /// the item's own layer (`+0x24`, `item_level`).
-fn walk_level(
+pub(crate) fn walk_level(
     heights: Option<&Heights>,
     buildings: Option<&crate::buildings::Buildings>,
     at: Vec3,
@@ -630,7 +630,7 @@ pub fn take_nearest(world: &mut World) -> Result<String, String> {
     body.send_onto(at + Vec3::new(BESIDE, 0.0, BESIDE), target_level);
     world
         .entity_mut(hero)
-        .remove::<(Opens, Collects, QueuedTarget)>()
+        .remove::<(Opens, Collects, QueuedTarget, crate::signposts::Reads)>()
         .insert(Picks(item));
     Ok(format!(
         "the hero goes to take {:?} {} x{}, {:.0} away",
@@ -1674,7 +1674,7 @@ fn send_collecting(
         info!("pickup: the hero collects the items about it");
         commands
             .entity(hero)
-            .remove::<(Picks, Picking, Opens, QueuedTarget)>()
+            .remove::<(Picks, Picking, Opens, QueuedTarget, crate::signposts::Reads)>()
             .insert(Collects(Collecting::Seeking));
     }
 }
@@ -1693,7 +1693,7 @@ pub fn start_collecting(world: &mut World) -> Result<String, String> {
     }
     world
         .entity_mut(hero)
-        .remove::<(Picks, Picking, Opens, QueuedTarget)>()
+        .remove::<(Picks, Picking, Opens, QueuedTarget, crate::signposts::Reads)>()
         .insert(Collects(Collecting::Seeking));
     Ok("the hero collects the items about it".into())
 }
