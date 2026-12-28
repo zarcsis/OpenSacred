@@ -14,6 +14,7 @@
 
 use bevy::picking::events::{PointerClick, PointerOut, PointerOver};
 use bevy::prelude::*;
+use bevy::text::LineBreak;
 
 use crate::bar::{self, UiImages};
 use crate::busy_dialog::{self, screen, word};
@@ -201,10 +202,15 @@ fn spawn(commands: &mut Commands, (ui, assets, texts): (&UiImages, &AssetServer,
                             font_size: FontSize::Px(ITEM_SIZE),
                             ..default()
                         },
+                        TextLayout::new(Justify::Center, LineBreak::NoWrap),
                         TextColor(PALE),
                         TextShadow {
                             offset: Vec2::splat(1.0),
                             color: menu::OUTLINE,
+                        },
+                        Node {
+                            flex_shrink: 0.0,
+                            ..default()
                         },
                         Pickable::IGNORE,
                     ));
@@ -682,5 +688,54 @@ mod tests {
                 .next()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn esc_menu_entries_stay_single_line_centred_without_shrinking() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            AssetPlugin::default(),
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .insert_state(AppState::InGame)
+        .add_plugins((crate::pause::PausePlugin, EscMenuPlugin))
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<choice::Images>()
+        .init_resource::<UiImages>()
+        .init_resource::<Pointer>()
+        .init_resource::<UiScale>()
+        .add_message::<crate::sfx::Play>();
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<Play>>()
+            .set(Play::Paused);
+        app.update();
+
+        let entries: Vec<(Entry, Vec<Entity>)> = app
+            .world_mut()
+            .query::<(&Entry, &Children)>()
+            .iter(app.world())
+            .map(|(entry, children)| (*entry, children.iter().collect()))
+            .collect();
+        assert_eq!(entries.len(), Entry::ALL.len());
+        for (entry, children) in entries {
+            let mut found = 0;
+            for child in children {
+                if let (Some(layout), Some(node)) = (
+                    app.world().get::<TextLayout>(child),
+                    app.world().get::<Node>(child),
+                ) {
+                    assert_eq!(layout.linebreak, LineBreak::NoWrap, "entry {entry:?}");
+                    assert_eq!(layout.justify, Justify::Center, "entry {entry:?}");
+                    assert_eq!(node.flex_shrink, 0.0, "entry {entry:?}");
+                    found += 1;
+                }
+            }
+            assert_eq!(found, 1, "entry {entry:?} text child");
+        }
     }
 }

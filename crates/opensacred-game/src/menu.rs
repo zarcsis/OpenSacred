@@ -25,7 +25,7 @@ use crate::ui_tree::UiName;
 use bevy::picking::events::{PointerClick, PointerEnter};
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
-use bevy::text::FontSize;
+use bevy::text::{FontSize, LineBreak};
 
 /// The menu's screen.
 #[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -438,6 +438,7 @@ fn main_screen(
                                     font_size: FontSize::Px(ITEM_SIZE),
                                     ..default()
                                 },
+                                TextLayout::new(Justify::Center, LineBreak::NoWrap),
                                 TextColor(Color::NONE),
                                 TextShadow {
                                     offset: Vec2::splat(1.0),
@@ -445,6 +446,7 @@ fn main_screen(
                                 },
                                 Node {
                                     padding: UiRect::horizontal(Val::Px(6.0)),
+                                    flex_shrink: 0.0,
                                     ..default()
                                 },
                                 BoxShadow::new(
@@ -1165,5 +1167,36 @@ mod tests {
             0
         );
         assert_eq!(screen(&app), Screen::Main);
+    }
+
+    #[test]
+    fn menu_items_stay_single_line_centred_without_shrinking() {
+        let mut app = menu_app();
+        for target in [Screen::Main, Screen::Multiplayer, Screen::Extras] {
+            app.world_mut()
+                .resource_mut::<NextState<Screen>>()
+                .set(target);
+            app.update();
+            let labels: Vec<(Item, &TextLayout, &Node)> = app
+                .world_mut()
+                .query::<(&Gilded, &TextLayout, &Node)>()
+                .iter(app.world())
+                .map(|(gilded, layout, node)| (gilded.0, layout, node))
+                .collect();
+            assert!(!labels.is_empty(), "screen {target:?}");
+            for (item, layout, node) in labels {
+                assert_eq!(
+                    layout.linebreak,
+                    LineBreak::NoWrap,
+                    "screen {target:?} item {item:?}"
+                );
+                assert_eq!(
+                    layout.justify,
+                    Justify::Center,
+                    "screen {target:?} item {item:?}"
+                );
+                assert_eq!(node.flex_shrink, 0.0, "screen {target:?} item {item:?}");
+            }
+        }
     }
 }
