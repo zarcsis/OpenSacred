@@ -42,7 +42,9 @@ use bevy::prelude::{
     Window, default, info, resource_exists, warn,
 };
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy_kira_audio::prelude::{Audio, AudioApp, AudioChannel, AudioControl, AudioSource};
+use bevy_kira_audio::prelude::{
+    Audio, AudioApp, AudioChannel, AudioControl, AudioInstance, AudioSource, AudioTween,
+};
 use kira::sound::static_sound::StaticSoundData;
 use rav1d::pixel::{MatrixCoefficients, YUVRange};
 use rav1d::{Decoder, PixelLayout, PlanarImageComponent, Rav1dError};
@@ -458,10 +460,12 @@ type Plays<'w> = (
     Option<ResMut<'w, NextState<Play>>>,
 );
 
-/// The channels that a movie pauses in the menus: the music's and the effects'.
+/// The channels that a movie pauses in the menus: the music's and the effects', with the live
+/// audio instances so any fading-out sound is finished before pausing or resuming.
 type Sounds<'w> = (
     Option<Res<'w, AudioChannel<music::Channel>>>,
     Option<Res<'w, Audio>>,
+    Option<ResMut<'w, Assets<AudioInstance>>>,
 );
 
 /// What a movie stood: a running game, or the menus' sound.
@@ -769,7 +773,7 @@ fn start(
     time: Res<Time<Real>>,
     (app, mut still): (Res<State<AppState>>, Option<ResMut<Still>>),
     (play, mut next_play): Plays,
-    (music, effects): Sounds,
+    (music, effects, mut instances): Sounds,
     (mut settings, mut file): (Option<ResMut<Settings>>, Option<ResMut<SettingsFile>>),
 ) {
     for show in shows.drain() {
@@ -818,6 +822,9 @@ fn start(
         }
         (AppState::InGame, _) => Stood::Nothing,
         _ => {
+            if let Some(instances) = instances.as_deref_mut() {
+                crate::pause::finish_stopping(instances, AudioTween::default());
+            }
             if let Some(music) = &music {
                 music.pause();
             }
@@ -1059,7 +1066,7 @@ fn end(
     time: Res<Time<Real>>,
     keys: Keys,
     (play, mut next_play): Plays,
-    (music, effects): Sounds,
+    (music, effects, mut instances): Sounds,
 ) {
     let now = time.elapsed_secs_f64();
     let Stage::After { release } = movie.stage else {
@@ -1093,6 +1100,9 @@ fn end(
             }
         }
         Stood::Sound => {
+            if let Some(instances) = instances.as_deref_mut() {
+                crate::pause::finish_stopping(instances, AudioTween::default());
+            }
             if let Some(music) = &music {
                 music.resume();
             }

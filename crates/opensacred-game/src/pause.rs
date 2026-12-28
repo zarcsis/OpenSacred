@@ -15,7 +15,9 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::window::WindowFocused;
-use bevy_kira_audio::prelude::{Audio, AudioChannel, AudioControl, AudioTween};
+use bevy_kira_audio::prelude::{
+    Audio, AudioChannel, AudioControl, AudioInstance, AudioTween, PlaybackState,
+};
 
 use crate::frame::Unpaused;
 use crate::game::AppState;
@@ -140,10 +142,57 @@ fn hold<T: Resource>(channel: Option<&AudioChannel<T>>, pausing: bool) {
     }
 }
 
+/// Identifies every entry in `PlaybackState::Stopping` and passes it to `finish` (which shortens
+/// its fade-out and detaches it so `bevy_kira_audio`'s `AudioOutput::resume` cannot cancel the
+/// stop and resurrect it).
+fn drain_stopping<K: Copy>(
+    entries: impl IntoIterator<Item = (K, PlaybackState)>,
+    mut finish: impl FnMut(K),
+) {
+    let stopping: Vec<K> = entries
+        .into_iter()
+        .filter_map(|(id, state)| matches!(state, PlaybackState::Stopping { .. }).then_some(id))
+        .collect();
+    for id in stopping {
+        finish(id);
+    }
+}
+
+/// Finishes any sound already fading out (`PlaybackState::Stopping`) and removes its
+/// `AudioInstance` asset before pausing or resuming audio channels: `bevy_kira_audio`'s
+/// `AudioOutput::resume` also resumes `Stopping` instances, which would otherwise cancel a track's
+/// 7 s fade-out and leave an orphaned looped track playing forever.
+pub(crate) fn finish_stopping(instances: &mut Assets<AudioInstance>, fade: AudioTween) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "AudioOutput::resume checks Kira's live PlaybackState directly; steers nothing of \
+                  the play"
+    )]
+    let entries: Vec<_> = instances
+        .iter()
+        .map(|(id, instance)| (id, instance.state()))
+        .collect();
+    drain_stopping(entries, |id| {
+        if let Some(mut instance) = instances.get_mut(id) {
+            instance.stop(fade);
+        }
+        instances.remove(id);
+    });
+}
+
 /// Pauses every channel of the game's sound, or where not `pausing` goes on with each (#2823):
 /// the music and its once-stream, the atmosphere, the three of the waters' loops, the rain's
-/// loop, the speech and the effects'.
-fn hold_all(channels: &Channels, pausing: bool) {
+/// loop, the speech and the effects'. Any sound already fading out (`Stopping`) is finished and
+/// detached first ([`finish_stopping`]) so resuming never resurrects it.
+fn hold_all(channels: &Channels, instances: Option<&mut Assets<AudioInstance>>, pausing: bool) {
+    if let Some(instances) = instances {
+        let fade = if pausing {
+            AudioTween::linear(FADE)
+        } else {
+            AudioTween::default()
+        };
+        finish_stopping(instances, fade);
+    }
     let ((music, once), atmosphere, (tiny, normal, big), rain, speech, effects) = channels;
     hold(music.as_deref(), pausing);
     hold(once.as_deref(), pausing);
@@ -206,6 +255,7 @@ fn focus(
     halt: Res<Halt>,
     mut time: ResMut<Time<Virtual>>,
     channels: Channels,
+    mut instances: Option<ResMut<Assets<AudioInstance>>>,
 ) {
     if !state.enabled {
         events.clear();
@@ -217,7 +267,7 @@ fn focus(
     if !focused && !state.paused {
         state.paused = true;
         time.pause();
-        hold_all(&channels, true);
+        hold_all(&channels, instances.as_deref_mut(), true);
     } else if focused && state.paused {
         state.paused = false;
         let user_paused = play.is_some_and(|play| *play.get() == Play::Paused);
@@ -225,7 +275,7 @@ fn focus(
             if !halt.held {
                 time.unpause();
             }
-            hold_all(&channels, false);
+            hold_all(&channels, instances.as_deref_mut(), false);
         }
     }
 }
@@ -247,9 +297,13 @@ fn stop_now(
     }
 }
 
-fn pause(mut time: ResMut<Time<Virtual>>, channels: Channels) {
+fn pause(
+    mut time: ResMut<Time<Virtual>>,
+    channels: Channels,
+    mut instances: Option<ResMut<Assets<AudioInstance>>>,
+) {
     time.pause();
-    hold_all(&channels, true);
+    hold_all(&channels, instances.as_deref_mut(), true);
 }
 
 fn resume(
@@ -257,12 +311,13 @@ fn resume(
     focus: Res<FocusPause>,
     mut time: ResMut<Time<Virtual>>,
     channels: Channels,
+    mut instances: Option<ResMut<Assets<AudioInstance>>>,
 ) {
     if !halt.held && !focus.paused {
         time.unpause();
     }
     if !focus.paused {
-        hold_all(&channels, false);
+        hold_all(&channels, instances.as_deref_mut(), false);
     }
 }
 
@@ -621,5 +676,151 @@ mod tests {
         app.update();
         assert!(!app.world().resource::<Still>().0);
         assert!(!app.world().resource::<Busy>().0);
+    }
+
+    #[test]
+    fn drain_stopping_prevents_channel_resume_from_resurrecting_fading_out_tracks() {
+        use kira::backend::mock::{MockBackend, MockBackendSettings};
+        use kira::sound::PlaybackState as KiraState;
+        use kira::sound::static_sound::{StaticSoundData, StaticSoundSettings};
+        use kira::{AudioManager, AudioManagerSettings, Frame, Tween};
+        use std::collections::HashMap;
+        use std::sync::Arc;
+
+        const SAMPLE_RATE: u32 = 44_100;
+        let settings = AudioManagerSettings::<MockBackend> {
+            backend_settings: MockBackendSettings {
+                sample_rate: SAMPLE_RATE,
+            },
+            ..Default::default()
+        };
+        let mut manager = AudioManager::new(settings).unwrap();
+        let looped_sound = || StaticSoundData {
+            sample_rate: SAMPLE_RATE,
+            frames: Arc::from(vec![Frame::from_mono(0.5); SAMPLE_RATE as usize / 10]),
+            settings: StaticSoundSettings::new().loop_region(0.0..),
+            slice: None,
+        };
+        let render = |manager: &mut AudioManager<MockBackend>, duration: Duration| {
+            let buffers = usize::try_from(
+                duration.as_millis().saturating_mul(u128::from(SAMPLE_RATE)) / (1_000 * 128) + 1,
+            )
+            .unwrap();
+            let backend = manager.backend_mut();
+            for _ in 0..buffers {
+                backend.on_start_processing();
+                backend.process();
+            }
+        };
+        let to_bevy_state = |state: KiraState| match state {
+            KiraState::Playing => PlaybackState::Playing { position: 0.0 },
+            KiraState::Pausing => PlaybackState::Pausing { position: 0.0 },
+            KiraState::Paused => PlaybackState::Paused { position: 0.0 },
+            KiraState::WaitingToResume => PlaybackState::WaitingToResume { position: 0.0 },
+            KiraState::Resuming => PlaybackState::Resuming { position: 0.0 },
+            KiraState::Stopping => PlaybackState::Stopping { position: 0.0 },
+            KiraState::Stopped => PlaybackState::Stopped,
+        };
+
+        // Start a battle track and a peace track; battle begins a 7 s fade-out (`Stopping`).
+        let mut battle = manager.play(looped_sound()).unwrap();
+        let peace = manager.play(looped_sound()).unwrap();
+        let battle_late = manager.play(looped_sound()).unwrap();
+        battle.stop(Tween {
+            duration: Duration::from_secs(7),
+            ..Default::default()
+        });
+        render(&mut manager, Duration::from_millis(20));
+        assert_eq!(battle.state(), KiraState::Stopping);
+        assert_eq!(peace.state(), KiraState::Playing);
+
+        let mut tracked = HashMap::from([(1_u8, battle), (2_u8, peace), (3_u8, battle_late)]);
+
+        // Pause: `drain_stopping` shortens `battle` to `FADE` and removes it from `tracked`, while
+        // `peace` and `battle_late` stay tracked and pause.
+        let mut detached = Vec::new();
+        let pause_fade: Tween = AudioTween::linear(FADE).into();
+        let entries: Vec<_> = tracked
+            .iter()
+            .map(|(&id, handle)| (id, to_bevy_state(handle.state())))
+            .collect();
+        drain_stopping(entries, |id| {
+            let mut handle = tracked.remove(&id).unwrap();
+            handle.stop(pause_fade);
+            detached.push((id, handle));
+        });
+        assert_eq!(detached.len(), 1);
+        assert_eq!(detached[0].0, 1);
+        for handle in tracked.values_mut() {
+            if handle.state() == KiraState::Playing {
+                handle.pause(pause_fade);
+            }
+        }
+        // Simulate a late `stop(7s)` arriving on `battle_late` (same-frame stop/pause race where
+        // Kira processes `stop` after `pause` and leaves it `Stopping`).
+        tracked.get_mut(&3).unwrap().stop(Tween {
+            duration: Duration::from_secs(7),
+            ..Default::default()
+        });
+        render(&mut manager, Duration::from_millis(250));
+        assert_eq!(detached[0].1.state(), KiraState::Stopped);
+        assert_eq!(tracked[&2].state(), KiraState::Paused);
+        assert_eq!(tracked[&3].state(), KiraState::Stopping);
+
+        // Resume: `drain_stopping` detaches `battle_late` before `AudioOutput::resume`'s loop runs
+        // (which resumes `Paused | Pausing | Stopping`).
+        let resume_stop_fade: Tween = AudioTween::default().into();
+        let entries: Vec<_> = tracked
+            .iter()
+            .map(|(&id, handle)| (id, to_bevy_state(handle.state())))
+            .collect();
+        drain_stopping(entries, |id| {
+            let mut handle = tracked.remove(&id).unwrap();
+            handle.stop(resume_stop_fade);
+            detached.push((id, handle));
+        });
+        let resume_fade: Tween = AudioTween::linear(FADE).into();
+        for handle in tracked.values_mut() {
+            if matches!(
+                handle.state(),
+                KiraState::Paused | KiraState::Pausing | KiraState::Stopping
+            ) {
+                handle.resume(resume_fade);
+            }
+        }
+        render(&mut manager, Duration::from_millis(250));
+        assert_eq!(detached[0].1.state(), KiraState::Stopped);
+        assert_eq!(detached[1].1.state(), KiraState::Stopped);
+        assert_eq!(tracked[&2].state(), KiraState::Playing);
+    }
+
+    #[test]
+    fn pause_and_resume_run_with_audio_instances_resource() {
+        use bevy::asset::AssetApp;
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<AudioInstance>()
+        .insert_state(AppState::InGame)
+        .add_plugins(PausePlugin)
+        .insert_resource(FocusPause::interactive())
+        .init_resource::<ButtonInput<KeyCode>>();
+        app.update();
+
+        app.world_mut()
+            .resource_mut::<NextState<Play>>()
+            .set(Play::Paused);
+        app.update();
+        assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Paused);
+
+        app.world_mut()
+            .resource_mut::<NextState<Play>>()
+            .set(Play::Running);
+        app.update();
+        assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Running);
     }
 }
