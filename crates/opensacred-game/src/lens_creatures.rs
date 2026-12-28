@@ -334,6 +334,38 @@ impl Creatures<'_, '_> {
     }
 }
 
+/// A pooled creature-mark UI node managed by [`sync`].
+#[derive(Component)]
+pub(crate) struct MarkNode;
+
+/// Resolves a creature mark into its texture path, layout box, and tint colour relative to a
+/// plane whose screen point `(512, 384)` shows `point`.
+fn mark_visual<'a>(
+    images: &'a UiImages,
+    dot: Option<&'a str>,
+    (at, lift, mark): (Vec2, f32, Mark),
+    point: Vec2,
+) -> Option<(&'a str, Node, Color)> {
+    let place = (crate::minimap::iso(at) - point.trunc()) / 12.0 + Vec2::new(512.0, 384.0)
+        - Vec2::new(0.0, lift);
+    let (file, side, colour) = match mark {
+        Mark::Dot(colour) => (dot, DOT_SIDE, colour),
+        Mark::Merchant(kind) => (
+            crate::world_map::PEOPLE
+                .get(kind)
+                .and_then(|name| images.file(name)),
+            MERCHANT_SIDE,
+            MERCHANT,
+        ),
+    };
+    let file = file?;
+    Some((
+        file,
+        crate::bar::placed(place - Vec2::splat(side / 2.0), Vec2::splat(side)),
+        argb(colour),
+    ))
+}
+
 /// Spawns the marks `marks` as the children of `parent`, a plane whose screen point
 /// (512, 384) shows the iso point `point`.
 pub(crate) fn spawn(
@@ -343,32 +375,74 @@ pub(crate) fn spawn(
     marks: &[(Vec2, f32, Mark)],
     point: Vec2,
 ) {
-    let dot = images.file(DOT).map(str::to_owned);
-    for &(at, lift, mark) in marks {
-        let place = (crate::minimap::iso(at) - point.trunc()) / 12.0 + Vec2::new(512.0, 384.0)
-            - Vec2::new(0.0, lift);
-        let (file, side, colour) = match mark {
-            Mark::Dot(colour) => (dot.clone(), DOT_SIDE, colour),
-            Mark::Merchant(kind) => (
-                crate::world_map::PEOPLE
-                    .get(kind)
-                    .and_then(|name| images.file(name))
-                    .map(str::to_owned),
-                MERCHANT_SIDE,
-                MERCHANT,
-            ),
-        };
-        let Some(file) = file else {
+    let dot = images.file(DOT);
+    for &entry in marks {
+        let Some((file, node, colour)) = mark_visual(images, dot, entry, point) else {
             continue;
         };
         let child = commands
             .spawn((
-                ImageNode::new(crate::hud::image(assets, file)).with_color(argb(colour)),
-                crate::bar::placed(place - Vec2::splat(side / 2.0), Vec2::splat(side)),
+                ImageNode::new(crate::hud::image(assets, file.to_owned())).with_color(colour),
+                node,
                 Pickable::IGNORE,
             ))
             .id();
         commands.entity(parent).add_child(child);
+    }
+}
+
+/// Synchronises `marks` into pooled [`MarkNode`] children of `parent` anchored at `point`,
+/// updating existing nodes in place and hiding unused ones so steady frames neither spawn nor
+/// despawn UI entities.
+pub(crate) fn sync(
+    commands: &mut Commands,
+    (parent, pool): (Entity, &mut Vec<Entity>),
+    (images, assets): (&UiImages, &AssetServer),
+    marks: &[(Vec2, f32, Mark)],
+    point: Vec2,
+    nodes: &mut Query<(&mut Node, &mut ImageNode, &mut Visibility), With<MarkNode>>,
+) {
+    let dot = images.file(DOT);
+    let mut used = 0;
+    for &entry in marks {
+        let Some((file, wanted_node, colour)) = mark_visual(images, dot, entry, point) else {
+            continue;
+        };
+        let handle = crate::hud::image(assets, file.to_owned());
+        if let Some(&entity) = pool.get(used)
+            && let Ok((mut node, mut picture, mut visibility)) = nodes.get_mut(entity)
+        {
+            node.set_if_neq(wanted_node);
+            if picture.image.id() != handle.id() {
+                picture.image = handle;
+            }
+            if picture.color != colour {
+                picture.color = colour;
+            }
+            visibility.set_if_neq(Visibility::Inherited);
+        } else {
+            let entity = commands
+                .spawn((
+                    MarkNode,
+                    ImageNode::new(handle).with_color(colour),
+                    wanted_node,
+                    Visibility::Inherited,
+                    Pickable::IGNORE,
+                ))
+                .id();
+            commands.entity(parent).add_child(entity);
+            if used < pool.len() {
+                pool[used] = entity;
+            } else {
+                pool.push(entity);
+            }
+        }
+        used += 1;
+    }
+    for &entity in &pool[used..] {
+        if let Ok((_, _, mut visibility)) = nodes.get_mut(entity) {
+            visibility.set_if_neq(Visibility::Hidden);
+        }
     }
 }
 
@@ -696,6 +770,113 @@ mod tests {
             hidden_overview
                 .iter()
                 .any(|&(_, _, m)| m == Mark::Dot(HERO))
+        );
+    }
+
+    #[test]
+    fn sync_reuses_mark_nodes_in_place_and_hides_unused_slots() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .insert_resource(UiImages::test_files(&[(DOT, "textures/texture/dot.ktx2")]));
+        let parent = app.world_mut().spawn_empty().id();
+        let mut pool = Vec::new();
+
+        let run_sync = |app: &mut App, pool: &mut Vec<Entity>, marks: Vec<(Vec2, f32, Mark)>| {
+            let mut local = std::mem::take(pool);
+            let out = app
+                .world_mut()
+                .run_system_once(
+                    move |mut commands: Commands,
+                          images: Res<UiImages>,
+                          assets: Res<AssetServer>,
+                          mut nodes: Query<
+                        (&mut Node, &mut ImageNode, &mut Visibility),
+                        With<MarkNode>,
+                    >| {
+                        sync(
+                            &mut commands,
+                            (parent, &mut local),
+                            (&images, &assets),
+                            &marks,
+                            Vec2::ZERO,
+                            &mut nodes,
+                        );
+                        local.clone()
+                    },
+                )
+                .unwrap();
+            *pool = out;
+        };
+
+        // First frame with 2 marks spawns 2 pooled nodes.
+        run_sync(
+            &mut app,
+            &mut pool,
+            vec![
+                (Vec2::new(100.0, 200.0), 0.0, Mark::Dot(HERO)),
+                (Vec2::new(300.0, 400.0), 0.0, Mark::Dot(BLUE)),
+            ],
+        );
+        assert_eq!(pool.len(), 2);
+        let first_ids = pool.clone();
+
+        // Second frame with 2 moved marks reuses the exact same 2 entities.
+        run_sync(
+            &mut app,
+            &mut pool,
+            vec![
+                (Vec2::new(150.0, 220.0), 0.0, Mark::Dot(HERO)),
+                (Vec2::new(350.0, 420.0), 0.0, Mark::Dot(HOSTILE)),
+            ],
+        );
+        assert_eq!(pool, first_ids);
+        assert_eq!(
+            app.world().get::<Visibility>(pool[0]),
+            Some(&Visibility::Inherited)
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(pool[1]),
+            Some(&Visibility::Inherited)
+        );
+
+        // Shrinking to 1 mark keeps the second entity pooled and hidden.
+        run_sync(
+            &mut app,
+            &mut pool,
+            vec![(Vec2::new(150.0, 220.0), 0.0, Mark::Dot(HERO))],
+        );
+        assert_eq!(pool, first_ids);
+        assert_eq!(
+            app.world().get::<Visibility>(pool[0]),
+            Some(&Visibility::Inherited)
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(pool[1]),
+            Some(&Visibility::Hidden)
+        );
+
+        // Growing to 3 marks unhides slot 1 and spawns only 1 new node.
+        run_sync(
+            &mut app,
+            &mut pool,
+            vec![
+                (Vec2::new(150.0, 220.0), 0.0, Mark::Dot(HERO)),
+                (Vec2::new(350.0, 420.0), 0.0, Mark::Dot(BLUE)),
+                (Vec2::new(500.0, 600.0), 0.0, Mark::Dot(TALKS)),
+            ],
+        );
+        assert_eq!(pool.len(), 3);
+        assert_eq!(&pool[..2], &first_ids[..]);
+        assert_eq!(
+            app.world().get::<Visibility>(pool[1]),
+            Some(&Visibility::Inherited)
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(pool[2]),
+            Some(&Visibility::Inherited)
         );
     }
 }
