@@ -359,10 +359,9 @@ pub fn painkiller_paid(current: u32, cost: u32) -> u32 {
 /// against a defender of the health `health` before it, `share` the difficulty's factor of its
 /// value (1 on bronze, `crate::drops::Difficulty::leech`) and `distance` the two creatures' ground
 /// distance (`0x5708D3`–`0x570A80`, #1366): `min(d, H)·v·share·0.01`, times
-/// `Leechfactor/(distance + 1300)` where the distance counts (`LeechWithDist`), else
-/// `Leechfactor/1300`, a factor below 0.01 making it 0 (the balance's `0x12C0` and `0x12C4`,
-/// which its file does not name, 1300 and 0.01 by its constructor, `0x5E2093`, `0x5E21C8`); 0
-/// where `v` is 0.
+/// `Leechfactor[0]/(distance + Leechfactor[1])` where the distance counts (`LeechWithDist`), else
+/// `Leechfactor[0]/Leechfactor[1]`, a factor below `Leechfactor[2]` making it 0 (defaults 1300,
+/// 1300, and 0.01 by `0x5E0710`, `0x5F1C24`); 0 where `v` is 0.
 pub fn leech(
     (damage, health): (u32, u32),
     (v, share): (f32, f32),
@@ -378,15 +377,15 @@ pub fn leech(
     } else {
         0.0
     };
-    let factor = rules.leech_factor / (distance + LEECH_DISTANCE);
-    if factor < LEECH_LEAST {
+    let [numerator, offset, least] = rules.leech_factor;
+    let factor = numerator / (distance + offset);
+    if factor < least {
         return 0.0;
     }
     factor * taken
 }
 
-/// The life leech's distance at which its factor halves, and the least factor that takes
-/// anything (the balance's `0x12C0` and `0x12C4`).
+/// Default distance offset (`+0x12C0`) and minimum factor (`+0x12C4`) of the `Leechfactor` row.
 pub(super) const LEECH_DISTANCE: f32 = 1_300.0;
 pub(super) const LEECH_LEAST: f32 = 0.01;
 

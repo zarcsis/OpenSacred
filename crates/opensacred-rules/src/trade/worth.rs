@@ -146,7 +146,7 @@ impl Prices {
                 b.f32("RareSlotGold").unwrap_or(default.rare_slots[2]),
             ],
             promille: b.f32("PricePromille").unwrap_or(default.promille),
-            norms: drops::norms(&b.image),
+            norms: b.effect_norms_table(),
         }
     }
 }

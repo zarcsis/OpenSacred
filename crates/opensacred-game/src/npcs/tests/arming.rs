@@ -232,27 +232,19 @@ fn fills_use_fill_items_level_and_hostile_ruled_bosses_remake_all_items_at_grade
         name: None,
     }];
     // Silver difficulty (`BaseOffLevel = 1, OffLevelProz = 9`) so `on_bronze(grade) != grade`.
-    let mut image = vec![0_u32; 12];
-    for (i, v) in [1_i32, 3, 5, 8, 0, 0].into_iter().enumerate() {
-        image[i] = u32::from_ne_bytes(v.to_ne_bytes());
-    }
-    for (i, v) in [9_i32, 14, 19, 25, 0, 0].into_iter().enumerate() {
-        image[6 + i] = u32::from_ne_bytes(v.to_ne_bytes());
-    }
     let balance = opensacred_data::tables::Balance {
         variables: vec![
             opensacred_data::tables::BalanceVariable {
                 name: "BaseOffLevel".into(),
                 offset: 0,
-                value: opensacred_data::tables::BalanceValue::I32(0),
+                value: opensacred_data::tables::BalanceValue::I32s(vec![1, 3, 5, 8, 0, 0]),
             },
             opensacred_data::tables::BalanceVariable {
                 name: "OffLevelProz".into(),
-                offset: 24,
-                value: opensacred_data::tables::BalanceValue::I32(0),
+                offset: 0,
+                value: opensacred_data::tables::BalanceValue::I32s(vec![9, 14, 19, 25, 0, 0]),
             },
         ],
-        image,
         ..opensacred_data::tables::Balance::default()
     };
     let silver = fight::Rules(opensacred_rules::fight::Rules::at(

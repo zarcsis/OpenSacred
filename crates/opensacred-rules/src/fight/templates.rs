@@ -14,7 +14,8 @@ pub struct Templates {
     /// The entries of the magic bonus of each type's template (`magic::bonus`).
     pub(super) entries: HashMap<u32, Vec<[u32; 6]>>,
     pub(super) parents: HashMap<u32, u32>,
-    /// The effects' records of the balance's image (`crate::drops::norms`), which hold a magic
+    /// The effects' records of the balance (`opensacred_data::tables::Balance::effect_norms_table`),
+    /// which hold a magic
     /// bonus's value; none without the balance.
     pub(super) norms: Vec<[f32; 6]>,
     /// The types' records' words from `+4` (`Weapon.pak +0x84`), which an item that the maker
@@ -142,7 +143,7 @@ impl Templates {
     /// values by (#2265), `SpawnWeaponMin`/`SpawnWeaponMax`, and `MinLevelFactor` (`0xAD55AC`).
     #[must_use]
     pub fn with_balance(mut self, balance: Option<&Balance>) -> Self {
-        self.norms = balance.map_or_else(Vec::new, |b| crate::drops::norms(&b.image));
+        self.norms = balance.map_or_else(Vec::new, Balance::effect_norms_table);
         if let Some(b) = balance {
             self.spawn = [
                 b.f32("SpawnWeaponMin").unwrap_or(self.spawn[0]),

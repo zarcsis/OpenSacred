@@ -71,10 +71,10 @@ impl Sockets {
                 u("SlotFeasibility2", default.chances[1]),
             ],
             merchant: u("SlotProbBonusMerchant", default.merchant),
-            most: if b.tail_1.is_empty() {
+            most: if b.item_families.is_empty() {
                 default.most
             } else {
-                b.tail_1
+                b.item_families
                     .iter()
                     .filter_map(|list| {
                         let first = list.records.first()?;
@@ -83,7 +83,7 @@ impl Sockets {
                     .collect()
             },
             lists: b
-                .tail_1
+                .item_families
                 .iter()
                 .filter_map(|list| Some((u8::try_from(list.key).ok()?, list.records.clone())))
                 .collect(),
@@ -272,7 +272,7 @@ mod tests {
                 variable("SlotFeasibility2", 900),
                 variable("SlotProbBonusMerchant", 7),
             ],
-            tail_1: vec![
+            item_families: vec![
                 BalanceList {
                     key: 0,
                     records: vec![[u32::MAX, u32::MAX, 2], [801, 810, 0]],

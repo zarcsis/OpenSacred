@@ -325,10 +325,11 @@ pub struct BossDrop {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(proptest_derive::Arbitrary))]
 pub enum BossBonus {
-    /// The value of the balance's key of this name.
+    /// The value of the balance's variable of this name.
     Key(String),
-    /// The balance image's word at this byte offset.
-    Offset(u32),
+    /// The unnamed boss drop bonus (`Balance.bin +0x1248`, slime-worm and insect-larva queens),
+    /// read from [`Balance::queen_boss_bonus`].
+    Queen,
 }
 
 /// A boss's drop of its own ([`BossDrop::special`]).
@@ -423,22 +424,35 @@ pub struct Motion {
 }
 
 /// `bin/Balance.bin`: the client's balance variables (docs/02 §6.3), by name the 357 that the
-/// keys of the balance text name and `GoldProLevel`'s second value, the image of all of them as
-/// stored, and the tables after the image ("The tail of `Balance.bin`"), the first and the fourth
-/// as words and the others by their meaning.
+/// keys of the balance text name (scalars and multi-column rows) plus `GoldProLevel`'s second
+/// value, the typed tables extracted from the image (horse base prices, item effect norms, and
+/// the unnamed queen boss drop bonus), and the seven tail tables after the image ("The tail of
+/// `Balance.bin`").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(proptest_derive::Arbitrary))]
 pub struct Balance {
-    /// The named variables, in the image's order.
+    /// The named variables (scalars and multi-column rows), in the image's order.
+    #[serde(default)]
     pub variables: Vec<BalanceVariable>,
-    /// The image's 1,224 words as stored, the named and the unnamed: each an f32 or an i32.
-    pub image: Vec<u32>,
+    /// The horses' base price quadratic coefficients by class 1 to 9 (`Balance.bin +0x830`,
+    /// `0x426920`; docs/re/horses.md, "The price and the horse data").
+    #[serde(default)]
+    pub horse_prices: Vec<HorsePrice>,
+    /// The 74 item effect normalization records (`Balance.bin +0x9DC`, `0x5E22B0`): slots 0..=69
+    /// for effects 800..=869, 70 for spells `< 200`, 71 for weapon arts `> 999`, 72 for skills
+    /// `600..=799`, and 73 default.
+    #[serde(default)]
+    pub effect_norms: Vec<EffectNorm>,
+    /// The unnamed boss drop bonus (`Balance.bin +0x1248`, `0xAD56D8`, `25` in shipped files)
+    /// added for slime-worm queen (247) and insect-larva queen (354).
+    #[serde(default)]
+    pub queen_boss_bonus: Option<i32>,
     /// The tail's first table: 33 lists of records of three words (−1 or effect numbers) by the
     /// item maker's family, 0 to 32, the first `(−1, −1, n)` with the family's most sockets `n`
     /// (`opensacred_rules::drops::Sockets`), the others an effect or a range of effects each,
     /// which the quality pass reads (`opensacred_rules::drops::quality`).
-    #[serde(default)]
-    pub tail_1: Vec<BalanceList>,
+    #[serde(default, alias = "tail_1")]
+    pub item_families: Vec<BalanceList>,
     /// The tail's second table: the drops' weights of the quality keys 0 to 17, in their order.
     #[serde(default)]
     pub quality_weights: Vec<QualityWeight>,
@@ -448,8 +462,8 @@ pub struct Balance {
     pub quality_passes: Vec<QualityPass>,
     /// The tail's fourth table: the horse data, nine rows of seven words by the horse's class, 1
     /// to 9 (docs/re/horses.md, "The price and the horse data"; `opensacred_rules::horses::Row`).
-    #[serde(default)]
-    pub tail_4: Vec<BalanceRow>,
+    #[serde(default, alias = "tail_4")]
+    pub horse_data: Vec<BalanceRow>,
     /// The tail's fifth table: the parameters of a chance by an effect's value.
     #[serde(default)]
     pub effect_chances: Vec<EffectChance>,
@@ -462,7 +476,29 @@ pub struct Balance {
     #[serde(default)]
     pub regions: Vec<Region>,
     /// The words after the tail's tables: none in the file, whose seventh table ends it.
+    #[serde(default)]
     pub rest: Vec<u32>,
+}
+
+/// A horse class's base price quadratic coefficients (`Balance.bin +0x830`, `0x426920`):
+/// `floor((c2 * x + b) * x + a)` for `x = max(level - 1, 1)`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(proptest_derive::Arbitrary))]
+pub struct HorsePrice {
+    /// Horse class, 1 to 9.
+    pub class: u8,
+    /// Quadratic coefficients `[a, b, c2]`.
+    pub coefficients: [f32; 3],
+}
+
+/// An item effect normalization record (`Balance.bin +0x9DC`, `0x5E22B0`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(proptest_derive::Arbitrary))]
+pub struct EffectNorm {
+    /// Record slot, 0 to 73.
+    pub slot: u8,
+    /// The six normalization floats of this record.
+    pub values: [f32; 6],
 }
 
 /// An entry of the tail's first table.
@@ -535,51 +571,80 @@ pub struct BalanceVariable {
     /// The key, as the client's parser has it (a key that ends in `:` heads a row of values;
     /// `GoldProLevel[1]` names `GoldProLevel`'s second value).
     pub name: String,
-    /// Its offset in the image, in bytes.
+    /// Its byte offset in the original `Balance.bin` image (informational; omitted in mod patches).
+    #[serde(default)]
     pub offset: u16,
     pub value: BalanceValue,
 }
 
-/// A balance variable's value, of its kind.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+/// A balance variable's value, scalar or multi-column row, of its kind.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(proptest_derive::Arbitrary))]
 pub enum BalanceValue {
     F32(f32),
     I32(i32),
+    F32s(Vec<f32>),
+    I32s(Vec<i32>),
 }
 
 impl Balance {
-    /// The value of the float variable `name`.
+    /// The value of the float variable `name` (column 0 for multi-column float rows).
     pub fn f32(&self, name: &str) -> Option<f32> {
-        match self.variables.iter().find(|v| v.name == name)?.value {
-            BalanceValue::F32(value) => Some(value),
-            BalanceValue::I32(_) => None,
+        match &self.variables.iter().find(|v| v.name == name)?.value {
+            BalanceValue::F32(value) => Some(*value),
+            BalanceValue::F32s(values) => values.first().copied(),
+            BalanceValue::I32(_) | BalanceValue::I32s(_) => None,
         }
     }
 
-    /// The float `index` of the row that the key `name` heads, a row of values by the difficulty
-    /// (docs/re/fight.md): the image's word `index` after the key's variable.
+    /// The float at `index` of the row variable `name` (also returns a scalar `F32` at index 0).
     pub fn row_f32(&self, name: &str, index: usize) -> Option<f32> {
-        let variable = self.variables.iter().find(|v| v.name == name)?;
-        let word = usize::from(variable.offset) / 4 + index;
-        self.image.get(word).copied().map(f32::from_bits)
-    }
-
-    /// The integer `index` of the row that the key `name` heads, as [`Balance::row_f32`].
-    pub fn row_i32(&self, name: &str, index: usize) -> Option<i32> {
-        let variable = self.variables.iter().find(|v| v.name == name)?;
-        let word = usize::from(variable.offset) / 4 + index;
-        self.image
-            .get(word)
-            .map(|&word| i32::from_ne_bytes(word.to_ne_bytes()))
-    }
-
-    /// The value of the integer variable `name`.
-    pub fn i32(&self, name: &str) -> Option<i32> {
-        match self.variables.iter().find(|v| v.name == name)?.value {
-            BalanceValue::I32(value) => Some(value),
-            BalanceValue::F32(_) => None,
+        match &self.variables.iter().find(|v| v.name == name)?.value {
+            BalanceValue::F32s(values) => values.get(index).copied(),
+            BalanceValue::F32(value) if index == 0 => Some(*value),
+            BalanceValue::F32(_) | BalanceValue::I32(_) | BalanceValue::I32s(_) => None,
         }
+    }
+
+    /// The integer at `index` of the row variable `name` (also returns a scalar `I32` at index 0).
+    pub fn row_i32(&self, name: &str, index: usize) -> Option<i32> {
+        match &self.variables.iter().find(|v| v.name == name)?.value {
+            BalanceValue::I32s(values) => values.get(index).copied(),
+            BalanceValue::I32(value) if index == 0 => Some(*value),
+            BalanceValue::I32(_) | BalanceValue::F32(_) | BalanceValue::F32s(_) => None,
+        }
+    }
+
+    /// The value of the integer variable `name` (column 0 for multi-column integer rows).
+    pub fn i32(&self, name: &str) -> Option<i32> {
+        match &self.variables.iter().find(|v| v.name == name)?.value {
+            BalanceValue::I32(value) => Some(*value),
+            BalanceValue::I32s(values) => values.first().copied(),
+            BalanceValue::F32(_) | BalanceValue::F32s(_) => None,
+        }
+    }
+
+    /// Base price coefficients `[a, b, c2]` for horse `class` (1 to 9), if present.
+    pub fn horse_price(&self, class: u8) -> Option<[f32; 3]> {
+        self.horse_prices
+            .iter()
+            .find(|price| price.class == class)
+            .map(|price| price.coefficients)
+    }
+
+    /// All 74 item effect normalization records indexed by `slot` (0..=73), or empty if
+    /// [`Self::effect_norms`] is empty.
+    pub fn effect_norms_table(&self) -> Vec<[f32; 6]> {
+        if self.effect_norms.is_empty() {
+            return Vec::new();
+        }
+        let mut table = vec![[0.0; 6]; 74];
+        for norm in &self.effect_norms {
+            if let Some(slot) = table.get_mut(usize::from(norm.slot)) {
+                *slot = norm.values;
+            }
+        }
+        table
     }
 }
 
@@ -823,5 +888,108 @@ mod tests {
         // Bit 24 set + `+0x62` (`words_58[2] & 0x00FF_0000`) non-zero: true.
         item.words_58[2] = 0x0001_0000;
         assert!(item.is_element_stone());
+    }
+
+    #[test]
+    fn balance_lookups_read_scalars_rows_horse_prices_and_effect_norms() {
+        let balance = Balance {
+            variables: vec![
+                BalanceVariable {
+                    name: "ScalarF".into(),
+                    offset: 0,
+                    value: BalanceValue::F32(1.5),
+                },
+                BalanceVariable {
+                    name: "ScalarI".into(),
+                    offset: 0,
+                    value: BalanceValue::I32(42),
+                },
+                BalanceVariable {
+                    name: "RowF".into(),
+                    offset: 0,
+                    value: BalanceValue::F32s(vec![2.0, 3.0, 4.0]),
+                },
+                BalanceVariable {
+                    name: "RowI".into(),
+                    offset: 0,
+                    value: BalanceValue::I32s(vec![10, 20, 30]),
+                },
+            ],
+            horse_prices: vec![
+                HorsePrice {
+                    class: 3,
+                    coefficients: [3000.0, 100.0, 2.0],
+                },
+                HorsePrice {
+                    class: 1,
+                    coefficients: [1000.0, 50.0, 1.0],
+                },
+            ],
+            effect_norms: vec![
+                EffectNorm {
+                    slot: 70,
+                    values: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+                },
+                EffectNorm {
+                    slot: 2,
+                    values: [7.0, 8.0, 9.0, 10.0, 11.0, 12.0],
+                },
+                EffectNorm {
+                    slot: 99,
+                    values: [1.0; 6],
+                },
+            ],
+            queen_boss_bonus: Some(25),
+            ..Balance::default()
+        };
+
+        // Scalar lookups work on both scalars and column 0 of multi-column rows, and reject mismatched kinds.
+        assert_eq!(balance.f32("ScalarF"), Some(1.5));
+        assert_eq!(balance.f32("RowF"), Some(2.0));
+        assert_eq!(balance.f32("ScalarI"), None);
+        assert_eq!(balance.f32("RowI"), None);
+        assert_eq!(balance.f32("Missing"), None);
+
+        assert_eq!(balance.i32("ScalarI"), Some(42));
+        assert_eq!(balance.i32("RowI"), Some(10));
+        assert_eq!(balance.i32("ScalarF"), None);
+        assert_eq!(balance.i32("RowF"), None);
+        assert_eq!(balance.i32("Missing"), None);
+
+        // Row lookups read all columns on rows, column 0 on scalars, and return None past end or on wrong kind.
+        assert_eq!(balance.row_f32("RowF", 0), Some(2.0));
+        assert_eq!(balance.row_f32("RowF", 2), Some(4.0));
+        assert_eq!(balance.row_f32("RowF", 3), None);
+        assert_eq!(balance.row_f32("ScalarF", 0), Some(1.5));
+        assert_eq!(balance.row_f32("ScalarF", 1), None);
+        assert_eq!(balance.row_f32("RowI", 0), None);
+        assert_eq!(balance.row_f32("Missing", 0), None);
+
+        assert_eq!(balance.row_i32("RowI", 0), Some(10));
+        assert_eq!(balance.row_i32("RowI", 2), Some(30));
+        assert_eq!(balance.row_i32("RowI", 3), None);
+        assert_eq!(balance.row_i32("ScalarI", 0), Some(42));
+        assert_eq!(balance.row_i32("ScalarI", 1), None);
+        assert_eq!(balance.row_i32("RowF", 0), None);
+        assert_eq!(balance.row_i32("Missing", 0), None);
+
+        // Keyed horse prices.
+        assert_eq!(balance.horse_price(1), Some([1000.0, 50.0, 1.0]));
+        assert_eq!(balance.horse_price(3), Some([3000.0, 100.0, 2.0]));
+        assert_eq!(balance.horse_price(2), None);
+
+        // Keyed effect norms assemble a 74-slot table ignoring out-of-range slots, and stay empty when none exist.
+        let norms = balance.effect_norms_table();
+        assert_eq!(norms.len(), 74);
+        assert_eq!(norms[2], [7.0, 8.0, 9.0, 10.0, 11.0, 12.0]);
+        assert_eq!(norms[70], [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        assert_eq!(norms[0], [0.0; 6]);
+        assert!(Balance::default().effect_norms_table().is_empty());
+
+        // RON mod patch omitting `offset` deserializes cleanly.
+        let patched: Balance =
+            ron::from_str("(variables: [(name: \"ProzHP\", value: F32s([2.0, 3.0]))])").unwrap();
+        assert_eq!(patched.row_f32("ProzHP", 0), Some(2.0));
+        assert_eq!(patched.row_f32("ProzHP", 1), Some(3.0));
     }
 }

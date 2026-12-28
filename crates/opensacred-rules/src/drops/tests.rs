@@ -2562,18 +2562,58 @@ fn the_collect_modes_pass_gold_the_valuables_or_everything() {
     );
 }
 
-/// The effects' records lie in the balance's image from `+0x9DC` on, six floats each
-/// (`0x5E22B0`); an image that ends before them gives none.
+/// The effects' records come from `Balance::effect_norms` (`0x5E22B0`); an empty list gives none,
+/// and `BossBonus::Queen` reads `Balance::queen_boss_bonus` (0 when missing or negative).
 #[test]
-fn the_effects_records_are_read_from_the_images_0x9dc() {
-    let first = 0x9DC / 4;
-    let mut image = vec![0_u32; first + 6 * names::NORMS];
-    image[first] = 1.5_f32.to_bits();
-    image[first + 6] = 2.5_f32.to_bits();
-    let norms = names::norms(&image);
+fn the_effects_records_and_queen_boss_bonus_read_typed_balance_fields() {
+    let balance = Balance {
+        effect_norms: vec![
+            opensacred_data::tables::EffectNorm {
+                slot: 0,
+                values: [1.5, 0.0, 0.0, 0.0, 0.0, 0.0],
+            },
+            opensacred_data::tables::EffectNorm {
+                slot: 1,
+                values: [2.5, 0.0, 0.0, 0.0, 0.0, 0.0],
+            },
+        ],
+        queen_boss_bonus: Some(25),
+        ..Balance::default()
+    };
+    let norms = balance.effect_norms_table();
     assert_eq!(norms.len(), names::NORMS);
     assert_eq!((norms[0][0], norms[1][0]), (1.5, 2.5));
-    assert!(names::norms(&image[..image.len() - 1]).is_empty());
+    assert!(Balance::default().effect_norms_table().is_empty());
+
+    let queen_drop = [BossDrop {
+        types: vec![247, 354],
+        bonus: Some(BossBonus::Queen),
+        more: Some([1, 2]),
+        treasure: None,
+        special: None,
+    }];
+    let with_bonus = Rules::default().with_bosses(&queen_drop, Some(&balance));
+    let without_bonus = Rules::default().with_bosses(&queen_drop, Some(&Balance::default()));
+    let negative_bonus = Rules::default().with_bosses(
+        &queen_drop,
+        Some(&Balance {
+            queen_boss_bonus: Some(-5),
+            ..Balance::default()
+        }),
+    );
+    let queen_death = Death {
+        dead: Dead {
+            creature: 247,
+            ..dead(3, 30, Rank::Boss)
+        },
+        hero: hero(30),
+        ..Death::default()
+    };
+    let with = with_bonus.calls(&queen_death, &mut script(&[0, 0]));
+    let without = without_bonus.calls(&queen_death, &mut script(&[0, 0]));
+    let negative = negative_bonus.calls(&queen_death, &mut script(&[0, 0]));
+    assert_eq!(with.bonus, without.bonus + 25);
+    assert_eq!(negative.bonus, without.bonus);
 }
 
 #[test]
@@ -2699,19 +2739,17 @@ fn make_with_quality_runs_sockets_and_quality_pass_and_keeps_untemplated_records
         offset: 0,
         value: BalanceValue::I32(0),
     });
-    balance.tail_1.push(BalanceList {
+    balance.item_families.push(BalanceList {
         key: 0,
         records: vec![[u32::MAX, u32::MAX, 2], [801, 820, 100], [840, 869, 100]],
     });
-    // Populate all 74 norm records starting at `+0x9DC` (word `0x9DC / 4`) so every kind succeeds.
-    let mut image = vec![0_u32; 0x9DC / 4 + 74 * 6];
-    for idx in 0..74 {
-        let norm_off = 0x9DC / 4 + idx * 6;
-        for (i, v) in [0.0_f32, 0.0, 20.0, 10.0, 1.0, 1.0].iter().enumerate() {
-            image[norm_off + i] = v.to_bits();
-        }
-    }
-    balance.image = image;
+    // Populate all 74 norm records so every kind succeeds.
+    balance.effect_norms = (0..74u8)
+        .map(|slot| opensacred_data::tables::EffectNorm {
+            slot,
+            values: [0.0, 0.0, 20.0, 10.0, 1.0, 1.0],
+        })
+        .collect();
     let sockets = Sockets::of(Some(&balance));
 
     let mut words = vec![0_u32; 53];
@@ -3248,20 +3286,18 @@ fn min_level_factor_and_effective_level_apply_to_catalogue_set_piece_and_quality
             offset: 0,
             value: BalanceValue::I32(0),
         });
-        balance.tail_1.push(BalanceList {
+        balance.item_families.push(BalanceList {
             key: 0,
             records: vec![[u32::MAX, u32::MAX, 2], [801, 801, 100]],
         });
         // Norm for effect 801 (index 1): `f3 = 500.0`, `f5 = 1.0` so quality bonus scales linearly
         // with `making.level`.
-        let mut image = vec![0_u32; 0x9DC / 4 + 74 * 6];
-        for idx in 0..74 {
-            let off = 0x9DC / 4 + idx * 6;
-            for (i, v) in [0.0_f32, 0.0, 500.0, 0.0, 1.0, 1.0].iter().enumerate() {
-                image[off + i] = v.to_bits();
-            }
-        }
-        balance.image = image;
+        balance.effect_norms = (0..74u8)
+            .map(|slot| opensacred_data::tables::EffectNorm {
+                slot,
+                values: [0.0, 0.0, 500.0, 0.0, 1.0, 1.0],
+            })
+            .collect();
         balance
     };
 

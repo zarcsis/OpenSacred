@@ -526,7 +526,7 @@ impl Npcs {
             makers,
             horses: balance
                 .iter()
-                .flat_map(|balance| balance.tail_4.iter().map(|row| (row.key, row.words)))
+                .flat_map(|balance| balance.horse_data.iter().map(|row| (row.key, row.words)))
                 .collect(),
             places,
             pending: Vec::new(),
