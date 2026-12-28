@@ -1351,7 +1351,7 @@ impl Plugin for GamePlugin {
                     .in_set(crate::fixed_step::Builds),
             )
             .add_systems(OnEnter(AppState::InGame), place_camera)
-            .add_systems(OnExit(AppState::InGame), leave)
+            .add_systems(OnExit(AppState::InGame), leave.after(sectors::leave))
             .add_systems(OnEnter(AppState::Menu), leftovers)
             .hold_steps("a game loading", in_state(AppState::Loading));
     }
@@ -1504,5 +1504,54 @@ mod tests {
         drop(floating);
         // The resource's handle still keeps the font strong after the transient handle drops.
         assert_eq!(app.world().resource::<KeptFonts>()._handles[0].id(), id);
+    }
+
+    #[test]
+    fn sectors_leave_runs_before_game_leave_removes_streamer() {
+        #[derive(Resource, Default)]
+        struct SawStreamer(bool);
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            bevy::state::app::StatesPlugin,
+        ))
+        .insert_state(AppState::InGame)
+        .init_resource::<SawStreamer>()
+        .add_systems(
+            OnExit(AppState::InGame),
+            (
+                sectors::leave,
+                (|streamer: Option<Res<sectors::Streamer>>, mut saw: ResMut<SawStreamer>| {
+                    saw.0 = streamer.is_some();
+                })
+                .after(sectors::leave)
+                .before(leave),
+                leave.after(sectors::leave),
+            ),
+        );
+        let shared = Arc::new(sectors::Shared {
+            assets: std::path::PathBuf::new(),
+            world: opensacred_data::world::World {
+                sectors: Vec::new(),
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(std::path::Path::new("")),
+            shadows: None,
+        });
+        app.insert_resource(sectors::Streamer::empty(shared));
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Menu);
+        app.update();
+        assert!(app.world().resource::<SawStreamer>().0);
+        assert!(!app.world().contains_resource::<sectors::Streamer>());
     }
 }

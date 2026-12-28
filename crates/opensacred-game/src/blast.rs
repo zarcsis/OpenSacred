@@ -81,20 +81,23 @@ pub fn saved(world: &mut World) -> Vec<SavedBlasting> {
 /// Makes a loaded save's blasts again, spreading on, their references mapped already.
 pub fn again(world: &mut World, blasts: Vec<SavedBlasting>) {
     for saved in blasts {
-        world.spawn(Blasting {
-            caster: saved.caster,
-            blast: saved.blast,
-            level: saved.level,
-            art_level: saved.art_level,
-            at: saved.at,
-            time: saved.time,
-            radius: saved.radius,
-            touched: saved
-                .touched
-                .into_iter()
-                .filter(|&entity| entity != Entity::PLACEHOLDER)
-                .collect(),
-        });
+        world.spawn((
+            Blasting {
+                caster: saved.caster,
+                blast: saved.blast,
+                level: saved.level,
+                art_level: saved.art_level,
+                at: saved.at,
+                time: saved.time,
+                radius: saved.radius,
+                touched: saved
+                    .touched
+                    .into_iter()
+                    .filter(|&entity| entity != Entity::PLACEHOLDER)
+                    .collect(),
+            },
+            DespawnOnExit(crate::game::AppState::InGame),
+        ));
     }
 }
 
@@ -509,6 +512,14 @@ mod tests {
         );
         again(loaded.world_mut(), kept);
         let world = loaded.world_mut();
+        assert_eq!(
+            world
+                .query_filtered::<Entity, (With<Blasting>, With<DespawnOnExit<crate::game::AppState>>)>()
+                .iter(world)
+                .count(),
+            1,
+            "loaded blasts must carry DespawnOnExit(AppState::InGame)"
+        );
         let made: Vec<(Entity, f32, f32, Vec<Entity>, u32, Blast)> = world
             .query::<&Blasting>()
             .iter(world)

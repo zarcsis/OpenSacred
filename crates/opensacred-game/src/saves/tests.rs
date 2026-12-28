@@ -1927,6 +1927,7 @@ fn leave_clears_transient_restore_resources_while_preserving_incoming_load() {
         .insert_resource(Resuming {
             live: Live::default(),
             hero_effects: Effects::default(),
+            creature_effects: Vec::new(),
             frames: 5,
         })
         .insert_resource(WalkOn(Walk {
@@ -1958,4 +1959,106 @@ fn leave_clears_transient_restore_resources_while_preserving_incoming_load() {
     assert!(!world.contains_resource::<PruneUnknown>());
     assert!(!world.contains_resource::<Filling>());
     assert!(world.contains_resource::<Restore>());
+}
+
+#[test]
+fn restore_and_resume_resolve_follower_and_horse_effect_sources() {
+    use bevy::ecs::system::RunSystemOnce;
+    use opensacred_rules::fight::Poison;
+
+    let mut source_app = App::new();
+    source_app.add_plugins(crate::names::NamesPlugin);
+    let source_npc = source_app
+        .world_mut()
+        .spawn(crate::names::Named(crate::names::Id::Born(4)))
+        .id();
+    let mut raw_effects = Effects::default();
+    raw_effects.poison(
+        Poison {
+            whole: 3,
+            value: 0.5,
+            seconds: 10.0,
+            gathered: 2,
+        },
+        source_npc,
+    );
+    let mut refs = Refs::default();
+    let saved_effects = crate::names::mapped(
+        raw_effects,
+        &mut Saving {
+            world: source_app.world(),
+            refs: &mut refs,
+        },
+    );
+
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        crate::names::NamesPlugin,
+    ));
+    let _hero = app
+        .world_mut()
+        .spawn((
+            crate::names::Named(crate::names::Id::Hero),
+            Body::standing(),
+            Transform::default(),
+            crate::fight::Base(opensacred_rules::fight::Base::default()),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    let follower_entity = app
+        .world_mut()
+        .spawn((
+            crate::names::Named(crate::names::Id::Born(10)),
+            Effects::default(),
+        ))
+        .id();
+    let horse_entity = app
+        .world_mut()
+        .spawn((
+            crate::names::Named(crate::names::Id::Born(11)),
+            Effects::default(),
+        ))
+        .id();
+
+    let live = Live {
+        refs,
+        ..Live::default()
+    };
+    app.insert_resource(Resuming {
+        live,
+        hero_effects: Effects::default(),
+        creature_effects: vec![
+            (follower_entity, saved_effects.clone()),
+            (horse_entity, saved_effects),
+        ],
+        frames: 0,
+    });
+
+    // Sectors spawn the source NPC into `Names` before `resume` completes.
+    let loaded_npc = app
+        .world_mut()
+        .spawn(crate::names::Named(crate::names::Id::Born(4)))
+        .id();
+    app.world_mut().run_system_once(resume).unwrap();
+    assert!(!app.world().contains_resource::<Resuming>());
+
+    for (label, entity) in [("follower", follower_entity), ("horse", horse_entity)] {
+        let effects = app.world().get::<Effects>(entity).unwrap();
+        let sources: Vec<Entity> = effects
+            .timed()
+            .iter()
+            .filter_map(|timed| timed.source)
+            .collect();
+        assert_eq!(
+            sources,
+            vec![loaded_npc],
+            "{label} effect source must resolve at resume once NPCs enter Names"
+        );
+    }
 }

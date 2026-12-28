@@ -1792,11 +1792,12 @@ pub(crate) fn restore(world: &mut bevy::prelude::World) {
         world.insert_resource(crate::inventory::Shown(true));
     }
     info!("saves: the hero is back");
-    restore_world(world, *kept, (hero.health, &live.refs));
+    let creature_effects = restore_world(world, *kept, (hero.health, &live.refs));
     // What lives, once the loaded scene is whole ([`resume`]).
     world.insert_resource(Resuming {
         live: *live,
         hero_effects,
+        creature_effects,
         frames: 0,
     });
 }
@@ -1861,6 +1862,9 @@ fn ride_on(world: &mut bevy::prelude::World) {
 pub struct Resuming {
     live: Live,
     hero_effects: Effects,
+    /// Raw follower and horse effects saved before [`Names`] holds loaded sector NPCs, resolved in
+    /// [`resume`] alongside [`Self::hero_effects`].
+    creature_effects: Vec<(Entity, Effects)>,
     frames: u32,
 }
 
@@ -1936,7 +1940,10 @@ pub(crate) fn resume(world: &mut bevy::prelude::World) {
         return;
     }
     let Some(Resuming {
-        live, hero_effects, ..
+        live,
+        hero_effects,
+        creature_effects,
+        ..
     }) = world.remove_resource::<Resuming>()
     else {
         return;
@@ -1968,8 +1975,24 @@ pub(crate) fn resume(world: &mut bevy::prelude::World) {
     {
         entity.insert(effects);
     }
+    // Resolve follower and horse effect sources now that sectors, followers, and the horse have
+    // entered [`Names`].
+    let mut lost_creatures = 0;
+    for (creature_entity, raw_effects) in creature_effects {
+        let (mut resolved, lost_one) = loaded(world, &live.refs, raw_effects);
+        resolved.forget_lost();
+        lost_creatures += lost_one;
+        if let Ok(mut entity) = world.get_entity_mut(creature_entity) {
+            entity.insert(resolved);
+        }
+    }
+    if lost_creatures > 0 {
+        info!(
+            "saves: {lost_creatures} of the followers' or horse's effects' sources are not in the world"
+        );
+    }
     let (doings, lost_doings) = loaded(world, &live.refs, live.doings);
-    let lost = lost_hero + lost_doings;
+    let lost = lost_hero + lost_creatures + lost_doings;
     let (given, missing) = crate::doings::give(world, doings);
     // The Vampiress's night's form, which her effects kept (#3768).
     crate::forms::wear_again(world);
@@ -2394,7 +2417,11 @@ pub(crate) fn loaded<T: MapEntities>(
 /// where it stood, with its bridle (`npcs::mount_again`, `riding::bridle_again`); and the scripts'
 /// traps, put back onto those of their points (`pill_fields::Again`, `laser_fences::Again`); and
 /// their gold arrows, in place of those that the load's start made (`beacons::again`).
-fn restore_world(world: &mut bevy::prelude::World, kept: World, (health, refs): (u32, &Refs)) {
+fn restore_world(
+    world: &mut bevy::prelude::World,
+    kept: World,
+    (health, refs): (u32, &Refs),
+) -> Vec<(Entity, Effects)> {
     let World {
         creatures: _,
         followers,
@@ -2414,19 +2441,18 @@ fn restore_world(world: &mut bevy::prelude::World, kept: World, (health, refs): 
         fences,
         arrows,
     } = kept;
-    // The followers' and the horse's effects' sources, the creatures that bear their names now.
-    let (mut followers, lost) = loaded(world, refs, followers);
-    let (mut horse, lost_too) = loaded(world, refs, horse);
+    // Keep raw follower and horse effects for [`resume`] so entity sources resolve once sectors,
+    // followers, and the horse have entered [`Names`]; insert preliminary copies now with any
+    // unresolved entity sources stripped so stats compute without placeholder entities.
+    let raw_follower_effects: Vec<Option<Effects>> =
+        followers.iter().map(|f| f.effects().cloned()).collect();
+    let raw_horse_effects = horse.as_ref().and_then(|h| h.effects().cloned());
+    let (mut followers, _) = loaded(world, refs, followers);
+    let (mut horse, _) = loaded(world, refs, horse);
     followers
         .iter_mut()
         .chain(horse.iter_mut())
         .for_each(crate::npcs::Following::forget_lost);
-    if lost + lost_too > 0 {
-        info!(
-            "saves: {} of the followers' effects' sources are not in the world",
-            lost + lost_too
-        );
-    }
     world.insert_resource(stash);
     world.insert_resource(PruneUnknown);
     world.insert_resource(Wares(wares));
@@ -2446,10 +2472,19 @@ fn restore_world(world: &mut bevy::prelude::World, kept: World, (health, refs): 
         weather.state = state;
     }
     world.insert_resource(drops::Again(laid));
-    crate::npcs::follow_again(world, followers);
+    let mut deferred_effects = Vec::new();
+    let spawned_followers = crate::npcs::follow_again(world, followers);
+    for (entity, raw) in spawned_followers.into_iter().zip(raw_follower_effects) {
+        if let (Some(entity), Some(effects)) = (entity, raw) {
+            deferred_effects.push((entity, effects));
+        }
+    }
     if let Some(horse) = horse {
         let made = crate::npcs::mount_again(world, horse);
         crate::riding::bridle_again(world, bridle);
+        if let (Some(entity), Some(effects)) = (made, raw_horse_effects) {
+            deferred_effects.push((entity, effects));
+        }
         // A hero that rode it mounts it again once it has landed, its health as saved.
         if let (Some(horse), true) = (made, ridden) {
             world.insert_resource(RideOn { horse, health });
@@ -2463,6 +2498,7 @@ fn restore_world(world: &mut bevy::prelude::World, kept: World, (health, refs): 
     world.insert_resource(crate::laser_fences::Again(fences));
     crate::beacons::again(world, arrows);
     info!("saves: the world is back");
+    deferred_effects
 }
 
 /// The loaded hero's values made anew at its level with its effects, as a point spent makes them

@@ -416,6 +416,11 @@ fn begin(
     }
 }
 
+/// The last hero level seen by [`level_up`], reset when leaving a game so entering a higher-level
+/// game or save does not trigger a spurious level-up sparkle.
+#[derive(Resource, Default)]
+struct LastLevel(Option<u32>);
+
 /// The statistics window's close button sparkles a second as the hero rises a level while the
 /// inventory's windows show (`0x57F023`, the button's draw `0x72B700`, #1720).
 fn level_up(
@@ -423,11 +428,11 @@ fn level_up(
     experience: Res<crate::fight::Experience>,
     shown: Option<Res<Shown>>,
     mut making: Making,
-    mut last: Local<Option<u32>>,
+    mut last: ResMut<LastLevel>,
 ) {
     let level = experience.0.level;
-    let risen = last.is_some_and(|was| level > was);
-    *last = Some(level);
+    let risen = last.0.is_some_and(|was| level > was);
+    last.0 = Some(level);
     if risen && shown.is_some_and(|shown| shown.0) {
         let rect = crate::statistics::close_button(&making.images);
         making.sparkle(&mut commands, rect, true, false);
@@ -505,7 +510,11 @@ impl Plugin for SparklesPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "sparkle.wesl");
         app.add_message::<Told>()
+            .init_resource::<LastLevel>()
             .add_plugins(crate::ui_layers::NativeMaterialPlugin::<Spark>::default())
+            .add_systems(OnExit(AppState::InGame), |mut last: ResMut<LastLevel>| {
+                last.0 = None
+            })
             .add_systems(
                 Update,
                 (begin, level_up, told, play)
@@ -570,6 +579,7 @@ mod tests {
             .insert_resource(crate::inventory::Page(1))
             .insert_resource(Pack::default())
             .insert_resource(crate::fight::Experience::default())
+            .init_resource::<LastLevel>()
             .add_systems(Update, (begin, level_up, play).chain());
 
         let placed = opensacred_rules::inventory::Placed {
@@ -626,5 +636,29 @@ mod tests {
             .map(|s| (s.windows, s.items_page))
             .collect();
         assert_eq!(after_switch, vec![(true, false)]);
+    }
+
+    #[test]
+    fn exiting_in_game_resets_level_up_tracker() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            bevy::state::app::StatesPlugin,
+        ))
+        .init_asset::<Image>()
+        .init_asset::<Spark>()
+        .insert_state(AppState::InGame)
+        .init_resource::<LastLevel>()
+        .add_systems(OnExit(AppState::InGame), |mut last: ResMut<LastLevel>| {
+            last.0 = None
+        });
+        app.update();
+        app.world_mut().resource_mut::<LastLevel>().0 = Some(5);
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Menu);
+        app.update();
+        assert_eq!(app.world().resource::<LastLevel>().0, None);
     }
 }

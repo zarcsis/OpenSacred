@@ -631,6 +631,7 @@ mod tests {
         app.add_plugins((
             bevy::prelude::MinimalPlugins,
             bevy::asset::AssetPlugin::default(),
+            crate::names::NamesPlugin,
         ))
         .init_asset::<bevy::gltf::Gltf>()
         .init_asset::<bevy::gltf::GltfNode>()
@@ -650,6 +651,19 @@ mod tests {
         assert_eq!(
             import_world.resource::<crate::riding::Owned>().0,
             Some(restored)
+        );
+        let named = import_world
+            .get::<crate::names::Named>(restored)
+            .expect("exported horse must receive Named(Id::Born(..))");
+        assert!(matches!(named.0, crate::names::Id::Born(_)));
+        assert_eq!(
+            import_world.resource::<crate::names::Names>().get(named.0),
+            Some(restored)
+        );
+        assert!(
+            import_world
+                .get::<bevy::prelude::DespawnOnExit<crate::game::AppState>>(restored)
+                .is_some()
         );
         assert!(
             import_world

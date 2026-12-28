@@ -1183,6 +1183,10 @@ impl Plugin for OptionsPlugin {
             .add_systems(OnEnter(Play::Paused), open_game)
             .add_systems(OnExit(Play::Paused), close_game)
             .add_systems(
+                OnExit(crate::game::AppState::InGame),
+                |mut asked: ResMut<Asked>| asked.0 = false,
+            )
+            .add_systems(
                 Update,
                 (
                     o_key

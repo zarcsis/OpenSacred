@@ -77,9 +77,10 @@ pub(crate) fn owed(record: &Record) -> bool {
     [ADD_EXP, ADD_GOLD, PRIZE].contains(&record.kind)
 }
 
-/// A game left leaves no reward owed to the next.
-fn forget(mut owed: ResMut<Owed>) {
+/// A game left leaves no reward owed or unearned marker to the next.
+fn forget(mut owed: ResMut<Owed>, mut unearned: ResMut<Unearned>) {
     owed.0.clear();
+    unearned.0 = false;
 }
 
 /// A new game's counts of the runes given (#2799) and of the quests (#2886), from nothing.
