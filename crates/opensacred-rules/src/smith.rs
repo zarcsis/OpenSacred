@@ -74,14 +74,34 @@ impl Smith {
     }
 
     /// Whether the smith works an item of level `item` in his grid or puts it into a socket
-    /// (`0x6A2DF0`): a creature any; the Dwarf, at his level `level`, one of a level at most his
-    /// level and a quarter of his skill's value, truncated (the items' virtual `+0x3C`,
-    /// `0x5C8E90`: the item's `+0x131` against `level + s/4`).
+    /// (`0x6A2DF0`): a creature any; the Dwarf, at his level `level`, one of a level at most
+    /// [`Self::max_item_level`] (the items' virtual `+0x3C`, `0x5C8E90`: the item's `+0x131`
+    /// against `level + s/4`).
     pub fn allows(self, item: u32, level: u32) -> bool {
         match self {
             Self::Creature { .. } => true,
-            Self::Dwarf { skill } => item <= level + u32::from(skill) / 4,
+            Self::Dwarf { skill } => item <= Self::max_item_level(u32::from(skill), level),
         }
+    }
+
+    /// The highest item level the Dwarf can smith at Smithing skill `skill` and hero level
+    /// `hero_level` (`0x6A2DF0`, `0x5C8E90`): `hero_level + skill / 4`.
+    pub fn max_item_level(skill: u32, hero_level: u32) -> u32 {
+        hero_level + skill / 4
+    }
+
+    /// The Smithing skill level at which the Dwarf reaches the next smithing tier above
+    /// [`Self::tier`], or `None` once the Dwarf is at [`TOP_TIER`]
+    /// (docs/decisions/interface.md, "Smithing's next tier omitted at cap").
+    pub fn next_tier_skill(skill: u32) -> Option<u32> {
+        let tier = Self::Dwarf {
+            skill: u8::try_from(skill).unwrap_or(u8::MAX),
+        }
+        .tier(0);
+        if tier == TOP_TIER {
+            return None;
+        }
+        Some(40 * u32::from(tier) + 20)
     }
 }
 
@@ -467,6 +487,44 @@ mod tests {
         assert!(Smith::Dwarf { skill: 7 }.allows(2, 1));
         assert!(Smith::Dwarf { skill: 8 }.allows(3, 1));
         assert!(SMITH.allows(200, 1));
+        assert_eq!(Smith::max_item_level(0, 10), 10);
+        assert_eq!(Smith::max_item_level(7, 1), 2);
+        assert_eq!(Smith::max_item_level(8, 1), 3);
+        assert_eq!(Smith::max_item_level(12, 10), 13);
+    }
+
+    #[test]
+    fn next_tier_skill_matches_tier_thresholds_and_stops_at_cap() {
+        assert_eq!(
+            [0, 19, 20, 59, 60, 99, 100, 139, 140, 179, 180, 255, 300].map(Smith::next_tier_skill),
+            [
+                Some(20),
+                Some(20),
+                Some(60),
+                Some(60),
+                Some(100),
+                Some(100),
+                Some(140),
+                Some(140),
+                Some(180),
+                Some(180),
+                None,
+                None,
+                None,
+            ]
+        );
+        for skill in 0..=u8::MAX {
+            let tier = Smith::Dwarf { skill }.tier(0);
+            match Smith::next_tier_skill(u32::from(skill)) {
+                Some(next) => {
+                    let next = u8::try_from(next).expect("threshold fits in u8");
+                    assert!(next > skill);
+                    assert_eq!(Smith::Dwarf { skill: next - 1 }.tier(0), tier);
+                    assert_eq!(Smith::Dwarf { skill: next }.tier(0), tier + 1);
+                }
+                None => assert_eq!(tier, TOP_TIER),
+            }
+        }
     }
 
     #[test]

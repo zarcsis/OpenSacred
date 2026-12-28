@@ -678,26 +678,31 @@ pub fn skill_effects(
         29 => arts("WToff", own_name, true),
         32 => arts("HOMoff", own_name, false),
         33 => {
-            let y = (0.025 * l + 1.5).min(5.0);
-            vec![
+            let mut lines = vec![
                 EffectLine::Text(text("UI_TOOLTIP_SCHMIEDEN")),
                 EffectLine::Colon(
                     text("UI_TOOLTIP_SCHMIEDEN_ITEM"),
-                    ftol(0.25 * l + h).to_string(),
+                    crate::smith::Smith::max_item_level(level, hero_level).to_string(),
                 ),
-                EffectLine::Colon(
+            ];
+            // Omit the next-tier line once the Dwarf reaches `smith::TOP_TIER`, where the
+            // original clamps `y` and keeps repeating 180 (docs/decisions/interface.md,
+            // "Smithing's next tier omitted at cap").
+            if let Some(next) = crate::smith::Smith::next_tier_skill(level) {
+                lines.push(EffectLine::Colon(
                     text("UI_TOOLTIP_SCHMIEDEN_NEXT"),
-                    (40 * ftol(y) - 20).to_string(),
-                ),
-                // The share of the smith's price that the Dwarf asks, from the price's own
-                // factor, where the original prints that factor as a per cent, 1.25% for 125.00%
-                // at level 1 (1.27% for 126.58% at level 0; docs/decisions/interface.md,
-                // "Smithing's cost as a share of the price").
-                EffectLine::Colon(
-                    text("UI_TOOLTIP_SCHMIEDEN_COST"),
-                    format!("{:5.2}%", 100.0 * crate::smith::dwarf_price_factor(level)),
-                ),
-            ]
+                    next.to_string(),
+                ));
+            }
+            // The share of the smith's price that the Dwarf asks, from the price's own
+            // factor, where the original prints that factor as a per cent, 1.25% for 125.00%
+            // at level 1 (1.27% for 126.58% at level 0; docs/decisions/interface.md,
+            // "Smithing's cost as a share of the price").
+            lines.push(EffectLine::Colon(
+                text("UI_TOOLTIP_SCHMIEDEN_COST"),
+                format!("{:5.2}%", 100.0 * crate::smith::dwarf_price_factor(level)),
+            ));
+            lines
         }
         _ => Vec::new(),
     }
@@ -706,6 +711,59 @@ pub fn skill_effects(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smithing_tooltip_uses_smith_rules_and_omits_next_tier_at_cap() {
+        let rules = Rules::default();
+        assert_eq!(
+            skill_effects(33, 19, 10, false, &rules),
+            vec![
+                EffectLine::Text("UI_TOOLTIP_SCHMIEDEN".into()),
+                EffectLine::Colon("UI_TOOLTIP_SCHMIEDEN_ITEM".into(), "14".into()),
+                EffectLine::Colon("UI_TOOLTIP_SCHMIEDEN_NEXT".into(), "20".into()),
+                EffectLine::Colon(
+                    "UI_TOOLTIP_SCHMIEDEN_COST".into(),
+                    format!("{:5.2}%", 100.0 * crate::smith::dwarf_price_factor(19)),
+                ),
+            ]
+        );
+        assert_eq!(
+            skill_effects(33, 20, 10, false, &rules)[1..3],
+            [
+                EffectLine::Colon("UI_TOOLTIP_SCHMIEDEN_ITEM".into(), "15".into()),
+                EffectLine::Colon("UI_TOOLTIP_SCHMIEDEN_NEXT".into(), "60".into()),
+            ]
+        );
+        assert_eq!(
+            skill_effects(33, 179, 10, false, &rules)[1..3],
+            [
+                EffectLine::Colon("UI_TOOLTIP_SCHMIEDEN_ITEM".into(), "54".into()),
+                EffectLine::Colon("UI_TOOLTIP_SCHMIEDEN_NEXT".into(), "180".into()),
+            ]
+        );
+        assert_eq!(
+            skill_effects(33, 180, 10, false, &rules),
+            vec![
+                EffectLine::Text("UI_TOOLTIP_SCHMIEDEN".into()),
+                EffectLine::Colon("UI_TOOLTIP_SCHMIEDEN_ITEM".into(), "55".into()),
+                EffectLine::Colon(
+                    "UI_TOOLTIP_SCHMIEDEN_COST".into(),
+                    format!("{:5.2}%", 100.0 * crate::smith::dwarf_price_factor(180)),
+                ),
+            ]
+        );
+        assert_eq!(
+            skill_effects(33, 255, 20, false, &rules),
+            vec![
+                EffectLine::Text("UI_TOOLTIP_SCHMIEDEN".into()),
+                EffectLine::Colon("UI_TOOLTIP_SCHMIEDEN_ITEM".into(), "83".into()),
+                EffectLine::Colon(
+                    "UI_TOOLTIP_SCHMIEDEN_COST".into(),
+                    format!("{:5.2}%", 100.0 * crate::smith::dwarf_price_factor(255)),
+                ),
+            ]
+        );
+    }
 
     #[test]
     fn riding_skill_tooltip_attack_multiplier_uses_level_plus_one_capped_at_255() {
