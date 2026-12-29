@@ -194,7 +194,8 @@ pub(crate) fn lay_out_in(order: &[usize], corners: &[Vec2], sizes: &[Vec2]) -> V
 }
 
 /// The creatures that may take a label: their place, their mind, their script's name, whether
-/// they die, and their visibility.
+/// they die, and their visibility, skipping the hero and ridden mounts (whose label is their
+/// rider's, `0x627303`, `0x6276D9`).
 type Creatures<'w, 's> = Query<
     'w,
     's,
@@ -209,7 +210,7 @@ type Creatures<'w, 's> = Query<
         Has<crate::npcs::Dies>,
         Option<&'static InheritedVisibility>,
     ),
-    Without<crate::hero::Body>,
+    (Without<crate::hero::Body>, Without<crate::riding::Ridden>),
 >;
 
 /// Whether an entity is currently visible (skipping entities hidden on unseen building floors,
@@ -1201,5 +1202,184 @@ mod tests {
         let shown = &app.world().resource::<Shown>().0;
         assert_eq!(shown.iter().filter(|&&(e, ..)| e == herb).count(), 1);
         assert_eq!(shown.iter().filter(|&&(e, ..)| e == signpost).count(), 1);
+    }
+
+    #[test]
+    fn a_ridden_mount_without_no_label_bit_shows_only_its_riders_single_label() {
+        use bevy::camera::CameraProjection as _;
+        let hash = |name: &str| opensacred_data::text::sacred_hash(name.as_bytes());
+        let ftl = format!(
+            "id-{} = Rider\nid-{} = Steed\nid-{} = Mount\n",
+            hash("256"),
+            hash("261"),
+            hash("201"),
+        );
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::state::app::StatesPlugin,
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Mesh>()
+        .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+        .insert_state(AppState::InGame)
+        .insert_resource(UiScale(1.0))
+        .insert_resource(Texts::of(&ftl))
+        .insert_resource(crate::game::Request(crate::game::NewGame {
+            name: Some("Borsch".into()),
+            ..default()
+        }))
+        .init_resource::<crate::hud::Pointer>()
+        .init_resource::<crate::cursors::Foe>()
+        .init_resource::<crate::fight::Rules>()
+        .init_resource::<Shown>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .add_systems(Update, label);
+
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(1024.0, 768.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(1024, 768),
+            scale_factor: 1.0,
+        });
+        let world = app.world_mut();
+        world.spawn((
+            camera,
+            Projection::Orthographic(projection),
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        // Mounted hero on a mount without bit 26 (`201`).
+        let hero = world
+            .spawn((
+                crate::hero::Body::standing(),
+                GlobalTransform::from_xyz(-120.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        let hero_mount = world
+            .spawn((
+                crate::ai::Mind::new(
+                    Vec3::new(-120.0, 0.0, 0.0),
+                    0,
+                    (false, false),
+                    None,
+                    [1.0, 1.0],
+                    (201, opensacred_rules::horses::CLASS),
+                ),
+                crate::riding::Ridden::by(hero, None),
+                GlobalTransform::from_xyz(-120.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        // Mounted hostile NPC (`BLACK_RIDER` 256 on `BLACK_HORSE` 261).
+        let rider = world
+            .spawn((
+                crate::ai::Mind::new(
+                    Vec3::new(0.0, 0.0, 0.0),
+                    0x80001,
+                    (true, false),
+                    None,
+                    [1.0, 1.0],
+                    (opensacred_rules::minds::BLACK_RIDER, 5),
+                ),
+                GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        let ridden_horse = world
+            .spawn((
+                crate::ai::Mind::new(
+                    Vec3::new(0.0, 0.0, 0.0),
+                    0,
+                    (true, false),
+                    None,
+                    [1.0, 1.0],
+                    (
+                        opensacred_rules::minds::BLACK_HORSE,
+                        opensacred_rules::horses::CLASS,
+                    ),
+                ),
+                crate::riding::Ridden::by(rider, None),
+                GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        // Unmounted mount without bit 26 (`261`) keeps its own single label.
+        let loose_horse = world
+            .spawn((
+                crate::ai::Mind::new(
+                    Vec3::new(120.0, 0.0, 0.0),
+                    1,
+                    (true, false),
+                    None,
+                    [1.0, 1.0],
+                    (
+                        opensacred_rules::minds::BLACK_HORSE,
+                        opensacred_rules::horses::CLASS,
+                    ),
+                ),
+                GlobalTransform::from_xyz(120.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::AltLeft);
+
+        app.update();
+        app.update();
+
+        let labels: Vec<(Entity, String, Color)> = app
+            .world_mut()
+            .query::<(&Label, &Text, &TextColor)>()
+            .iter(app.world())
+            .map(|(label, text, colour)| (label.0, text.0.clone(), colour.0))
+            .collect();
+        let hero_mount_labels: Vec<_> = labels.iter().filter(|(e, ..)| *e == hero_mount).collect();
+        assert_eq!(
+            hero_mount_labels.len(),
+            1,
+            "hero's ridden mount must produce one label: {labels:?}"
+        );
+        assert_eq!(hero_mount_labels[0].1, "Borsch");
+        assert_eq!(hero_mount_labels[0].2, crate::tooltip::argb(WHITE));
+        assert!(!labels.iter().any(|(e, ..)| *e == hero));
+
+        let ridden_horse_labels: Vec<_> =
+            labels.iter().filter(|(e, ..)| *e == ridden_horse).collect();
+        assert_eq!(
+            ridden_horse_labels.len(),
+            1,
+            "ridden black horse must produce one label: {labels:?}"
+        );
+        assert_eq!(ridden_horse_labels[0].1, "Rider");
+        assert_eq!(ridden_horse_labels[0].2, crate::tooltip::argb(HOSTILE));
+        assert!(!labels.iter().any(|(e, ..)| *e == rider));
+
+        let loose_horse_labels: Vec<_> =
+            labels.iter().filter(|(e, ..)| *e == loose_horse).collect();
+        assert_eq!(
+            loose_horse_labels.len(),
+            1,
+            "unmounted mount without bit 26 keeps its own label: {labels:?}"
+        );
+        assert_eq!(loose_horse_labels[0].1, "Steed");
+        assert_eq!(loose_horse_labels[0].2, crate::tooltip::argb(HOSTILE));
+
+        let shown = &app.world().resource::<Shown>().0;
+        assert_eq!(shown.iter().filter(|&&(e, ..)| e == hero_mount).count(), 1);
+        assert_eq!(
+            shown.iter().filter(|&&(e, ..)| e == ridden_horse).count(),
+            1
+        );
+        assert_eq!(shown.iter().filter(|&&(e, ..)| e == loose_horse).count(), 1);
     }
 }
