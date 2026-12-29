@@ -13,6 +13,8 @@
 
 use std::time::Duration;
 
+use bevy::ecs::message::signal_message_update_system;
+use bevy::ecs::schedule::ScheduleCleanupPolicy;
 use bevy::prelude::*;
 use bevy::window::WindowFocused;
 use bevy_kira_audio::prelude::{
@@ -383,6 +385,27 @@ impl Plugin for PausePlugin {
                     }
                 },
             );
+        // Bevy's `TimePlugin` ties `MessageRegistry` rotation to `FixedPostUpdate`, which stops
+        // while `Time<Virtual>` is paused. OpenSacred has no `FixedUpdate` systems, so signal
+        // message rotation once per non-held frame in `Last` instead of letting input and window
+        // messages accumulate across pauses.
+        let _ = app.remove_systems_in_set(
+            FixedPostUpdate,
+            signal_message_update_system,
+            ScheduleCleanupPolicy::RemoveSystemsOnly,
+        );
+        app.add_systems(
+            Last,
+            signal_message_update_system.run_if(crate::fixed_step::on_step),
+        );
+    }
+
+    fn finish(&self, app: &mut App) {
+        let _ = app.remove_systems_in_set(
+            FixedPostUpdate,
+            signal_message_update_system,
+            ScheduleCleanupPolicy::RemoveSystemsOnly,
+        );
     }
 }
 
@@ -822,5 +845,89 @@ mod tests {
             .set(Play::Running);
         app.update();
         assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Running);
+    }
+
+    #[test]
+    fn messages_rotate_while_virtual_time_is_paused() {
+        #[derive(Message)]
+        struct Ping;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_plugins(PausePlugin)
+            .add_message::<Ping>()
+            .insert_resource(FocusPause::interactive())
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_millis(16),
+            ));
+        app.update();
+
+        // User pause (`Play::Paused`) stops `Time<Virtual>`, yet messages still rotate out.
+        app.world_mut()
+            .resource_mut::<NextState<Play>>()
+            .set(Play::Paused);
+        app.update();
+        assert!(app.world().resource::<Time<Virtual>>().is_paused());
+        app.world_mut().write_message(Ping);
+        app.update();
+        app.update();
+        assert!(app.world().resource::<Messages<Ping>>().is_empty());
+
+        // Script halt (`GameActive 0`) and focus loss likewise rotate messages while paused.
+        app.world_mut()
+            .resource_mut::<NextState<Play>>()
+            .set(Play::Running);
+        app.world_mut().resource_mut::<Halt>().asked = Some(false);
+        app.update();
+        assert!(app.world().resource::<Halt>().held());
+        assert!(app.world().resource::<Time<Virtual>>().is_paused());
+        app.world_mut().write_message(Ping);
+        app.update();
+        app.update();
+        assert!(app.world().resource::<Messages<Ping>>().is_empty());
+
+        app.world_mut().resource_mut::<Halt>().asked = Some(true);
+        app.world_mut().write_message(WindowFocused {
+            window: Entity::PLACEHOLDER,
+            focused: false,
+        });
+        app.update();
+        assert!(app.world().resource::<FocusPause>().paused());
+        assert!(app.world().resource::<Time<Virtual>>().is_paused());
+        app.world_mut().write_message(Ping);
+        app.update();
+        app.update();
+        assert!(app.world().resource::<Messages<Ping>>().is_empty());
+    }
+
+    #[test]
+    fn messages_stay_buffered_during_held_fixed_step_frames() {
+        #[derive(Message)]
+        struct Ping;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_plugins(PausePlugin)
+            .add_message::<Ping>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(crate::fixed_step::Steps::default());
+        app.update();
+
+        // While `--fixed-step` holds frames (`on_step == false`), messages stay buffered.
+        app.world_mut().write_message(Ping);
+        for _ in 0..4 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Messages<Ping>>().len(), 1);
+
+        // Once active steps resume (`on_step == true`), messages rotate out normally.
+        app.insert_resource(crate::fixed_step::Steps::active_for_test());
+        app.update();
+        app.update();
+        app.update();
+        assert!(app.world().resource::<Messages<Ping>>().is_empty());
     }
 }

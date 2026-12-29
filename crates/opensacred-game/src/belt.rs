@@ -35,7 +35,6 @@ use crate::controls::{Action, Keys};
 use crate::effects::Effects;
 use crate::fight::Health;
 use crate::followers::Follower;
-use crate::frame::Unpaused;
 use crate::game::{AppState, Data, Difficulty};
 use crate::hero::Body;
 use crate::hud::Pointer;
@@ -165,7 +164,7 @@ fn drink(
         MessageWriter<sfx::Play>,
         MessageWriter<crate::pickup::Spent>,
     ),
-    mut dice: Local<Option<Rng>>,
+    (mut dice, mut was_blocked): (Local<Option<Rng>>, Local<bool>),
 ) {
     // A character's press or its repeat, the first of the frame's (`0x618090`).
     let held = keys.modifiers();
@@ -179,8 +178,12 @@ fn drink(
         })
         .map(|&(_, kind, given)| (kind, given))
         .reduce(|first, _| first);
-    // Covering modals and the open console take the keys and the clicks (#1554).
-    if modals.blocks() || console.is_some_and(|console| console.is_open()) {
+    let blocked = modals.blocks() || console.is_some_and(|console| console.is_open());
+    let resuming = std::mem::replace(&mut *was_blocked, blocked);
+    // Covering modals, pauses, the open console, and the frame a pause or modal ends take the
+    // keys and the clicks (#1554): `PreUpdate` input on the closing frame still arrived while
+    // paused or inside the modal.
+    if blocked || resuming {
         return;
     }
     let Ok((hero, health, seat)) = heroes.single_mut() else {
@@ -413,7 +416,10 @@ impl Plugin for BeltPlugin {
             .add_systems(OnEnter(AppState::InGame), begin)
             .add_systems(
                 Update,
-                (light, drink.in_set(Unpaused)).run_if(in_state(AppState::InGame)),
+                // `drink` runs while paused too so its `MessageReader<KeyboardInput>` drains keys
+                // typed in the saves window, menus, or pause dialogs instead of replaying them on
+                // resume; `modals.blocks()` holds back every pause and modal state.
+                (light, drink).run_if(in_state(AppState::InGame)),
             );
     }
 }
@@ -829,5 +835,133 @@ mod tests {
         assert!(run(50, true, false));
         assert!(run(50, false, true));
         assert!(!run(50, false, false));
+    }
+
+    #[test]
+    fn potion_hotkeys_during_pause_focus_loss_or_resume_frame_do_not_drink() {
+        use bevy::input::keyboard::Key;
+        use bevy::window::WindowFocused;
+
+        let mut pack = Pack::default();
+        assert!(pack.put(potion_dropped(5168), (0, 0), (1, 1)));
+        assert!(pack.put(potion_dropped(5169), (1, 0), (1, 1)));
+        assert!(pack.put(potion_dropped(5170), (2, 0), (1, 1)));
+        assert!(pack.put(potion_dropped(5172), (3, 0), (1, 1)));
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::input::InputPlugin,
+            bevy::state::app::StatesPlugin,
+            AssetPlugin::default(),
+        ))
+        .init_asset::<Image>()
+        .insert_state(AppState::InGame)
+        .add_plugins((crate::pause::PausePlugin, BeltPlugin))
+        .add_message::<sfx::Play>()
+        .insert_resource(crate::controls::Controls::default())
+        .insert_resource(UiImages::default())
+        .insert_resource(Pointer::default())
+        .insert_resource(UiScale(1.0))
+        .insert_resource(Shown(false))
+        .insert_resource(crate::inventory::Page(0))
+        .insert_resource(pack)
+        .insert_resource(crate::pause::FocusPause::interactive());
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+        app.world_mut().spawn((
+            Body::standing(),
+            Health {
+                current: 50,
+                most: 100,
+                level: 1,
+            },
+        ));
+        app.update();
+
+        let send_key = |app: &mut App, key_code: KeyCode, ch: &str| {
+            app.world_mut().write_message(KeyboardInput {
+                key_code,
+                logical_key: Key::Character(ch.into()),
+                state: ButtonState::Pressed,
+                text: Some(ch.into()),
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+            app.update();
+            app.world_mut().write_message(KeyboardInput {
+                key_code,
+                logical_key: Key::Character(ch.into()),
+                state: ButtonState::Released,
+                text: None,
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+            app.update();
+        };
+
+        // Enter pause with the saves window open and type Q and W across several paused frames.
+        app.world_mut()
+            .resource_mut::<NextState<crate::pause::Play>>()
+            .set(crate::pause::Play::Paused);
+        app.update();
+        app.insert_resource(crate::saves_window::Listing::for_test());
+        send_key(&mut app, KeyCode::KeyQ, "q");
+        send_key(&mut app, KeyCode::KeyW, "w");
+        for _ in 0..5 {
+            app.update();
+        }
+
+        // Queue resume (`Play::Running`) and also inject E in the closing frame's `PreUpdate`
+        // before `StateTransition` removes `Play::Paused` and `Listing`.
+        app.world_mut()
+            .resource_mut::<NextState<crate::pause::Play>>()
+            .set(crate::pause::Play::Running);
+        app.world_mut()
+            .remove_resource::<crate::saves_window::Listing>();
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::KeyE,
+            logical_key: Key::Character("e".into()),
+            state: ButtonState::Pressed,
+            text: Some("e".into()),
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::KeyE,
+            logical_key: Key::Character("e".into()),
+            state: ButtonState::Released,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+
+        // Focus-loss pause must also block and drain R.
+        app.world_mut().write_message(WindowFocused {
+            window: Entity::PLACEHOLDER,
+            focused: false,
+        });
+        app.update();
+        send_key(&mut app, KeyCode::KeyR, "r");
+        app.world_mut().write_message(WindowFocused {
+            window: Entity::PLACEHOLDER,
+            focused: true,
+        });
+        app.update();
+        app.update();
+
+        let pack = app.world().resource::<Pack>();
+        assert!(pack.grid.at((0, 0)).is_some(), "Q potion must remain");
+        assert!(pack.grid.at((1, 0)).is_some(), "W potion must remain");
+        assert!(pack.grid.at((2, 0)).is_some(), "E potion must remain");
+        assert!(pack.grid.at((3, 0)).is_some(), "R potion must remain");
+
+        // Pressing Q once running normally drinks the purple potion as expected.
+        send_key(&mut app, KeyCode::KeyQ, "q");
+        assert!(app.world().resource::<Pack>().grid.at((0, 0)).is_none());
     }
 }
