@@ -955,8 +955,17 @@ pub(super) fn pursue(
                         hero_follower,
                         flags: mind.flags,
                     };
+                    let probe_crowd = (!mind.flying).then_some((&*crowd, entity));
                     let reaches = |to: Spot| {
-                        way_onto_gated(here, way.level, (to, None), radius, gate, &heights)
+                        way_onto_gated(
+                            here,
+                            way.level,
+                            (to, None),
+                            radius,
+                            gate,
+                            &heights,
+                            probe_crowd,
+                        )
                     };
                     match mind.blocked(spot(hero), sight.walk.is_none(), reaches) {
                         Blocked::ComesOn => {}

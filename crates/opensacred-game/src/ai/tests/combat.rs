@@ -2123,6 +2123,7 @@ fn own_id_reaches_skips_creatures_but_stops_at_category_4_objects_and_way_onto_g
         0,
         unowned_gate,
         &heights,
+        None,
     ));
     assert!(way_onto_gated(
         here,
@@ -2131,6 +2132,7 @@ fn own_id_reaches_skips_creatures_but_stops_at_category_4_objects_and_way_onto_g
         0,
         follower_gate,
         &heights,
+        None,
     ));
     // Unwalkable start cell (outside open_field at cell (-5, -5) vs inside closed cell):
     let closed_house = Heights::house();
@@ -2144,6 +2146,7 @@ fn own_id_reaches_skips_creatures_but_stops_at_category_4_objects_and_way_onto_g
         0,
         unowned_gate,
         &closed_house,
+        None,
     ));
     assert!(way_onto_gated(
         wall_pos,
@@ -2152,6 +2155,83 @@ fn own_id_reaches_skips_creatures_but_stops_at_category_4_objects_and_way_onto_g
         0,
         follower_gate,
         &closed_house,
+        None,
+    ));
+}
+
+#[test]
+fn wide_way_onto_bypasses_corner_check_on_goal_and_crowd_goal_neighbours() {
+    // #7155 (`0x4F8560`, `0x4F9410`): a wide walker (`radius = 1`) reaches a target cell adjacent
+    // to water/boulders (`Goal::Cell` marks `to`), and with `crowd` occupying the target cell in a
+    // tight corner (`+0x259 = 0`) `Goal::Around` marks the target's walkable eight neighbours so
+    // `way_onto_gated` succeeds too.
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    let mut sector = Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells: vec![
+            Cell {
+                tile: 0,
+                overlays: Vec::new(),
+                heights: [0; 4],
+                light: [255; 4],
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: 0x40,
+            };
+            SIDE * SIDE
+        ],
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    };
+    // River/boulder wall at y = 11..=13 with a 3-cell-wide ford at x = 8..=10, plus a 1-cell nook
+    // behind the wall at (15, 10) flanked by walls at (14, 10) and (16, 10), so its approach
+    // (15, 9) fails `wide_passes(radius=1)` while (15, 8) behind it is wide-passable.
+    for y in 11..=13 {
+        for x in 0..SIDE {
+            if !(8..=10).contains(&x) {
+                sector.cells[y * SIDE + x].ground = 0x92;
+            }
+        }
+    }
+    sector.cells[10 * SIDE + 14].ground = 0x92;
+    sector.cells[10 * SIDE + 16].ground = 0x92;
+
+    let mut heights = Heights::default();
+    heights.add(&sector);
+
+    // Target at (12, 10) directly behind the riverbank (11..13, 11): `wide_passes((12, 10), 1)` is
+    // false, while (12, 9) behind it is wide-passable.
+    let from = at_cell(12.0, 18.0);
+    let behind_bank = spot(at_cell(12.0, 10.0));
+    assert!(way_onto_wide(from, None, (behind_bank, None), 1, &heights));
+
+    // Target tucked in the 1-cell nook at (15, 10): without `crowd`, `Goal::Cell` marks only
+    // (15, 10) so narrow approach (15, 9) rejects a wide walker; with `crowd` occupying (15, 10)
+    // (`+0x259 = 0`), `Goal::Around` marks (15, 9) passable so `way_onto_gated` succeeds.
+    let nook = spot(at_cell(15.0, 10.0));
+    assert!(!way_onto_wide(from, None, (nook, None), 1, &heights));
+    let mut world = World::new();
+    let (giant, hero) = (world.spawn_empty().id(), world.spawn_empty().id());
+    let mut crowd = Crowd::default();
+    crowd.add((15, 10), hero, InTheWay::of(0, 0, None));
+    let gate = WayGate {
+        exempt_start: true,
+        hero_follower: false,
+        flags: 0x1,
+    };
+    assert!(way_onto_gated(
+        from,
+        None,
+        (nook, None),
+        1,
+        gate,
+        &heights,
+        Some((&crowd, giant)),
     ));
 }
 

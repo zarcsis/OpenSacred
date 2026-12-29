@@ -937,6 +937,143 @@ fn wide_walker_avoids_corner_offset_creature_outside_marks() {
 }
 
 #[test]
+fn wide_walker_chasing_tracked_hero_crosses_ford_and_reaches_bank_behind_boulder() {
+    // #7155 (reported in #7140): a Hill Giant (type 49, radius 1) chasing a tracked hero across a
+    // river ford spares the hero on its initial order (`+0x259`), switches to `Goal::Around` on
+    // moving re-searches (`+0x259 = 0`), and applies `0x4F8560` goal marks (`goal_bypasses_wide`)
+    // so it routes cleanly to both open bank and a cell directly behind a riverbank boulder.
+    let mut sector = grass(0, 0);
+    // River across rows 11..=14 with a 3-cell-wide ford at columns 10..=12 and a boulder at
+    // (13..=15, 11..=12) right below the north bank row 10.
+    for y in 11..=14 {
+        for x in 0..SIDE {
+            if !(10..=12).contains(&x) {
+                sector.cells[y * SIDE + x].ground = 0x92;
+            }
+        }
+    }
+    let point = |cell| {
+        let p = paths::centre(cell);
+        Vec3::new(p.x, 0.0, p.y)
+    };
+    for hero_cell in [(16, 9), (14, 10)] {
+        let mut heights = Heights::default();
+        heights.add(&sector);
+        let mut app = walking(heights);
+        let hero_pos = point(hero_cell);
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(hero_pos),
+                hero::Body::standing(),
+                crowd::InTheWay::of(0, 0, None),
+            ))
+            .id();
+        app.world_mut().resource_mut::<crowd::Crowd>().add(
+            hero_cell,
+            hero,
+            crowd::InTheWay::of(0, 0, None),
+        );
+        let start = point((14, 17));
+        let giant_mind = ai::Mind::new(start, 0x1, (true, false), None, [92.0, 262.0], (49, 2));
+        let giant = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(start),
+                Walk::run(hero_pos, None, 262.0)
+                    .within(115.0)
+                    .coming_on()
+                    .tracking(hero),
+                buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+                crowd::InTheWay::of(crowd::BIG, 0x1, None),
+                walker(),
+                giant_mind,
+            ))
+            .id();
+        for _ in 0..350 {
+            app.update();
+            if app.world().get::<Walk>(giant).is_none() {
+                break;
+            }
+        }
+        assert!(
+            app.world().get::<Walk>(giant).is_none(),
+            "Hill Giant stalled instead of reaching hero at {hero_cell:?}; at {:?}",
+            paths::cell_of(
+                app.world().get::<Transform>(giant).unwrap().translation.x,
+                app.world().get::<Transform>(giant).unwrap().translation.z,
+            )
+        );
+        let pos = app.world().get::<Transform>(giant).unwrap().translation;
+        let d = (pos - hero_pos).xz().length();
+        assert!(
+            d < 115.0,
+            "Hill Giant stopped too far ({d:.1}) from hero at {hero_cell:?}, at {:?}",
+            paths::cell_of(pos.x, pos.z)
+        );
+    }
+}
+
+#[test]
+fn wide_walker_ordered_to_closed_cell_adjacent_to_wall_paths_beside_it() {
+    // #7155 (`0x4F8560`, `0x4F9410`): ordering a wide walker (type 49, radius 1) onto a closed
+    // target cell marks its walkable eight neighbours passable (`Goal::Around`), letting it path
+    // beside the closed cell even when those neighbours border another obstacle.
+    let mut sector = grass(0, 0);
+    // Wall along row 11 across the sector, leaving open ground on rows <= 10.
+    for x in 0..SIDE {
+        sector.cells[11 * SIDE + x].ground = 0x41;
+    }
+    // Closed cell at (14, 10) right against the wall; its northern neighbour (14, 9) is wide,
+    // while (13, 10) and (15, 10) border the wall.
+    sector.cells[10 * SIDE + 14].ground = 0x41;
+    let point = |cell| {
+        let p = paths::centre(cell);
+        Vec3::new(p.x, 0.0, p.y)
+    };
+    let mut heights = Heights::default();
+    heights.add(&sector);
+    let mut app = walking(heights);
+    let start = point((6, 6));
+    let closed_target = point((14, 10));
+    let giant_mind = ai::Mind::new(start, 0x1, (true, false), None, [92.0, 262.0], (49, 2));
+    let giant = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(start),
+            Walk::run(closed_target, None, 262.0),
+            buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+            crowd::InTheWay::of(crowd::BIG, 0x1, None),
+            walker(),
+            giant_mind,
+        ))
+        .id();
+    for _ in 0..250 {
+        app.update();
+        if app.world().get::<Walk>(giant).is_none() {
+            break;
+        }
+    }
+    assert!(app.world().get::<Walk>(giant).is_none());
+    let at = paths::cell_of(
+        app.world().get::<Transform>(giant).unwrap().translation.x,
+        app.world().get::<Transform>(giant).unwrap().translation.z,
+    );
+    assert!(
+        (at.0 - 14).abs() <= 1 && (at.1 - 10).abs() <= 1 && at != (14, 10),
+        "expected wide walker beside closed target (14, 10), got {at:?}"
+    );
+}
+
+#[test]
 fn walkers_cells_loads_for_pre_walk_mind_and_far_follower_and_applies_trigger_patches() {
     // #6153: `walkers_cells` loads idle sectors for ticking pre-walk `Mind`s and far `Follower`s,
     // applies `StartCode` / `npcs.closed` `TriggerPatch`es on every loaded sector, and

@@ -641,12 +641,17 @@ pub fn walk(
         let start = (level, heights.floor_number(level), false);
         let tracks = walk.tracks;
         // Searched again, for the point that `old` was searched for, `old` kept where the search
-        // finds one alike (`paths::Planned::again`).
+        // finds one alike (`paths::Planned::again`). `spared` is the target id held in `+0x259`
+        // during the search (`0x4F7E10`): the tracked target on an initial melee order (`0x4E20A9`,
+        // `0x4E1F14`) and a follower's master on orders and re-searches (`0x4F4999`–`0x4F60D0`),
+        // cleared to `None` on moving melee re-searches (`0x4F6090`–`0x4F609B`) and the AI-2/4
+        // same-frame retry (`0x4F53A9`–`0x4F5408`).
         let plan = |here: Vec3,
                     target: Vec3,
                     old: Option<paths::Planned<Floored>>,
                     force_window: bool,
-                    check_start: bool| {
+                    check_start: bool,
+                    spared: Option<Entity>| {
             let from_cell = paths::cell_of(here.x, here.z);
             let target_cell = paths::cell_of(target.x, target.z);
             if !ways::in_world(from_cell) || !ways::in_world(target_cell) {
@@ -675,13 +680,28 @@ pub fn walk(
             let end_level = heights.on_floor(end, floor);
             let goal = heights.floor_number(end_level);
             let start_floor = start.1;
+            let stops_for_search = |c, at| {
+                !passes
+                    && match spared {
+                        Some(spared) => crowd.stops_but(c, at, (entity, false), spared),
+                        None => crowd.stops(c, at, entity, false),
+                    }
+            };
+            let search_free = |c, at| open(c, at) && !stops_for_search(c, at);
+            // `0x4F8560`: an NPC ordered to a closed cell paths beside it (`Goal::Around`), or
+            // stops in place when already adjacent on the same floor (`Goal::Beside`), marking the
+            // target cell (`Goal::Cell`) or its walkable neighbours (`Goal::Around`) passable so
+            // `0x4F9410` skips its wide corner check there (`ways::goal_bypasses_wide`).
+            let goal_kind = paths::goal(cell, end, start_floor == goal, |c| {
+                search_free(c, end_level)
+            });
             let marks = (radius > 0).then(|| {
                 ways::wide_marks(
                     cell,
                     end,
                     radius,
                     line && start_floor == goal,
-                    |at| free(at, heights.on_floor(at, start_floor)),
+                    |at| search_free(at, heights.on_floor(at, start_floor)),
                     |at| heights.floor_change(at, start_floor).is_some(),
                 )
             });
@@ -689,8 +709,9 @@ pub fn walk(
                 let (cell, (_, place_floor, _)) = *place;
                 marks.as_ref().is_none_or(|marks| {
                     marks.contains(&cell)
+                        || (place_floor == goal && ways::goal_bypasses_wide(goal_kind, cell))
                         || ways::wide_passes(cell, radius, |other| {
-                            free(other, heights.on_floor(other, place_floor))
+                            search_free(other, heights.on_floor(other, place_floor))
                         })
                 })
             };
@@ -703,34 +724,22 @@ pub fn walk(
                 } else {
                     heights.floored_neighbours(place, (start.1, goal), open)
                 };
-                next.retain(|place| wide(place));
-                paths::passable(next, end, |cell, (at, ..)| {
-                    !passes && crowd.stops(cell, at, entity, false)
-                })
+                next.retain(|place| {
+                    let (cell, (at, ..)) = *place;
+                    wide(place) && !stops_for_search(cell, at)
+                });
+                next
             };
             let lane = |cell, (at, place_floor, _): Floored| {
                 if radius == 0 {
-                    free(cell, at)
+                    search_free(cell, at)
                 } else {
                     ways::square_passes(cell, radius, |other| {
-                        free(other, heights.on_floor(other, place_floor))
+                        search_free(other, heights.on_floor(other, place_floor))
                     })
                 }
             };
-            // `0x4F8560`: an NPC ordered to a closed cell paths beside it (`Goal::Around`), or
-            // stops in place when already adjacent on the same floor (`Goal::Beside`), sparing its
-            // tracked target entity when chasing (`walk.tracks`).
-            let goal_open = |c| {
-                open(c, end_level)
-                    && (passes
-                        || match tracks {
-                            Some(tracked) => {
-                                !crowd.stops_but(c, end_level, (entity, false), tracked)
-                            }
-                            None => !crowd.stops(c, end_level, entity, false),
-                        })
-            };
-            let found = match paths::goal(cell, end, start_floor == goal, goal_open) {
+            let found = match goal_kind {
                 paths::Goal::Cell(_) => paths::course(
                     here,
                     start,
@@ -848,6 +857,7 @@ pub fn walk(
         };
         let research = at_leg(&walk.course, target);
         let unwalkable_start = !hero_follower && !owned && !cell_passable(cell, level);
+        let research_spared = hero_follower.then_some(tracks).flatten();
         if walk.course.is_none() || research {
             let force_window = std::mem::take(&mut walk.steered_searched);
             if research || walk.moved {
@@ -856,12 +866,13 @@ pub fn walk(
             // `0x4F7750`–`0x4F77E1`: only an initial order (`+0x152 == 0`, `!research`) enforces
             // the own-cell `0x4EBCA0` check; leg re-searches (`+0x152 == 1`) and the AI-2/4
             // same-frame retry (`0x4F53A9`–`0x4F5408`, `+0x152 == 2`) bypass it.
-            let mut found = plan(here, target, None, force_window, !research);
+            let initial_spared = if research { research_spared } else { tracks };
+            let mut found = plan(here, target, None, force_window, !research, initial_spared);
             // `0x4F53A9`–`0x4F5408`: on initial order search failure in AI states 2 and 4
             // (`!walk.idle`, neither opening a door nor fighting at range), retry once in the
-            // same frame with `+0x152 = 2` (bypassing `0x4F7750`). An unwalkable-start refusal
-            // retries the original target (`0x4F4F9C`); a walkable-start failure shifts the
-            // target by `rand() % 101 - 50` along each axis.
+            // same frame with `+0x152 = 2` (bypassing `0x4F7750`) and `+0x259 = 0` (`None`). An
+            // unwalkable-start refusal retries the original target (`0x4F4F9C`); a walkable-start
+            // failure shifts the target by `rand() % 101 - 50` along each axis.
             let retry_eligible = !research
                 && !walk.idle
                 && mind
@@ -869,12 +880,12 @@ pub fn walk(
                     .is_none_or(|m| !m.is_opening_door() && (!m.fighting() || !m.thinks.ranged));
             if found.is_none() && retry_eligible {
                 if unwalkable_start {
-                    found = plan(here, target, None, force_window, false);
+                    found = plan(here, target, None, force_window, false, None);
                 } else {
                     let (dx, dz) =
                         ways::order_retry_offset(retry_rng.below(101), retry_rng.below(101));
                     let jittered = Vec3::new(target.x + dx, target.y, target.z + dz);
-                    if let Some(retried) = plan(here, jittered, None, force_window, false) {
+                    if let Some(retried) = plan(here, jittered, None, force_window, false, None) {
                         walk.target = jittered;
                         target = jittered;
                         found = Some(retried);
@@ -905,7 +916,7 @@ pub fn walk(
             let fallback = planned.fallback;
             walk.searched = true;
             let old = (!fallback).then(|| walk.course.take()).flatten();
-            let found = plan(here, target, old, false, false);
+            let found = plan(here, target, old, false, false, research_spared);
             walk.course = Some(
                 found.unwrap_or_else(|| no_way_fallback(here, &mut walk, &mut target, &mut onto)),
             );
@@ -918,7 +929,7 @@ pub fn walk(
                 .is_some_and(|planned| !planned.is_unreachable())
         {
             walk.searched = true;
-            let found = plan(here, target, None, false, false);
+            let found = plan(here, target, None, false, false, research_spared);
             walk.course = Some(
                 found.unwrap_or_else(|| no_way_fallback(here, &mut walk, &mut target, &mut onto)),
             );

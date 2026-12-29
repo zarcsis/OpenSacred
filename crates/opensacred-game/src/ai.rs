@@ -1107,7 +1107,8 @@ pub(crate) struct WayGate {
 }
 
 /// [`way_onto_wide`] with `0x4F7710`'s NPC unwalkable-start and 1,300-unit townsperson order
-/// gates applied via `gate`.
+/// gates applied via `gate`, and optional `crowd` occupancy (`+0x259 = 0` for standing probes
+/// `0x544217` and `0x4E48F1`).
 pub(crate) fn way_onto_gated(
     here: Vec3,
     level: Level,
@@ -1115,6 +1116,7 @@ pub(crate) fn way_onto_gated(
     radius: i32,
     gate: WayGate,
     heights: &Heights,
+    crowd: Option<(&Crowd, Entity)>,
 ) -> bool {
     let from = paths::cell_of(here.x, here.z);
     if !gate.exempt_start && !heights.walkable_on(from, level) {
@@ -1124,18 +1126,31 @@ pub(crate) fn way_onto_gated(
     if opensacred_rules::ways::townsperson_order_too_far(gate.flags, gate.hero_follower, distance) {
         return false;
     }
-    way_onto_wide(here, level, (to, onto), radius, heights)
+    way_onto_wide_with(here, level, (to, onto), radius, heights, crowd)
 }
 
 /// [`way_onto`] for a walker of wide radius `radius` (`ways::radius`, `0x4FABE0`, `0x4F9410`):
 /// tests `ways::nearer` on the target's floor (`heights.on_floor(cell, floor)`) and applies
-/// wide-walker marks and corner checks when `radius > 0`.
+/// wide-walker marks, `0x4F8560` goal marks (`opensacred_rules::ways::goal_bypasses_wide`), and
+/// corner checks when `radius > 0`.
 pub(crate) fn way_onto_wide(
     here: Vec3,
     level: Level,
     (to, onto): (Spot, Option<Level>),
     radius: i32,
     heights: &Heights,
+) -> bool {
+    way_onto_wide_with(here, level, (to, onto), radius, heights, None)
+}
+
+/// [`way_onto_wide`] with optional `crowd` occupancy (`0x4F7E10` with `+0x259 = 0`).
+fn way_onto_wide_with(
+    here: Vec3,
+    level: Level,
+    (to, onto): (Spot, Option<Level>),
+    radius: i32,
+    heights: &Heights,
+    crowd: Option<(&Crowd, Entity)>,
 ) -> bool {
     let from = paths::cell_of(here.x, here.z);
     let target_cell = paths::cell_of(to.x, to.y);
@@ -1155,13 +1170,17 @@ pub(crate) fn way_onto_wide(
             at
         }
     };
+    let free = |other, at: Level| {
+        heights.walkable_on(other, at)
+            && crowd.is_none_or(|(crowd, stepper)| !crowd.stops(other, at, stepper, false))
+    };
     let marks = (radius > 0).then(|| {
         opensacred_rules::ways::wide_marks(
             from,
             to,
             radius,
             start_floor == goal,
-            |other| heights.walkable_on(other, at_floor(other, level)),
+            |other| free(other, at_floor(other, level)),
             |other| heights.floor_change(other, start_floor).is_some(),
         )
     });
@@ -1174,23 +1193,28 @@ pub(crate) fn way_onto_wide(
     }
     let end_level = heights.on_floor(to, floor);
     let arrives = |(at, _): (Level, bool)| onto.is_none_or(|onto| at == onto);
+    // `0x4F8560`: a closed target cell paths beside it (`Goal::Around`) or succeeds immediately
+    // when already adjacent on the same floor (`Goal::Beside`), and its marked goal cell or
+    // walkable neighbours bypass `0x4F9410`'s wide corner check (`goal_bypasses_wide`).
+    let goal_kind = paths::goal(from, to, start_floor == goal, |cell| free(cell, end_level));
     let neighbours = |place| {
         let mut next = heights.neighbours(place);
         if let Some(marks) = &marks {
             next.retain(|&(cell, (at, _))| {
                 marks.contains(&cell)
+                    || (heights.floor_number(at) == goal
+                        && opensacred_rules::ways::goal_bypasses_wide(goal_kind, cell))
                     || opensacred_rules::ways::wide_passes(cell, radius, |other| {
-                        heights.walkable_on(other, at_floor(other, at))
+                        free(other, at_floor(other, at))
                     })
             });
         }
+        if let Some((crowd, stepper)) = crowd {
+            next.retain(|&(cell, (at, _))| !crowd.stops(cell, at, stepper, false));
+        }
         next
     };
-    // `0x4F8560`: a closed target cell paths beside it (`Goal::Around`) or succeeds immediately
-    // when already adjacent on the same floor (`Goal::Beside`).
-    match paths::goal(from, to, start_floor == goal, |cell| {
-        heights.walkable_on(cell, end_level)
-    }) {
+    match goal_kind {
         paths::Goal::Cell(_) => {
             paths::path_onto((from, (level, false)), to, arrives, neighbours).is_some()
         }
@@ -1681,8 +1705,20 @@ fn think(
             hero_follower,
             flags: mind.flags,
         };
-        let reached =
-            |to: Spot| way_onto_gated(here, way.level, (to, None), radius, gate, &heights);
+        let probe_crowd = (!mind.flying)
+            .then_some(crowd.as_deref().map(|crowd| (crowd, entity)))
+            .flatten();
+        let reached = |to: Spot| {
+            way_onto_gated(
+                here,
+                way.level,
+                (to, None),
+                radius,
+                gate,
+                &heights,
+                probe_crowd,
+            )
+        };
         let thought = mind.think(&senses, clear, door, reached, &mut minds.rng);
         if let (true, Some(found)) = (thought.door, found) {
             go_for_door(
