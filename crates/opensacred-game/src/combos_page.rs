@@ -143,16 +143,34 @@ fn show(
     (shown, page): (Res<Shown>, Res<Page>),
     (assets, textures): (Res<AssetServer>, Option<Res<Textures>>),
     (combos, arts, texts): (Res<HeroCombos>, Option<Res<HeroArts>>, Option<Res<Texts>>),
+    heroes: Query<
+        (
+            Option<&crate::effects::Effects>,
+            Option<&crate::fight::Holding>,
+        ),
+        With<crate::hero::Body>,
+    >,
     roots: Query<Entity, With<PageRoot>>,
     mut was: Local<Option<Vec<Vec<String>>>>,
 ) {
     let on = shown.0 && page.0 == PAGE;
+    let (effects, ranged) = heroes
+        .iter()
+        .next()
+        .map_or((None, false), |(effects, holding)| {
+            (
+                effects,
+                holding.is_some_and(|holding| holding.0.ranged && !holding.0.gun),
+            )
+        });
     let now = on.then(|| {
         combos
             .0
             .iter()
             .map(|combo| match (arts.as_deref(), texts.as_deref()) {
-                (Some(arts), Some(texts)) => crate::combos::step_lines(combo, arts, texts),
+                (Some(arts), Some(texts)) => {
+                    crate::combos::step_lines(combo, arts, effects, ranged, texts)
+                }
                 _ => Vec::new(),
             })
             .collect::<Vec<_>>()

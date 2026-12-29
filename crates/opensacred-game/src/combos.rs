@@ -8,7 +8,9 @@
 //! Their run in play (#1531): the right button with a combo on it runs a ready one, its steps
 //! given one after another as orders of their arts at their levels ([`ComboRun`], `order`,
 //! `steps`), and the arts' uses while it runs and until the hero stands idle go to the combos'
-//! regeneration rather than to their own (`uses`, `opensacred_rules::combos::used`).
+//! regeneration rather than to their own (`uses`, `opensacred_rules::combos::used`). Their step
+//! lists resolve each step through the hero's form and weapon mode (`step_lines`;
+//! docs/decisions/arts.md, "Combo steps named by executed art").
 
 use bevy::prelude::*;
 use opensacred_rules::combos::{self, Aim as StepAim, COMBOS, Combo, Listed, STEPS, Step};
@@ -151,13 +153,26 @@ pub(crate) fn art_name<'a>(art: u16, arts: &HeroArts, texts: &'a Texts) -> Optio
 }
 
 /// The description's lines of `combo` (`0x581550`'s mode 2): each step's art's name and its
-/// level, `%s: %d` (`0x957D38`); a step whose art neither table holds writes none.
-pub(crate) fn step_lines(combo: &Combo, arts: &HeroArts, texts: &Texts) -> Vec<String> {
+/// level, `%s: %d` (`0x957D38`), resolved through the hero's current form
+/// (`opensacred_rules::arts::right_button`) and weapon mode (`crate::tooltip::art::shown_id`;
+/// docs/decisions/arts.md, "Combo steps named by executed art"); a step whose art neither table
+/// holds writes none.
+pub(crate) fn step_lines(
+    combo: &Combo,
+    arts: &HeroArts,
+    effects: Option<&crate::effects::Effects>,
+    ranged: bool,
+    texts: &Texts,
+) -> Vec<String> {
     combo
         .steps
         .iter()
         .flatten()
         .filter_map(|&(art, level)| {
+            let art = opensacred_rules::arts::right_button(art, arts.kind, |key| {
+                effects.is_some_and(|effects| effects.holds_any(&[key]))
+            });
+            let art = crate::tooltip::art::shown_id(art, ranged);
             art_name(art, arts, texts).map(|name| format!("{name}: {level}"))
         })
         .collect()
@@ -1460,9 +1475,91 @@ mod tests {
         // table is asked before the weapon arts'.
         let mut combo = Combo::empty(0);
         combo.steps = [Some((1059, 3)), None, Some((1234, 1)), Some((5, 12))];
-        assert_eq!(step_lines(&combo, &arts, &texts), ["Art: 3", "Spell: 12"]);
+        assert_eq!(
+            step_lines(&combo, &arts, None, false, &texts),
+            ["Art: 3", "Spell: 12"]
+        );
         // An empty combo's is empty.
-        assert!(step_lines(&Combo::empty(1), &arts, &texts).is_empty());
+        assert!(step_lines(&Combo::empty(1), &arts, None, false, &texts).is_empty());
+    }
+
+    #[test]
+    fn a_combos_step_lines_resolve_form_and_bow_remapping() {
+        // docs/decisions/arts.md, "Combo steps named by executed art": Daemon active forms,
+        // Vampiress night form, and bow remapping (`1059 -> 1063`, `1091` stays `1091`).
+        use opensacred_rules::fight::{Effect, effects::KEPT};
+        let weapon_art = |id, name| opensacred_data::tables::WeaponArt {
+            id,
+            name,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [4.0, 0.5],
+            distance: 0,
+            launch: 1,
+            factor: [1.0, 0.0],
+            value_58: [0.0, 0.0],
+            value_60: [0, 0],
+            value_68: [0, 0],
+            classes: 0xFF,
+            flags: 0,
+        };
+        let tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: Vec::new(),
+            weapon_arts: vec![
+                weapon_art(1059, 100),
+                weapon_art(1063, 101),
+                weapon_art(1094, 102),
+                weapon_art(1091, 103),
+                weapon_art(1075, 104),
+                weapon_art(1040, 105),
+            ],
+        });
+        let texts = Texts::of(
+            "id-100 = Attack\nid-101 = BowAttack\nid-102 = Soaring\nid-103 = Descent\n\
+             id-104 = DayAttack\nid-105 = NightAttack\n",
+        );
+
+        // Daemon: 1094 resolves to 1091 while soaring, and keeps 1091 even with a bow held.
+        let daemon = HeroArts {
+            kind: 9,
+            tables: tables.clone(),
+            ..default()
+        };
+        let mut combo = Combo::empty(0);
+        combo.steps = [Some((1094, 2)), Some((1059, 3)), None, None];
+        assert_eq!(
+            step_lines(&combo, &daemon, None, false, &texts),
+            ["Soaring: 2", "Attack: 3"]
+        );
+        let mut effects = crate::effects::Effects::default();
+        effects.add(
+            Effect {
+                art: 1094,
+                ..Effect::new(KEPT, 1.0)
+            },
+            30.0,
+        );
+        assert_eq!(
+            step_lines(&combo, &daemon, Some(&effects), true, &texts),
+            ["Descent: 2", "BowAttack: 3"]
+        );
+
+        // Vampiress by night: day Attacke (1075) resolves to night Attacke (1040), which is not
+        // bow-remapped.
+        let night = HeroArts {
+            kind: opensacred_rules::arts::VAMPIRESS_BY_NIGHT,
+            tables,
+            ..default()
+        };
+        let mut vamp_combo = Combo::empty(1);
+        vamp_combo.steps = [Some((1075, 4)), None, None, None];
+        assert_eq!(
+            step_lines(&vamp_combo, &night, None, true, &texts),
+            ["NightAttack: 4"]
+        );
     }
 
     #[test]

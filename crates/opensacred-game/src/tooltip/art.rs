@@ -11,13 +11,12 @@
 //! The statistics window's line of the selected art's damage takes its ends from the same values
 //! (`window_damage`, #1545).
 //!
-//! The times of the arts with a bow in hand (docs/decisions/arts.md, "Bow arts' tooltips tell the
-//! times they start"), the Dwarf's gun arts keeping their own tooltips (docs/decisions/arts.md,
-//! "Dwarf gun arts keep their own tooltips"), the difficulty's scaling of the levels of 66,
-//! 1003 and 1091 (docs/decisions/arts.md, "Arts' tooltips' numbers from their code"), the stats'
-//! flag `0x400000` of 1022 and 1023 (docs/decisions/arts.md, "Vampiress's form's time with set 42
-//! told as applied") and 1011's value (docs/decisions/interface.md, "Art tooltip's 1011 value
-//! whole") depart by their rows.
+//! The bow arts' tooltips (docs/decisions/arts.md, "Bow art tooltips match bow execution",
+//! "Bow arts' tooltips tell the times they start"), the Dwarf's gun arts (docs/decisions/arts.md,
+//! "Dwarf gun arts keep their own tooltips"), the difficulty's scaling of 66, 1003 and 1091
+//! (docs/decisions/arts.md, "Arts' tooltips' numbers from their code"), set 42's flag `0x400000`
+//! (docs/decisions/arts.md, "Vampiress's form's time with set 42 told as applied") and 1011's
+//! value (docs/decisions/interface.md, "Art tooltip's 1011 value whole") depart by their rows.
 
 use opensacred_data::tables::{Arts as Tables, Spell, WeaponArt};
 use opensacred_rules::arts::{self, Arts, Speeds};
@@ -38,15 +37,42 @@ const DAMAGE_COLOURS: [u32; 3] = [0xFFFF_5A09, 0xFF09_77FF, 0xFF09_FF15];
 
 /// The art id whose record the tooltip shows for `art` (`0x5893B0`, `0x6A6550`): with a bow or
 /// crossbow in hand (`ranged`, excluding Dwarf guns; docs/decisions/arts.md, "Dwarf gun arts keep
-/// their own tooltips"), a class's `Rundum` (and the Daemon's 1090) becomes [`arts::BOW_RUNDUM`]
-/// and a class's `Hardhit` (and the Daemon's 1091) becomes [`arts::BOW_HARDHIT`].
-fn shown_id(art: u16, ranged: bool) -> u16 {
-    if ranged && (arts::bow_rundum(art) || art == 1090) {
+/// their own tooltips", "Bow art tooltips match bow execution"), a class's `Rundum` becomes
+/// [`arts::BOW_RUNDUM`], a class's `Hardhit` becomes [`arts::BOW_HARDHIT`] and a class's `Attacke`
+/// becomes [`arts::BOW_ATTACKE`], matching `making::styles::bow_shot` (the Daemon's 1091 keeps its
+/// own record).
+pub(crate) fn shown_id(art: u16, ranged: bool) -> u16 {
+    if !ranged {
+        art
+    } else if arts::bow_rundum(art) {
         arts::BOW_RUNDUM
-    } else if ranged && (arts::bow_hardhit(art) || art == 1091) {
+    } else if arts::bow_hardhit(art) {
         arts::BOW_HARDHIT
+    } else if arts::bow_attacke(art) {
+        arts::BOW_ATTACKE
     } else {
         art
+    }
+}
+
+/// The level at which the shown art `id` strikes when invoked from `art` at `level`: for a
+/// non-Wood-Elf class `Attacke` remapped to [`arts::BOW_ATTACKE`], the shot strikes at 1063's own
+/// level in play (`0` when not held; `making::order`, docs/decisions/arts.md, "Bow art tooltips
+/// match bow execution"), otherwise `level`.
+fn struck_level(art: u16, id: u16, level: u32, hero: &Hero) -> u32 {
+    if id == arts::BOW_ATTACKE && art != arts::BOW_ATTACKE {
+        hero.arts
+            .level_in_play(
+                arts::BOW_ATTACKE,
+                arts::Creature {
+                    kind: hero.kind,
+                    level: hero.level,
+                    player: true,
+                },
+            )
+            .unwrap_or(0)
+    } else {
+        level
     }
 }
 
@@ -155,7 +181,11 @@ fn word([base, step]: [u16; 2], level: u32) -> i64 {
 
 /// What the lines take of an art at its level.
 struct Values<'a> {
+    /// Level used for the shown art's own strike factor, attack bonus and record fields.
     level: u32,
+    /// Level of the invoked art, which sets the arrow count of bow `Rundum` and bow `Attacke`
+    /// (`arts::bow_rundum_arrows`).
+    arrow_level: u32,
     hero: &'a Hero<'a>,
     spell: Option<&'a Spell>,
     weapon: Option<&'a WeaponArt>,
@@ -451,7 +481,8 @@ pub(crate) fn lines(
     // The block of the level `level`, its time `time`.
     let block = |level: u32, time: f64| {
         let values = Values {
-            level,
+            level: struck_level(art, id, level, hero),
+            arrow_level: level,
             hero,
             spell,
             weapon,
@@ -536,13 +567,15 @@ pub(crate) fn window_damage(
         return None;
     }
     let id = shown_id(art, hero.ranged);
+    let level = struck_level(art, id, held, hero);
     let weapon_art = tables.weapon_arts.iter().find(|w| w.id == id);
     let cast = weapon_art
         .and_then(|_| arts::cast_spell(id))
         .and_then(|spell| tables.spells.iter().find(|s| s.id == spell));
     let spell = cast.or_else(|| tables.spells.iter().find(|s| s.id == id));
     let values = Values {
-        level: held,
+        level,
+        arrow_level: held,
         hero,
         spell,
         weapon: weapon_art,
@@ -683,7 +716,7 @@ pub(crate) fn window_damage(
         }
         _ => {
             d = weapons;
-            arts::window_level_factor(id, held, weapon_art, hero.halved)
+            arts::window_level_factor(id, level, weapon_art, hero.halved)
         }
     };
     Some(d.map(|ends| ends.map(|end| f * end)))
@@ -923,12 +956,16 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         1000 | 1057 | 1061 | 1065 | 1069 | 1073 | 1078 | 1090 | 1038 => {
             // With a pistol or musket, the Dwarf's 1078 gathers targets within `GUN_RUNDUM_WITHIN`
             // rather than using its melee `W60` radius (docs/decisions/arts.md, "Dwarf gun arts
-            // keep their own tooltips").
+            // keep their own tooltips"); with a bow or crossbow, 1061 fires
+            // `arts::bow_rundum_arrows` arrows rather than using its melee `W60` radius
+            // (docs/decisions/arts.md, "Bow art tooltips match bow execution").
             let reach = if id == arts::DWARF_RUNDUM && v.hero.gun {
                 metres(
                     n(1083),
                     f64::from(UNIT_METRES) * f64::from(arts::GUN_RUNDUM_WITHIN),
                 )
+            } else if id == arts::BOW_RUNDUM && v.hero.ranged {
+                whole(n(1105), i64::from(arts::bow_rundum_arrows(v.arrow_level)))
             } else {
                 plain(format!("{}: +{}%", n(1104), v.w60() - 100))
             };
@@ -939,10 +976,17 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             ]
         }
         1001 | 1058 | 1062 | 1066 | 1070 | 1074 | 1079 | 1002 | 1059 | 1063 | 1067 | 1071
-        | 1075 | 1080 | 1092 | 1039 | 1040 => vec![
-            signed_pc(n(1116), per_cent(v.strike())),
-            signed_pc(n(1074), v.attack()),
-        ],
+        | 1075 | 1080 | 1092 | 1039 | 1040 => {
+            let mut lines = vec![signed_pc(n(1116), per_cent(v.strike()))];
+            if id == arts::BOW_ATTACKE && v.hero.ranged {
+                lines.push(whole(
+                    n(1105),
+                    i64::from(arts::bow_rundum_arrows(v.arrow_level)),
+                ));
+            }
+            lines.push(signed_pc(n(1074), v.attack()));
+            lines
+        }
         1003 | 1091 => {
             let level = v.hero.level;
             let chance = ftol(100.0 * arts::kick_ratio(v.level, level));
@@ -1766,6 +1810,7 @@ mod tests {
     fn the_hurled_arts_without_a_weapon_deal_nothing() {
         let values = Values {
             level: 1,
+            arrow_level: 1,
             hero: &Hero {
                 kind: 2,
                 level: 1,
@@ -2150,6 +2195,7 @@ mod tests {
         };
         let gamma = Values {
             level: 1,
+            arrow_level: 1,
             hero: &hero,
             spell: None,
             weapon: Some(&tables.weapon_arts[0]),
@@ -2450,5 +2496,214 @@ mod tests {
         assert!(uses_spell_multipliers(5, false, &tables));
         assert!(!uses_spell_multipliers(56, false, &tables));
         assert!(!uses_spell_multipliers(1032, false, &tables));
+    }
+
+    #[test]
+    fn bow_remapping_keeps_daemon_1091_and_remaps_attacke_to_1063_with_arrow_counts() {
+        // docs/decisions/arts.md, "Bow art tooltips match bow execution".
+        let mut rundum = weapon_art(1057);
+        rundum.name = 1057;
+        rundum.value_60 = [140, 20];
+        let mut attacke = weapon_art(1059);
+        attacke.name = 1059;
+        attacke.regeneration = [4.0, 0.5];
+        attacke.factor = [1.2, 0.1];
+        let mut bow_rundum = weapon_art(arts::BOW_RUNDUM);
+        bow_rundum.name = 1061;
+        bow_rundum.regeneration = [7.0, 1.0];
+        bow_rundum.factor = [0.7, 0.05];
+        bow_rundum.value_60 = [130, 10];
+        let mut bow_hardhit = weapon_art(arts::BOW_HARDHIT);
+        bow_hardhit.name = 1062;
+        bow_hardhit.factor = [1.5, 0.2];
+        let mut bow_attacke = weapon_art(arts::BOW_ATTACKE);
+        bow_attacke.name = 1063;
+        bow_attacke.regeneration = [6.0, 1.0];
+        bow_attacke.factor = [0.8, 0.1];
+        let mut descent = weapon_art(1091);
+        descent.name = 1091;
+        descent.factor = [1.35, 0.15];
+        let mut daemon_attacke = weapon_art(1092);
+        daemon_attacke.name = 1092;
+        let tables = Tables {
+            spells: Vec::new(),
+            weapon_arts: vec![
+                rundum,
+                attacke,
+                bow_rundum,
+                bow_hardhit,
+                bow_attacke,
+                descent,
+                daemon_attacke,
+            ],
+        };
+        assert_eq!(shown_id(1091, true), 1091);
+        assert_eq!(shown_id(1090, true), 1090);
+        assert_eq!(shown_id(1059, true), arts::BOW_ATTACKE);
+        assert_eq!(shown_id(1092, true), arts::BOW_ATTACKE);
+        assert_eq!(shown_id(1059, false), 1059);
+
+        let rules = opensacred_rules::fight::Rules::default();
+        fn make_hero<'a>(
+            kind: u32,
+            arts: &'a Arts,
+            rules: &'a opensacred_rules::fight::Rules,
+            ranged: bool,
+        ) -> Hero<'a> {
+            Hero {
+                kind,
+                level: 10,
+                arts,
+                speeds: Speeds {
+                    spells: 1.0,
+                    weapon_arts: 1.0,
+                },
+                multipliers: [1.0; KINDS],
+                spells: [1.0; KINDS],
+                attributes: [10.0; 6],
+                spent: [0; 6],
+                skills: &[],
+                ranged,
+                gun: false,
+                day: true,
+                rules,
+                halved: false,
+                thrown: Thrown::default(),
+                night_times: 1.0,
+                flight_times: 1.0,
+            }
+        }
+        let words = Words {
+            text: &|name| Some(format!("<{name}>")),
+            id: &|id| Some(format!("#{id}")),
+        };
+        let weapon = [[100.0, 100.0], [0.0; 2], [0.0; 2], [0.0; 2]];
+
+        // Daemon 1091 with a bow keeps 1091's name, stun line, strike factor (+65% at L2), and
+        // window_damage (1.65 -> 165.0), never mapping to 1062.
+        let daemon_arts = Arts {
+            entries: vec![entry(Table::WeaponArts, 1091, 2, 10.0)],
+        };
+        let daemon = make_hero(9, &daemon_arts, &rules, true);
+        let d_lines: Vec<String> = lines(1091, &daemon, &tables, &words, false)
+            .iter()
+            .map(texts)
+            .collect();
+        assert_eq!(d_lines[0], "#1091", "{d_lines:?}");
+        assert!(d_lines.contains(&"<1116>: +65%".to_owned()), "{d_lines:?}");
+        assert!(
+            d_lines
+                .iter()
+                .any(|l| l.starts_with("<UI_STAT_STUNNCHANCE>")),
+            "{d_lines:?}"
+        );
+        let d_1091 = window_damage(1091, &daemon, &tables, weapon).unwrap();
+        assert!((d_1091[0][0] - 165.0).abs() < 1e-4, "{d_1091:?}");
+
+        // Gladiator 1059 (L2) with a bow remaps to 1063 at 1063's held level (0 -> -20%, +30%),
+        // keeps 1059's regen time (8.0s -> 8.8s) and arrow count (3 -> 4), and window_damage uses
+        // 0.8 (80.0).
+        let glad_arts = Arts {
+            entries: vec![
+                entry(Table::WeaponArts, 1057, 2, 9.0),
+                entry(Table::WeaponArts, 1059, 2, 8.0),
+            ],
+        };
+        let glad_bow = make_hero(2, &glad_arts, &rules, true);
+        let atk_bow: Vec<String> = lines(1059, &glad_bow, &tables, &words, true)
+            .iter()
+            .map(texts)
+            .collect();
+        assert_eq!(atk_bow[0], "#1063", "{atk_bow:?}");
+        assert_eq!(
+            atk_bow[5..],
+            [
+                "<1107>: 8.0s",
+                "<1116>: -20%",
+                "<1105>: 3",
+                "<1074>: +30%",
+                "",
+                "<UI_TT_NEXTLEARNEDLEVEL>:",
+                "<1107>: 8.8s",
+                "<1116>: -20%",
+                "<1105>: 4",
+                "<1074>: +30%",
+            ]
+        );
+        let d_1059_bow = window_damage(1059, &glad_bow, &tables, weapon).unwrap();
+        assert!((d_1059_bow[0][0] - 80.0).abs() < 1e-4, "{d_1059_bow:?}");
+
+        // Gladiator 1057 (L2) with a bow shows arrow count (<1105>: 3 -> 4) instead of melee
+        // radius (<1104>).
+        let rund_bow: Vec<String> = lines(1057, &glad_bow, &tables, &words, true)
+            .iter()
+            .map(texts)
+            .collect();
+        assert_eq!(rund_bow[0], "#1061", "{rund_bow:?}");
+        assert!(rund_bow.contains(&"<1105>: 3".to_owned()), "{rund_bow:?}");
+        assert!(rund_bow.contains(&"<1105>: 4".to_owned()), "{rund_bow:?}");
+        assert!(
+            !rund_bow.iter().any(|l| l.starts_with("<1104>:")),
+            "{rund_bow:?}"
+        );
+
+        // Wood Elf holding 1061 and 1063 (L2): with a bow uses own level L for 1063 (+0%, +55%,
+        // 3 arrows -> +10%, +68%, 4 arrows) and arrow count on 1061; in melee keeps melee radius
+        // on 1061 and omits arrow count on both.
+        let elf_arts = Arts {
+            entries: vec![
+                entry(Table::WeaponArts, 1061, 2, 7.0),
+                entry(Table::WeaponArts, 1063, 2, 8.0),
+            ],
+        };
+        let elf_bow = make_hero(5, &elf_arts, &rules, true);
+        let elf_1063_bow: Vec<String> = lines(1063, &elf_bow, &tables, &words, true)
+            .iter()
+            .map(texts)
+            .collect();
+        assert!(
+            elf_1063_bow.contains(&"<1116>: +0%".to_owned()),
+            "{elf_1063_bow:?}"
+        );
+        assert!(
+            elf_1063_bow.contains(&"<1105>: 3".to_owned()),
+            "{elf_1063_bow:?}"
+        );
+        assert!(
+            elf_1063_bow.contains(&"<1074>: +55%".to_owned()),
+            "{elf_1063_bow:?}"
+        );
+        assert!(
+            elf_1063_bow.contains(&"<1116>: +10%".to_owned()),
+            "{elf_1063_bow:?}"
+        );
+        assert!(
+            elf_1063_bow.contains(&"<1105>: 4".to_owned()),
+            "{elf_1063_bow:?}"
+        );
+        let d_1063_elf = window_damage(1063, &elf_bow, &tables, weapon).unwrap();
+        assert!((d_1063_elf[0][0] - 100.0).abs() < 1e-4, "{d_1063_elf:?}");
+
+        let elf_melee = make_hero(5, &elf_arts, &rules, false);
+        let elf_1061_melee: Vec<String> = lines(1061, &elf_melee, &tables, &words, false)
+            .iter()
+            .map(texts)
+            .collect();
+        assert!(
+            elf_1061_melee.contains(&"<1104>: +50%".to_owned()),
+            "{elf_1061_melee:?}"
+        );
+        assert!(
+            !elf_1061_melee.iter().any(|l| l.starts_with("<1105>:")),
+            "{elf_1061_melee:?}"
+        );
+        let elf_1063_melee: Vec<String> = lines(1063, &elf_melee, &tables, &words, false)
+            .iter()
+            .map(texts)
+            .collect();
+        assert!(
+            !elf_1063_melee.iter().any(|l| l.starts_with("<1105>:")),
+            "{elf_1063_melee:?}"
+        );
     }
 }
