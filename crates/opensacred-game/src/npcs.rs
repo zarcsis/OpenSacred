@@ -678,6 +678,22 @@ impl Placed {
         matches!(self.source, Source::Kept(_) | Source::RegionFilled(_))
     }
 
+    /// Records the stable class and trader on a fill-backed horse placement so it respawns as
+    /// [`crate::stables::Stabled`] if its sector reloads within the same area.
+    pub(crate) fn set_stabled(&mut self, class: u8, trader: &str) {
+        if let Source::Filled(placement) | Source::RegionFilled(placement) = &mut self.source {
+            placement.horse_class = class;
+            placement.stock = Some(trader.to_owned());
+        }
+    }
+
+    /// Clears stable ownership on a fill-backed horse placement once bought or stolen.
+    pub(crate) fn clear_stabled(&mut self) {
+        if let Source::Filled(placement) | Source::RegionFilled(placement) = &mut self.source {
+            placement.stock = None;
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn test_kept() -> Self {
         Self {

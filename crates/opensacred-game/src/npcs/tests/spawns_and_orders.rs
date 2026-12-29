@@ -472,6 +472,7 @@ fn enter_unnamed_non_hostile_creature_skipped_at_detail_zero() {
             ..Placement::default()
         });
         npcs.pending = vec![0, 1, 2];
+        npcs.mark_spawned((0, 0));
         npcs
     };
 
@@ -495,8 +496,8 @@ fn enter_unnamed_non_hostile_creature_skipped_at_detail_zero() {
             settings.graphics.detail = detail;
             settings
         })
-        .insert_resource(Streamer::empty(std::sync::Arc::new(
-            crate::sectors::Shared {
+        .insert_resource({
+            let mut streamer = Streamer::empty(std::sync::Arc::new(crate::sectors::Shared {
                 assets: std::path::PathBuf::new(),
                 world: opensacred_data::world::World {
                     sectors: Vec::new(),
@@ -509,8 +510,10 @@ fn enter_unnamed_non_hostile_creature_skipped_at_detail_zero() {
                 },
                 tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
                 shadows: None,
-            },
-        )))
+            }));
+            streamer.mark_loaded((0, 0));
+            streamer
+        })
         .insert_resource(make_npcs())
         .add_systems(Update, place);
         app.update();
@@ -886,6 +889,7 @@ fn pre_opened_trigger_on_nibble_two_cell_becomes_walkable_on_sector_entry() {
         shadows: None,
     });
     let mut streamer = crate::sectors::Streamer::empty(shared);
+    streamer.mark_loaded((0, 0));
     let mut app = App::new();
     app.add_plugins(bevy::asset::AssetPlugin::default());
     let dummy = app.world_mut().spawn_empty().id();
