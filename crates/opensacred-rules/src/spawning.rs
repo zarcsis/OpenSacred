@@ -343,8 +343,9 @@ where
 /// type by the weights, whether it leads a pack ([`lead`]), and a cell ([`spot_in`]; a leader's
 /// also no nearer an earlier leader than [`LEADERS_APART`]), a creature without one dropped; then
 /// each one that does not lead put by the first leader of its class with slots left, within two
-/// cells of it, and joined to its pack, or else on any walkable cell of the box, or else left
-/// where it was; last, some of them made of their type's variants ([`variant`]).
+/// cells of it, and joined to its pack, or else on any walkable cell of the box that its flags
+/// allow, or else left where it was; last, some of them made of their type's variants
+/// ([`variant`]).
 pub fn make_in<C, W, F>(
     fill: &Fill,
     count: u32,
@@ -413,7 +414,9 @@ where
             }
             placed[index] = (entry, cell, Role::Follower(leader));
         } else if let Some(cell) = (0..TRIES).find_map(|_| {
-            anywhere_in(ground.origin, size, rng).filter(|&cell| (ground.walkable)(cell))
+            anywhere_in(ground.origin, size, rng).filter(|&cell| {
+                (ground.walkable)(cell) && allowed(cell, class.unwrap_or(0), &ground.flags)
+            })
         }) {
             placed[index].1 = cell;
         }
@@ -1602,5 +1605,62 @@ mod tests {
         assert_eq!(s1.taken(), 0);
         assert_eq!(anywhere_in((10, 20), (0, 5), &mut rng), None);
         assert_eq!(anywhere_in((10, 20), (5, 0), &mut rng), None);
+    }
+
+    #[test]
+    fn pass_two_fallback_respects_settlement_flag_bit_one() {
+        // Non-leader creature (type 275, class 7: low nibble != 0).
+        let fill = Fill {
+            per_area: (1, 1, 4096),
+            entries: vec![Entry {
+                creature: 275,
+                weight: 100,
+                hostile: true,
+            }],
+            hostile: true,
+            word: 0,
+        };
+        // Only (0..4, 0) and (20, 20) lack settlement bit 1; (10, 10) carries REFUSED (0x2).
+        let flags = |cell: Cell| {
+            if (cell.1 == 0 && (0..4).contains(&cell.0)) || cell == (20, 20) {
+                Some(0)
+            } else {
+                Some(REFUSED)
+            }
+        };
+        let ground = Ground {
+            origin: (0, 0),
+            dungeon: false,
+            class: |_| Some(7),
+            walkable: |_| true,
+            flags,
+        };
+        // Rolls: choose=0; pass-1 spot=(0, 0); pass-2 fallback tries (10, 10) [refused],
+        // then (20, 20) [allowed].
+        let mut dice = Script::new(vec![0, 0, 0, 10, 10, 20, 20]);
+        let made = make(&fill, 1, &ground, &mut dice);
+        assert_eq!(made.len(), 1);
+        assert_eq!(made[0].cell, (20, 20));
+        // When every fallback try lands on a refused cell, pass 2 keeps the pass-1 cell.
+        let mut refused_all = vec![0, 0, 0];
+        refused_all.extend(std::iter::repeat_n(10, 100));
+        let made = make(&fill, 1, &ground, &mut Script::new(refused_all));
+        assert_eq!(made[0].cell, (0, 0));
+        // A creature with unknown class (`None`, defaulted to 0) has low nibble 0 and accepts
+        // a refused settlement cell in pass 2.
+        let classless = Ground {
+            origin: (0, 0),
+            dungeon: false,
+            class: |_| None,
+            walkable: |_| true,
+            flags,
+        };
+        let made = make(
+            &fill,
+            1,
+            &classless,
+            &mut Script::new(vec![0, 0, 0, 10, 10]),
+        );
+        assert_eq!(made[0].cell, (10, 10));
     }
 }
