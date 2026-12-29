@@ -279,8 +279,14 @@ impl Weighing<'_, '_> {
         ) else {
             return Vec::new();
         };
+        let effects = self.effects.iter().next();
+        let ranged = self
+            .holding
+            .iter()
+            .next()
+            .is_some_and(|holding| holding.0.ranged && !holding.0.gun);
         let label = |name: &str| texts.named(name).unwrap_or_default();
-        crate::combos::step_lines(combo, arts, texts)
+        crate::combos::step_lines(combo, arts, effects, ranged, texts)
             .into_iter()
             .chain([format!(
                 "{}: {:.1}{}",
