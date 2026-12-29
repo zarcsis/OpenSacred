@@ -169,6 +169,7 @@ pub(crate) struct Modals<'w, 's> {
     stables: Option<Res<'w, crate::stables::Opened>>,
     play: Option<Res<'w, State<crate::pause::Play>>>,
     halt: Option<Res<'w, crate::pause::Halt>>,
+    focus: Option<Res<'w, crate::pause::FocusPause>>,
 }
 
 impl Modals<'_, '_> {
@@ -199,6 +200,10 @@ impl Modals<'_, '_> {
                 .as_deref()
                 .is_some_and(|state| *state.get() == crate::pause::Play::Paused)
             || self.halt.as_deref().is_some_and(|halt| halt.held())
+            || self
+                .focus
+                .as_deref()
+                .is_some_and(crate::pause::FocusPause::paused)
     }
 }
 

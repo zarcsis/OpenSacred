@@ -1356,7 +1356,8 @@ fn drag_scrollbar(
 /// Backspace; the other keys of the game are taken from the systems after, the window's own
 /// (`[interface]`: Esc, Enter) and the tools' (`[tools]`: the console's among them, #2666) left,
 /// as the open console takes them. The tools' keys type nothing, and the open console takes
-/// every key from the name.
+/// every key from the name. Runs even while the window is closed so its `KeyboardInput` reader
+/// stays drained and the `S` key that opens the window does not type into the save name.
 fn typing(
     mut input: MessageReader<KeyboardInput>,
     mut keys: crate::controls::KeysMut,
@@ -1468,8 +1469,7 @@ impl Plugin for SavesWindowPlugin {
                 PreUpdate,
                 typing
                     .after(bevy::input::InputSystems)
-                    .before(crate::console::keys)
-                    .run_if(resource_exists::<Listing>),
+                    .before(crate::console::keys),
             )
             .add_systems(
                 Update,
@@ -2156,5 +2156,74 @@ mod tests {
             0
         );
         assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Paused);
+    }
+
+    #[test]
+    fn s_key_opening_saves_window_does_not_type_s_into_save_name() {
+        let dir = std::env::temp_dir().join(format!(
+            "opensacred-saves-window-s-key-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (settings_file, _) =
+            crate::settings::SettingsFile::read(Some(dir.join("settings.toml")));
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::input::InputPlugin,
+            bevy::state::app::StatesPlugin,
+            AssetPlugin::default(),
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .init_state::<AppState>()
+        .add_sub_state::<Screen>()
+        .init_resource::<Images>()
+        .init_resource::<UiImages>()
+        .insert_resource(settings_file);
+        crate::frame::held_back(&mut app);
+        app.add_plugins((crate::pause::PausePlugin, SavesWindowPlugin));
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        app.update();
+        app.update();
+
+        let press_key = |app: &mut App, key_code: KeyCode, ch: &str| {
+            app.world_mut().write_message(KeyboardInput {
+                key_code,
+                logical_key: Key::Character(ch.into()),
+                state: ButtonState::Pressed,
+                text: Some(ch.into()),
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+            app.update();
+            app.world_mut().write_message(KeyboardInput {
+                key_code,
+                logical_key: Key::Character(ch.into()),
+                state: ButtonState::Released,
+                text: None,
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+            app.update();
+        };
+
+        // Opening the saves window with S must not append 's' into the selected row's name.
+        press_key(&mut app, KeyCode::KeyS, "s");
+        app.update();
+        assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Paused);
+        assert_eq!(app.world().resource::<Listing>().typed, None);
+
+        // Subsequent keys type normally into the field.
+        press_key(&mut app, KeyCode::KeyA, "a");
+        assert_eq!(
+            app.world().resource::<Listing>().typed,
+            Some("<empty>a".to_owned())
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
