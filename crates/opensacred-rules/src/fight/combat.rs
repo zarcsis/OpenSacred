@@ -1142,29 +1142,43 @@ pub(super) fn attribute_of(effect: u32) -> Option<usize> {
 }
 
 /// The speeds that the arts of a creature of `base` at level `level` regenerate at, holding
-/// `holds` (`0x5796A0`, [`arts::Speeds::of`]): its items' bonuses 813 and 814 (`0x32D`,
-/// `0x32E`) and its attributes `MagicRegen` (4) and `PhysicalRegen` (3), grown by its level and
-/// raised by its items' (as [`combat()`]'s, held at 0 and above); without the effect `0xB`
+/// `holds` with `skills` and `rules` (`0x5796A0`, `0x566070` case `0xC`, [`arts::Speeds::of`];
+/// docs/re/arts.md, "The regeneration"): its items' bonuses 813 and 814 (`0x32D`, `0x32E`), its
+/// sets' spell regeneration, its [`MEDITATION`] (skill 12) slots, and its attributes
+/// `MagicRegen` (4) and `PhysicalRegen` (3), grown by its level and raised by its items' and
+/// sets' (as [`combat()`]'s, held at 0 and above); without the effect `0xB`
 /// ([`arts_speeds_with`]).
-pub fn arts_speeds(base: &Base, level: u32, holds: &Holds) -> arts::Speeds {
-    arts_speeds_with(base, level, holds, &[])
+pub fn arts_speeds(
+    base: &Base,
+    level: u32,
+    holds: &Holds,
+    skills: &[(u8, u32)],
+    rules: &Rules,
+) -> arts::Speeds {
+    arts_speeds_with(base, level, holds, skills, &[], rules)
 }
 
-/// [`arts_speeds`] with the creature's effects `effects` (#651): each effect 11 adds its value to
-/// both speeds before the attributes' factors.
+/// [`arts_speeds`] with the creature's effects `effects` (`0x5796A0` at `0x57C338`–`0x57C6AF`,
+/// `0x566070` case `0xC`; docs/re/arts.md, "The regeneration"): each effect 11 adds its value to
+/// both speeds, then each slot of [`MEDITATION`] (skill 12) adds its curve's hundredth to the
+/// spells' speed before the attributes' factors.
 pub fn arts_speeds_with(
     base: &Base,
     level: u32,
     holds: &Holds,
+    skills: &[(u8, u32)],
     effects: &[Effect],
+    rules: &Rules,
 ) -> arts::Speeds {
-    let (bonuses, a) = regeneration_values(base, level, holds);
-    let effect = effects
-        .iter()
-        .filter(|e| e.id == effects::ARTS_SPEED)
-        .map(|e| e.value)
-        .sum();
-    arts::Speeds::of(bonuses, effect, a[4], a[3], base.id)
+    let (mut speeds, a) = regeneration_values(base, level, holds);
+    for effect in effects.iter().filter(|e| e.id == effects::ARTS_SPEED) {
+        speeds[0] += effect.value;
+        speeds[1] += effect.value;
+    }
+    for &(_, at) in skills.iter().filter(|&&(skill, _)| skill == MEDITATION) {
+        speeds[0] = raised(speeds[0], curve(rules.curves.meditation, at));
+    }
+    arts::Speeds::of(speeds, a[4], a[3], base.id)
 }
 
 /// The attributes `MagicRegen` (4) and `PhysicalRegen` (3) of a creature of `base` at level
@@ -1175,20 +1189,20 @@ pub fn regenerations(base: &Base, level: u32, holds: &Holds) -> (f32, f32) {
     (a[4], a[3])
 }
 
-/// The items' bonuses 813 and 814, each a hundredth of its value, and the six attributes grown
-/// by the level and raised by the items', held at 0 and above.
+/// The pre-attribute regeneration speeds (`+0xEE`, `+0xF2`: 1.0 plus items' bonuses 813 and 814
+/// through [`raised`] and sets' `arts_speed`) and the six attributes grown by the level and
+/// raised by the items' and sets', held at 0 and above (`0x5796A0` at `0x579A18`–`0x57AE80`).
 pub(super) fn regeneration_values(base: &Base, level: u32, holds: &Holds) -> ([f32; 2], [f32; 6]) {
     let grown: [u32; 6] =
         std::array::from_fn(|i| grown_by(base.attribute(i), level) + u32::from(base.extras[i]));
-    // The sets' spells' regeneration speed, added with the items' 813 (`0x571710`).
-    let mut bonuses = [holds.sets.arts_speed, 0.0_f32];
+    let mut speeds = [1.0_f32, 1.0_f32];
     let mut attribute_bonuses = holds.sets.attributes;
     for item in &holds.items {
         for bonus in item.bonuses.iter().filter(|bonus| bonus.holds(base.id)) {
             let value = bonus.value(grown);
             match bonus.effect & 0xFFFF {
-                813 => bonuses[0] += value * 0.01,
-                814 => bonuses[1] += value * 0.01,
+                813 => speeds[0] = raised(speeds[0], value),
+                814 => speeds[1] = raised(speeds[1], value),
                 effect if let Some(attribute) = attribute_of(effect) => {
                     attribute_bonuses[attribute] += value.trunc();
                 }
@@ -1196,8 +1210,10 @@ pub(super) fn regeneration_values(base: &Base, level: u32, holds: &Holds) -> ([f
             }
         }
     }
+    // The sets' spells' regeneration speed (`0x57AE80` → `0x571710`: sets 24, 25 and 65).
+    speeds[0] += holds.sets.arts_speed;
     let a = std::array::from_fn(|i| (to_f32(grown[i]) + attribute_bonuses[i]).max(0.0));
-    (bonuses, a)
+    (speeds, a)
 }
 
 #[cfg(test)]

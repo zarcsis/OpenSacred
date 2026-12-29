@@ -2327,7 +2327,7 @@ pub(crate) fn refit(
         hero.set_pace(combat.pace_factor_for(base.id, &list, rules));
     }
     if let Some(arts) = arts {
-        arts.refit(base, level, &holds, &list);
+        arts.refit(base, level, &holds, &list, rules);
     }
 }
 

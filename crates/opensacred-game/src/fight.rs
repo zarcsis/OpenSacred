@@ -3971,7 +3971,7 @@ pub(crate) fn level_up(
             pace.set_pace(values.pace_factor_for(base.id, &list, &rules));
         }
         if let Some(arts) = arts.as_deref_mut() {
-            arts.refit(base, level, &holds, &list);
+            arts.refit(base, level, &holds, &list, &rules);
         }
     }
 }

@@ -679,12 +679,14 @@ fn the_effects_raise_the_regeneration_and_the_arts_speeds() {
         69.0
     );
     // Both arts' speeds plus 0.2 before the attributes' factors.
-    let plain = arts_speeds(&base, 1, &Holds::default());
+    let plain = arts_speeds(&base, 1, &Holds::default(), &[], &rules);
     let faster = arts_speeds_with(
         &base,
         1,
         &Holds::default(),
+        &[],
         &[Effect::new(effects::ARTS_SPEED, 0.2)],
+        &rules,
     );
     assert!(
         (faster.spells - plain.spells * 1.2).abs() < 1e-5,

@@ -164,7 +164,7 @@ impl HeroArts {
     }
 
     /// Keeps the hero's skills, its arts' bonuses of its items and sets, their recomputed times
-    /// and its regeneration speeds in line with `base`, `level`, `holds` and `effects`
+    /// and its regeneration speeds in line with `base`, `level`, `holds`, `effects` and `rules`
     /// (`0x5796A0`, `0x562730`).
     pub fn refit(
         &mut self,
@@ -172,24 +172,27 @@ impl HeroArts {
         level: u32,
         holds: &opensacred_rules::fight::Holds,
         effects: &[opensacred_rules::fight::Effect],
+        rules: &opensacred_rules::fight::Rules,
     ) {
-        let speeds = opensacred_rules::fight::arts_speeds_with(base, level, holds, effects);
-        self.refit_with(base, level, holds, speeds);
+        let skills = crate::fight::hero_skills(base, level, holds);
+        let speeds =
+            opensacred_rules::fight::arts_speeds_with(base, level, holds, &skills, effects, rules);
+        self.refit_with(base, level, holds, skills, speeds);
     }
 
-    /// As [`Self::refit`] using precomputed regeneration `speeds` so [`regenerate`] computes
-    /// `arts_speeds_with` once per tick.
+    /// As [`Self::refit`] using precomputed `skills` and regeneration `speeds` so [`regenerate`]
+    /// computes `hero_skills` and `arts_speeds_with` once per tick.
     fn refit_with(
         &mut self,
         base: &Base,
         level: u32,
         holds: &opensacred_rules::fight::Holds,
+        skills: Vec<(u8, u32)>,
         speeds: opensacred_rules::arts::Speeds,
     ) {
         if self.speeds != speeds {
             self.speeds = speeds;
         }
-        let skills = crate::fight::hero_skills(base, level, holds);
         let skills_changed = self.skills != skills;
         if skills_changed {
             self.skills = skills;
@@ -215,12 +218,12 @@ impl HeroArts {
         base: &Base,
         level: u32,
         holds: &opensacred_rules::fight::Holds,
+        skills: &[(u8, u32)],
         speeds: opensacred_rules::arts::Speeds,
     ) -> bool {
         if self.speeds != speeds {
             return true;
         }
-        let skills = crate::fight::hero_skills(base, level, holds);
         if self.skills != skills {
             return true;
         }
@@ -372,9 +375,9 @@ fn table_name(table: Table) -> &'static str {
 /// updates run it (`frame::WorldTick`, #627): what is still to run of each art goes down by the
 /// tick's seconds times its factor and its speed (the spells' for the first table and 1019, the
 /// weapon arts' for the rest, 1085–1087 too: `Entry::at_spells_speed`), the speeds by the hero's
-/// level, attributes, items and effects (`fight::arts_speeds_with`, #763). It also keeps the hero's
-/// skills, its arts' bonuses of its items and sets, and the arts' times by them, as they change
-/// (#1717, #1725, #1727, #2374).
+/// level, attributes, items, skills and effects (`fight::arts_speeds_with`, #763). It also keeps
+/// the hero's skills, its arts' bonuses of its items and sets, and the arts' times by them, as
+/// they change (#1717, #1725, #1727, #2374).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -382,6 +385,7 @@ fn table_name(table: Table) -> &'static str {
 fn regenerate(
     tick: Res<crate::frame::WorldTick>,
     experience: Res<Experience>,
+    rules: Res<crate::fight::Rules>,
     arts: Option<ResMut<HeroArts>>,
     heroes: Query<(&Base, Option<&Holding>, Option<&crate::effects::Effects>), With<Body>>,
     mut timed: Local<Option<Vec<(u8, u32)>>>,
@@ -396,7 +400,15 @@ fn regenerate(
     let effects = effects
         .map(crate::effects::Effects::list)
         .unwrap_or_default();
-    let speeds = opensacred_rules::fight::arts_speeds_with(base, experience.level, holds, &effects);
+    let skills = crate::fight::hero_skills(base, experience.level, holds);
+    let speeds = opensacred_rules::fight::arts_speeds_with(
+        base,
+        experience.level,
+        holds,
+        &skills,
+        &effects,
+        &rules,
+    );
     // Not while the effect 57 holds, a brain-footer's stare's (`0x562730`, #2567).
     let frozen = effects
         .iter()
@@ -405,8 +417,8 @@ fn regenerate(
     if regenerating {
         arts.arts.regenerate(seconds, speeds);
     }
-    if arts.needs_refit(base, experience.level, holds, speeds) {
-        arts.refit_with(base, experience.level, holds, speeds);
+    if arts.needs_refit(base, experience.level, holds, &skills, speeds) {
+        arts.refit_with(base, experience.level, holds, skills, speeds);
     }
     if timed.as_ref() != Some(&arts.skills) {
         let mut list = std::mem::take(&mut arts.arts);
@@ -650,6 +662,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<crate::frame::WorldTick>()
             .init_resource::<Experience>()
+            .init_resource::<crate::fight::Rules>()
             .insert_resource(HeroArts::new_game(
                 &crate::tables::Tables::new(std::path::Path::new("no assets")),
                 1,
@@ -687,5 +700,35 @@ mod tests {
         let after_regen = app.world().resource_ref::<HeroArts>().last_changed();
         assert_ne!(after_regen, after_start);
         assert!(app.world().resource::<HeroArts>().arts.entries[0].remaining < 15.0);
+    }
+
+    #[test]
+    fn meditation_raises_hero_spell_regeneration_speed() {
+        let mut inner = opensacred_rules::fight::Base {
+            id: 3,
+            attributes: [10, 10, 10, 0, 20, 10],
+            ..opensacred_rules::fight::Base::default()
+        };
+        inner.skills[0] = opensacred_rules::fight::MEDITATION;
+        inner.levels[0] = 51;
+        let base = Base(inner);
+        let rules = opensacred_rules::fight::Rules::default();
+        let mut arts = HeroArts::new_game(
+            &crate::tables::Tables::new(std::path::Path::new("no assets")),
+            3,
+            &[],
+            Vec::new(),
+            None,
+        );
+        arts.refit(
+            &base,
+            1,
+            &opensacred_rules::fight::Holds::default(),
+            &[],
+            &rules,
+        );
+        // `(1.0 + 3.0) * (1.0 + 0.2) = 4.8`.
+        assert!((arts.speeds.spells - 4.8).abs() < 1e-5, "{:?}", arts.speeds);
+        assert_eq!(arts.speeds.weapon_arts, 1.0);
     }
 }
