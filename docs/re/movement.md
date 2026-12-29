@@ -201,6 +201,7 @@ The byte `+0x399` has three stores and four reads in the executable, all inside 
 - **The square** (`0x4FAA60`: a cell, its place in the search's grid, a floor number and a radius).
   Each cell within the radius of the cell along both axes that the grid has not marked yet, and that is no change of floor at that floor number (`0x4F87C0`), takes the test of a step (`0x4F7E10`) and its mark, 1 passable or 2 closed; the answer is 0 where a cell tested so failed.
   A cell marked before fails nothing, closed or not, and a change of floor stays unmarked.
+  It does not know or spare the target cell separately, relying on `+0x259` through `0x4F7E10` (`0x4FAB72`).
 - **The straight line** of `0x4FABE0` asks the square of the walker's radius about each cell of the line, and about the two cells beside a diagonal step (`0x4FB038`, `0x4FB079`, `0x4FB0DA`): a walker of the radius 1 goes straight only along a lane three cells wide, one of the radius 2 five.
 - **The marks before the search.**
   A line that failed while its count of steps was below four (the first step and a diagonal one count two) is walked on from where it failed until the count is four, four cells at the most, the three by three cells about each marked by the single cell's test whatever the walker's radius (`0x4FB20A`–`0x4FB280`); then the five by five cells about the walker's own cell are marked so (`0x4FB2CC`).
@@ -209,6 +210,8 @@ The byte `+0x399` has three stores and four reads in the executable, all inside 
   `0x4F9410` is `0x4F8AF0` above, with its grid, its floor numbers, its four neighbours, costs and lists, its goal (`0x4F8560`) and its way back (`0x4F9F20`).
   However, a cell not marked yet is passable only where the test of a step lets the walker into it and into each cell within the radius that lies off both its row and its column (`0x4F977C`–`0x4F983A`, a cell of either offset 0 passed over at `0x4F97D5`): the four corner neighbours for the radius 1, sixteen cells of the five by five for 2.
   The cells of its row and its column are not tested (**hypothesis**: the test was meant to pass over the cell itself), so a lone closed cell straight beside a cell does not close it to a wide walker, while a wall running beside it does, by its corners; a gap in a wall a cell thick must be three cells wide for the radius 1, and five for 2, to be passed over cells not marked before.
+  Any cell whose low 16 bits in `0xABA8F8` are already non-zero (`0x4F9708`–`0x4F9717`) bypasses `0x4F7E10` and the entire wide diagonal corner check (`0x4F977C`–`0x4F983A`), so a cell marked `1` by `0x4FAA60` or `0x4F8560` is entered at once (`0x4F9A59`).
+  For an unmarked cell, the diagonal corner loop calls `0x4F7E10` directly on each off-axis corner with `+0x259` still intact, never reading or writing `0xABA8F8` for those corners.
   It differs in two things more: it does not close a change of floor that leads away from the target's floor.
   Also, for a walker with a target (the AI's state 4 or 8 with `+0x104`, or the action 3 or 5 or the AI's state 6 or 11 with `+0x158`), a ground cell whose chain holds a flame of the fire spiral (the type 790, `0x4F8A60`) costs 200.
   Under the flag `0xAD2510`, a Ring of Frost zone (kind 3 of `0xAD2530`, docs/re/arts.md) within `|dx| < r` and `|dy| < r` skips the zone centre (unless grid `(0, 0)`) and for rounded distance `d < r` scales the step cost by `(9·r - 9·d) / r` when in `1..=99` (7, 5, 3, 1 for `r = 5`; `0x4F9A8A`–`0x4F9DE3`).
@@ -217,6 +220,8 @@ The byte `+0x399` has three stores and four reads in the executable, all inside 
   So a wide walker with no wide way to its target walks its straight line as far as single cells let it, 14 at the most, and stands there; and within two cells of a narrow place, or with it on the first cells of its line, its search passes it by the marks.
 
 **Seen**: across a 1-cell fence gap, an orc warrior 38 and a minotaur 41 (radius 0) searched with `0x4F8AF0` and walked through, while a troll 49 (radius 1) and a giant spider 55 (radius 2) failed `0x4F9410` and walked their narrow `0x4F8AF0` fallback line to the fence (docs/re/evidence/movement.md, "Wide walkers and narrow gap at the monastery fence").
+
+**Seen**: at the sector `(20, 34)` ford, a Hill Giant (49, radius 1) crossed past the mossy boulder via `0x4F9410` to strike the Dwarf at `(1336, 2189)`, `(1334, 2190)`, `(1333, 2190)` and `(1336, 2192)`, entering narrow goal cells or their walkable neighbours via `0x4F8560`'s marks (docs/re/evidence/movement.md, "Hill Giant crossing the sector 20,34 ford").
 
 ### The way's reach and its sectors
 
@@ -370,13 +375,14 @@ Why the Seraphim's `annehmen2003` stands at the chapel's west exit:
 
 ### The way's goal (`0x4F8560`)
 
-Both searches (`0x4F8AF0` at `0x4F8BCC`, `0x4F9410` at `0x4F9532`) first ask `0x4F8560` for the cell they end at, which marks it in the search's grid (`0xABA8F8`, 1; a neighbour that fails, 2).
-- A target cell that the walker's test of a step (`0x4F7E10`, on the target's floor through `0x6354D0`) lets it into is the goal.
+Both searches (`0x4F8AF0` at `0x4F8BCC`, `0x4F9410` at `0x4F9532`) first ask `0x4F8560` for the cell they end at, running after `0x4FABE0`'s straight line and marks (`0x4FB1EC`–`0x4FB2CC`).
+- A target cell that the walker's test of a step (`0x4F7E10`, on the target's floor through `0x6354D0`) lets it into is marked `1` in `0xABA8F8` (`0x4F878B`) as the goal, with `0xAD3BA5` left 0 and no neighbours touched.
 - Else it tries the target's eight neighbours in the order of the offsets at `0x890F70`: (0, −1), (1, 0), (0, 1), (−1, 0), then (−1, −1), (1, −1), (1, 1), (−1, 1).
 - A neighbour that is the walker's own cell ends it at once with no search, setting the bit `0x40000` of the global `0x182EE3C`: the walker stands beside its target already.
-- Each neighbour that the test of a step lets the walker into it marks passable in the grid (1), each other closed (2).
-  Of those it lets in, it finds the one nearest the walker's cell (by the integer square root of the squared distance rounded to the nearest whole, each axis's difference above 32,000 making it 32,000, the first of those as near kept, from a bound of 1,000) and marks it passable again, which changes nothing: the target's coordinates, which the search reads, stay the target's.
-  With none, the target's own cell is the one marked passable.
+- Grid cell `(22, 22)` (`0x16, 0x16`) is marked `2` unconditionally without calling `0x4F7E10` (`0x4F8634`–`0x4F863B`, `0x4F870D`).
+- Each other neighbour that the single-cell test `0x4F7E10` lets the walker into is marked `1` in `0xABA8F8` (`0x4F8693`), and each that fails is marked `2` (`0x4F8725`).
+  Of those it lets in, it finds the one nearest the walker's cell (by the integer square root of the squared distance rounded to the nearest whole, each axis's difference above 32,000 making it 32,000, the first of those as near kept, from a bound of 1,000) and writes `1` to it again (`0x4F878B`), which changes nothing: the target's coordinates, which the search reads, stay the target's.
+  With none, the target's own cell is marked `1` instead; otherwise the target cell itself is left untouched in `0xABA8F8`.
 - It then sets the byte `0xAD3BA5`, which the search reads: a place it reaches on the target's layer within a cell of the target along each axis ends the search there, taken as the target (`0x4F8AF0`).
   So the search ends at the first cell beside the target that its way reaches, not at the neighbour nearest the walker.
 - A walker in the AI's state 1 with the sub-state 4 (`+0xFC`, `+0xFE`) searches none either, its target closed (not read further).
@@ -492,7 +498,8 @@ A creature in the cell stops the step when all of these hold:
 - it is not the stepping creature, nor the one whose id the stepper's `+0x259` holds, its goal, and the stepper's `+0x259` is not the stepper's own id;
   Callers asking for a way write their target's id into `+0x259` first: melee sub-state 1 (`0x4E20A9`, `0x4E1F14`), fight specials (`0x4D4E50`), state 1 (`0x53A170`), weapon art orders (`0x4FD0F0`), enemy art launch tests (`0x51DD8B`), and the moving action for a follower's master (`+0x251`; `0x4F4999`, `0x4F4F6F`, `0x4F51E6`, `0x4F60D0`).
   The way's order `0x4F7710` clears `+0x259` as its search ends, with a way or with none (`0x4F7996`, `0x4F7B96`), and the straight way's test sets it for its own run ("The straight way" above).
-  So the goal holds through the initial search alone: neither `0x4E4726` nor `0x4F4770`'s re-search in AI state 4 (`0x4F6090`–`0x4F609B`) writes `+0x259` again, leaving it 0 for later frame steps (`0x5941A0`) and moving re-searches (`0x4F6426`);
+  So the goal holds through the initial search alone: neither `0x4E4726` nor `0x4F4770`'s re-search in AI state 4 (`0x4F6090`–`0x4F609B`) writes `+0x259` again, leaving it 0 for later frame steps (`0x5941A0`), moving re-searches (`0x4F6426`), and the AI-2/4 same-frame retry (`0x4F53A9`–`0x4F5408`).
+  The standing path probes (`0x4E48F1` in `0x4E0300`, where the preceding `0x4FCC80` call restores `+0x259`, and `0x544217` in `0x542B20`) do not write `+0x259` either, so they run with `+0x259` 0;
 - the cell is not the stepper's own;
 - the stepper does not pass through creatures (`+0x1F4` bit `0x200000`, a flyer aloft's, set by the constructor `0x52DE40` for hornets and toggled by movement, docs/re/ai.md, "The flyers") and does not trample (`+0x2B7` bit `0x10`, a horse's override cleared on both horse and rider by the two dismounts `0x551E40` and `0x552050`, docs/re/horses.md);
 - the creature is alive (`0x549080`: its AI's state `+0xFC` is not 9, its action `+0x150` not 6, its health `+0x4D8` not 0; `+0x4D4` the maximum) and is not big (its `Creature.pak` record's flags byte, `+6`, lacks bit `0x02`, `0x426CB0`: the ogres, the minotaurs, the trolls, the dragons, the big demons, the giant spiders, about 60 types);
