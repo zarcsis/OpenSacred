@@ -174,7 +174,13 @@ fn tooltip(
     let Some((_, _, skill)) = dwarf(&hero) else {
         return;
     };
-    let text = |name: &str| texts.named(name).unwrap_or_default().to_owned();
+    let text = |name: &str| {
+        texts
+            .named(name)
+            .or_else(|| crate::own_texts::get(name))
+            .unwrap_or_default()
+            .to_owned()
+    };
     let lines: Vec<String> = opensacred_rules::fight::skill_effects(
         FORGE_LORE,
         u32::from(skill),

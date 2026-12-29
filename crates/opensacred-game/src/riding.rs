@@ -86,36 +86,35 @@ pub struct PutBridle(pub u32);
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Owned(pub Option<Entity>);
 
-/// What a horse's description tells (`0x55C9F0`, #2301): the horse's class, level and computed
-/// pace (`0x585070`, stats `+0x40`), its row of the horse data, the prices' floats and the
-/// balance's `HorseOverrideTime`, and the local hero's level, riding skill (22) and resistances
-/// as the fight takes them (`+0x66` times `+0xD6`), and, while the horse holds the effect 24,
-/// the trample's seconds left and what is left of its damage in all (the effect's `+0x18` and
-/// `+0x4`).
+/// What a horse's description tells (`0x55C9F0`, #2301; docs/decisions/horses.md, "Horse tooltips
+/// show actual price and omit hero resistances"): the horse's class, level, displayed price
+/// (`horses::asking` for unowned horses, `horses::paid_for` or `0` when dead for the hero's owned
+/// horse) and computed pace (`0x585070`, stats `+0x40`), its row of the horse data and the
+/// balance's `HorseOverrideTime`, the local hero's level and riding skill (22), and, while the
+/// horse holds the effect 24, the trample's seconds left and what is left of its damage in all
+/// (the effect's `+0x18` and `+0x4`).
 pub(crate) struct Described<'a> {
     pub horse: (u8, u32),
+    pub price: u32,
     pub pace: u32,
-    pub data: (&'a horses::Row, &'a horses::Prices, f32),
-    pub hero: (u32, u32, [f32; 4]),
+    pub data: (&'a horses::Row, f32),
+    pub hero: (u32, u32),
     pub running: Option<(f32, f32)>,
 }
 
-/// The resistances' images of a description's line, the physical, fire, magic and poison
-/// (`\g` of `0xD1` to `0xD4`, white).
-const RESISTANCE_IMAGES: [u32; 4] = [0xD1, 0xD2, 0xD3, 0xD4];
-
 /// The horse's description (`0x55C9F0`, the format `0x95692C`): its class's name (the text
-/// `9069 + class`), its price ([`horses::Prices::price`]), its level, its computed pace (the
+/// `9069 + class`), its price (buy asking or sell payout; docs/decisions/horses.md, "Horse
+/// tooltips show actual price and omit hero resistances"), its level, its computed pace (the
 /// stats' `+0x40`, `0x585070`), the trample's seconds, damage and regeneration of the hero on it
-/// ([`horses::trample`]), the health bonus ([`horses::health_bonus`]), the hero's resistances by
-/// their images, and the riding skill it needs, each number truncated. While the horse tramples
-/// (it holds the effect 24), the other format (`0x956A24`) tells after the trample's seconds
-/// those left, rounded, and after its damage what is left of it, in brackets (#2401).
+/// ([`horses::trample`]), the health bonus ([`horses::health_bonus`]), and the riding skill it
+/// needs, each number truncated. While the horse tramples (it holds the effect 24), the other
+/// format (`0x956A24`) tells after the trample's seconds those left, rounded, and after its
+/// damage what is left of it, in brackets (#2401).
 pub(crate) fn description(
     texts: Option<&crate::lines::Texts>,
     described: &Described,
 ) -> Vec<crate::tooltip::Line> {
-    use crate::tooltip::{Line, Piece, WHITE};
+    use crate::tooltip::{Line, WHITE};
     let text = |name: &str| {
         texts
             .and_then(|texts| texts.named(name))
@@ -124,9 +123,10 @@ pub(crate) fn description(
     };
     let Described {
         horse: (class, level),
+        price,
         pace,
-        data: (row, prices, time),
-        hero: (hero_level, skill, resistances),
+        data: (row, time),
+        hero: (hero_level, skill),
         running,
     } = *described;
     let trample = horses::trample(row, (level, hero_level, skill), time);
@@ -139,9 +139,9 @@ pub(crate) fn description(
             format!(" ({})", truncated(d)),
         )
     });
-    let mut lines: Vec<Line> = [
+    [
         format!("{}: {class_name}", text(CLASS_LABEL)),
-        format!("{}: {}", text(PRICE_LABEL), prices.price(class, level)),
+        format!("{}: {price}", text(PRICE_LABEL)),
         format!("{}: {level}", text(LEVEL_LABEL)),
         format!("{}: {pace}", text(PACE_LABEL)),
         format!(
@@ -160,78 +160,66 @@ pub(crate) fn description(
             truncated(trample.regeneration)
         ),
         format!("{}: {bonus}%", text("UI_TT_OVERRIDEHPBONUS")),
+        format!("{}: {}", text(RIDING_LABEL), row.riding),
     ]
     .into_iter()
     .map(|line| Line::of(line, WHITE))
-    .collect();
-    let mut resisted = vec![Piece::Text(
-        format!("{}: ", text("UI_TT_RESISTANCES")),
-        WHITE,
-    )];
-    for (k, (&image, &value)) in RESISTANCE_IMAGES.iter().zip(&resistances).enumerate() {
-        resisted.push(Piece::Image(image, WHITE));
-        let gap = if k + 1 < RESISTANCE_IMAGES.len() {
-            " "
-        } else {
-            ""
-        };
-        resisted.push(Piece::Text(format!("{}{gap}", truncated(value)), WHITE));
-    }
-    lines.push(Line(resisted));
-    lines.push(Line::of(
-        format!("{}: {}", text(RIDING_LABEL), row.riding),
-        WHITE,
-    ));
-    lines
+    .collect()
 }
 
 /// What the horse's description reads ([`description`]): the horses, the horse data, the
-/// balance's prices and trample's time, and the hero's level, riding skill, resistances, seat
-/// and what it holds.
+/// balance's prices and trample's time, the owned horse, and the hero's level, riding and trading
+/// skills, seat and what it holds.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct HorseSheet<'w, 's> {
     npcs: Option<Res<'w, Npcs>>,
     data: Option<Res<'w, crate::game::Data>>,
     arts: Option<Res<'w, crate::arts::HeroArts>>,
+    owned: Option<Res<'w, Owned>>,
     experience: Res<'w, crate::fight::Experience>,
-    horses: Query<
-        'w,
-        's,
-        (
-            &'static Horse,
-            &'static crate::ai::Mind,
-            Option<&'static crate::fight::Combat>,
-            Option<&'static crate::trample::Trampling>,
-        ),
-    >,
+    horses: Query<'w, 's, SheetHorse>,
     heroes: Query<'w, 's, SheetHero, With<Body>>,
 }
 
-/// What the description reads of the hero: its seat, what it holds and its fight values.
+/// What the description reads of a horse: its class, live or stashed mind, death flag, computed
+/// combat values, and active trample state.
+type SheetHorse = (
+    &'static Horse,
+    Option<&'static crate::ai::Mind>,
+    Option<&'static crate::npcs::Stashed>,
+    Has<Dies>,
+    Option<&'static crate::fight::Combat>,
+    Option<&'static crate::trample::Trampling>,
+);
+
+/// What the description reads of the hero: its seat and what it holds.
 type SheetHero = (
     Option<&'static Seat>,
     Option<&'static crate::fight::Holding>,
-    Option<&'static crate::fight::Combat>,
 );
 
 impl HorseSheet<'_, '_> {
     /// The horse that the hero rides, and whether it holds a bow or a crossbow ([`riding_with`]).
     pub(crate) fn ridden(&self) -> Option<(Entity, bool)> {
-        let (seat, holding, _) = self.heroes.iter().next()?;
+        let (seat, holding) = self.heroes.iter().next()?;
         let bow = riding_with(seat, holding)?;
         Some((seat?.ridden()?, bow))
     }
 
-    /// The description of the horse `horse` for the hero, of the texts `texts` (`0x55C9F0`): its
-    /// class and level, the horse data's row and the balance's prices and trample's time, the
-    /// hero's level, riding skill and resistances as the fight takes them (their own values
-    /// times their factors).
+    /// The description of the horse `horse` for the hero, of the texts `texts` (`0x55C9F0`;
+    /// docs/decisions/horses.md, "Horse tooltips show actual price and omit hero resistances"):
+    /// its class, level and Trading-adjusted buy or sell price (0 for a dead owned horse), the
+    /// horse data's row and the balance's prices and trample's time, and the hero's level and
+    /// riding skill.
     pub(crate) fn lines(
         &self,
         horse: Entity,
         texts: Option<&crate::lines::Texts>,
     ) -> Option<Vec<crate::tooltip::Line>> {
-        let (kind, mind, combat, trampling) = self.horses.get(horse).ok()?;
+        let (kind, mind, stashed, dead, combat, trampling) = self.horses.get(horse).ok()?;
+        let level = mind
+            .map(|mind| mind.level)
+            .or_else(|| stashed.map(|stashed| stashed.mind.level))?;
         let row = self
             .npcs
             .as_deref()
@@ -244,35 +232,37 @@ impl HorseSheet<'_, '_> {
             .and_then(|data| data.0.tables.balance().ok());
         let prices = horses::Prices::of(balance);
         let time = crate::trample::override_time(self.data.as_deref());
-        let skill = self
-            .arts
-            .as_deref()
-            .and_then(|arts| {
-                arts.skills
-                    .iter()
-                    .find(|&&(skill, _)| skill == RIDING_SKILL)
-            })
-            .map_or(0, |&(_, level)| level);
-        let resistances = self
-            .heroes
-            .iter()
-            .next()
-            .and_then(|(.., combat)| combat)
-            .map_or([0.0; 4], |combat| combat.0.resistance);
+        let skill_of = |id: u8| {
+            self.arts
+                .as_deref()
+                .and_then(|arts| arts.skills.iter().find(|&&(skill, _)| skill == id))
+                .map_or(0, |&(_, level)| level)
+        };
+        let skill = skill_of(RIDING_SKILL);
+        let trading = skill_of(TRADING_SKILL);
+        let asking = horses::asking(prices.price(kind.class, level), trading);
+        let owned = self.owned.as_deref().and_then(|owned| owned.0) == Some(horse);
+        let price = if owned {
+            if dead { 0 } else { horses::paid_for(asking) }
+        } else {
+            asking
+        };
         Some(description(
             texts,
             &Described {
-                horse: (kind.class, mind.level),
+                horse: (kind.class, level),
+                price,
                 pace,
-                data: (&row, &prices, time),
-                hero: (self.experience.0.level, skill, resistances),
+                data: (&row, time),
+                hero: (self.experience.0.level, skill),
                 running: trampling.map(|trampling| (trampling.left, trampling.value)),
             },
         ))
     }
 }
 
-/// The riding skill.
+/// The trading and riding skills.
+const TRADING_SKILL: u8 = 21;
 const RIDING_SKILL: u8 = 22;
 
 /// Who owns a horse, as the cursor tells it (`0x55C630`, the creature of the id `+0x570`): no one,
@@ -2248,18 +2238,23 @@ mod tests {
             regeneration: 30,
             riding: 0,
         };
-        let prices = horses::Prices::default();
         let described = |running| Described {
             horse: (1, 1),
+            price: horses::Prices::default().price(1, 1),
             pace: row.pace,
-            data: (&row, &prices, crate::trample::OVERRIDE_TIME),
-            hero: (1, 0, [0.0; 4]),
+            data: (&row, crate::trample::OVERRIDE_TIME),
+            hero: (1, 0),
             running,
         };
-        // Standing, the one format (`0x95692C`).
+        // Standing, the one format (`0x95692C`), without misleading hero resistances.
         let still = description(None, &described(None));
         assert!(!text(&still[4]).contains('('));
         assert!(!text(&still[5]).contains('('));
+        assert!(
+            still
+                .iter()
+                .all(|line| !text(line).contains("UI_TT_RESISTANCES"))
+        );
         // Trampling, the other (`0x956A24`): the seconds left rounded, the damage left whole.
         let running = description(None, &described(Some((3.6, 7.0))));
         assert!(
@@ -2270,6 +2265,74 @@ mod tests {
         assert!(text(&running[5]).ends_with(" (7)"), "{}", text(&running[5]));
         let ending = description(None, &described(Some((0.4, 0.0))));
         assert!(text(&ending[4]).ends_with("s (0s)"), "{}", text(&ending[4]));
+    }
+
+    #[test]
+    fn horse_sheet_uses_buy_price_for_unowned_and_sell_payout_for_owned_horses() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<crate::fight::Experience>();
+        world.insert_resource(Owned::default());
+        let arts = crate::arts::HeroArts::new_game(
+            &crate::tables::Tables::new(std::path::Path::new("")),
+            1,
+            &[],
+            vec![(TRADING_SKILL, 50)],
+            None,
+        );
+        world.insert_resource(arts);
+        let horse = world
+            .spawn((
+                Horse { class: 5 },
+                Mind::new(
+                    Vec3::ZERO,
+                    1,
+                    (false, false),
+                    None,
+                    [140.0, 280.0],
+                    (550, 4),
+                ),
+            ))
+            .id();
+        let base = horses::Prices::default().price(5, 1);
+        let asking = horses::asking(base, 50);
+        let paid = horses::paid_for(asking);
+
+        // Unowned horse shows Trading-discounted asking price.
+        let unowned = world
+            .run_system_once(move |sheet: HorseSheet| sheet.lines(horse, None))
+            .unwrap()
+            .unwrap();
+        assert_eq!(text(&unowned[1]), format!("{PRICE_LABEL}: {asking}"));
+        assert!(
+            unowned
+                .iter()
+                .all(|l| !text(l).contains("UI_TT_RESISTANCES"))
+        );
+
+        // Owned living horse shows exact sell payout (`horses::paid_for`).
+        world.insert_resource(Owned(Some(horse)));
+        let owned = world
+            .run_system_once(move |sheet: HorseSheet| sheet.lines(horse, None))
+            .unwrap()
+            .unwrap();
+        assert_eq!(text(&owned[1]), format!("{PRICE_LABEL}: {paid}"));
+
+        // Dead owned horse (with `Mind` stashed) shows 0 sell payout.
+        let mind = world.entity_mut(horse).take::<Mind>().unwrap();
+        world.entity_mut(horse).insert((
+            Dies::fallen(),
+            crate::npcs::Stashed {
+                mind,
+                way: InTheWay::of(0, 0, None),
+                lain: 0.0,
+            },
+        ));
+        let dead = world
+            .run_system_once(move |sheet: HorseSheet| sheet.lines(horse, None))
+            .unwrap()
+            .unwrap();
+        assert_eq!(text(&dead[1]), format!("{PRICE_LABEL}: 0"));
     }
 
     #[test]

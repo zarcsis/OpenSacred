@@ -376,6 +376,7 @@ fn tips(
                 clock_rates,
                 skills: arts.as_deref().map(|arts| &arts.skills[..]),
                 arts: arts.as_deref().map(|arts| arts.tables.as_ref()),
+                rules: rules.as_deref().map(|r| &r.0),
                 chances,
             };
             let list = crate::bonus_list::text(&list, &ctx, &words);
