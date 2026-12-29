@@ -238,8 +238,8 @@ struct Placement {
     /// Whether it is a door, an object of category 10, which the townsfolk go in and out by
     /// (`0x428130`; `ai`).
     door: bool,
-    /// Whether it is a special, an object of category 15 (`cSpecial3D`: the signposts), which takes
-    /// a label while Alt is held (`labels`, #1425).
+    /// Whether it is an untakeable special, an object of category 15 (`cSpecial3D`: the signposts)
+    /// that [`takeable`] refuses, which takes a label while Alt is held (`labels`, #1425).
     special: bool,
     /// The trigger that a door or a container names (`CreateObj`'s `0x29`), whose cells a door
     /// opens and closes (#372).
@@ -704,9 +704,10 @@ pub(crate) fn brought_back_with(
     Some((placement.cell.0 / side, placement.cell.1 / side))
 }
 
-/// A special of the type, an object of category 15 (`cSpecial3D`: the signposts 4993 to 4999),
-/// which takes a label while Alt is held (`labels`, #1425) and, for signposts, shows the open hand
-/// (`cursors`) and runs its `Take:` function when clicked (`0x43F6C0`, `0x53C6B2`; `signposts`).
+/// An untakeable special of the type, an object of category 15 without [`takeable`] (`cSpecial3D`:
+/// the signposts 4993 to 4999), which takes a label while Alt is held (`labels`, #1425) and, for
+/// signposts, shows the open hand (`cursors`) and runs its `Take:` function when clicked
+/// (`0x43F6C0`, `0x53C6B2`; `signposts`).
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct Special {
     /// Its `items.pak` type id (`0x451300`).

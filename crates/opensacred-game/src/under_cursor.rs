@@ -232,7 +232,7 @@ type Objects<'w, 's> = (
     Query<'w, 's, Place, With<crate::npcs::Door>>,
     Query<'w, 's, Place, With<crate::stargates::Gate>>,
     Query<'w, 's, (Place, &'static crate::npcs::Corpse), Without<crate::ai::Mind>>,
-    Query<'w, 's, Place, With<crate::npcs::Special>>,
+    Query<'w, 's, Place, (With<crate::npcs::Special>, Without<crate::drops::Lying>)>,
     Query<
         'w,
         's,

@@ -308,13 +308,16 @@ fn label(
             &crate::containers::Container,
             Option<&InheritedVisibility>,
         )>,
-        Query<(
-            Entity,
-            &GlobalTransform,
-            &crate::npcs::Special,
-            Option<&TextName>,
-            Option<&InheritedVisibility>,
-        )>,
+        Query<
+            (
+                Entity,
+                &GlobalTransform,
+                &crate::npcs::Special,
+                Option<&TextName>,
+                Option<&InheritedVisibility>,
+            ),
+            Without<Lying>,
+        >,
     ),
     (points, meshes, corpses): (
         crate::vertices::ModelPoints,
@@ -1075,5 +1078,128 @@ mod tests {
             .iter(app.world())
             .find_map(|(label, colour)| (label.0 == hero).then_some(colour.0));
         assert_eq!(colour, Some(crate::tooltip::argb(DEAD)));
+    }
+
+    #[test]
+    fn a_lying_item_with_special_shows_one_label_while_a_signpost_still_shows_its_own() {
+        use bevy::camera::CameraProjection as _;
+        use bevy::mesh::{PrimitiveTopology, VertexAttributeValues};
+
+        let hash = |name: &str| opensacred_data::text::sacred_hash(name.as_bytes());
+        let ftl = format!(
+            "id-{} = Quest Herb\nid-{} = Signpost\n",
+            hash("ZIELOBJEKT_15045"),
+            hash("4998"),
+        );
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::state::app::StatesPlugin,
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Mesh>()
+        .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+        .insert_state(AppState::InGame)
+        .insert_resource(UiScale(1.0))
+        .insert_resource(Texts::of(&ftl))
+        .init_resource::<crate::hud::Pointer>()
+        .init_resource::<crate::cursors::Foe>()
+        .init_resource::<crate::fight::Rules>()
+        .init_resource::<Shown>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .add_systems(Update, label);
+
+        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, default());
+        mesh.insert_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            VertexAttributeValues::Float32x3(vec![[-20.0, 0.0, -20.0], [20.0, 80.0, 20.0]]),
+        );
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh);
+
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(1024.0, 768.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(1024, 768),
+            scale_factor: 1.0,
+        });
+        let world = app.world_mut();
+        world.spawn((
+            camera,
+            Projection::Orthographic(projection),
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        let herb = world
+            .spawn((
+                Lying {
+                    dropped: opensacred_rules::drops::Dropped {
+                        kind: opensacred_rules::drops::Kind::Other,
+                        item: 6001,
+                        level: 0,
+                        key: 16,
+                        quality: 0,
+                        amount: 1,
+                        values: None,
+                        named: None,
+                        socketed: Vec::new(),
+                        name_key: 0,
+                        script: None,
+                    },
+                    resting: true,
+                    level: None,
+                },
+                crate::npcs::Special {
+                    kind: 6001,
+                    take: Some("od_15045".into()),
+                },
+                TextName("ZIELOBJEKT_15045".into()),
+                Mesh3d(mesh.clone()),
+                GlobalTransform::from_xyz(-80.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        let signpost = world
+            .spawn((
+                crate::npcs::Special {
+                    kind: 4998,
+                    take: Some("Kopfgeldquest".into()),
+                },
+                Mesh3d(mesh),
+                GlobalTransform::from_xyz(80.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::AltLeft);
+
+        app.update();
+
+        let labels: Vec<(Entity, String)> = app
+            .world_mut()
+            .query::<(&Label, &Text)>()
+            .iter(app.world())
+            .map(|(label, text)| (label.0, text.0.clone()))
+            .collect();
+        assert_eq!(
+            labels.iter().filter(|&&(e, _)| e == herb).count(),
+            1,
+            "lying item must produce a single label: {labels:?}"
+        );
+        assert_eq!(
+            labels.iter().filter(|&&(e, _)| e == signpost).count(),
+            1,
+            "untakeable signpost must keep its label: {labels:?}"
+        );
+        let shown = &app.world().resource::<Shown>().0;
+        assert_eq!(shown.iter().filter(|&&(e, ..)| e == herb).count(), 1);
+        assert_eq!(shown.iter().filter(|&&(e, ..)| e == signpost).count(), 1);
     }
 }
