@@ -313,7 +313,7 @@ fn details(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
         lines.extend(
             taken
                 .iter()
-                .filter_map(|bonus| bonus_line(bonus, hero.leech, words)),
+                .filter_map(|bonus| bonus_line(bonus, hero.creature, hero.leech, words)),
         );
     };
     for (k, &[least, most]) in values.damage.iter().enumerate() {
@@ -675,8 +675,11 @@ pub(crate) const OPPONENTS: [&str; 12] = [
 /// life leech's (841) at the value that the strike takes on the game's difficulty, `leech` its
 /// factor, where the original's shows its face value (#1759); none for a slot against a class of
 /// opponents that counts nowhere, which the original's lists
-/// (`opensacred_rules::fight::counts_against_class`, #3485).
-fn bonus_line(bonus: &Bonus, leech: f32, words: &Words) -> Option<Line> {
+/// (`opensacred_rules::fight::counts_against_class`, #3485); generic weapon-art bonuses (1000,
+/// 1001, 1002, 1009) resolved to the hero's class art or omitted when inapplicable
+/// (`opensacred_rules::arts::for_class`; docs/decisions/interface.md, "Generic art bonuses named
+/// by the hero's class").
+fn bonus_line(bonus: &Bonus, creature: u32, leech: f32, words: &Words) -> Option<Line> {
     if !opensacred_rules::fight::counts_against_class(bonus.condition, bonus.effect) {
         return None;
     }
@@ -689,7 +692,17 @@ fn bonus_line(bonus: &Bonus, leech: f32, words: &Words) -> Option<Line> {
     let attribute = attribute_text(a).map(|text| words.of(text));
     let kind = |offset: u32| usize::try_from(e - offset).unwrap_or(0).min(KINDS - 1);
     let body = match e {
-        0..200 | 1000.. => format!("{}: {v:+}", (words.art)(e)?),
+        0..200 | 1000.. => {
+            let target = match (c >> 8) & 0xF {
+                0 | 15 => creature,
+                6 if creature == opensacred_rules::arts::VAMPIRESS_BY_NIGHT => creature,
+                class => class,
+            };
+            let art = u16::try_from(e)
+                .ok()
+                .and_then(|id| opensacred_rules::arts::for_class(id, target))?;
+            format!("{}: {v:+}", (words.art)(u32::from(art))?)
+        }
         600..=798 => format!("{}: {v:+}", words.of(&(e + 8800).to_string())),
         801..=804 if c & 0x8000 == 0 => {
             let (sign, name) = attribute.as_deref().map_or(("", ""), |name| ("%", name));
@@ -934,7 +947,7 @@ mod tests {
                 effect: 805,
                 value: 80,
             };
-            bonus_line(&bonus, 1.0, &words()).map(|line| texts(&line))
+            bonus_line(&bonus, 1, 1.0, &words()).map(|line| texts(&line))
         };
         // The sword 1712's against the monsters (seen 2026-11-01, #1708).
         assert_eq!(
@@ -1522,5 +1535,58 @@ mod tests {
             armour_shown,
             [format!("<1168>: - {:5.2}%", 100.0 - 100.0 * expected_pace)]
         );
+    }
+
+    #[test]
+    fn generic_art_bonuses_resolve_to_hero_class_and_omit_inapplicable() {
+        let generic_bonus = |condition, effect, value| Bonus {
+            condition,
+            effect,
+            value,
+        };
+        let shown = |condition, effect, creature| {
+            bonus_line(
+                &generic_bonus(condition, effect, 1),
+                creature,
+                1.0,
+                &words(),
+            )
+            .map(|line| texts(&line))
+        };
+        // Dwarf (8): 1000 -> 1078, 1001 -> 1079, 1002 -> 1080, 1009 omitted.
+        assert_eq!(shown(0, 1000, 8).as_deref(), Some("<art 1078>: +1"));
+        assert_eq!(shown(0, 1001, 8).as_deref(), Some("<art 1079>: +1"));
+        assert_eq!(shown(0, 1002, 8).as_deref(), Some("<art 1080>: +1"));
+        assert_eq!(shown(0, 1009, 8), None);
+        // Dark Elf (4): all four resolve to Dark Elf arts.
+        assert_eq!(shown(0, 1000, 4).as_deref(), Some("<art 1065>: +1"));
+        assert_eq!(shown(0, 1009, 4).as_deref(), Some("<art 1068>: +1"));
+        // Vampiress day (6) vs night (7).
+        assert_eq!(shown(0, 1000, 6).as_deref(), Some("<art 1073>: +1"));
+        assert_eq!(shown(0, 1000, 7).as_deref(), Some("<art 1038>: +1"));
+        // Battle Mage (3): all four omitted.
+        for effect in [1000, 1001, 1002, 1009] {
+            assert_eq!(shown(0, effect, 3), None);
+        }
+        // Wood Elf (5): 1009 omitted.
+        assert_eq!(shown(0, 1002, 5).as_deref(), Some("<art 1063>: +1"));
+        assert_eq!(shown(0, 1009, 5), None);
+        // Daemon (9): 1000 and 1009 omitted; 1001 -> 1091, 1002 -> 1092.
+        assert_eq!(shown(0, 1000, 9), None);
+        assert_eq!(shown(0, 1001, 9).as_deref(), Some("<art 1091>: +1"));
+        assert_eq!(shown(0, 1002, 9).as_deref(), Some("<art 1092>: +1"));
+        assert_eq!(shown(0, 1009, 9), None);
+        // Class-restricted slot resolves to that slot's class (Dark Elf 4 -> 1065 even when viewed by Mage 3).
+        assert_eq!(
+            shown(0x0400, 1000, 3).as_deref(),
+            Some("<4> <art 1065>: +1")
+        );
+        // Vampiress class-restricted slot (6) takes night form (7) when viewed by night Vampiress.
+        assert_eq!(
+            shown(0x0600, 1000, 7).as_deref(),
+            Some("<6> <art 1038>: +1")
+        );
+        // Non-generic art bonus stays unchanged.
+        assert_eq!(shown(0, 18, 3).as_deref(), Some("<art 18>: +1"));
     }
 }

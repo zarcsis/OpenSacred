@@ -832,6 +832,33 @@ fn the_classes_own_arts_strike_by_their_style() {
 }
 
 #[test]
+fn for_class_resolves_generic_arts_and_omits_inapplicable_classes() {
+    let expected: [(u32, [Option<u16>; 4]); 10] = [
+        (0, [None, None, None, None]),
+        (1, [Some(1069), Some(1070), Some(1071), Some(1072)]),
+        (2, [Some(1057), Some(1058), Some(1059), Some(1060)]),
+        (3, [None, None, None, None]),
+        (4, [Some(1065), Some(1066), Some(1067), Some(1068)]),
+        (5, [Some(1061), Some(1062), Some(1063), None]),
+        (6, [Some(1073), Some(1074), Some(1075), Some(1076)]),
+        (7, [Some(1038), Some(1039), Some(1040), Some(1041)]),
+        (8, [Some(1078), Some(1079), Some(1080), None]),
+        (9, [None, Some(1091), Some(1092), None]),
+    ];
+    for (kind, wants) in expected {
+        for (gen_id, want) in [1000, 1001, 1002, 1009].into_iter().zip(wants) {
+            assert_eq!(for_class(gen_id, kind), want, "art {gen_id}, kind {kind}");
+            if let Some(own) = want {
+                assert_eq!(generic(own), gen_id);
+            }
+        }
+        // Non-generic spells and weapon arts stay unchanged for every kind.
+        assert_eq!(for_class(5, kind), Some(5));
+        assert_eq!(for_class(1078, kind), Some(1078));
+    }
+}
+
+#[test]
 fn an_arts_factor_rises_by_its_level_and_halves_with_two_weapons() {
     let tables = tables();
     let attacke = tables.weapon_arts.iter().find(|a| a.id == 1071).unwrap();

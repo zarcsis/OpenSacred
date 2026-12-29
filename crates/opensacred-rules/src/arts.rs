@@ -168,6 +168,57 @@ pub fn generic(art: u16) -> u16 {
     }
 }
 
+/// The class-specific art ID that a generic weapon-art bonus (`1000`, `1001`, `1002` or `1009`)
+/// raises for a hero of creature type `kind` (`1..=9`; `0x581D40`, docs/re/arts.md, "The runes";
+/// docs/decisions/interface.md, "Generic art bonuses named by the hero's class"), or `None` when
+/// that hero class has no playable art in that family (Battle Mage on all four, Wood Elf and
+/// Dwarf on `1009`, Daemon on `1000` and `1009`); any non-generic art ID is returned unchanged.
+pub fn for_class(art: u16, kind: u32) -> Option<u16> {
+    match art {
+        1000 => match kind {
+            1 => Some(1069),
+            2 => Some(1057),
+            4 => Some(1065),
+            5 => Some(1061),
+            6 => Some(1073),
+            7 => Some(1038),
+            8 => Some(1078),
+            _ => None,
+        },
+        1001 => match kind {
+            1 => Some(1070),
+            2 => Some(1058),
+            4 => Some(1066),
+            5 => Some(1062),
+            6 => Some(1074),
+            7 => Some(1039),
+            8 => Some(1079),
+            9 => Some(1091),
+            _ => None,
+        },
+        1002 => match kind {
+            1 => Some(1071),
+            2 => Some(1059),
+            4 => Some(1067),
+            5 => Some(1063),
+            6 => Some(1075),
+            7 => Some(1040),
+            8 => Some(1080),
+            9 => Some(1092),
+            _ => None,
+        },
+        1009 => match kind {
+            1 => Some(1072),
+            2 => Some(1060),
+            4 => Some(1068),
+            6 => Some(1076),
+            7 => Some(1041),
+            _ => None,
+        },
+        other => Some(other),
+    }
+}
+
 /// How far beyond the two creatures' reach an `Attacke` strikes (`0x4FF0B0`, `0x5038F0`).
 pub const ATTACKE_BEYOND: u32 = 45;
 /// What is left of its clip, as a part of it, below which the Gladiator's `Rundum` looks for
