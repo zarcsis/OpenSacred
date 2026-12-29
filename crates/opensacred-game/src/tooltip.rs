@@ -331,7 +331,12 @@ impl Weighing<'_, '_> {
                 .holding
                 .iter()
                 .next()
-                .is_some_and(|holding| holding.0.ranged),
+                .is_some_and(|holding| holding.0.ranged && !holding.0.gun),
+            gun: self
+                .holding
+                .iter()
+                .next()
+                .is_some_and(|holding| holding.0.gun),
             day,
             rules: &self.rules,
             halved: self

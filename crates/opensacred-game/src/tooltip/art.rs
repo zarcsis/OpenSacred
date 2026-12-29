@@ -12,7 +12,8 @@
 //! (`window_damage`, #1545).
 //!
 //! The times of the arts with a bow in hand (docs/decisions/arts.md, "Bow arts' tooltips tell the
-//! times they start"), the difficulty's scaling of the levels of 66,
+//! times they start"), the Dwarf's gun arts keeping their own tooltips (docs/decisions/arts.md,
+//! "Dwarf gun arts keep their own tooltips"), the difficulty's scaling of the levels of 66,
 //! 1003 and 1091 (docs/decisions/arts.md, "Arts' tooltips' numbers from their code"), the stats'
 //! flag `0x400000` of 1022 and 1023 (docs/decisions/arts.md, "Vampiress's form's time with set 42
 //! told as applied") and 1011's value (docs/decisions/interface.md, "Art tooltip's 1011 value
@@ -35,10 +36,10 @@ const LEVEL: u32 = 0xFFFF_FF80;
 const GREY: u32 = 0xFFAF_AFAF;
 const DAMAGE_COLOURS: [u32; 3] = [0xFFFF_5A09, 0xFF09_77FF, 0xFF09_FF15];
 
-/// The art id whose record the tooltip shows for `art` (`0x5893B0`, `0x6A6550`): with a ranged
-/// weapon in hand (`ranged`), a class's `Rundum` (and the Daemon's 1090) becomes
-/// [`arts::BOW_RUNDUM`] and a class's `Hardhit` (and the Daemon's 1091) becomes
-/// [`arts::BOW_HARDHIT`].
+/// The art id whose record the tooltip shows for `art` (`0x5893B0`, `0x6A6550`): with a bow or
+/// crossbow in hand (`ranged`, excluding Dwarf guns; docs/decisions/arts.md, "Dwarf gun arts keep
+/// their own tooltips"), a class's `Rundum` (and the Daemon's 1090) becomes [`arts::BOW_RUNDUM`]
+/// and a class's `Hardhit` (and the Daemon's 1091) becomes [`arts::BOW_HARDHIT`].
 fn shown_id(art: u16, ranged: bool) -> u16 {
     if ranged && (arts::bow_rundum(art) || art == 1090) {
         arts::BOW_RUNDUM
@@ -51,8 +52,10 @@ fn shown_id(art: u16, ranged: bool) -> u16 {
 
 /// The hero that the tooltip weighs the art for: its creature type, its level, its arts, their
 /// speeds, its damages' multipliers (the stats' `+0x96` and `+0xA6`) and its spells' (`+0x96`
-/// and `+0xB6`), its attributes and skills, whether it holds a ranged weapon, whether the day
-/// shows, and the fight's rules.
+/// and `+0xB6`), its attributes and skills, whether it holds a bow or crossbow (`ranged`,
+/// excluding Dwarf guns; docs/decisions/arts.md, "Dwarf gun arts keep their own tooltips"),
+/// whether it holds a Dwarf pistol or musket (`gun`), whether the day shows, and the fight's
+/// rules.
 pub(crate) struct Hero<'a> {
     pub kind: u32,
     pub level: u32,
@@ -66,6 +69,7 @@ pub(crate) struct Hero<'a> {
     pub spent: [u8; 6],
     pub skills: &'a [(u8, u32)],
     pub ranged: bool,
+    pub gun: bool,
     pub day: bool,
     pub rules: &'a opensacred_rules::fight::Rules,
     /// Whether its weapon arts' strikes are halved, the hero holding two weapons (its arts'
@@ -899,11 +903,24 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             pc(k("UI_REDUCED_DEFENSE"), ten_thousandth(v.e(5))),
             duration(),
         ],
-        1000 | 1057 | 1061 | 1065 | 1069 | 1073 | 1078 | 1090 | 1038 => vec![
-            signed_pc(n(1116), per_cent(v.strike())),
-            plain(format!("{}: +{}%", n(1104), v.w60() - 100)),
-            signed_pc(n(1074), v.attack()),
-        ],
+        1000 | 1057 | 1061 | 1065 | 1069 | 1073 | 1078 | 1090 | 1038 => {
+            // With a pistol or musket, the Dwarf's 1078 gathers targets within `GUN_RUNDUM_WITHIN`
+            // rather than using its melee `W60` radius (docs/decisions/arts.md, "Dwarf gun arts
+            // keep their own tooltips").
+            let reach = if id == arts::DWARF_RUNDUM && v.hero.gun {
+                metres(
+                    n(1083),
+                    f64::from(UNIT_METRES) * f64::from(arts::GUN_RUNDUM_WITHIN),
+                )
+            } else {
+                plain(format!("{}: +{}%", n(1104), v.w60() - 100))
+            };
+            vec![
+                signed_pc(n(1116), per_cent(v.strike())),
+                reach,
+                signed_pc(n(1074), v.attack()),
+            ]
+        }
         1001 | 1058 | 1062 | 1066 | 1070 | 1074 | 1079 | 1002 | 1059 | 1063 | 1067 | 1071
         | 1075 | 1080 | 1092 | 1039 | 1040 => vec![
             signed_pc(n(1116), per_cent(v.strike())),
@@ -1447,6 +1464,7 @@ mod tests {
             spent: [0; 6],
             skills: &[],
             ranged,
+            gun: false,
             day: true,
             rules: &rules,
             halved,
@@ -1745,6 +1763,7 @@ mod tests {
                 spent: [0; 6],
                 skills: &[],
                 ranged: false,
+                gun: false,
                 day: true,
                 rules: &opensacred_rules::fight::Rules::default(),
                 halved: false,
@@ -1885,6 +1904,7 @@ mod tests {
                 spent: [0; 6],
                 skills: &[],
                 ranged: false,
+                gun: false,
                 day: true,
                 rules: &rules,
                 halved: false,
@@ -1967,6 +1987,7 @@ mod tests {
             spent: [0; 6],
             skills: &[],
             ranged: false,
+            gun: false,
             day: true,
             rules: &rules,
             halved: false,
@@ -2021,6 +2042,7 @@ mod tests {
             spent: [0; 6],
             skills: &[],
             ranged: false,
+            gun: false,
             day: true,
             rules: &rules,
             halved,
@@ -2102,6 +2124,7 @@ mod tests {
             spent: [0; 6],
             skills: &[],
             ranged: false,
+            gun: false,
             day: true,
             rules: &rules,
             halved: false,
@@ -2169,6 +2192,7 @@ mod tests {
             spent: [0; 6],
             skills: &[],
             ranged: false,
+            gun: false,
             day: true,
             rules: &rules,
             halved,
@@ -2229,5 +2253,120 @@ mod tests {
             roar_lines.contains(&"<TOOLTIP_RUECKWURF_MAGE>: 0.20m".to_owned()),
             "{roar_lines:?}"
         );
+    }
+
+    #[test]
+    fn dwarf_gun_arts_keep_own_record_and_1078_shows_gun_range() {
+        // docs/decisions/arts.md, "Dwarf gun arts keep their own tooltips": holding a pistol or
+        // musket (`ranged = false, gun = true`) keeps 1078 and 1079 on their own records and
+        // replaces 1078's melee radius with its 20.00m gun-gathering range.
+        let mut wrath = weapon_art(1078);
+        wrath.name = 8282;
+        wrath.short_description = 9182;
+        wrath.factor = [0.8, 0.1];
+        wrath.value_60 = [160, 20];
+        wrath.flags = 1;
+        let mut heavy = weapon_art(1079);
+        heavy.name = 8283;
+        heavy.short_description = 9183;
+        heavy.factor = [1.4, 0.2];
+        heavy.flags = 1;
+        let mut bow_rundum = weapon_art(1061);
+        bow_rundum.name = 8264;
+        bow_rundum.short_description = 9164;
+        bow_rundum.factor = [0.7, 0.05];
+        bow_rundum.flags = 2;
+        let mut bow_hardhit = weapon_art(1062);
+        bow_hardhit.name = 8265;
+        bow_hardhit.short_description = 9165;
+        bow_hardhit.factor = [1.2, 0.1];
+        bow_hardhit.flags = 2;
+        let tables = Tables {
+            spells: Vec::new(),
+            weapon_arts: vec![wrath, heavy, bow_rundum, bow_hardhit],
+        };
+        let arts = Arts {
+            entries: vec![
+                entry(Table::WeaponArts, 1078, 1, 8.0),
+                entry(Table::WeaponArts, 1079, 1, 10.0),
+            ],
+        };
+        let rules = opensacred_rules::fight::Rules::default();
+        let make_hero = |ranged, gun| Hero {
+            kind: 8,
+            level: 10,
+            arts: &arts,
+            speeds: Speeds {
+                spells: 1.0,
+                weapon_arts: 1.0,
+            },
+            multipliers: [1.0; KINDS],
+            spells: [1.0; KINDS],
+            attributes: [10.0; 6],
+            spent: [0; 6],
+            skills: &[],
+            ranged,
+            gun,
+            day: true,
+            rules: &rules,
+            halved: false,
+            thrown: Thrown::default(),
+            night_times: 1.0,
+            flight_times: 1.0,
+        };
+        let words = Words {
+            text: &|name| Some(format!("<{name}>")),
+            id: &|id| Some(format!("#{id}")),
+        };
+        // With a gun: 1078 keeps Dwarf name/description, factor -10% (0.9), and shows 20.00m range
+        // instead of melee Radius +80%.
+        let gun_hero = make_hero(false, true);
+        let wrath_gun: Vec<String> = lines(1078, &gun_hero, &tables, &words, true)
+            .iter()
+            .map(texts)
+            .collect();
+        assert_eq!(wrath_gun[0], "#8282", "{wrath_gun:?}");
+        assert!(wrath_gun.contains(&"#9182".to_owned()), "{wrath_gun:?}");
+        assert!(
+            wrath_gun.contains(&"<1116>: -10%".to_owned()),
+            "{wrath_gun:?}"
+        );
+        assert!(
+            wrath_gun.contains(&"<1083>: 20.00m".to_owned()),
+            "{wrath_gun:?}"
+        );
+        assert!(
+            !wrath_gun.iter().any(|l| l.starts_with("<1104>:")),
+            "{wrath_gun:?}"
+        );
+        // With melee weapon: 1078 shows melee Radius +80% instead of gun range.
+        let melee_hero = make_hero(false, false);
+        let wrath_melee: Vec<String> = lines(1078, &melee_hero, &tables, &words, false)
+            .iter()
+            .map(texts)
+            .collect();
+        assert!(
+            wrath_melee.contains(&"<1104>: +80%".to_owned()),
+            "{wrath_melee:?}"
+        );
+        assert!(
+            !wrath_melee.iter().any(|l| l.starts_with("<1083>:")),
+            "{wrath_melee:?}"
+        );
+        // With a gun: 1079 keeps its own name/factor (+60%) and window_damage uses 1.6 (not 1062's 1.3).
+        let heavy_gun: Vec<String> = lines(1079, &gun_hero, &tables, &words, false)
+            .iter()
+            .map(texts)
+            .collect();
+        assert_eq!(heavy_gun[0], "#8283", "{heavy_gun:?}");
+        assert!(
+            heavy_gun.contains(&"<1116>: +60%".to_owned()),
+            "{heavy_gun:?}"
+        );
+        let weapon = [[100.0, 100.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]];
+        let d_1078 = window_damage(1078, &gun_hero, &tables, weapon).unwrap();
+        let d_1079 = window_damage(1079, &gun_hero, &tables, weapon).unwrap();
+        assert!((d_1078[0][0] - 90.5).abs() < 1e-4, "{d_1078:?}");
+        assert!((d_1079[0][0] - 160.5).abs() < 1e-4, "{d_1079:?}");
     }
 }

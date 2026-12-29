@@ -109,14 +109,17 @@ pub(crate) fn text(
     });
     list.iter()
         .filter(|listed| fight::counts_against_class(listed.condition, listed.effect))
-        .filter_map(|listed| line(listed, (leech, marked), words, chances))
+        .filter_map(|listed| line(listed, holder, (leech, marked), words, chances))
         .collect::<Vec<_>>()
         .join("<n>")
 }
 
-/// The line of the entry `listed`, none of an effect of no text.
+/// The line of the entry `listed` for `holder`, none of an effect of no text or an inapplicable
+/// generic weapon art (`opensacred_rules::arts::for_class`; docs/decisions/interface.md, "Generic
+/// art bonuses named by the hero's class").
 fn line(
     listed: &Listed,
+    holder: u32,
     (leech, marked): (f32, bool),
     words: &Words,
     chances: &[EffectChance],
@@ -152,7 +155,12 @@ fn line(
         format!("{name}: {v:+} ({})", per_cent(odds))
     };
     let body = match e {
-        0..200 | 1000.. => format!("{}: {v:+}", (words.art)(e)?),
+        0..200 | 1000.. => {
+            let art = u16::try_from(e)
+                .ok()
+                .and_then(|id| opensacred_rules::arts::for_class(id, holder))?;
+            format!("{}: {v:+}", (words.art)(u32::from(art))?)
+        }
         600..=798 => named(e + 8800),
         801..=804 => {
             let (sign, name) = attribute.as_deref().map_or(("", ""), |name| ("%", name));
@@ -443,6 +451,47 @@ mod tests {
             ),
             "<colorl=FFFFFFA0>[INVENTAR_RES_PHYSICAL]: +12 <n>\
              <colorl=FFFFFFA0>[INVENTAR_RES_PHYSICAL]: +12% [1090]"
+        );
+    }
+
+    #[test]
+    fn generic_art_bonuses_resolve_by_hero_class_and_omit_inapplicable() {
+        let all_four = [
+            listed(0, 1000, 1.0),
+            listed(0, 1001, 2.0),
+            listed(0, 1002, 3.0),
+            listed(0, 1009, 4.0),
+        ];
+        // Dwarf (8): 1078, 1079, 1080; 1009 omitted.
+        assert_eq!(
+            text(&all_four, 8, 1.0, &words(), &[]),
+            "<colorl=FF449BEA>[art 1078]: +1<n>\
+             <colorl=FF449BEA>[art 1079]: +2<n>\
+             <colorl=FF449BEA>[art 1080]: +3"
+        );
+        // Battle Mage (3): all four omitted.
+        assert_eq!(text(&all_four, 3, 1.0, &words(), &[]), "");
+        // Wood Elf (5): 1061, 1062, 1063; 1009 omitted.
+        assert_eq!(
+            text(&all_four, 5, 1.0, &words(), &[]),
+            "<colorl=FF449BEA>[art 1061]: +1<n>\
+             <colorl=FF449BEA>[art 1062]: +2<n>\
+             <colorl=FF449BEA>[art 1063]: +3"
+        );
+        // Daemon (9): 1000 and 1009 omitted; 1001 -> 1091, 1002 -> 1092.
+        assert_eq!(
+            text(&all_four, 9, 1.0, &words(), &[]),
+            "<colorl=FF449BEA>[art 1091]: +2<n>\
+             <colorl=FF449BEA>[art 1092]: +3"
+        );
+        // Vampiress day (6) vs night (7).
+        assert_eq!(
+            text(&[listed(0, 1000, 1.0)], 6, 1.0, &words(), &[]),
+            "<colorl=FF449BEA>[art 1073]: +1"
+        );
+        assert_eq!(
+            text(&[listed(0, 1000, 1.0)], 7, 1.0, &words(), &[]),
+            "<colorl=FF449BEA>[art 1038]: +1"
         );
     }
 }

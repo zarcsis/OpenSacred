@@ -1123,7 +1123,8 @@ fn art_damage(
         attributes: combat.attributes,
         spent,
         skills: &arts.skills,
-        ranged: holding.is_some_and(|holding| holding.0.ranged),
+        ranged: holding.is_some_and(|holding| holding.0.ranged && !holding.0.gun),
+        gun: holding.is_some_and(|holding| holding.0.gun),
         day: true,
         rules,
         halved,
@@ -3077,6 +3078,84 @@ mod tests {
         let factor = rules.glance_factor(&[], 10.0) * f64::from(1.2_f32 + 0.1_f32);
         let expected = hurled.map(|ends| ends.map(|e| factor * f64::from(e) + 0.5));
         assert_eq!(damage, Some(expected));
+    }
+
+    #[test]
+    fn dwarf_gun_art_damage_does_not_remap_1078_or_1079_to_bow_arts() {
+        // docs/decisions/arts.md, "Dwarf gun arts keep their own tooltips": holding a pistol/musket
+        // (`ranged: true, gun: true`) keeps 1078 and 1079 on their own records in `art_damage`.
+        let rules = Rules::default();
+        let mut combat = Combat(opensacred_rules::fight::combat_with(
+            &opensacred_rules::fight::Base {
+                id: 8,
+                ..opensacred_rules::fight::Base::default()
+            },
+            10,
+            Default::default(),
+            &[],
+            &[],
+            &rules,
+        ));
+        combat.0.damage = [[100.0, 100.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]];
+        let art_rec = |id, factor| opensacred_data::tables::WeaponArt {
+            id,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [5.0, 3.0],
+            distance: 130,
+            launch: 1,
+            factor,
+            value_58: [0.0; 2],
+            value_60: [160, 20],
+            value_68: [0; 2],
+            classes: 1 << 22,
+            flags: 1,
+        };
+        let tables = opensacred_data::tables::Arts {
+            spells: Vec::new(),
+            weapon_arts: vec![
+                art_rec(1078, [0.8, 0.1]),
+                art_rec(1079, [1.4, 0.2]),
+                art_rec(1061, [0.7, 0.05]),
+                art_rec(1062, [1.2, 0.1]),
+            ],
+        };
+        let mut arts = HeroArts {
+            kind: 8,
+            tables: std::sync::Arc::new(tables),
+            ..default()
+        };
+        arts.learn(1078, 1).unwrap();
+        arts.learn(1079, 1).unwrap();
+        let gun = Holding(opensacred_rules::fight::Holds {
+            ranged: true,
+            gun: true,
+            ..opensacred_rules::fight::Holds::default()
+        });
+        let d_1078 = art_damage(
+            (&arts, Some(1078)),
+            (&combat, Some(&gun), [0; 6]),
+            (false, crate::tooltip::art::Thrown::default()),
+            10,
+            &rules,
+        )
+        .unwrap();
+        let d_1079 = art_damage(
+            (&arts, Some(1079)),
+            (&combat, Some(&gun), [0; 6]),
+            (false, crate::tooltip::art::Thrown::default()),
+            10,
+            &rules,
+        )
+        .unwrap();
+        // Level 1: 1078 factor = 0.9 -> 90.5 (not 1061's 0.75 -> 75.5);
+        // 1079 factor = 1.6 -> 160.5 (not 1062's 1.3 -> 130.5).
+        assert!((d_1078[0][0] - 90.5).abs() < 1e-4, "{d_1078:?}");
+        assert!((d_1079[0][0] - 160.5).abs() < 1e-4, "{d_1079:?}");
     }
 
     #[test]
