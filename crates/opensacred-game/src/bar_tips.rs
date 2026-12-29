@@ -307,7 +307,8 @@ fn tips(
                 .iter()
                 .next()
                 .map_or(&[][..], |holding| &holding.0.items[..]);
-            let list = opensacred_rules::fight::listed_bonuses(items);
+            let holder = arts.as_deref().map_or(1, |arts| arts.kind);
+            let list = opensacred_rules::fight::listed_bonuses(items, holder);
             let text = |name: &str| texts.and_then(|texts| texts.named(name)).map(str::to_owned);
             let art = |id: u32| {
                 let arts = arts.as_deref()?;
@@ -346,9 +347,8 @@ fn tips(
                 .as_deref()
                 .and_then(|data| data.0.tables.balance().ok());
             let chances = balance.map_or(&[][..], |balance| &balance.effect_chances[..]);
-            let leech = difficulty.as_deref().map_or(1.0, |d| d.0.leech());
-            let holder = arts.as_deref().map_or(1, |arts| arts.kind);
-            let list = crate::bonus_list::text(&list, holder, leech, &words, chances);
+            let difficulty = difficulty.as_deref().map(|d| d.0).unwrap_or_default();
+            let list = crate::bonus_list::text(&list, holder, difficulty, &words, chances);
             (!list.is_empty()).then_some((ShownContent::Text(list), BONUSES_AT, Frame::Screen))
         }
     };

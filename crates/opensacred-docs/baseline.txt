@@ -91,7 +91,7 @@ address crates/opensacred-game/src/spells/mines.rs 1
 address crates/opensacred-game/src/spells/spirals.rs 1
 address crates/opensacred-game/src/spits.rs 1
 address crates/opensacred-game/src/stables.rs 3
-address crates/opensacred-game/src/statistics.rs 8
+address crates/opensacred-game/src/statistics.rs 7
 address crates/opensacred-game/src/tables.rs 1
 address crates/opensacred-game/src/talk.rs 1
 address crates/opensacred-game/src/town_stash.rs 1

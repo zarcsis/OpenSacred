@@ -265,15 +265,12 @@ fn price_lines(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
 }
 
 /// The lines of an item in a socket of the item whose tooltip shows it, after that item's (the
-/// flags `0x30`): its refusal of the hero's class, then its details, of what its socket's
-/// merging left of it (`0x5C4220`), its bonuses alone.
+/// flags `0x30`): its details alone, of what its socket's merging left of it (`0x5C4220`).
+/// Socketed items never emit `UI_ITEM_CANTUSE` (`0x5C5652`–`0x5C5708`): the host item stays
+/// wearable and all condition-0 bonuses of the socketed item apply regardless of its own class
+/// bits (docs/decisions/interface.md, "Class refusal as the slots refuse").
 pub(crate) fn socket_lines(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
-    let mut lines = Vec::new();
-    if refused(&item.asks(), hero.creature) {
-        lines.push(Line::of(words.of("UI_ITEM_CANTUSE"), RED));
-    }
-    lines.extend(details(item, hero, words));
-    lines
+    details(item, hero, words)
 }
 
 /// An item's details (the flag `0x10`): its `A` and `D`, each kind of damage with its bonuses,
@@ -621,7 +618,7 @@ fn attribute_text(a: u32) -> Option<&'static str> {
 }
 
 /// The bonuses' texts of the form `name: +v` and of the form `name: +v%` by their effects.
-const PLUS: [(u32, &str); 20] = [
+const PLUS: [(u32, &str); 19] = [
     (811, "1100"),
     (812, "1098"),
     (815, "1090"),
@@ -640,10 +637,9 @@ const PLUS: [(u32, &str); 20] = [
     (861, "UI_RARE_STONEWALL"),
     (862, "UI_RARE_SCHOCK"),
     (863, "UI_RARE_EXORZIST"),
-    (865, "1133"),
     (868, "UI_RARE_ALCHEMIE"),
 ];
-const PER_CENT: [(u32, &str); 16] = [
+const PER_CENT: [(u32, &str); 17] = [
     (813, "1148"),
     (814, "1149"),
     (841, "1125"),
@@ -658,6 +654,7 @@ const PER_CENT: [(u32, &str); 16] = [
     (856, "1143"),
     (857, "1151"),
     (860, "UI_RARE_SCHADEN"),
+    (865, "1133"),
     (866, "1134"),
     (867, "1135"),
 ];
@@ -741,7 +738,7 @@ fn bonus_line(bonus: &Bonus, creature: u32, leech: f32, words: &Words) -> Option
         809 | 810 => {
             let (space, name) = attribute.as_deref().map_or(("", ""), |name| (" ", name));
             format!(
-                "+{v}% {space}{name} {} {}",
+                "{v:+}% {space}{name} {} {}",
                 words.of("1110"),
                 words.of(if e == 809 { "1074" } else { "1075" })
             )
@@ -1588,5 +1585,64 @@ mod tests {
         );
         // Non-generic art bonus stays unchanged.
         assert_eq!(shown(0, 18, 3).as_deref(), Some("<art 18>: +1"));
+    }
+
+    #[test]
+    fn light_radius_has_percent_negative_809_810_have_single_sign_and_cross_class_socket_has_no_cantuse()
+     {
+        let line_of = |effect, value| {
+            bonus_line(
+                &Bonus {
+                    condition: 0,
+                    effect,
+                    value,
+                },
+                1,
+                1.0,
+                &words(),
+            )
+            .map(|l| texts(&l))
+        };
+        assert_eq!(line_of(865, 25).as_deref(), Some("<1133>: +25%"));
+        assert_eq!(line_of(809, -10).as_deref(), Some("-10%  <1110> <1074>"));
+        assert_eq!(line_of(810, -5).as_deref(), Some("-5%  <1110> <1075>"));
+        assert_eq!(line_of(809, 10).as_deref(), Some("+10%  <1110> <1074>"));
+
+        // A Dwarf rune socketed into a usable sword viewed by a Battle Mage (3) must not emit
+        // UI_ITEM_CANTUSE.
+        let mut values = ItemValues::default();
+        values.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 811,
+            value: 5,
+        };
+        let socket = Item {
+            item: 5775,
+            name: "Rune",
+            category: 28,
+            record: Record {
+                word: 1 << 22,
+                ..Record::default()
+            },
+            price: 0,
+            buying: false,
+            quality: 0,
+            values,
+            level: 0,
+            asked: 0,
+            drink: None,
+            sockets: (0, 0),
+            takers: None,
+            set: None,
+        };
+        let mage = Hero {
+            creature: 3,
+            ..hero(&[])
+        };
+        let shown: Vec<String> = socket_lines(&socket, &mage, &words())
+            .iter()
+            .map(texts)
+            .collect();
+        assert_eq!(shown, ["<1100>: +5"]);
     }
 }

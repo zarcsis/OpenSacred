@@ -435,14 +435,21 @@ pub struct Listed {
     pub value: f32,
 }
 
-/// The hero's list of bonuses of the items `items` (`0x5796A0` at `0x57A42D`, sorted by
-/// `0x55E5E0`): each bonus slot's value added to the entry of its condition and effect word, else
-/// a new entry, the conditions of the effects 801 to 804 without their bits 13 and 14; the entries
-/// of the effect 0 left out, the rest by their effects, 800 to 999 first, then those from 1000,
-/// 600 to 799 and those below 200 (the effect's key 1800 more below 600, then 800 more below 800).
-pub fn listed_bonuses(items: &[ItemValues]) -> Vec<Listed> {
+/// The hero's list of bonuses of the items `items` for a holder of `Creature.pak` type `holder`
+/// (`0x5796A0` at `0x57A42D`, sorted by `0x55E5E0`, filtered by [`Bonus::admits`] so
+/// class-restricted slots of other classes are omitted; docs/decisions/interface.md, "Bonus lines
+/// of what the code applies"): each admitted bonus slot's value added to the entry of its
+/// condition and effect word, else a new entry, the conditions of the effects 801 to 804 without
+/// their bits 13 and 14; the entries of the effect 0 left out, the rest by their effects, 800 to
+/// 999 first, then those from 1000, 600 to 799 and those below 200 (the effect's key 1800 more
+/// below 600, then 800 more below 800).
+pub fn listed_bonuses(items: &[ItemValues], holder: u32) -> Vec<Listed> {
     let mut list: Vec<Listed> = Vec::new();
-    for bonus in items.iter().flat_map(|item| item.bonuses) {
+    for bonus in items
+        .iter()
+        .flat_map(|item| item.bonuses)
+        .filter(|bonus| bonus.admits(holder))
+    {
         let condition = if (801..=804).contains(&(bonus.effect & 0xFFFF)) {
             bonus.condition & !0x6000
         } else {

@@ -379,20 +379,49 @@ fn the_heros_bonuses_are_summed_by_condition_and_effect_and_sorted() {
     sword.bonuses[0] = bonus(0, 1071, 1);
     sword.bonuses[1] = bonus(0x2000, 801, 10);
     sword.bonuses[2] = bonus(0, 816, 3);
+    // Class-restricted slot for Gladiator (2), inactive for Seraphim (1).
+    sword.bonuses[3] = bonus(0x0200, 1012, 5);
+    // Class-restricted slot for Seraphim (1), active for Seraphim (1).
+    sword.bonuses[4] = bonus(0x0100, 15, 3);
     let mut ring = ItemValues::default();
     ring.bonuses[0] = bonus(0, 816, 2);
     ring.bonuses[1] = bonus(0, 801, 5);
     ring.bonuses[2] = bonus(0, 650, 4);
-    let listed: Vec<(u16, u32, f32)> = listed_bonuses(&[sword, ring])
+    let listed: Vec<(u16, u32, f32)> = listed_bonuses(&[sword, ring], 1)
         .iter()
         .map(|l| (l.condition, l.effect, l.value))
         .collect();
     // The 801s alike without the bit 13, the 816s summed; 800 to 999, then the arts, then
-    // 600 to 799.
+    // 600 to 799, then spells (< 200); Gladiator-only 1012 omitted for Seraphim (1).
     assert_eq!(
         listed,
-        [(0, 801, 15.0), (0, 816, 5.0), (0, 1071, 1.0), (0, 650, 4.0)]
+        [
+            (0, 801, 15.0),
+            (0, 816, 5.0),
+            (0, 1071, 1.0),
+            (0, 650, 4.0),
+            (0x0100, 15, 3.0),
+        ]
     );
+    // For Gladiator (2), 1012 is included and Seraphim-only 15 is omitted.
+    let glad: Vec<(u16, u32, f32)> = listed_bonuses(&[sword], 2)
+        .iter()
+        .map(|l| (l.condition, l.effect, l.value))
+        .collect();
+    assert_eq!(
+        glad,
+        [
+            (0, 801, 10.0),
+            (0, 816, 3.0),
+            (0x0200, 1012, 5.0),
+            (0, 1071, 1.0),
+        ]
+    );
+    // Vampiress night (7) admits Vampiress day (6) slots.
+    let mut vamp = ItemValues::default();
+    vamp.bonuses[0] = bonus(0x0600, 1022, 3);
+    assert_eq!(listed_bonuses(&[vamp], 7).len(), 1);
+    assert!(listed_bonuses(&[vamp], 3).is_empty());
 }
 
 #[test]

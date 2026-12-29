@@ -180,11 +180,16 @@ impl Blacksmith {
         self.smith
     }
 
+    /// Whether the smith works an item of `level` (`0x5C8E90`, `0x6A2DF0`).
+    pub(crate) fn allows_level(&self, level: u32) -> bool {
+        self.smith.allows(level, self.level)
+    }
+
     /// Whether the smith works the grid's item (`0x6A2DF0`): the Dwarf's check of its level, each
     /// item's by `level_of` (`drops::Tables::item_level`).
     pub(crate) fn allows_item(&self, level_of: impl Fn(&Dropped) -> u32) -> bool {
         self.item()
-            .is_none_or(|item| self.smith.allows(level_of(item), self.level))
+            .is_none_or(|item| self.allows_level(level_of(item)))
     }
 
     /// Whether anything waits for the sockets (`0x6A2DF0`), the Dwarf's check allowing the grid's
@@ -203,13 +208,35 @@ impl Blacksmith {
     /// Builds a smith with a single grid item and a waiting item in socket 0 for unit tests.
     #[cfg(test)]
     pub(crate) fn for_test_waiting(grid_item: Dropped, waiting_item: Dropped) -> Self {
+        Self::for_test_smith_waiting(Smith::Creature { kind: 688 }, 1, grid_item, waiting_item)
+    }
+
+    /// Builds a Dwarf smith at `skill` and `level` with a grid item and a waiting item in socket 0
+    /// for unit tests.
+    #[cfg(test)]
+    pub(crate) fn for_test_dwarf_waiting(
+        skill: u8,
+        level: u32,
+        grid_item: Dropped,
+        waiting_item: Dropped,
+    ) -> Self {
+        Self::for_test_smith_waiting(Smith::Dwarf { skill }, level, grid_item, waiting_item)
+    }
+
+    #[cfg(test)]
+    fn for_test_smith_waiting(
+        smith: Smith,
+        level: u32,
+        grid_item: Dropped,
+        waiting_item: Dropped,
+    ) -> Self {
         let mut grid = Grid::new(COLUMNS, ROWS);
         grid.put(1, (0, 0), (1, 1));
         Self {
             creature: Entity::PLACEHOLDER,
             kind: 688,
-            smith: Smith::Creature { kind: 688 },
-            level: 1,
+            smith,
+            level,
             tier: 0,
             closing: false,
             announce: false,

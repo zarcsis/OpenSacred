@@ -975,14 +975,16 @@ fn grid(
         })
         .unwrap_or_default();
     let buying = matches!(source, Source::Merchant(_));
-    // The smith's grid's item that the Dwarf's check refuses shows its level red (`0x15F`).
+    // Any grid host item or waiting socket item (`!view`) that exceeds the Dwarf's smithing level
+    // cap shows its level red (`0x15F`), matching `Blacksmith::waits` (docs/decisions/interface.md,
+    // "Blacksmith waiting item level marked red").
     let refused = source == Source::Smith
-        && key < 0x100
+        && !view
         && smith
             .as_deref()
             .zip(weighing.tables.as_deref())
             .is_some_and(|(smith, tables)| {
-                !smith.allows_item(|dropped| tables.item_level(dropped, weighing.rules()))
+                !smith.allows_level(tables.item_level(&dropped, weighing.rules()))
             });
     let ask = Ask {
         flags: lines::GRID_ASK | if refused { lines::LEVEL_RED } else { 0 },
@@ -3190,7 +3192,8 @@ mod tests {
 
         // 1. Socketed made ring with Gladiator-only `values.classes = 1 << 1` (static word == 0)
         // viewed by Seraphim (1), with marking bonus (843) on host and alchemy (868) overflowing
-        // into `left[0]`: emits both UI_ITEM_CANTUSE and UI_RARE_ALCHEMIE.
+        // into `left[0]`: emits UI_RARE_ALCHEMIE and does NOT emit false UI_ITEM_CANTUSE
+        // (`0x5C5652`–`0x5C5708`; docs/decisions/interface.md, "Class refusal as the slots refuse").
         let host_marked = fill(&[
             (mark_effect, 5),
             (810, 1),
@@ -3204,8 +3207,8 @@ mod tests {
         let sock_alch = make_ring(3500, 1 << 1, fill(&[(ALCHEMY, 10)]));
         let out = run_case(host_marked, vec![sock_alch], make_tables());
         assert!(
-            out.iter().any(|s| s == "Cannot use"),
-            "socketed made ring class refusal missing: {out:?}"
+            !out.iter().any(|s| s == "Cannot use"),
+            "cross-class socketed item in usable host must not emit UI_ITEM_CANTUSE: {out:?}"
         );
         assert!(
             out.iter().any(|s| s.contains("Alchemy")),
@@ -3361,5 +3364,120 @@ mod tests {
                 .clone()
         };
         assert_eq!(grid_kinds, [1]);
+    }
+
+    #[test]
+    fn dwarf_blacksmith_marks_over_level_waiting_socket_item_red() {
+        let item_of = |item: u32, level: u32| opensacred_rules::drops::Dropped {
+            kind: opensacred_rules::drops::Kind::Other,
+            item,
+            level,
+            key: 16,
+            quality: 0,
+            amount: 1,
+            values: Some(opensacred_rules::fight::ItemValues {
+                sockets: [1, 0, 0, 0, 0, 0, 0, 0],
+                damage: [
+                    [f32::from(u16::try_from(level).unwrap()) * 10.0; 2],
+                    [0.0; 2],
+                    [0.0; 2],
+                    [0.0; 2],
+                ],
+                ..opensacred_rules::fight::ItemValues::default()
+            }),
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_asset::<Image>()
+            .init_asset::<crate::choice::Layer>()
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .insert_resource(crate::bar::UiImages::for_test_entries(&[(
+                249,
+                [0, 0, 64, 64],
+                [false, false],
+            )]))
+            .insert_resource(Shown(true))
+            .init_resource::<crate::inventory::Page>()
+            .init_resource::<Pack>()
+            .init_resource::<crate::merchant::Showing>()
+            .init_resource::<crate::merchant::Wares>()
+            .init_resource::<crate::master::RuneChoice>()
+            .init_resource::<crate::town_stash::Chest>()
+            .init_resource::<crate::town_stash::Opened>()
+            .init_resource::<crate::fight::Rules>()
+            .init_resource::<crate::fight::Experience>()
+            .insert_resource(crate::hero::Hero::new(
+                String::new(),
+                Default::default(),
+                Vec3::ZERO,
+            ))
+            .insert_resource(crate::lines::Texts::of(&format!(
+                "{} = Level\n",
+                opensacred_data::text::message("1070"),
+            )))
+            .insert_resource(Tables::of_items(&[(1001, 5, 0), (1002, 8, 0)]))
+            // Dwarf at level 5, skill 0: max_item_level = 5. Grid item level 1 (allowed), waiting
+            // ring level 20 (refused -> red level line).
+            .insert_resource(crate::blacksmith::Blacksmith::for_test_dwarf_waiting(
+                0,
+                5,
+                item_of(1001, 1),
+                item_of(1002, 20),
+            ))
+            .insert_resource(Pointer(Some(
+                crate::blacksmith::socket_at(0) + Vec2::splat(10.0),
+            )))
+            .insert_resource(UiScale(1.0))
+            .add_systems(Update, grid);
+        app.world_mut().spawn((
+            Body::standing(),
+            Combat(opensacred_rules::fight::Combat {
+                attack: 100.0,
+                defence: 10.0,
+                damage: [[0.0; 2]; 4],
+                resistance: [0.0; 4],
+                damping: [0; 4],
+                speed: 140.0,
+                pace: 130.0,
+                multipliers: [1.0; 4],
+                resistance_factors: [1.0; 4],
+                spells: [1.0; 4],
+                cast: opensacred_rules::fight::CAST_SPEED,
+                attributes: [0.0; 6],
+                attribute_blue: 0,
+                attack_factor: 1.0,
+                defence_factor: 1.0,
+                attack_base: 100.0,
+                defence_base: 10.0,
+            }),
+            crate::fight::Holding(opensacred_rules::fight::Holds::default()),
+        ));
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+        app.update();
+        let level_colour = |world: &mut World| {
+            let panel = world.query::<&Panel>().single(world).expect("panel");
+            panel.lines.iter().find_map(|line| {
+                line.0.iter().find_map(|piece| match piece {
+                    Piece::Text(text, colour) if text.starts_with("Level:") => Some(*colour),
+                    _ => None,
+                })
+            })
+        };
+        // Waiting socket item (level > max 5): red level line.
+        assert_eq!(level_colour(app.world_mut()), Some(lines::RED));
+        // Grid host item (level 1 <= max 5): white level line.
+        app.world_mut().resource_mut::<Pointer>().0 =
+            Some(crate::blacksmith::GRID + Vec2::splat(10.0));
+        app.update();
+        assert_eq!(level_colour(app.world_mut()), Some(WHITE));
     }
 }
