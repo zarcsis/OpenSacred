@@ -145,6 +145,17 @@ pub fn clock_rate(rate: f32) -> f32 {
     }
 }
 
+/// The percentage by which a clock ticking at `rate` ([`clock_rate`]) extends day or night
+/// duration (`(1 / rate - 1) * 100`), or `None` when `rate` is effectively `1.0` (no change;
+/// docs/decisions/interface.md, "Bonus lines of what the code applies").
+pub fn clock_extension_percent(rate: f32) -> Option<f64> {
+    if (rate - 1.0).abs() < f32::EPSILON {
+        None
+    } else {
+        Some((1.0 / f64::from(rate) - 1.0) * 100.0)
+    }
+}
+
 /// The clock's rates of the day and of the night that the local hero of `Creature.pak` type
 /// `holder` gets from its items `items` and pre-item stored attributes `attributes` (the stats'
 /// recomputation `0x5796A0`; docs/re/items.md, "The bonus slots in the values (`0x5796A0`)"):
@@ -435,40 +446,87 @@ pub struct Listed {
     pub value: f32,
 }
 
+/// Whether an effect ID is read through [`item_effect`] (`0x570ED0`) and therefore returns `0.0`
+/// unless the wearer is marked ([`is_marked`]).
+pub fn is_item_effect(effect: u32) -> bool {
+    matches!(
+        effect & 0xFFFF,
+        840..=843 | 846 | 852 | 853 | 855 | 856 | 858 | 859 | 861..=863 | 865..=868
+    )
+}
+
+/// Whether an effect ID filters by the bonus slot's opponent class (`0x568D70` / `Rare::of`):
+/// `801..=810` (with `805..=808` outside spell-only `0x2000`) and critical hit `859` (`CRITICAL`);
+/// every other [`is_item_effect`] caller passes `None` and applies against all foes once marked
+/// (docs/decisions/interface.md, "Bonus lines of what the code applies").
+pub fn reads_against_opponent(effect: u32) -> bool {
+    matches!(effect & 0xFFFF, 801..=810 | CRITICAL)
+}
+
 /// The hero's list of bonuses of the items `items` for a holder of `Creature.pak` type `holder`
-/// (`0x5796A0` at `0x57A42D`, sorted by `0x55E5E0`, filtered by [`Bonus::admits`] so
-/// class-restricted slots of other classes are omitted; docs/decisions/interface.md, "Bonus lines
-/// of what the code applies"): each admitted bonus slot's value added to the entry of its
-/// condition and effect word, else a new entry, the conditions of the effects 801 to 804 without
-/// their bits 13 and 14; the entries of the effect 0 left out, the rest by their effects, 800 to
+/// with pre-item `grown` attributes and post-item `combat` attributes (`0x5796A0` at `0x57A42D`,
+/// sorted by `0x55E5E0`, filtered by [`Bonus::admits`] and [`counts_against_class`], gating
+/// [`is_item_effect`] entries on [`is_marked`], evaluating attribute-scaled slots via
+/// [`Bonus::value`], and stripping unread opponent bytes on non-`859` [`item_effect`] slots;
+/// docs/decisions/interface.md, "Bonus lines of what the code applies"): the entries of the
+/// effect 0 (and non-`864` entries summing to `0.0`) left out, the rest by their effects, 800 to
 /// 999 first, then those from 1000, 600 to 799 and those below 200 (the effect's key 1800 more
 /// below 600, then 800 more below 800).
-pub fn listed_bonuses(items: &[ItemValues], holder: u32) -> Vec<Listed> {
+pub fn listed_bonuses(
+    items: &[ItemValues],
+    holder: u32,
+    grown: [f32; 6],
+    combat: [f32; 6],
+) -> Vec<Listed> {
+    let marked = is_marked(items, holder);
+    let grown = grown.map(whole);
+    let combat = combat.map(whole);
     let mut list: Vec<Listed> = Vec::new();
     for bonus in items
         .iter()
         .flat_map(|item| item.bonuses)
         .filter(|bonus| bonus.admits(holder))
     {
-        let condition = if (801..=804).contains(&(bonus.effect & 0xFFFF)) {
+        let id = bonus.effect & 0xFFFF;
+        if id == 0 || !counts_against_class(bonus.condition, bonus.effect) {
+            continue;
+        }
+        if is_item_effect(id) && !marked {
+            continue;
+        }
+        let condition = if (801..=804).contains(&id) {
             bonus.condition & !0x6000
+        } else if is_item_effect(id) && id != CRITICAL {
+            bonus.condition & !0x00FF
         } else {
             bonus.condition
         };
-        let value = f32::from(bonus.value);
+        let attrs = if is_item_effect(id) || !of_no_opponents(bonus.condition) {
+            combat
+        } else {
+            grown
+        };
+        let raw = bonus.value(attrs);
+        let value = match id {
+            1..200 | 600..=798 | 811 | 812 | 815..=820 | 845 | 1000.. => raw.trunc(),
+            _ => raw,
+        };
         match list
             .iter_mut()
-            .find(|listed| listed.condition == condition && listed.effect == bonus.effect)
+            .find(|listed| listed.condition == condition && listed.effect == id)
         {
             Some(listed) => listed.value += value,
             None => list.push(Listed {
                 condition,
-                effect: bonus.effect,
+                effect: id,
                 value,
             }),
         }
     }
-    list.retain(|listed| listed.effect & 0xFFFF != 0);
+    list.retain(|listed| {
+        let id = listed.effect & 0xFFFF;
+        id != 0 && (id == ANIMALS_FOE || listed.value != 0.0)
+    });
     list.sort_by_key(|listed| {
         let mut key = listed.effect & 0xFFFF;
         if key < 600 {
@@ -540,6 +598,12 @@ impl Bonus {
         )]
         let product = product as f32;
         product * 0.01
+    }
+
+    /// Its value scaled by `attributes` (truncated toward zero into whole attributes, as
+    /// `0x568C40` reads the stats words `+0x10`…).
+    pub fn scaled_value(self, attributes: [f32; 6]) -> f32 {
+        self.value(attributes.map(whole))
     }
 }
 
@@ -706,16 +770,19 @@ impl AgainstClass {
 }
 
 /// Whether a bonus slot of the condition `condition` and the effect word `effect` counts anywhere
-/// (docs/re/items.md, "The slots against a class of opponents (`0x568D70`)", #3485): one of no
-/// class of opponents, its condition's low byte 0 or 13, wherever its effect is read; one against
-/// a class only in a strike's attack record, 801 to 810 but 805 to 808 of the spells' bit 13 alone
-/// ([`against_class`]), and in the rare effects' getter, 840 to 869 ([`item_effect`]).
+/// (docs/re/items.md, "The slots against a class of opponents (`0x568D70`)", #3485;
+/// docs/decisions/interface.md, "Bonus lines of what the code applies"): one of no class of
+/// opponents, its condition's low byte 0 or 13, wherever its effect is read; one against a class
+/// only in a strike's attack record, 801 to 810 but 805 to 808 of the spells' bit 13 alone
+/// ([`against_class`]), and in the rare effects' getter ([`is_item_effect`], [`item_effect`]),
+/// excluding `0x5796A0`-only effects such as `845`, `847`–`851`, `860` and `864` whose `Bonus::holds`
+/// check rejects opponent conditions.
 pub fn counts_against_class(condition: u16, effect: u32) -> bool {
     match effect & 0xFFFF {
         _ if of_no_opponents(condition) => true,
-        801..=804 | 809 | 810 | 840..=869 => true,
+        801..=804 | 809 | 810 => true,
         805..=808 => condition & 0x8000 != 0 || condition & 0x6000 != 0x2000,
-        _ => false,
+        id => is_item_effect(id),
     }
 }
 

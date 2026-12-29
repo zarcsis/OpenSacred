@@ -848,6 +848,15 @@ fn stun_term(set: u8) -> f32 {
     }
 }
 
+/// The single set whose [`STUNS`] term [`Stats::stun`] applies for `worn` (`64` at 3+ wins over
+/// `49` at 4+, `50` at 6+ and `42` at 5+), or `None` if no worn set sets [`STUNS`].
+fn winning_stun_set(worn: &Worn) -> Option<u8> {
+    [(64, 3), (49, 4), (50, 6), (42, 5)]
+        .into_iter()
+        .find(|&(set, need)| worn.count(set) >= need)
+        .map(|(set, _)| set)
+}
+
 /// A bonus that other code applies by the counts of the sets worn (docs/re/sets.md §4), its
 /// number `c` scaled by `D`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1511,9 +1520,9 @@ pub enum Told {
     KillExperience(f32),
     /// The share of a struck defender's physical resistance cut away ([`CUTS_PHYSICAL`]).
     CutsPhysical(f32),
-    /// How much higher the stored speeds' and the pace's cap stands ([`FASTER`]):
-    /// [`crate::fight::SPEED_MOST_FASTER`] less [`crate::fight::SPEED_MOST`].
-    FasterCap(f32),
+    /// The base speed cap and lifted pace/cast speed cap ([`FASTER`]):
+    /// `(`[`crate::fight::SPEED_MOST`]`, `[`crate::fight::SPEED_MOST_FASTER`]`)`.
+    FasterCap(f32, f32),
     /// The survival bonus's part, in per cent.
     Survival(f32),
     /// The backpack's items turned into gold ([`into_gold`]).
@@ -1612,6 +1621,11 @@ pub enum Told {
 /// to a wearer in its night form or not (`night`).
 pub fn told(set: u8, worn: &Worn, difficulty: Difficulty, night: bool) -> Vec<Told> {
     let d = factor(difficulty);
+    let stun_winner = winning_stun_set(worn);
+    let experienced_winner = worn
+        .reached()
+        .find(|entry| entry.gives == Flag(EXPERIENCED))
+        .map(|entry| entry.set);
     let bonuses = worn
         .reached()
         .filter(|entry| entry.set == set)
@@ -1628,7 +1642,9 @@ pub fn told(set: u8, worn: &Worn, difficulty: Difficulty, night: bool) -> Vec<To
                 Bonus::Flag(UNCAGED) => Told::Uncaged(crate::casts::turned_hold_chance()),
                 Bonus::Flag(STEADY) => Told::Steady(steady_chance()),
                 Bonus::Flag(KEEPS_BOON) => Told::KeepsBoon,
-                Bonus::Flag(STUNS) => Told::Stun(stun_term(entry.set) * d),
+                Bonus::Flag(STUNS) if stun_winner == Some(entry.set) => {
+                    Told::Stun(stun_term(entry.set) * d)
+                }
                 Bonus::Flag(WARDS) => Told::MagicDefence(ward_term(entry.set) * d),
                 Bonus::Flag(PIERCES) => Told::Pierces,
                 Bonus::Flag(BINDS) => Told::Binds(crate::minds::bind_chance(difficulty)),
@@ -1640,52 +1656,71 @@ pub fn told(set: u8, worn: &Worn, difficulty: Difficulty, night: bool) -> Vec<To
                 Bonus::Flag(LONGER_NIGHT) => Told::NightForm(night_times(d) - 1.0),
                 Bonus::Flag(LONGER_FLIGHT) => Told::Flight(flight_times(d) - 1.0),
                 Bonus::Flag(HEALTHIER) => Told::Health(crate::fight::SET_HEALTH - 100),
-                Bonus::Flag(EXPERIENCED) => Told::KillExperience(kill_share(d)),
+                Bonus::Flag(EXPERIENCED) if experienced_winner == Some(entry.set) => {
+                    Told::KillExperience(kill_share(d))
+                }
                 Bonus::Flag(CUTS_PHYSICAL) => {
                     Told::CutsPhysical(crate::fight::stored(1.0 - physical_cut(d)))
                 }
                 Bonus::Flag(FASTER) => {
-                    Told::FasterCap(crate::fight::SPEED_MOST_FASTER - crate::fight::SPEED_MOST)
+                    Told::FasterCap(crate::fight::SPEED_MOST, crate::fight::SPEED_MOST_FASTER)
                 }
                 Bonus::CreatureFlag(MARKS_FOR_FIRE) => Told::MarksForFire,
                 Bonus::CreatureFlag(SPRING_FLAG) => Told::KeepsSpring,
-                // Dead flags (`0x2000` `TIERSCHRECK`) and flags told via `READERS`
-                // (`0x200_0000`, `Reader::Exorcist`) emit no line here.
+                // Dead flags (`0x2000` `TIERSCHRECK`), superseded non-stacking flags (`STUNS`,
+                // `EXPERIENCED`), and flags told via `READERS` (`0x200_0000`, `Reader::Exorcist`)
+                // emit no line here.
                 Bonus::Flag(_) | Bonus::CreatureFlag(_) => return out.into_iter().flatten(),
                 bonus => Told::Bonus(bonus),
             };
             out[0] = Some((entry.pieces, line));
             out.into_iter().flatten()
         });
-    let readers = worn.reads().filter(|read| read.set == set).map(|read| {
-        let line = match read.reads {
-            Reader::Luck(c) => Told::Luck(c * d),
-            Reader::Exorcism(c) => Told::Exorcism(c * d),
-            Reader::Experience(c) => Told::Experience(c * d),
-            Reader::Survival(c) => Told::Survival(c * d),
-            Reader::IntoGold => Told::IntoGold,
-            Reader::Against(class, kinds, c) => Told::Against(class, kinds, c * d),
-            Reader::Potions => Told::Potions(crate::drops::set_potion_chance()),
-            Reader::Sight(c, _) => Told::Sight(c * d),
-            Reader::RangedDefence(c) => Told::RangedDefence(c * d),
-            Reader::Critical(c) => Told::Critical(c * d),
-            Reader::Wounds(c) => Told::Wounds(c * d),
-            Reader::GoldForHealth(c) => {
-                Told::GoldForHealth((c * d).min(crate::fight::gold_for_health_cap(difficulty)))
-            }
-            Reader::GoldPile(c) => Told::GoldPile(c * d),
-            Reader::Painkiller(c) => Told::Painkiller(c * d),
-            Reader::Exorcist(c) => Told::Exorcist(c * d),
-            Reader::Unseen => Told::Unseen,
-            Reader::Terror(c) => Told::Terror(
-                crate::fight::to_f32(crate::fight::whole_part(c * d))
-                    / crate::fight::to_f32(crate::fight::CRITICAL_FACES),
-            ),
-            Reader::OpenWounds(c) => Told::OpenWounds(crate::fight::wound_chance(c, d)),
-            Reader::FierySteps => Told::FierySteps,
-        };
-        (read.pieces, line)
-    });
+    let readers = worn
+        .reads()
+        .filter(|read| read.set == set)
+        .filter_map(|read| {
+            let line = match read.reads {
+                Reader::Luck(c) => Told::Luck(c * d),
+                Reader::Exorcism(c) => Told::Exorcism(c * d),
+                Reader::Experience(c) => Told::Experience(c * d),
+                Reader::Survival(c) => Told::Survival(c * d),
+                Reader::IntoGold => Told::IntoGold,
+                Reader::Against(class, kinds, c) => Told::Against(class, kinds, c * d),
+                Reader::Potions => Told::Potions(crate::drops::set_potion_chance()),
+                Reader::Sight(c, group) => {
+                    let first = worn
+                        .reads()
+                        .find(|r| matches!(r.reads, Reader::Sight(_, g) if g == group))
+                        .map(|r| r.set);
+                    (first == Some(set)).then_some(Told::Sight(c * d))?
+                }
+                Reader::RangedDefence(c) => Told::RangedDefence(c * d),
+                Reader::Critical(c) => Told::Critical(c * d),
+                Reader::Wounds(c) => Told::Wounds(c * d),
+                Reader::GoldForHealth(c) => {
+                    Told::GoldForHealth((c * d).min(crate::fight::gold_for_health_cap(difficulty)))
+                }
+                Reader::GoldPile(c) => Told::GoldPile(c * d),
+                Reader::Painkiller(c) => Told::Painkiller(c * d),
+                Reader::Exorcist(c) => Told::Exorcist(c * d),
+                Reader::Unseen => Told::Unseen,
+                Reader::Terror(c) => Told::Terror(
+                    crate::fight::to_f32(crate::fight::whole_part(c * d))
+                        / crate::fight::to_f32(crate::fight::CRITICAL_FACES),
+                ),
+                Reader::OpenWounds(c) => {
+                    let first = worn
+                        .reads()
+                        .find(|r| matches!(r.reads, Reader::OpenWounds(of) if of == c))
+                        .map(|r| r.set);
+                    (first == Some(set))
+                        .then_some(Told::OpenWounds(crate::fight::wound_chance(c, d)))?
+                }
+                Reader::FierySteps => Told::FierySteps,
+            };
+            Some((read.pieces, line))
+        });
     let mut lines: Vec<(u8, Told)> = bonuses.chain(readers).collect();
     lines.sort_by_key(|&(pieces, _)| pieces);
     lines.into_iter().map(|(_, line)| line).collect()

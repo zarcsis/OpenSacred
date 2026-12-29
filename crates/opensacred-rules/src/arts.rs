@@ -219,6 +219,76 @@ pub fn for_class(art: u16, kind: u32) -> Option<u16> {
     }
 }
 
+/// Whether a hero of creature type `kind` uses the spells regeneration speed (`Speeds::spells`,
+/// item effect `813` and set `Bonus::ArtsSpeed`; docs/decisions/interface.md, "Bonus lines of
+/// what the code applies"): Dwarf (`8`) copies `weapon_arts` onto `spells` in [`Speeds::of`], so
+/// `kind != 8` and `tables` must hold at least one spell (or Seraphim's `1019`, which regenerates
+/// at spell speed) playable by `kind`.
+pub fn uses_spell_regeneration(kind: u32, tables: &Tables) -> bool {
+    if kind == 8 {
+        return false;
+    }
+    let mask = class_mask(kind);
+    mask != 0
+        && (tables.spells.iter().any(|s| s.classes & mask != 0)
+            || tables
+                .weapon_arts
+                .iter()
+                .any(|w| w.id == 1019 && w.classes & mask != 0))
+}
+
+/// Whether a hero of creature type `kind` has any playable art whose damage reads `Combat::spells`
+/// (item effects `805..=808` with condition bit `0x2000` and set `Bonus::Multiplier(Array::Spells,
+/// ..)`; docs/decisions/interface.md, "Bonus lines of what the code applies"): a spell other than
+/// Dwarf Mines (`56`, which uses weapon multipliers) with non-zero damage words, or a weapon art
+/// other than BFG (`1018`, which uses weapon multipliers) whose [`cast_spell`] deals damage (such
+/// as Seraphim `1019` and Dark Elf traps `1049`, `1050`, `1052`).
+pub fn uses_spell_damage(kind: u32, tables: &Tables) -> bool {
+    let mask = class_mask(kind);
+    if mask == 0 {
+        return false;
+    }
+    let deals_damage = |spell: &Spell| {
+        spell.effects[..4]
+            .iter()
+            .any(|&[base, step]| base != 0 || step != 0)
+    };
+    tables
+        .spells
+        .iter()
+        .any(|s| s.id != 56 && s.classes & mask != 0 && deals_damage(s))
+        || tables.weapon_arts.iter().any(|w| {
+            w.id != 1018
+                && w.classes & mask != 0
+                && cast_spell(w.id)
+                    .and_then(|id| tables.spells.iter().find(|s| s.id == id))
+                    .is_some_and(deals_damage)
+        })
+}
+
+/// Whether a hero of creature type `kind` has any playable weapon art in `tables` (item effects
+/// `814` and `845`; docs/decisions/interface.md, "Bonus lines of what the code applies").
+pub fn uses_weapon_arts(kind: u32, tables: &Tables) -> bool {
+    let mask = class_mask(kind);
+    mask != 0 && tables.weapon_arts.iter().any(|w| w.classes & mask != 0)
+}
+
+/// Whether `art` (already resolved through [`for_class`] if generic) is playable by a hero of
+/// creature type `kind` in `tables` (`classes & class_mask(kind) != 0`;
+/// docs/decisions/interface.md, "Bonus lines of what the code applies").
+pub fn class_admits_art(art: u16, kind: u32, tables: &Tables) -> bool {
+    let mask = class_mask(kind);
+    mask != 0
+        && (tables
+            .spells
+            .iter()
+            .any(|s| s.id == art && s.classes & mask != 0)
+            || tables
+                .weapon_arts
+                .iter()
+                .any(|w| w.id == art && w.classes & mask != 0))
+}
+
 /// How far beyond the two creatures' reach an `Attacke` strikes (`0x4FF0B0`, `0x5038F0`).
 pub const ATTACKE_BEYOND: u32 = 45;
 /// What is left of its clip, as a part of it, below which the Gladiator's `Rundum` looks for

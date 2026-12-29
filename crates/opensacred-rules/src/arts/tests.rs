@@ -3842,3 +3842,121 @@ fn window_level_factor_matches_strike_and_special_art_factors() {
     // Other ids yield 0.0.
     assert_eq!(window_level_factor(1099, 4, &art, false), 0.0);
 }
+
+#[test]
+fn class_art_applicability_helpers_match_tables_and_rules() {
+    let make_spell = |id: u16, classes: u32, dmg: [u16; 2]| Spell {
+        id,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 1,
+        regeneration: [10, 2],
+        effects: {
+            let mut e = [[0, 0]; 13];
+            e[1] = dmg;
+            e
+        },
+        values: [[0, 0]; 3],
+        caps: [0; 3],
+        element: 0,
+        classes,
+        flags: 0,
+    };
+    let make_wa = |id: u16, classes: u32| WeaponArt {
+        id,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        value_3c: 0,
+        regeneration: [5.0, 1.0],
+        distance: 0,
+        launch: 1,
+        factor: [1.0, 0.1],
+        value_58: [0.0; 2],
+        value_60: [0; 2],
+        value_68: [0; 2],
+        classes,
+        flags: 0,
+    };
+    let tables = Tables {
+        spells: vec![
+            make_spell(5, class_mask(3), [10, 5]), // Mage fireball (dmg)
+            make_spell(45, 0, [6, 9]),             // Dark Elf trap 1049 cast spell (dmg)
+            make_spell(51, 0, [0, 5]),             // Seraphim 1019 cast spell (step dmg only)
+            make_spell(8, 0, [10, 10]),            // Seraphim 1018 BFG cast spell (weapon mult)
+            make_spell(55, class_mask(8), [0, 0]), // Dwarf taunt (no dmg)
+            make_spell(56, class_mask(8), [8, 8]), // Dwarf mine (weapon mult, not spells)
+            make_spell(60, class_mask(9), [5, 0]), // Daemon spell (base dmg only)
+        ],
+        weapon_arts: vec![
+            make_wa(1018, class_mask(1)), // BFG alone shouldn't mark spell damage
+            make_wa(1019, class_mask(1)), // Seraphim cast art (spell regen + spell dmg)
+            make_wa(1057, class_mask(2)), // Gladiator weapon art
+            make_wa(1049, class_mask(4)), // Dark Elf trap (casts 45 -> spell dmg, no spell regen)
+            make_wa(1078, class_mask(8)), // Dwarf weapon art
+        ],
+    };
+
+    // Spell regeneration: Seraphim (via 1019), Mage (spell 5), Daemon (spell 60); NOT Gladiator,
+    // Dark Elf, Vampiress, Dwarf (kind == 8 copies weapon_arts), or non-hero (0).
+    assert!(uses_spell_regeneration(1, &tables));
+    assert!(!uses_spell_regeneration(2, &tables));
+    assert!(uses_spell_regeneration(3, &tables));
+    assert!(!uses_spell_regeneration(4, &tables));
+    assert!(!uses_spell_regeneration(6, &tables));
+    assert!(!uses_spell_regeneration(8, &tables));
+    assert!(uses_spell_regeneration(9, &tables));
+    assert!(!uses_spell_regeneration(0, &tables));
+
+    // Spell damage: Seraphim (1019->51), Mage (5), Dark Elf (1049->45), Daemon (60); NOT
+    // Gladiator, Vampiress, Dwarf (55 no dmg, 56 excluded), or non-hero (0).
+    assert!(uses_spell_damage(1, &tables));
+    assert!(!uses_spell_damage(2, &tables));
+    assert!(uses_spell_damage(3, &tables));
+    assert!(uses_spell_damage(4, &tables));
+    assert!(!uses_spell_damage(6, &tables));
+    assert!(!uses_spell_damage(8, &tables));
+    assert!(uses_spell_damage(9, &tables));
+    assert!(!uses_spell_damage(0, &tables));
+
+    // BFG 1018 alone does not confer spell damage or spell regen.
+    let bfg_only = Tables {
+        spells: vec![make_spell(8, 0, [10, 10])],
+        weapon_arts: vec![make_wa(1018, class_mask(1))],
+    };
+    assert!(!uses_spell_damage(1, &bfg_only));
+    assert!(!uses_spell_regeneration(1, &bfg_only));
+
+    // Cast-spell lookup matches the exact spell ID, not another damaging spell in the table.
+    let zero_trap = Tables {
+        spells: vec![
+            make_spell(5, class_mask(3), [10, 5]),
+            make_spell(45, 0, [0, 0]),
+        ],
+        weapon_arts: vec![make_wa(1049, class_mask(4))],
+    };
+    assert!(!uses_spell_damage(4, &zero_trap));
+
+    // Weapon arts: Mage (3) and non-hero (0) false; Gladiator, Dark Elf, Dwarf, Seraphim true.
+    assert!(uses_weapon_arts(1, &tables));
+    assert!(uses_weapon_arts(2, &tables));
+    assert!(!uses_weapon_arts(3, &tables));
+    assert!(uses_weapon_arts(4, &tables));
+    assert!(uses_weapon_arts(8, &tables));
+    assert!(!uses_weapon_arts(0, &tables));
+
+    // class_admits_art checks spell and weapon_art IDs and class masks.
+    assert!(class_admits_art(5, 3, &tables));
+    assert!(!class_admits_art(5, 2, &tables));
+    assert!(!class_admits_art(999, 3, &tables));
+    assert!(class_admits_art(1057, 2, &tables));
+    assert!(!class_admits_art(1057, 3, &tables));
+    assert!(!class_admits_art(1999, 2, &tables));
+    assert!(!class_admits_art(45, 4, &tables));
+    assert!(!class_admits_art(5, 0, &tables));
+}

@@ -243,14 +243,24 @@ impl Weighing<'_, '_> {
             }
             None => combat.attributes,
         };
+        let creature = self.arts.as_deref().map_or(1, |arts| arts.kind);
+        let skills = self.arts.as_deref().map_or(&[][..], |arts| &arts.skills);
+        let (uses_spell_regen, uses_spell_damage) =
+            self.arts.as_deref().map_or((true, true), |arts| {
+                (
+                    opensacred_rules::arts::uses_spell_regeneration(arts.kind, &arts.tables),
+                    opensacred_rules::arts::uses_spell_damage(arts.kind, &arts.tables),
+                )
+            });
         let wearer = set::Wearer {
+            creature,
             level: self.experience.0.level,
             attributes,
+            skills,
             rules: &self.rules.0,
-            night: self
-                .arts
-                .as_deref()
-                .is_some_and(|arts| arts.kind == opensacred_rules::arts::VAMPIRESS_BY_NIGHT),
+            night: creature == opensacred_rules::arts::VAMPIRESS_BY_NIGHT,
+            uses_spell_regen,
+            uses_spell_damage,
         };
         let difficulty = self.difficulty.as_deref().map(|d| d.0).unwrap_or_default();
         set::lines(
@@ -474,16 +484,28 @@ impl Weighing<'_, '_> {
             }) || bonuses_mark(&item.values.bonuses)
                 || left.iter().any(|bonuses| bonuses_mark(bonuses));
         let leech = self.difficulty.as_deref().map_or(1.0, |d| d.0.leech());
-        let hero = self.heroes.iter().next().map(|combat| lines::Hero {
-            creature,
-            level: self.experience.0.level,
-            attributes: combat.attributes,
-            skills,
-            multipliers: combat.multipliers,
-            resistance_factors: combat.resistance_factors,
-            marked,
-            leech,
-            trade_caps: tables.rules().trade_caps(),
+        let base = self.bases.iter().next();
+        let learnable_skills = base.map(|base| &base.learnable[..]);
+        let art_tables = self.arts.as_deref().map(|arts| arts.tables.as_ref());
+        let hero = self.heroes.iter().next().map(|combat| {
+            let grown_attributes = base.map_or(combat.attributes, |base| {
+                opensacred_rules::fight::grown_attributes(base, self.experience.0.level)
+            });
+            lines::Hero {
+                creature,
+                level: self.experience.0.level,
+                attributes: combat.attributes,
+                grown_attributes,
+                skills,
+                learnable_skills,
+                arts: art_tables,
+                rules: Some(&self.rules.0),
+                multipliers: combat.multipliers,
+                resistance_factors: combat.resistance_factors,
+                marked,
+                leech,
+                trade_caps: tables.rules().trade_caps(),
+            }
         });
         let text = |name: &str| texts.and_then(|texts| texts.named(name)).map(str::to_owned);
         let art = |id: u32| self.art_name(texts, id);
@@ -2861,7 +2883,11 @@ mod tests {
             creature: 1,
             level: 1,
             attributes: [0.0; 6],
+            grown_attributes: [0.0; 6],
             skills: &[],
+            learnable_skills: None,
+            arts: None,
+            rules: None,
             multipliers: [1.0; 4],
             resistance_factors: [1.0; 4],
             marked: false,

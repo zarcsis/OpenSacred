@@ -25,13 +25,25 @@ use super::{Line, WHITE};
 /// lines, which the window's wrap counts (the style `0x8B`'s bit `0x80`).
 const CODE: usize = 10;
 
-/// The wearer whose values some bonuses take: its level, and its attributes `a0` to `a5`.
+/// Skill 30 (Two-handed Weapons) is unlearnable by every hero class and unhandled in `0x566070`.
+const DEAD_SKILL: u8 = 30;
+
+/// The wearer whose values some bonuses take: its creature type, its level, its attributes `a0` to
+/// `a5`, its held skills, whether its class reads spell regeneration and spell damage, and whether
+/// it wears its night form.
 pub(crate) struct Wearer<'a> {
+    pub creature: u32,
     pub level: u32,
     pub attributes: [f32; 6],
+    /// Currently held hero skills (`HeroArts::skills`); `Bonus::Skill` applies only to held slots.
+    pub skills: &'a [(u8, u32)],
     pub rules: &'a Rules,
     /// Whether it wears its night's form, the Vampiress's type 7 (set 42 at 4, #2930).
     pub night: bool,
+    /// Whether the wearer's class uses `Speeds::spells` (`arts::uses_spell_regeneration`).
+    pub uses_spell_regen: bool,
+    /// Whether the wearer's class has any art reading `Combat::spells` (`arts::uses_spell_damage`).
+    pub uses_spell_damage: bool,
 }
 
 /// A share in whole per cent, cut as the original's `%d` cuts a float (`0x571710`), a hair
@@ -122,9 +134,9 @@ fn told_lines(line: Told, wearer: &Wearer, words: &Words) -> Vec<Line> {
         // Set 40's line at 6 (`0x571710`'s `%d%% {T1073}`), the most health's per cent more as
         // the code applies it on every difficulty, where the original's tells it times `D`.
         Told::Health(per_cent) => white(format!("{per_cent}% {}", n(1073))),
-        // Set 51's line at 6 (`0x571710`'s `%d {T1098}`), the speeds' cap raised as the code
-        // raises it.
-        Told::FasterCap(raise) => white(format!("{raise:.0} {}", n(1098))),
+        // Set 51's line at 6: raises the `pace`/`cast` cap from `from` (220) to `to` (260) without
+        // adding flat speed (docs/decisions/interface.md, "Set list of what the code applies").
+        Told::FasterCap(from, to) => white(format!("{} (max): {from:.0} -> {to:.0}", n(1098))),
         // The line of sets 43 at 5 and 64 at 4 (`0x571710`'s `{T1128}: +%d%%`), a kill's
         // experience's share more.
         Told::KillExperience(x) => white(format!("{}: {}", n(1128), share(x))),
@@ -274,6 +286,9 @@ fn told_lines(line: Told, wearer: &Wearer, words: &Words) -> Vec<Line> {
                 plus(v)
             )),
             Bonus::Skill(skill, v) => {
+                if skill == DEAD_SKILL || !wearer.skills.iter().any(|&(id, _)| id == skill) {
+                    return Vec::new();
+                }
                 white(format!("{}: {v:+}", n(SKILL_NAMES + u32::from(skill))))
             }
             Bonus::Arts(arts, v) => arts
@@ -281,8 +296,20 @@ fn told_lines(line: Told, wearer: &Wearer, words: &Words) -> Vec<Line> {
                 .filter_map(|&art| (words.art)(u32::from(art)))
                 .map(|name| Line::of(format!("{name}: {v:+}"), WHITE))
                 .collect(),
-            Bonus::AllArts(v) => white(format!("{}: {v:+}", n(1137))),
+            // On Vampiress (6/7) and Daemon (9), `Arts::set_bonuses` raises mutually linked art
+            // pairs twice (`+2v`) while unpaired arts receive `+v` (docs/decisions/interface.md,
+            // "Set list of what the code applies").
+            Bonus::AllArts(v) => {
+                if matches!(wearer.creature, 6 | 7 | 9) {
+                    white(format!("{}: {v:+} / {:+}", n(1137), v.saturating_mul(2)))
+                } else {
+                    white(format!("{}: {v:+}", n(1137)))
+                }
+            }
             Bonus::Multiplier(array, kinds, x) => {
+                if array == Array::Spells && !wearer.uses_spell_damage {
+                    return Vec::new();
+                }
                 let of = match array {
                     Array::Damage => "1076",
                     Array::Weapon => "1087",
@@ -313,7 +340,12 @@ fn told_lines(line: Told, wearer: &Wearer, words: &Words) -> Vec<Line> {
             Bonus::AttackSpeed(v) => white(format!("{}: {}", n(1100), plus(v))),
             Bonus::AttackTimes(x) => white(format!("{}: {}", n(1074), share(x))),
             Bonus::DefenceTimes(x) => white(format!("{}: {}", n(1075), share(x))),
-            Bonus::ArtsSpeed(x) => white(format!("{}: {}", n(1148), share(x))),
+            Bonus::ArtsSpeed(x) => {
+                if !wearer.uses_spell_regen {
+                    return Vec::new();
+                }
+                white(format!("{}: {}", n(1148), share(x)))
+            }
             // The pace times the factor, truncated: its share more.
             Bonus::PaceTimes(times) => white(format!("{}: {}", n(1098), share(times - 1.0))),
             // `told` leaves the flags out.
@@ -407,15 +439,23 @@ mod tests {
             .collect()
     }
 
+    fn make_wearer(rules: &Rules, attributes: [f32; 6]) -> Wearer<'_> {
+        Wearer {
+            creature: 1,
+            level: 1,
+            attributes,
+            skills: &[],
+            rules,
+            night: false,
+            uses_spell_regen: true,
+            uses_spell_damage: true,
+        }
+    }
+
     #[test]
     fn a_set_lists_its_name_its_pieces_and_its_bonuses_as_applied() {
         let rules = Rules::default();
-        let wearer = Wearer {
-            level: 1,
-            attributes: [40.0, 30.0, 0.0, 0.0, 0.0, 0.0],
-            rules: &rules,
-            night: false,
-        };
+        let wearer = make_wearer(&rules, [40.0, 30.0, 0.0, 0.0, 0.0, 0.0]);
         // Three of set 2's pieces of five and one of set 3's, on gold.
         let worn = Worn::of([(4059, 2), (4055, 2), (4057, 2), (4066, 3)]);
         let pieces = |set: u8| match set {
@@ -456,12 +496,7 @@ mod tests {
     #[test]
     fn the_kinds_dominance_comes_before_the_sets() {
         let rules = Rules::default();
-        let wearer = Wearer {
-            level: 1,
-            attributes: [0.0; 6],
-            rules: &rules,
-            night: false,
-        };
+        let wearer = make_wearer(&rules, [0.0; 6]);
         let worn = Worn::of([(4066, 3)]);
         let pieces = |_: u8| vec![4066];
         let listed = lines(
@@ -497,12 +532,7 @@ mod tests {
     #[test]
     fn set_header_uses_resolved_name_when_present() {
         let rules = Rules::default();
-        let wearer = Wearer {
-            level: 1,
-            attributes: [0.0; 6],
-            rules: &rules,
-            night: false,
-        };
+        let wearer = make_wearer(&rules, [0.0; 6]);
         let worn = Worn::of([(4066, 3)]);
         let pieces = |_: u8| vec![4066];
         let listed = lines(
@@ -520,12 +550,7 @@ mod tests {
     #[test]
     fn the_bonuses_tell_their_shares_and_the_wearers_values() {
         let rules = Rules::default();
-        let wearer = Wearer {
-            level: 1,
-            attributes: [41.0, 30.0, 0.0, 0.0, 0.0, 0.0],
-            rules: &rules,
-            night: false,
-        };
+        let wearer = make_wearer(&rules, [41.0, 30.0, 0.0, 0.0, 0.0, 0.0]);
         let told = |line| texts(&told_lines(line, &wearer, &words()));
         assert_eq!(told(Told::WholeDamage(0.34)), ["<1076>: +34%"]);
         assert_eq!(told(Told::Survival(16.7)), ["<1159>: +16.7%"]);
@@ -573,7 +598,10 @@ mod tests {
             ["<1080> <1076>: +50%"]
         );
         assert_eq!(told(Told::Bonus(Bonus::PaceTimes(1.15))), ["<1098>: +15%"]);
-        assert_eq!(told(Told::FasterCap(40.0)), ["40 <1098>"]);
+        assert_eq!(
+            told(Told::FasterCap(220.0, 260.0)),
+            ["<1098> (max): 220 -> 260"]
+        );
         assert_eq!(
             told(Told::Bonus(Bonus::Arts(&[1014, 1015], 2))),
             ["<art 1014>: +2", "<art 1015>: +2"]
@@ -589,6 +617,84 @@ mod tests {
         assert_eq!(
             told(Told::Bonus(Bonus::Special(Special::StrengthPart(53.0)))),
             ["<1154> <1078>: +53% <1090>"]
+        );
+    }
+
+    #[test]
+    fn set_list_filters_class_spell_bonuses_unheld_skills_and_formats_vampiress_all_arts() {
+        let rules = Rules::default();
+        let held = [(3, 5), (30, 1)];
+        let dwarf = Wearer {
+            creature: 8,
+            skills: &held,
+            uses_spell_regen: false,
+            uses_spell_damage: false,
+            ..make_wearer(&rules, [0.0; 6])
+        };
+        let dark_elf = Wearer {
+            creature: 4,
+            skills: &held,
+            uses_spell_regen: false,
+            uses_spell_damage: true,
+            ..make_wearer(&rules, [0.0; 6])
+        };
+        let vampiress = Wearer {
+            creature: 6,
+            skills: &held,
+            uses_spell_regen: false,
+            uses_spell_damage: false,
+            ..make_wearer(&rules, [0.0; 6])
+        };
+
+        // ArtsSpeed (Set 65) omitted for Dwarf and Dark Elf; Multiplier(Spells) omitted for Dwarf
+        // but kept for Dark Elf (whose traps read combat.spells).
+        assert!(told_lines(Told::Bonus(Bonus::ArtsSpeed(0.2)), &dwarf, &words()).is_empty());
+        assert!(told_lines(Told::Bonus(Bonus::ArtsSpeed(0.2)), &dark_elf, &words()).is_empty());
+        assert!(
+            told_lines(
+                Told::Bonus(Bonus::Multiplier(Array::Spells, &[0, 1, 2, 3], 0.2)),
+                &dwarf,
+                &words(),
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            texts(&told_lines(
+                Told::Bonus(Bonus::Multiplier(Array::Spells, &[0, 1, 2, 3], 0.2)),
+                &dark_elf,
+                &words(),
+            )),
+            ["<1088> <1076>: +20%"]
+        );
+
+        // Held skill 3 kept; unheld skill 7 and dead Skill 30 omitted.
+        assert_eq!(
+            texts(&told_lines(
+                Told::Bonus(Bonus::Skill(3, 2)),
+                &dwarf,
+                &words()
+            )),
+            ["<9402>: +2"]
+        );
+        assert!(told_lines(Told::Bonus(Bonus::Skill(7, 2)), &dwarf, &words()).is_empty());
+        assert!(told_lines(Told::Bonus(Bonus::Skill(30, 2)), &dwarf, &words()).is_empty());
+
+        // AllArts shows `+v / +2v` on Vampiress (and Daemon) and `+v` on Dark Elf.
+        assert_eq!(
+            texts(&told_lines(
+                Told::Bonus(Bonus::AllArts(2)),
+                &vampiress,
+                &words(),
+            )),
+            ["<1137>: +2 / +4"]
+        );
+        assert_eq!(
+            texts(&told_lines(
+                Told::Bonus(Bonus::AllArts(3)),
+                &dark_elf,
+                &words(),
+            )),
+            ["<1137>: +3"]
         );
     }
 }
