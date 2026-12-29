@@ -60,7 +60,9 @@ struct FromSale;
 
 /// A stall belonging to a trader's stock, which its trader fills again (the stock's record,
 /// `0xAACF80 + 0x79E8`): its trader's name, its horse's creature type, class and place, the type
-/// of the gear in its slot 1 (its bridle), and the horse currently occupying or bought from it.
+/// of the gear in its slot 1 (its bridle), the horse currently occupying or bought from it, that
+/// horse's cross-reload [`crate::names::Id`], its last known sector, and whether the stall has
+/// been vacated (bought, stolen, killed, or removed while loaded) rather than unloaded alive.
 #[derive(Clone, Debug, PartialEq)]
 struct Stall {
     trader: String,
@@ -69,10 +71,47 @@ struct Stall {
     place: Vec3,
     gear: Option<u32>,
     horse: Entity,
+    id: Option<crate::names::Id>,
+    horse_sector: Option<(u32, u32)>,
+    vacated: bool,
 }
 
-/// Distance within which a respawned [`Stabled`] horse re-links to an existing stall of the same
-/// trader rather than creating a duplicate stall across sector reloads.
+/// Sector of world position `place`, matching `npcs::spawn_creatures`'s cell-to-sector mapping.
+fn sector_of_place(place: Vec3) -> Option<(u32, u32)> {
+    let (x, z) = crate::paths::cell_of(place.x, place.z);
+    let side = u32::try_from(opensacred_data::world::SIDE).ok()?;
+    Some((u32::try_from(x).ok()? / side, u32::try_from(z).ok()? / side))
+}
+
+/// Whether `sector` is both built in [`crate::sectors::Streamer`] and populated by
+/// [`crate::npcs::place`]: an unloaded or outer-ring pre-warmed sector has not spawned its kept
+/// stock horses yet and must neither mark stalls vacated nor trigger restocking into it.
+fn sector_ready(world: &World, sector: (u32, u32)) -> bool {
+    world
+        .get_resource::<crate::sectors::Streamer>()
+        .is_some_and(|streamer| streamer.is_loaded(sector))
+        && world
+            .get_resource::<crate::npcs::Npcs>()
+            .is_some_and(|npcs| npcs.is_spawned(sector))
+}
+
+/// Whether `stall`'s stock horse has left stock (bought, stolen, killed, or removed while its
+/// sector is loaded and populated) rather than merely unloading alive with its sector.
+fn is_vacated(world: &World, stall: &Stall) -> bool {
+    if stall.vacated {
+        return true;
+    }
+    match world.get_entity(stall.horse) {
+        Ok(entity) => entity.contains::<Dies>() || !entity.contains::<Stabled>(),
+        Err(_) => stall
+            .horse_sector
+            .or_else(|| sector_of_place(stall.place))
+            .is_some_and(|sector| sector_ready(world, sector)),
+    }
+}
+
+/// Distance within which a respawned [`Stabled`] horse without a matching [`crate::names::Id`]
+/// re-links to an existing stall of the same trader rather than creating a duplicate stall.
 const SAME_STALL: f32 = 32.0;
 
 /// A stall that a purchase emptied as a save keeps it (#2907): its horse the hero's own where it
@@ -87,9 +126,10 @@ pub struct SavedStall {
     owned: bool,
 }
 
-/// The stalls that need to survive a save: skips stalls currently occupied by a living unbought
-/// [`Stabled`] horse (which [`register_stalls`] re-registers when its sector respawns on load),
-/// keeping bought, killed, or vanished stock so traders still restock them after load.
+/// The stalls that need to survive a save: skips stalls still occupied by a living unbought
+/// [`Stabled`] horse (loaded or unloaded with its sector, which [`register_stalls`] re-links when
+/// its sector respawns on load), keeping bought, stolen, killed, or genuinely vanished stock so
+/// traders still restock them after load.
 pub(crate) fn saved_stalls(world: &World) -> Vec<SavedStall> {
     let owned = world.get_resource::<Owned>().and_then(|owned| owned.0);
     world
@@ -98,11 +138,7 @@ pub(crate) fn saved_stalls(world: &World) -> Vec<SavedStall> {
             emptied
                 .0
                 .iter()
-                .filter(|stall| {
-                    !world.get_entity(stall.horse).is_ok_and(|entity| {
-                        entity.contains::<Stabled>() && !entity.contains::<Dies>()
-                    })
-                })
+                .filter(|stall| is_vacated(world, stall))
                 .map(|stall| SavedStall {
                     trader: stall.trader.clone(),
                     kind: stall.kind,
@@ -120,15 +156,22 @@ pub(crate) fn saved_stalls(world: &World) -> Vec<SavedStall> {
 /// hero's own where it was so, else none, which its trader fills again as for a horse gone.
 pub(crate) fn stalls_again(world: &mut World, saved: Vec<SavedStall>) {
     let owned = world.get_resource::<Owned>().and_then(|owned| owned.0);
+    let owned_id = owned.and_then(|horse| world.get::<crate::names::Named>(horse).map(|n| n.0));
     let stalls = saved
         .into_iter()
-        .map(|stall| Stall {
-            trader: stall.trader,
-            kind: stall.kind,
-            class: stall.class,
-            place: Vec3::from_array(stall.place),
-            gear: stall.gear,
-            horse: owned.filter(|_| stall.owned).unwrap_or(Entity::PLACEHOLDER),
+        .map(|stall| {
+            let place = Vec3::from_array(stall.place);
+            Stall {
+                trader: stall.trader,
+                kind: stall.kind,
+                class: stall.class,
+                place,
+                gear: stall.gear,
+                horse: owned.filter(|_| stall.owned).unwrap_or(Entity::PLACEHOLDER),
+                id: owned_id.filter(|_| stall.owned),
+                horse_sector: sector_of_place(place),
+                vacated: true,
+            }
         })
         .collect();
     world.insert_resource(Emptied(stalls));
@@ -916,20 +959,30 @@ fn buy(world: &mut World, opened: &Opened) {
     // existing stall (e.g. re-buying a horse sold back within `STALL_LEFT`) or creating one for a
     // horse sold back from elsewhere (`FromSale`).
     let from_sale = world.get::<FromSale>(horse).is_some();
-    let tracked = world
-        .get_resource::<Emptied>()
-        .is_some_and(|emptied| emptied.0.iter().any(|stall| stall.horse == horse));
+    let mut tracked = false;
+    if let Some(mut emptied) = world.get_resource_mut::<Emptied>() {
+        for stall in &mut emptied.0 {
+            if stall.horse == horse {
+                stall.vacated = true;
+                tracked = true;
+            }
+        }
+    }
     if !tracked && !from_sale {
         let stall = world.get_entity(horse).ok().and_then(|entity| {
+            let place = entity.get::<Transform>()?.translation;
             Some(Stall {
                 trader: entity.get::<Stabled>()?.trader.clone(),
                 kind: entity.get::<Mind>()?.creature,
                 class: entity.get::<Horse>()?.class,
-                place: entity.get::<Transform>()?.translation,
+                place,
                 gear: entity
                     .get::<crate::npcs::Arms>()
                     .and_then(|arms| arms.wears(crate::riding::BRIDLES)),
                 horse,
+                id: entity.get::<crate::names::Named>().map(|n| n.0),
+                horse_sector: sector_of_place(place),
+                vacated: true,
             })
         });
         if let Some(stall) = stall {
@@ -938,6 +991,9 @@ fn buy(world: &mut World, opened: &Opened) {
     }
     if let Ok(mut entity) = world.get_entity_mut(horse) {
         entity.remove::<(Stabled, FromSale)>();
+        if let Some(mut placed) = entity.get_mut::<crate::npcs::Placed>() {
+            placed.clear_stabled();
+        }
     }
     crate::riding::own(world, horse);
     info!("stables: the hero buys {horse} for {}", sheet.asking);
@@ -949,8 +1005,18 @@ fn steal(world: &mut World, opened: &Opened) {
     let Some(horse) = opened.horse else {
         return;
     };
+    if let Some(mut emptied) = world.get_resource_mut::<Emptied>() {
+        for stall in &mut emptied.0 {
+            if stall.horse == horse {
+                stall.vacated = true;
+            }
+        }
+    }
     if let Ok(mut entity) = world.get_entity_mut(horse) {
         entity.remove::<Stabled>();
+        if let Some(mut placed) = entity.get_mut::<crate::npcs::Placed>() {
+            placed.clear_stabled();
+        }
     }
     crate::riding::own(world, horse);
     let mut heroes = world.query_filtered::<Entity, With<Body>>();
@@ -1034,10 +1100,35 @@ fn sell(world: &mut World, opened: &Opened) {
         .is_ok_and(|entity| !entity.contains::<Dies>());
     let name = world.get::<ScriptName>(trader).map(|name| name.0.clone());
     let at = world.get::<Transform>(horse).map(|at| at.translation);
+    let class = world.get::<Horse>(horse).map(|horse| horse.class);
     if let Ok(mut entity) = world.get_entity_mut(horse) {
         entity.remove::<OwnHorse>();
-        if alive && let Some(trader) = name {
-            entity.insert((Stabled { trader }, FromSale));
+        if alive && let Some(trader) = &name {
+            entity.insert((
+                Stabled {
+                    trader: trader.clone(),
+                },
+                FromSale,
+            ));
+            if let (Some(class), Some(mut placed)) =
+                (class, entity.get_mut::<crate::npcs::Placed>())
+            {
+                placed.set_stabled(class, trader);
+            }
+        }
+    }
+    if alive
+        && let (Some(trader_name), Some(at)) = (&name, at)
+        && let Some(mut emptied) = world.get_resource_mut::<Emptied>()
+    {
+        for stall in &mut emptied.0 {
+            if stall.horse == horse
+                && stall.trader.eq_ignore_ascii_case(trader_name)
+                && (at - stall.place).xz().length() < STALL_LEFT
+            {
+                stall.vacated = false;
+                stall.horse_sector = sector_of_place(at);
+            }
         }
     }
     if let Some(at) = at
@@ -1064,59 +1155,108 @@ fn sell(world: &mut World, opened: &Opened) {
 /// Registers each newly spawned or `0x63`-stocked [`Stabled`] horse (excluding [`FromSale`]
 /// sold-back horses) into [`Emptied`] (`0x4624FC`; docs/decisions/horses.md, "Stable restock keeps
 /// every horse assigned to a trader") so an unbought stock horse that dies or vanishes is
-/// restocked by its trader, and re-links an existing stall at the same spot across sector reloads
-/// without duplicating entries.
-#[expect(
-    clippy::type_complexity,
-    reason = "a Bevy system takes its queries with their filters"
-)]
-fn register_stalls(
-    mut emptied: ResMut<Emptied>,
-    added: Query<
-        (
-            Entity,
-            &Stabled,
-            &Horse,
-            &Mind,
-            &Transform,
-            Option<&crate::npcs::Arms>,
-        ),
-        (Added<Stabled>, Without<FromSale>, Without<Dies>),
-    >,
-) {
-    for (horse, stabled, kind, mind, at, arms) in &added {
-        if emptied.0.iter().any(|stall| stall.horse == horse) {
+/// restocked by its trader, re-links respawned stock across sector reloads by [`crate::names::Id`]
+/// or proximity within [`SAME_STALL`], updates each living stock horse's sector, and latches
+/// `vacated` as soon as a horse dies, leaves stock, or disappears while its sector is loaded.
+fn register_stalls(world: &mut World) {
+    let mut added_query = world.query_filtered::<(
+        Entity,
+        &Stabled,
+        &Horse,
+        &Mind,
+        &Transform,
+        Option<&crate::npcs::Arms>,
+        Option<&crate::names::Named>,
+    ), (Added<Stabled>, Without<FromSale>, Without<Dies>)>();
+    let added: Vec<_> = added_query
+        .iter(world)
+        .map(|(horse, stabled, kind, mind, at, arms, named)| {
+            (
+                horse,
+                stabled.trader.clone(),
+                mind.creature,
+                kind.class,
+                at.translation,
+                arms.and_then(|arms| arms.wears(crate::riding::BRIDLES)),
+                named.map(|n| n.0),
+            )
+        })
+        .collect();
+    let Some(mut stalls) = world
+        .get_resource::<Emptied>()
+        .map(|emptied| emptied.0.clone())
+    else {
+        return;
+    };
+    for (horse, trader, kind, class, place, gear, id) in added {
+        if let Some(existing) = stalls.iter_mut().find(|stall| stall.horse == horse) {
+            existing.id = id.or(existing.id);
+            existing.horse_sector = sector_of_place(place);
+            existing.vacated = false;
             continue;
         }
-        if let Some(existing) = emptied.0.iter_mut().find(|stall| {
-            stall.trader.eq_ignore_ascii_case(&stabled.trader)
-                && (stall.place - at.translation).xz().length() <= SAME_STALL
+        if let Some(id) = id
+            && let Some(existing) = stalls.iter_mut().find(|stall| stall.id == Some(id))
+        {
+            existing.horse = horse;
+            existing.horse_sector = sector_of_place(place);
+            existing.vacated = false;
+            continue;
+        }
+        if let Some(existing) = stalls.iter_mut().find(|stall| {
+            stall.trader.eq_ignore_ascii_case(&trader)
+                && (stall.place - place).xz().length() <= SAME_STALL
         }) {
             existing.horse = horse;
+            existing.id = id.or(existing.id);
+            existing.horse_sector = sector_of_place(place);
+            existing.vacated = false;
             continue;
         }
-        emptied.0.push(Stall {
-            trader: stabled.trader.clone(),
-            kind: mind.creature,
-            class: kind.class,
-            place: at.translation,
-            gear: arms.and_then(|arms| arms.wears(crate::riding::BRIDLES)),
+        stalls.push(Stall {
+            trader,
+            kind,
+            class,
+            place,
+            gear,
             horse,
+            id,
+            horse_sector: sector_of_place(place),
+            vacated: false,
         });
+    }
+    for stall in &mut stalls {
+        if let Ok(entity) = world.get_entity(stall.horse) {
+            if stall.id.is_none() {
+                stall.id = entity.get::<crate::names::Named>().map(|n| n.0);
+            }
+            if entity.contains::<Stabled>() && !entity.contains::<Dies>() {
+                if let Some(at) = entity.get::<Transform>() {
+                    stall.horse_sector = sector_of_place(at.translation).or(stall.horse_sector);
+                }
+            } else {
+                stall.vacated = true;
+            }
+        } else if is_vacated(world, stall) {
+            stall.vacated = true;
+        }
+    }
+    if let Some(mut emptied) = world.get_resource_mut::<Emptied>() {
+        emptied.0 = stalls;
     }
 }
 
-/// Fills again each stall whose stock horse died, vanished, or was bought and stands at least
-/// [`STALL_LEFT`] from its stall (the active living trader's update, `0x5375C0` at
+/// Fills again each vacated stall whose stock horse died, vanished, or was bought and stands at
+/// least [`STALL_LEFT`] from its stall (the active living trader's update, `0x5375C0` at
 /// `0x538199`–`0x53867D`; docs/decisions/horses.md, "Stable horses carry no gold" and "Stable
-/// restock keeps every horse assigned to a trader"), at a tick of the world, where its trader is
-/// active (`Without<OffTimer>`), alive (`Without<Dies>`), carries `quests::TRADER`, and matches
-/// the stall's trader name case-insensitively: spawns a new horse of its type at its place, of its
-/// class, its level the hero's held within the sector's (`Npcs::restock_level`, `0x537270`), its
-/// trader's stock, with a new item of the stall's gear put on (its slot 1's, a bridle, #2907), and
-/// updates the stall's horse pointer in place so subsequent deaths or purchases restock again. A
-/// horse sold back joins no stall, as the original's joins no record. The stalls are saved
-/// ([`SavedStall`]).
+/// restock keeps every horse assigned to a trader"), at a tick of the world, once the stall's own
+/// sector is loaded and populated and its trader is active (`Without<OffTimer>`), alive
+/// (`Without<Dies>`), carries `quests::TRADER`, and matches the stall's trader name
+/// case-insensitively: spawns a new horse of its type at its place, of its class, its level the
+/// hero's held within the sector's (`Npcs::restock_level`, `0x537270`), its trader's stock, with
+/// a new item of the stall's gear put on (its slot 1's, a bridle, #2907), and updates the stall's
+/// horse pointer in place so subsequent deaths or purchases restock again. A horse sold back joins
+/// no stall, as the original's joins no record. The stalls are saved ([`SavedStall`]).
 fn restock(world: &mut World) {
     if world
         .get_resource::<crate::frame::WorldTick>()
@@ -1147,6 +1287,15 @@ fn restock(world: &mut World) {
         .map_or(1, |experience| experience.level);
     let mut kept = Vec::new();
     for mut stall in stalls {
+        let Some(stall_sector) = sector_of_place(stall.place) else {
+            kept.push(stall);
+            continue;
+        };
+        if !is_vacated(world, &stall) || !sector_ready(world, stall_sector) {
+            kept.push(stall);
+            continue;
+        }
+        stall.vacated = true;
         let horse = world.get_entity(stall.horse).ok();
         let gone = horse.is_none_or(|horse| horse.contains::<Dies>());
         let far = horse
@@ -1183,19 +1332,24 @@ fn restock(world: &mut World) {
             Ok(Ok(made)) => {
                 if let Some(&new_horse) = made.first() {
                     stall.horse = new_horse;
+                    stall.id = world.get::<crate::names::Named>(new_horse).map(|n| n.0);
+                    stall.horse_sector = Some(stall_sector);
+                    stall.vacated = false;
                     kept.push(stall.clone());
                 }
                 for &horse in &made {
-                    world.entity_mut(horse).insert((
+                    let mut entity = world.entity_mut(horse);
+                    entity.insert((
                         Horse { class: stall.class },
                         Stabled {
                             trader: stall.trader.clone(),
                         },
                     ));
+                    if let Some(mut placed) = entity.get_mut::<crate::npcs::Placed>() {
+                        placed.set_stabled(stall.class, &stall.trader);
+                    }
                     if let Some(gear) = stall.gear {
-                        world
-                            .entity_mut(horse)
-                            .insert(crate::npcs::Rearms::wearing(gear, crate::riding::BRIDLES));
+                        entity.insert(crate::npcs::Rearms::wearing(gear, crate::riding::BRIDLES));
                     }
                     info!(
                         "stables: {} fills its stall with {horse} of level {level}",
@@ -1239,7 +1393,12 @@ impl Plugin for StablesPlugin {
             })
             .add_systems(
                 Update,
-                ((register_stalls, restock).chain(), provoke)
+                (
+                    (register_stalls, restock)
+                        .chain()
+                        .after(crate::frame::Step::Npcs),
+                    provoke,
+                )
                     .in_set(crate::frame::Unpaused)
                     .run_if(in_state(AppState::InGame)),
             )
@@ -1283,6 +1442,9 @@ mod tests {
             place: Vec3::new(10.0, 0.0, 20.0),
             gear: Some(4100),
             horse,
+            id: None,
+            horse_sector: Some((0, 0)),
+            vacated: true,
         };
         world.insert_resource(Emptied(vec![stall(own, "Rodric"), stall(other, "Ilsa")]));
         let saved = saved_stalls(&world);
@@ -1581,23 +1743,30 @@ mod tests {
                     shadows: None,
                 },
             )))
-            .insert_resource(crate::sectors::Streamer::empty(std::sync::Arc::new(
-                crate::sectors::Shared {
-                    assets: std::path::PathBuf::new(),
-                    world: opensacred_data::world::World {
-                        sectors: Vec::new(),
-                        sheets: Vec::new(),
-                        atlases: Vec::new(),
-                        assembled_from: Vec::new(),
-                    },
-                    sprites: opensacred_data::world::Sprites {
-                        sprites: Vec::new(),
-                    },
-                    tables: crate::tables::Tables::new(std::path::Path::new("")),
-                    shadows: None,
-                },
-            )))
-            .insert_resource(crate::npcs::Npcs::with_horse_template(551))
+            .insert_resource({
+                let mut streamer =
+                    crate::sectors::Streamer::empty(std::sync::Arc::new(crate::sectors::Shared {
+                        assets: std::path::PathBuf::new(),
+                        world: opensacred_data::world::World {
+                            sectors: Vec::new(),
+                            sheets: Vec::new(),
+                            atlases: Vec::new(),
+                            assembled_from: Vec::new(),
+                        },
+                        sprites: opensacred_data::world::Sprites {
+                            sprites: Vec::new(),
+                        },
+                        tables: crate::tables::Tables::new(std::path::Path::new("")),
+                        shadows: None,
+                    }));
+                streamer.mark_loaded((0, 0));
+                streamer
+            })
+            .insert_resource({
+                let mut npcs = crate::npcs::Npcs::with_horse_template(551);
+                npcs.mark_spawned((0, 0));
+                npcs
+            })
             .insert_resource(pack)
             .insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO))
             .add_systems(Update, (register_stalls, restock).chain());
@@ -1768,5 +1937,270 @@ mod tests {
         assert!(app.world_mut().run_system_cached(off_the_window).unwrap());
         assert!(!app.world().resource::<HeldBack>().held());
         assert_eq!(app.world().resource::<MenusRan>().0, 2);
+    }
+
+    /// Minimal app wired with `register_stalls` and `restock` for cross-sector stable tests.
+    fn restock_test_app() -> App {
+        let mut app = App::new();
+        let mut tick = crate::frame::WorldTick::default();
+        tick.seconds = Some(0.1);
+        let shared = std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::new(),
+            world: opensacred_data::world::World {
+                sectors: Vec::new(),
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(std::path::Path::new("")),
+            shadows: None,
+        });
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_resource::<Emptied>()
+            .insert_resource(tick)
+            .init_resource::<crate::fight::Experience>()
+            .init_resource::<crate::drops::Survival>()
+            .init_resource::<crate::terrain::Heights>()
+            .init_resource::<crate::buildings::Buildings>()
+            .insert_resource(crate::game::Data(std::sync::Arc::clone(&shared)))
+            .insert_resource(crate::sectors::Streamer::empty(shared))
+            .insert_resource(crate::npcs::Npcs::with_horse_template(552))
+            .insert_resource(Pack::default())
+            .insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO))
+            .add_systems(Update, (register_stalls, restock).chain());
+        app
+    }
+
+    #[test]
+    fn unloaded_cross_sector_stall_horse_is_not_restocked_or_saved_and_relinks_after_wandering() {
+        // Porto Vallum layout (#7179): trader `res:17315` stands in sector `(41, 48)` while its
+        // stabled horse stands across the `x = 2624` border in sector `(40, 48)`.
+        let mut app = restock_test_app();
+        let trader_pos = crate::iso::ground(2629.5, 3124.5);
+        let stall_pos = crate::iso::ground(2622.5, 3132.5);
+        let wandered_pos = crate::iso::ground(2625.5, 3130.5);
+        assert!(
+            (wandered_pos - stall_pos).xz().length() > SAME_STALL,
+            "test expects wandering beyond SAME_STALL"
+        );
+
+        app.world_mut()
+            .spawn((Body::standing(), Transform::from_translation(trader_pos)));
+        app.world_mut().spawn((
+            ScriptName("res:17315".into()),
+            crate::npcs::Trades(opensacred_rules::quests::TRADER),
+            Mind::new(trader_pos, 0, (false, false), None, [70.0, 180.0], (653, 7)),
+            Transform::from_translation(trader_pos),
+        ));
+        let horse_id = crate::names::Id::Placed(42);
+        let spawn_stock = |app: &mut App, at: Vec3| {
+            app.world_mut()
+                .spawn((
+                    Horse { class: 1 },
+                    Stabled {
+                        trader: "res:17315".into(),
+                    },
+                    crate::names::Named(horse_id),
+                    Mind::new(at, 0, (false, false), None, [70.0, 180.0], (552, 4)),
+                    Health {
+                        current: 64,
+                        most: 64,
+                        level: 6,
+                    },
+                    Transform::from_translation(at),
+                ))
+                .id()
+        };
+
+        // 1. Both sectors loaded: horse registers in `Emptied` as occupied (`vacated == false`).
+        app.world_mut()
+            .resource_mut::<crate::sectors::Streamer>()
+            .mark_loaded((40, 48));
+        app.world_mut()
+            .resource_mut::<crate::sectors::Streamer>()
+            .mark_loaded((41, 48));
+        app.world_mut()
+            .resource_mut::<crate::npcs::Npcs>()
+            .mark_spawned((40, 48));
+        app.world_mut()
+            .resource_mut::<crate::npcs::Npcs>()
+            .mark_spawned((41, 48));
+        let horse = spawn_stock(&mut app, stall_pos);
+        app.update();
+        assert_eq!(app.world().resource::<Emptied>().0.len(), 1);
+        assert!(!app.world().resource::<Emptied>().0[0].vacated);
+
+        // 2. Unload `(40, 48)` (despawning the living horse) while trader in `(41, 48)` stays
+        // active: must NOT restock, must NOT poison `Streamer::is_loaded((40, 48))`, and must NOT
+        // save the unloaded living horse as an empty `SavedStall`.
+        app.world_mut().despawn(horse);
+        let shared = std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::new(),
+            world: opensacred_data::world::World {
+                sectors: Vec::new(),
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(std::path::Path::new("")),
+            shadows: None,
+        });
+        let mut streamer = crate::sectors::Streamer::empty(shared);
+        streamer.mark_loaded((41, 48));
+        app.insert_resource(streamer);
+        let mut npcs = crate::npcs::Npcs::with_horse_template(552);
+        npcs.mark_spawned((41, 48));
+        app.insert_resource(npcs);
+
+        app.update();
+        assert!(saved_stalls(app.world()).is_empty());
+        assert!(
+            !app.world()
+                .resource::<crate::sectors::Streamer>()
+                .is_loaded((40, 48)),
+            "restock must not mark unloaded sector (40, 48) as loaded"
+        );
+        assert_eq!(
+            app.world_mut().query::<&Horse>().iter(app.world()).count(),
+            0,
+            "trader in (41, 48) must not restock living horse unloaded with (40, 48)"
+        );
+
+        // 3. Outer-ring pre-warming loads `(40, 48)` in `Streamer` before `npcs::place` populates
+        // it (`!npcs.is_spawned((40, 48))`): still must NOT restock.
+        app.world_mut()
+            .resource_mut::<crate::sectors::Streamer>()
+            .mark_loaded((40, 48));
+        app.update();
+        assert_eq!(
+            app.world_mut().query::<&Horse>().iter(app.world()).count(),
+            0,
+            "pre-warmed but unpopulated sector (40, 48) must not trigger restock"
+        );
+
+        // 4. Sector `(40, 48)` populates and respawns the kept horse wandered past `SAME_STALL`
+        // (and even across into `(41, 48)`): `register_stalls` re-links by `Named(Id)` without
+        // duplicating the stall or restocking.
+        app.world_mut()
+            .resource_mut::<crate::npcs::Npcs>()
+            .mark_spawned((40, 48));
+        let respawned = spawn_stock(&mut app, wandered_pos);
+        app.update();
+        assert_eq!(app.world().resource::<Emptied>().0.len(), 1);
+        assert_eq!(app.world().resource::<Emptied>().0[0].horse, respawned);
+        assert!(!app.world().resource::<Emptied>().0[0].vacated);
+        assert_eq!(
+            app.world_mut().query::<&Horse>().iter(app.world()).count(),
+            1
+        );
+    }
+
+    #[test]
+    fn killed_stall_horse_waits_for_its_sector_to_load_before_restocking_and_survives_save() {
+        let mut app = restock_test_app();
+        let trader_pos = crate::iso::ground(2629.5, 3124.5);
+        let stall_pos = crate::iso::ground(2622.5, 3132.5);
+        app.world_mut()
+            .spawn((Body::standing(), Transform::from_translation(trader_pos)));
+        let trader = app
+            .world_mut()
+            .spawn((
+                ScriptName("res:17315".into()),
+                crate::npcs::Trades(opensacred_rules::quests::TRADER),
+                crate::sectors::OffTimer,
+                Mind::new(trader_pos, 0, (false, false), None, [70.0, 180.0], (653, 7)),
+                Transform::from_translation(trader_pos),
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<crate::sectors::Streamer>()
+            .mark_loaded((40, 48));
+        app.world_mut()
+            .resource_mut::<crate::npcs::Npcs>()
+            .mark_spawned((40, 48));
+        let horse = app
+            .world_mut()
+            .spawn((
+                Horse { class: 1 },
+                Stabled {
+                    trader: "res:17315".into(),
+                },
+                Mind::new(stall_pos, 0, (false, false), None, [70.0, 180.0], (552, 4)),
+                Health {
+                    current: 64,
+                    most: 64,
+                    level: 6,
+                },
+                Transform::from_translation(stall_pos),
+            ))
+            .id();
+        app.update();
+
+        // Kill the horse while the trader is off-timer, then unload `(40, 48)`.
+        app.world_mut().entity_mut(horse).insert(Dies::fallen());
+        app.update();
+        assert!(app.world().resource::<Emptied>().0[0].vacated);
+        app.world_mut().despawn(horse);
+        let shared = std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::new(),
+            world: opensacred_data::world::World {
+                sectors: Vec::new(),
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(std::path::Path::new("")),
+            shadows: None,
+        });
+        let mut streamer = crate::sectors::Streamer::empty(shared);
+        streamer.mark_loaded((41, 48));
+        app.insert_resource(streamer);
+        let mut npcs = crate::npcs::Npcs::with_horse_template(552);
+        npcs.mark_spawned((41, 48));
+        app.insert_resource(npcs);
+
+        // Save while `(40, 48)` is unloaded still preserves the killed stall.
+        assert_eq!(saved_stalls(app.world()).len(), 1);
+
+        // Trader wakes up in `(41, 48)` while `(40, 48)` is still unloaded: restock waits.
+        app.world_mut()
+            .entity_mut(trader)
+            .remove::<crate::sectors::OffTimer>();
+        app.update();
+        assert_eq!(
+            app.world_mut().query::<&Horse>().iter(app.world()).count(),
+            0
+        );
+        assert!(
+            !app.world()
+                .resource::<crate::sectors::Streamer>()
+                .is_loaded((40, 48))
+        );
+
+        // Once `(40, 48)` loads and populates, the trader fills the stall with one horse.
+        app.world_mut()
+            .resource_mut::<crate::sectors::Streamer>()
+            .mark_loaded((40, 48));
+        app.world_mut()
+            .resource_mut::<crate::npcs::Npcs>()
+            .mark_spawned((40, 48));
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query_filtered::<&Horse, Without<Dies>>()
+                .iter(app.world())
+                .count(),
+            1
+        );
+        assert!(!app.world().resource::<Emptied>().0[0].vacated);
     }
 }

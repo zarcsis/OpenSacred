@@ -187,6 +187,10 @@ pub struct Streamer {
     /// The entities of each spawned sector, in the order of their places, which the sectors
     /// spawned are taken in whatever the run.
     loaded: BTreeMap<(u32, u32), Vec<Entity>>,
+    /// Entities adopted into a sector whose terrain and statics have not spawned yet, folded into
+    /// [`Self::loaded`] once that sector spawns and unloaded with `far` sectors or on [`leave`]
+    /// without marking the sector built or loaded.
+    adopted: BTreeMap<(u32, u32), Vec<Entity>>,
     building: HashMap<(u32, u32), Task<Building>>,
     /// Built and waiting to spawn, one a frame.
     ready: Vec<((u32, u32), Built)>,
@@ -198,6 +202,17 @@ impl Streamer {
     /// The sectors spawned, in the order of their places.
     pub fn sectors(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
         self.loaded.keys().copied()
+    }
+
+    /// Whether sector `at` has been built and spawned into the world.
+    pub fn is_loaded(&self, at: (u32, u32)) -> bool {
+        self.loaded.contains_key(&at)
+    }
+
+    /// Marks sector `at` as spawned in tests without building its terrain and statics.
+    #[cfg(test)]
+    pub(crate) fn mark_loaded(&mut self, at: (u32, u32)) {
+        self.loaded.entry(at).or_default();
     }
 
     /// The area of the sector at `at` in the world's index, which the client turns into a region
@@ -212,9 +227,14 @@ impl Streamer {
     }
 
     /// Makes `entity` part of sector `at`: it goes when the sector goes, and leaves the sector's
-    /// list when it goes before ([`forget`]).
+    /// list when it goes before ([`forget`]). Adopting into a sector not yet in [`Self::loaded`]
+    /// queues `entity` in [`Self::adopted`] so the sector still streams its ground and statics.
     pub fn adopt(&mut self, commands: &mut Commands, at: (u32, u32), entity: Entity) {
-        self.loaded.entry(at).or_default().push(entity);
+        if let Some(entities) = self.loaded.get_mut(&at) {
+            entities.push(entity);
+        } else {
+            self.adopted.entry(at).or_default().push(entity);
+        }
         commands.entity(entity).try_insert(InSector(at));
     }
 
@@ -224,6 +244,10 @@ impl Streamer {
         for entities in self.loaded.values_mut() {
             entities.retain(|&kept| kept != entity);
         }
+        self.adopted.retain(|_, entities| {
+            entities.retain(|&kept| kept != entity);
+            !entities.is_empty()
+        });
     }
 
     /// Reads sector `at`'s terrain cells into `heights` when absent and not already marked
@@ -269,7 +293,13 @@ impl Streamer {
     ) -> Going {
         let mut gone = Vec::new();
         let mut taken = Vec::new();
-        for entity in self.loaded.remove(&at).unwrap_or_default() {
+        let owned = self
+            .loaded
+            .remove(&at)
+            .into_iter()
+            .flatten()
+            .chain(self.adopted.remove(&at).into_iter().flatten());
+        for entity in owned {
             match stands(entity) {
                 Some(to) if to != at && near.contains(&to) && self.loaded.contains_key(&to) => {
                     taken.push((to, entity));
@@ -285,6 +315,14 @@ impl Streamer {
                 && let Some(index) = entities.iter().position(|&kept| kept == entity)
             {
                 entities.remove(index);
+                gone.push(entity);
+            } else if let Some(entities) = self.adopted.get_mut(&by)
+                && let Some(index) = entities.iter().position(|&kept| kept == entity)
+            {
+                entities.remove(index);
+                if entities.is_empty() {
+                    self.adopted.remove(&by);
+                }
                 gone.push(entity);
             }
         }
@@ -319,6 +357,7 @@ impl Streamer {
         Self {
             shared,
             loaded: BTreeMap::new(),
+            adopted: BTreeMap::new(),
             building: HashMap::new(),
             ready: Vec::new(),
             missing: HashSet::new(),
@@ -456,6 +495,12 @@ fn forget(
     if let Some(entities) = streamer.loaded.get_mut(at) {
         entities.retain(|&kept| kept != gone.entity);
     }
+    if let Some(entities) = streamer.adopted.get_mut(at) {
+        entities.retain(|&kept| kept != gone.entity);
+        if entities.is_empty() {
+            streamer.adopted.remove(at);
+        }
+    }
 }
 
 /// Despawns every sector of the game left, with what they adopted, and gives back the tile sheets
@@ -466,7 +511,12 @@ pub fn leave(
     streamer: Option<Res<Streamer>>,
     pool: Option<ResMut<SheetPool>>,
 ) {
-    for entity in streamer.iter().flat_map(|s| s.loaded.values().flatten()) {
+    for entity in streamer.iter().flat_map(|s| {
+        s.loaded
+            .values()
+            .flatten()
+            .chain(s.adopted.values().flatten())
+    }) {
         commands.entity(*entity).try_despawn();
     }
     if let (Some(streamer), Some(mut pool)) = (streamer, pool) {
@@ -856,7 +906,10 @@ pub fn stream(
                 ))
                 .id()
         }));
-        streamer.loaded.insert(at, entities);
+        if let Some(waiting) = streamer.adopted.remove(&at) {
+            entities.extend(waiting);
+        }
+        streamer.loaded.entry(at).or_default().extend(entities);
     }
 
     for at in warm_candidates(point, here, view, zoom, fixed.is_some(), |at| {
@@ -873,12 +926,15 @@ pub fn stream(
         }
         streamer.start(at);
     }
-    let far: Vec<(u32, u32)> = streamer
+    let mut far: Vec<(u32, u32)> = streamer
         .loaded
         .keys()
+        .chain(streamer.adopted.keys())
         .filter(|at| !near.contains(at))
         .copied()
         .collect();
+    far.sort_unstable();
+    far.dedup();
     let stands = |entity| {
         roaming
             .get(entity)
@@ -1290,6 +1346,7 @@ mod tests {
         let item = app.world_mut().spawn(Transform::default()).id();
         let npc = app.world_mut().spawn(Transform::default()).id();
         let mut streamer = Streamer::empty(shared());
+        streamer.mark_loaded((50, 39));
         let mut commands = app.world_mut().commands();
         streamer.adopt(&mut commands, (50, 39), item);
         streamer.adopt(&mut commands, (50, 39), npc);
@@ -1301,6 +1358,7 @@ mod tests {
         // The sector goes, and the creature that walked out of it goes with the next one (#329).
         let mut streamer = app.world_mut().remove_resource::<Streamer>().unwrap();
         streamer.loaded.remove(&(50, 39));
+        streamer.mark_loaded((51, 39));
         let mut commands = app.world_mut().commands();
         streamer.adopt(&mut commands, (51, 39), npc);
         app.insert_resource(streamer);
@@ -1384,6 +1442,8 @@ mod tests {
         // Sector (47, 50) is outside KEEP_RADIUS (2) of (50, 50), so `stream` unloads it;
         // sector (50, 50) stays loaded.
         let mut streamer = Streamer::empty(shared());
+        streamer.mark_loaded((50, 50));
+        streamer.mark_loaded((47, 50));
         let stay_ground = app.world_mut().spawn_empty().id();
         let enter_npc = app
             .world_mut()
@@ -1953,5 +2013,163 @@ mod tests {
         app.update();
         assert!(app.world().get::<OffTimer>(far_npc).is_none());
         assert!(app.world().get::<Unlinked>(far_npc).is_none());
+    }
+
+    #[test]
+    fn adopting_into_unloaded_sector_does_not_mark_it_loaded_and_merges_when_spawned() {
+        use bevy::asset::AssetApp;
+
+        let size = iso::CELL * SIDE as f32;
+        let at = |x: f32, y: f32| Vec3::new((x + 0.5) * size, 0.0, (y + 0.5) * size);
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<blended::Sorted>()
+            .init_asset::<statics::SpriteMaterial>()
+            .init_asset::<terrain::GroundMaterial>()
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_resource::<Heights>()
+            .init_resource::<Liquids>()
+            .init_resource::<daynight::LightTypes>()
+            .init_resource::<statics::Fade>()
+            .add_systems(Update, stream);
+        let pool = SheetPool::new(&mut app.world_mut().resource_mut::<Assets<Image>>());
+        app.insert_resource(pool);
+
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(at(41.0, 48.0)),
+                Body::standing(),
+            ))
+            .id();
+        let early_horse = app
+            .world_mut()
+            .spawn(Transform::from_translation(at(40.0, 48.0)))
+            .id();
+        let mut streamer = Streamer::empty(shared());
+        {
+            let mut commands = app.world_mut().commands();
+            streamer.adopt(&mut commands, (40, 48), early_horse);
+        }
+        app.world_mut().flush();
+        // Adopting into an unloaded sector must not mark it loaded, held, or visible in `sectors()`.
+        assert!(!streamer.is_loaded((40, 48)));
+        assert!(!streamer.holds((40, 48)));
+        assert_eq!(streamer.sectors().count(), 0);
+        assert!(!streamer.settled(at(41.0, 48.0)));
+        assert_eq!(streamer.adopted[&(40, 48)], [early_horse]);
+
+        // When sector `(40, 48)` subsequently finishes building and spawns in `stream`, the
+        // earlier adopted entity is folded into `loaded` rather than overwritten or orphaned.
+        let sector = Sector {
+            x: 40,
+            y: 48,
+            id: 3179,
+            liquids: [0; 2],
+            cells: Vec::new(),
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+        let built = Built {
+            liquids: liquids::build(&sector),
+            sector,
+            ground: terrain::Ground::with_sheets(Vec::new()),
+            statics: statics::Statics::default(),
+        };
+        streamer.ready.push(((40, 48), built));
+        app.insert_resource(streamer);
+        app.update();
+
+        let streamer = app.world().resource::<Streamer>();
+        assert!(streamer.is_loaded((40, 48)));
+        assert!(streamer.adopted.is_empty());
+        assert!(
+            streamer.loaded[&(40, 48)].contains(&early_horse),
+            "early adopted entity must be folded into loaded sector, not overwritten"
+        );
+        // Moving past KEEP_RADIUS unloads `(40, 48)` along with `early_horse`.
+        app.world_mut()
+            .get_mut::<Transform>(hero)
+            .unwrap()
+            .translation = at(50.0, 48.0);
+        app.update();
+        assert!(app.world().get_entity(early_horse).is_err());
+    }
+
+    #[test]
+    fn entities_adopted_into_unloaded_sectors_clean_up_on_forget_disown_far_stream_and_leave() {
+        use bevy::asset::AssetApp;
+
+        let size = iso::CELL * SIDE as f32;
+        let at = |x: f32, y: f32| Vec3::new((x + 0.5) * size, 0.0, (y + 0.5) * size);
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            bevy::state::app::StatesPlugin,
+        ))
+        .insert_state(AppState::InGame)
+        .init_asset::<Image>()
+        .init_asset::<Mesh>()
+        .init_asset::<blended::Sorted>()
+        .init_asset::<statics::SpriteMaterial>()
+        .init_asset::<terrain::GroundMaterial>()
+        .init_asset::<bevy::render::storage::ShaderBuffer>()
+        .init_resource::<Heights>()
+        .init_resource::<Liquids>()
+        .init_resource::<daynight::LightTypes>()
+        .init_resource::<statics::Fade>()
+        .add_observer(forget)
+        .add_systems(Update, stream)
+        .add_systems(OnExit(AppState::InGame), leave);
+        let pool = SheetPool::new(&mut app.world_mut().resource_mut::<Assets<Image>>());
+        app.insert_resource(pool);
+
+        app.world_mut().spawn((
+            Transform::from_translation(at(50.0, 50.0)),
+            Body::standing(),
+        ));
+        let forgotten = app.world_mut().spawn_empty().id();
+        let disowned = app.world_mut().spawn_empty().id();
+        let far_entity = app.world_mut().spawn_empty().id();
+        let near_entity = app.world_mut().spawn_empty().id();
+
+        let mut streamer = Streamer::empty(shared());
+        {
+            let mut commands = app.world_mut().commands();
+            streamer.adopt(&mut commands, (49, 50), forgotten);
+            streamer.adopt(&mut commands, (49, 50), disowned);
+            streamer.adopt(&mut commands, (40, 50), far_entity);
+            streamer.adopt(&mut commands, (48, 50), near_entity);
+        }
+        app.insert_resource(streamer);
+        app.world_mut().flush();
+
+        // `forget` and `disown` clear adopted entries cleanly.
+        app.world_mut().despawn(forgotten);
+        app.world_mut().resource_mut::<Streamer>().disown(disowned);
+        assert!(
+            !app.world()
+                .resource::<Streamer>()
+                .adopted
+                .contains_key(&(49, 50))
+        );
+
+        // `stream` unloads `far_entity` outside KEEP_RADIUS while keeping `near_entity` inside.
+        app.update();
+        assert!(app.world().get_entity(far_entity).is_err());
+        assert!(app.world().get_entity(near_entity).is_ok());
+        assert!(app.world().get_entity(disowned).is_ok());
+
+        // Leaving `AppState::InGame` despawns remaining `adopted` entities too.
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Menu);
+        app.update();
+        assert!(app.world().get_entity(near_entity).is_err());
+        assert!(app.world().get_entity(disowned).is_ok());
     }
 }

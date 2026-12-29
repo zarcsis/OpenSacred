@@ -336,6 +336,7 @@ fn dead_kept_creature_with_lies_on_without_talk_survives_sector_exit_and_saves()
         tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
         shadows: None,
     }));
+    streamer.mark_loaded((0, 0));
     let dummy = world.spawn_empty().id();
     let mut commands = world.commands();
     streamer.adopt(&mut commands, (0, 0), dummy);

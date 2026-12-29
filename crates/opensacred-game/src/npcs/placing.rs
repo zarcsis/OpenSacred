@@ -271,6 +271,17 @@ impl Npcs {
         fight::scripted_level(values, hero, raise, creature, &self.fight, &mut dice)
     }
 
+    /// Whether sector `at` has been populated by [`place`] and has not unloaded since.
+    pub(crate) fn is_spawned(&self, at: (u32, u32)) -> bool {
+        self.spawned.contains(&at)
+    }
+
+    /// Marks sector `at` as populated in tests without running [`place`].
+    #[cfg(test)]
+    pub(crate) fn mark_spawned(&mut self, at: (u32, u32)) {
+        self.spawned.insert(at);
+    }
+
     /// Sets the hero's starting `(level, played, riding)` from an imported hero (`0x60DB60` →
     /// `0x6058A0` before `0x46F9B0`; docs/re/underworld.md, "The engine's start") and updates
     /// pre-seeded `default_view_near` regions before the first sector spawns.
@@ -1272,20 +1283,28 @@ pub fn place(
     });
     let difficulty = difficulty.map(|d| d.0).unwrap_or_default();
     let made = items.as_deref().map(|items| (items, difficulty));
+    let loaded: Vec<(u32, u32)> = streamer.sectors().collect();
+    // Sectors that went out place their NPCs again when they come back, as [`Kept`] has it;
+    // prune before draining `pending` and `FillRegion` queues so sectors unloaded this frame do
+    // not spawn into unloaded ground.
+    npcs.spawned.retain(|at| loaded.contains(at));
     // The placements that the play's scripts made in the sectors in the world (#1014).
     for index in std::mem::take(&mut npcs.pending) {
         let (x, y) = npcs.placements[index].cell;
+        let at = (x / side, y / side);
+        if !npcs.spawned.contains(&at) {
+            continue;
+        }
         place_index(
             &mut commands,
             npcs,
-            (index, (x / side, y / side)),
+            (index, at),
             (&heights, &states, &assets, crowd),
             (hero, time, area_types, detail),
             (armoury, made),
             &mut streamer,
         );
     }
-    let loaded: Vec<(u32, u32)> = streamer.sectors().collect();
     // Only sectors inside the active 3 × 3 about the hero enter and populate (`0x6263B0`,
     // `0x492880`, `0x47CCEC`–`0x47CDEF`); sectors pre-warmed in the outer 5 × 5 ring at wide
     // zoom stay unpopulated until the hero nears them, so they neither evict the current area's
@@ -1568,8 +1587,6 @@ pub fn place(
             }
         }
     }
-    // Sectors that went out place their NPCs again when they come back, as [`Kept`] has it.
-    npcs.spawned.retain(|at| loaded.contains(at));
 }
 
 /// Spawns the crabs and fish of the waters of sector `at`, come in with no creatures kept
@@ -1775,6 +1792,7 @@ mod tests {
                 shadows: None,
             });
             let mut streamer = crate::sectors::Streamer::empty(shared);
+            streamer.mark_loaded((0, 0));
             let mut app = App::new();
             app.add_plugins(bevy::asset::AssetPlugin::default());
             let dummy = app.world_mut().spawn_empty().id();
@@ -2251,6 +2269,8 @@ mod tests {
         }));
         let g1 = app.world_mut().spawn_empty().id();
         let g2 = app.world_mut().spawn_empty().id();
+        streamer.mark_loaded((50, 39));
+        streamer.mark_loaded((52, 39));
         {
             let mut commands = app.world_mut().commands();
             streamer.adopt(&mut commands, (50, 39), g1);
@@ -2577,6 +2597,7 @@ mod tests {
             shadows: None,
         }));
         let anchor = app.world_mut().spawn_empty().id();
+        streamer.mark_loaded((10, 10));
         {
             let mut commands = app.world_mut().commands();
             streamer.adopt(&mut commands, (10, 10), anchor);
@@ -2886,6 +2907,7 @@ mod tests {
             shadows: None,
         }));
         let anchor = app.world_mut().spawn_empty().id();
+        streamer.mark_loaded((10, 10));
         {
             let mut commands = app.world_mut().commands();
             streamer.adopt(&mut commands, (10, 10), anchor);
@@ -3061,6 +3083,146 @@ mod tests {
         assert_eq!(
             reloaded.start_hero,
             (imported_level, imported_played, imported_riding)
+        );
+    }
+
+    #[test]
+    fn place_skips_pending_and_parks_region_fills_when_sector_unloaded_same_frame() {
+        use bevy::ecs::system::RunSystemOnce;
+        use opensacred_data::world::{Cell, Sector, SectorEntry};
+
+        let entry = |x, y, area| SectorEntry {
+            x,
+            y,
+            id: 0,
+            file: String::new(),
+            music: 0,
+            area,
+            dungeon: false,
+            weather: Vec::new(),
+            nature: 0,
+            reach: None,
+        };
+        let walkable_sector = |x, y| Sector {
+            x,
+            y,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![
+                Cell {
+                    tile: 0,
+                    overlays: Vec::new(),
+                    heights: [0; 4],
+                    light: [255; 4],
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0x40,
+                };
+                SIDE * SIDE
+            ],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ));
+        let mut heights = Heights::default();
+        heights.add(&walkable_sector(10, 10));
+        heights.add(&walkable_sector(11, 10));
+        app.insert_resource(heights);
+
+        // Sector `(10, 10)` just unloaded in `Step::Sectors`, leaving only `(11, 10)` loaded,
+        // while `npcs.spawned` still contains stale `(10, 10)` from the previous frame.
+        let mut streamer = Streamer::empty(std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::new(),
+            world: opensacred_data::world::World {
+                sectors: vec![entry(10, 10, 10), entry(11, 10, 10)],
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(std::path::Path::new("")),
+            shadows: None,
+        }));
+        streamer.mark_loaded((11, 10));
+        app.insert_resource(streamer);
+
+        let mut npcs = super::super::tests::bare_npcs();
+        npcs.spawned.insert((10, 10));
+        npcs.spawned.insert((11, 10));
+        npcs.factors = spawning::Factors {
+            animals: 1.0,
+            enemies: 1.0,
+        };
+        npcs.classes.insert(200, 1);
+        npcs.templates.insert(
+            200,
+            Placement {
+                creature: (200, 0, 0),
+                class: 1,
+                ..Placement::default()
+            },
+        );
+        // Pending scripted placement targeting unloaded sector `(10, 10)`.
+        npcs.placements.push(Placement {
+            creature: (200, 0, 0),
+            class: 1,
+            cell: (10 * 64 + 10, 10 * 64 + 10),
+            ..Placement::default()
+        });
+        npcs.by_sector.entry((10, 10)).or_default().push(0);
+        npcs.pending.push(0);
+        // Runtime `FillRegion` targeting unloaded sector `(10, 10)`.
+        npcs.pending_fills.push(RegionFill {
+            origin: (10 * 64, 10 * 64),
+            size: (64, 64),
+            fill: spawning::Fill {
+                per_area: (1, 1, 4096),
+                entries: vec![spawning::Entry {
+                    creature: 200,
+                    weight: 100,
+                    hostile: true,
+                }],
+                hostile: true,
+                word: 1,
+            },
+            levels: Some((5, 10)),
+        });
+
+        app.insert_resource(npcs)
+            .init_resource::<buildings::Buildings>()
+            .init_resource::<daynight::Dungeons>()
+            .init_resource::<fight::Experience>()
+            .init_resource::<drops::Survival>();
+        app.world_mut().run_system_once(place).unwrap();
+
+        let streamer = app.world().resource::<Streamer>();
+        assert!(
+            !streamer.is_loaded((10, 10)),
+            "place must not mark unloaded sector (10, 10) as loaded"
+        );
+        assert_eq!(
+            app.world_mut().query::<&Placed>().iter(app.world()).count(),
+            0,
+            "neither pending placement nor FillRegion should spawn into unloaded sector (10, 10)"
+        );
+        let npcs = app.world().resource::<Npcs>();
+        assert!(!npcs.is_spawned((10, 10)));
+        assert!(
+            !npcs
+                .kept
+                .region_kept
+                .get(&(10, 10))
+                .is_none_or(Vec::is_empty),
+            "FillRegion creatures for just-unloaded (10, 10) must be parked in region_kept"
         );
     }
 }

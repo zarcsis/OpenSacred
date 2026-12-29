@@ -359,11 +359,16 @@ pub(super) fn throw_rider(
     } else {
         Source::Filled(Box::new(placement))
     };
-    commands.entity(entity).insert(Placed {
-        at: placed.at,
-        source,
-    });
-    streamer.adopt(commands, placed.at, entity);
+    let standing = crate::music::sector_of(landed.translation.x, landed.translation.z);
+    let sector = if streamer.is_loaded(standing) || !streamer.is_loaded(placed.at) {
+        standing
+    } else {
+        placed.at
+    };
+    commands
+        .entity(entity)
+        .insert(Placed { at: sector, source });
+    streamer.adopt(commands, sector, entity);
     if off.is_some_and(|(_, clip)| clip) {
         commands.entity(entity).insert(ScriptClip::dismount());
     }
