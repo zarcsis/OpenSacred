@@ -185,16 +185,18 @@ fn the_difficulty_moves_a_made_items_damage_toward_magic_and_its_triples_class_i
 }
 
 /// The arts' speeds by the attributes `MagicRegen` (4) and `PhysicalRegen` (3), grown by the
-/// level and raised by the items, and the items' bonuses 813 and 814.
+/// level and raised by the items, the items' bonuses 813 and 814, set bonuses, and skill 12
+/// (Meditation).
 #[test]
 fn the_arts_speeds_follow_the_regeneration_attributes_and_the_items() {
+    let rules = Rules::default();
     let base = Base {
         id: 1,
         attributes: [10, 10, 10, 50, 20, 10],
         ..Base::default()
     };
     assert_eq!(
-        arts_speeds(&base, 1, &Holds::default()),
+        arts_speeds(&base, 1, &Holds::default(), &[], &rules),
         arts::Speeds {
             spells: 1.2,
             weapon_arts: 1.5
@@ -202,35 +204,129 @@ fn the_arts_speeds_follow_the_regeneration_attributes_and_the_items() {
     );
     // At level 11 the attributes grow by their tenth each level: 40 and 100.
     assert_eq!(
-        arts_speeds(&base, 11, &Holds::default()),
+        arts_speeds(&base, 11, &Holds::default(), &[], &rules),
         arts::Speeds {
             spells: 1.4,
             weapon_arts: 2.0
         }
     );
     let mut bonuses = [Bonus::default(); BONUSES];
-    for (slot, effect, value) in [(0, 813, 10), (1, 818, 10)] {
+    for (slot, effect, value) in [(0, 813, 10), (1, 814, 20), (2, 818, 10)] {
         bonuses[slot] = Bonus {
             condition: 0,
             effect,
             value,
         };
     }
-    let holds = Holds {
+    let mut holds = Holds {
         items: vec![ItemValues {
             bonuses,
             ..ItemValues::default()
         }],
         ..Holds::default()
     };
-    // The spells' 1.1 · 1.2, the weapon arts' by `PhysicalRegen` 50 + 10.
+    holds.sets.arts_speed = 0.2;
+    // The spells' `(1.0 + 0.1 + 0.2) * 1.2`, the weapon arts' `1.2 * 1.6` (`PhysicalRegen` 60).
+    let speeds = arts_speeds(&base, 1, &holds, &[], &rules);
+    assert!((speeds.spells - 1.56).abs() < 1e-6, "{speeds:?}");
+    assert!((speeds.weapon_arts - 1.92).abs() < 1e-6, "{speeds:?}");
+}
+
+/// Skill 12 (Meditation, `0x566070` case `0xC`) adds `curve(Medoff, L) * 0.01f` to the spells'
+/// regeneration speed before multiplying by `1 + MagicRegen * 0.01f`, leaves weapon arts' speed
+/// alone, sums across slots, obeys balance overrides, and is overwritten by the Dwarf's copy of
+/// weapon arts' speed.
+#[test]
+fn meditation_raises_spell_regeneration_speed_before_magic_regen() {
+    let rules = Rules::default();
+    let mage = Base {
+        id: 3,
+        attributes: [10, 10, 10, 50, 20, 10],
+        ..Base::default()
+    };
+    let plain = arts_speeds(&mage, 1, &Holds::default(), &[], &rules);
+    // Level 0 or another skill changes nothing.
     assert_eq!(
-        arts_speeds(&base, 1, &holds),
-        arts::Speeds {
-            spells: 1.32,
-            weapon_arts: 1.6
-        }
+        arts_speeds(
+            &mage,
+            1,
+            &Holds::default(),
+            &[(MEDITATION, 0), (14, 20)],
+            &rules
+        ),
+        plain
     );
+    // Level 1: `Medoff = 12%` -> `(1.0 + 0.12) * 1.2 = 1.344`; weapon arts stay `1.5`.
+    let at_1 = arts_speeds(&mage, 1, &Holds::default(), &[(MEDITATION, 1)], &rules);
+    assert!((at_1.spells - 1.344).abs() < 1e-6, "{at_1:?}");
+    assert_eq!(at_1.weapon_arts, plain.weapon_arts);
+    // Level 51 (`Med__s + 1`): `Med__w = 300%` -> `(1.0 + 3.0) * 1.2 = 4.8`.
+    let at_51 = arts_speeds(&mage, 1, &Holds::default(), &[(MEDITATION, 51)], &rules);
+    assert!((at_51.spells - 4.8).abs() < 1e-6, "{at_51:?}");
+    assert_eq!(at_51.weapon_arts, plain.weapon_arts);
+    // Multiple Meditation slots each add to the spells' speed (`0x566070` slot loop).
+    let twice = arts_speeds(
+        &mage,
+        1,
+        &Holds::default(),
+        &[(MEDITATION, 1), (MEDITATION, 1)],
+        &rules,
+    );
+    assert!((twice.spells - 1.24 * 1.2).abs() < 1e-5, "{twice:?}");
+    // Combines additively with item 813, set `arts_speed` and effect 11 before `MagicRegen`.
+    let mut bonuses = [Bonus::default(); BONUSES];
+    bonuses[0] = Bonus {
+        condition: 0,
+        effect: 813,
+        value: 10,
+    };
+    let mut holds = Holds {
+        items: vec![ItemValues {
+            bonuses,
+            ..ItemValues::default()
+        }],
+        ..Holds::default()
+    };
+    holds.sets.arts_speed = 0.2;
+    let combined = arts_speeds_with(
+        &mage,
+        1,
+        &holds,
+        &[(MEDITATION, 1)],
+        &[Effect::new(effects::ARTS_SPEED, 0.3)],
+        &rules,
+    );
+    // `(1.0 + 0.1 + 0.2 + 0.3 + 0.12) * 1.2 = 2.064`; weapon arts `(1.0 + 0.3) * 1.5 = 1.95`.
+    assert!((combined.spells - 2.064).abs() < 1e-5, "{combined:?}");
+    assert!((combined.weapon_arts - 1.95).abs() < 1e-5, "{combined:?}");
+    // Balance keys `Medoff`, `Med__s`, `Med__w` override the curve.
+    let balance = Balance {
+        variables: [("Medoff", 50.0_f32), ("Med__s", 10.0), ("Med__w", 200.0)]
+            .into_iter()
+            .map(|(name, value)| opensacred_data::tables::BalanceVariable {
+                name: name.to_owned(),
+                offset: 0,
+                value: opensacred_data::tables::BalanceValue::F32(value),
+            })
+            .collect(),
+        ..Balance::default()
+    };
+    let custom = Rules::of(Some(&balance));
+    let at_custom_1 = arts_speeds(&mage, 1, &Holds::default(), &[(MEDITATION, 1)], &custom);
+    assert!(
+        (at_custom_1.spells - 1.5 * 1.2).abs() < 1e-5,
+        "{at_custom_1:?}"
+    );
+    // At level `Med__s + 1 = 11`, curve reaches `Med__w = 200%` -> `(1.0 + 2.0) * 1.2 = 3.6`.
+    let at_custom_11 = arts_speeds(&mage, 1, &Holds::default(), &[(MEDITATION, 11)], &custom);
+    assert!(
+        (at_custom_11.spells - 3.0 * 1.2).abs() < 1e-5,
+        "{at_custom_11:?}"
+    );
+    // Dwarf (type 8) copies `weapon_arts` over `spells` after `0x566070`.
+    let dwarf = Base { id: 8, ..mage };
+    let dwarf_speeds = arts_speeds(&dwarf, 1, &Holds::default(), &[(MEDITATION, 51)], &rules);
+    assert_eq!(dwarf_speeds.spells, dwarf_speeds.weapon_arts);
 }
 
 #[test]

@@ -232,6 +232,11 @@ pub fn skills_held(base: &Base, level: u32, hero: bool, holds: &Holds) -> Vec<(u
         .collect()
 }
 
+/// The meditation skill (`Meditation`, `0x566070` case `0xC`, `0x5679D9`–`0x567AC1`;
+/// docs/re/arts.md, "The regeneration"), which adds its curve's hundredth to the spells'
+/// regeneration speed (`+0xEE`).
+pub const MEDITATION: u8 = 12;
+
 /// The riding skill (`Reiten`), which weighs a rider's `A` multiplier ([`combat_with`]).
 pub const RIDING: u8 = 22;
 
@@ -311,6 +316,9 @@ pub(super) struct Curves {
     /// The skill 26's (`BA…`, at `0xAD45D8` to `0xAD45E0`), which the Dark Elf's traps take
     /// (#3135; **hypothesis**: the traps' lore).
     pub(super) traps: [f32; 3],
+    /// The skill 12's (`Medoff`, `Med__s`, `Med__w`, at `0xAD45FC` to `0xAD4604`; `0x566070` case
+    /// `0xC`), which raises the spells' regeneration speed (`+0xEE`).
+    pub(super) meditation: [f32; 3],
 }
 
 impl Default for Curves {
@@ -341,6 +349,7 @@ impl Default for Curves {
                 [attack, [6.0, 50.0, 100.0]]
             }),
             traps: [6.0, 50.0, 100.0],
+            meditation: [12.0, 50.0, 300.0],
         }
     }
 }
@@ -413,6 +422,7 @@ impl Curves {
                 })
             }),
             traps: triple(["BAoff", "BA__s", "BA__w"], default.traps),
+            meditation: triple(["Medoff", "Med__s", "Med__w"], default.meditation),
         }
     }
 }

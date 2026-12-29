@@ -804,7 +804,7 @@ fn the_regeneration_runs_each_kind_at_its_speed() {
 
 #[test]
 fn the_speeds_follow_the_items_and_the_regeneration_attributes() {
-    let speeds = Speeds::of([0.1, 0.0], 0.0, 20.0, 50.0, SERAPHIM);
+    let speeds = Speeds::of([1.1, 1.0], 20.0, 50.0, SERAPHIM);
     assert_eq!(
         speeds,
         Speeds {
@@ -813,9 +813,9 @@ fn the_speeds_follow_the_items_and_the_regeneration_attributes() {
         }
     );
     // The Dwarf's spells at the weapon arts' speed.
-    assert_eq!(Speeds::of([0.1, 0.0], 0.0, 20.0, 50.0, 8).spells, 1.5);
+    assert_eq!(Speeds::of([1.1, 1.0], 20.0, 50.0, 8).spells, 1.5);
     // None below 0.
-    assert_eq!(Speeds::of([-3.0, 0.0], 0.0, 0.0, 0.0, 1).spells, 0.0);
+    assert_eq!(Speeds::of([-2.0, 1.0], 0.0, 0.0, 1).spells, 0.0);
     assert_eq!(Speeds::default().spells, 1.0);
 }
 

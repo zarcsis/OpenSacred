@@ -1795,22 +1795,20 @@ impl Default for Speeds {
 }
 
 impl Speeds {
-    /// The speeds of a creature of type `kind` (`0x5796A0`): the spells'
-    /// `(1 + bonuses[0] + effect) · (1 + magic / 100)` and the weapon arts'
-    /// `(1 + bonuses[1] + effect) · (1 + physical / 100)`, none below 0, the Dwarf's spells at
-    /// the weapon arts' speed. `bonuses` are its items' bonuses 813 and 814 (`0x32D`, `0x32E`),
-    /// each a hundredth of its value; `effect` the value of its effect `0xB`; `magic` and
-    /// `physical` its attributes `MagicRegen` (4) and `PhysicalRegen` (3) with its items'.
-    pub fn of(bonuses: [f32; 2], effect: f32, magic: f32, physical: f32, kind: u32) -> Self {
-        let speed = |bonus: f32, attribute: f32| {
-            let base = 1.0 + bonus + effect;
-            narrow((f64::from(attribute) * 0.01 + 1.0) * f64::from(base)).max(0.0)
+    /// The speeds of a creature of type `kind` (`0x5796A0`, `0x57C65D`–`0x57D1F3`;
+    /// docs/re/arts.md, "The regeneration"): scales the pre-attribute bases `[spells, weapon_arts]`
+    /// (`+0xEE`, `+0xF2`, built from 1.0, items 813/814, set bonuses, effects `0xB` and skill 12)
+    /// by `1 + magic · 0.01f` and `1 + physical · 0.01f`, holds both at 0 and above, and copies
+    /// the weapon arts' speed to the Dwarf's spells (type 8).
+    pub fn of(bases: [f32; 2], magic: f32, physical: f32, kind: u32) -> Self {
+        let speed = |base: f32, attribute: f32| {
+            narrow((f64::from(attribute) * f64::from(0.01_f32) + 1.0) * f64::from(base)).max(0.0)
         };
-        let weapon_arts = speed(bonuses[1], physical);
+        let weapon_arts = speed(bases[1], physical);
         let spells = if kind == 8 {
             weapon_arts
         } else {
-            speed(bonuses[0], magic)
+            speed(bases[0], magic)
         };
         Self {
             spells,
