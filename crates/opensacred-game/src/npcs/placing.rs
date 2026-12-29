@@ -847,9 +847,14 @@ struct FillRun<'a> {
     group_index: usize,
 }
 
+/// Margin in cells around a fill box loaded into [`Heights`] so [`spawning::is_open`] sees
+/// neighbouring sectors' terrain (docs/decisions/spawning.md, "Fills skip isolated walkable
+/// pockets").
+const POCKET_MARGIN: i32 = 24;
+
 /// Ensures `heights` holds the terrain cells of every sector overlapped by `(origin, size)` plus
-/// a 2-cell follower margin so a whole-box `FillRegion` (`0x47C610`) can test walkability and
-/// cell flags across sectors not yet loaded in the active 3 × 3.
+/// [`POCKET_MARGIN`] cells so `FillSector` and `FillRegion` (`0x47C610`) test walkability,
+/// cell flags, and [`spawning::is_open`] connectivity deterministically across sector borders.
 fn ensure_box_heights(
     origin: (i32, i32),
     size: (u32, u32),
@@ -857,7 +862,7 @@ fn ensure_box_heights(
     streamer: &mut Streamer,
     heights: &mut Heights,
 ) {
-    for sector in box_sectors(origin, size, 2) {
+    for sector in box_sectors(origin, size, POCKET_MARGIN) {
         if streamer.ensure_cells(sector, heights) {
             apply_trigger_patches(npcs, heights, sector);
         }
@@ -893,9 +898,7 @@ fn spawn_fill_run(
         seed_index,
         group_index,
     } = run;
-    if persistent {
-        ensure_box_heights(origin, size, npcs, streamer, heights);
-    }
+    ensure_box_heights(origin, size, npcs, streamer, heights);
     let side = u32::try_from(SIDE).unwrap_or(64);
     let fill = &*spawning::at_detail(fill, detail);
     // Deterministic sector-seeded roll (docs/decisions/spawning.md, "Sectors' creatures kept and

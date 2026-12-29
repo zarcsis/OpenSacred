@@ -6,7 +6,9 @@
 //! The original rolls with the C library's `rand()` at every `Enter` and keeps the living
 //! creatures while the area is the same (`+0xD7`, `0x47CCEC`–`0x47CDEF`); the game rolls with a
 //! generator seeded by the sector and the record, so that a sector that comes back has the same
-//! creatures where they were (docs/decisions/spawning.md, "Sectors' creatures kept and seeded").
+//! creatures where they were (docs/decisions/spawning.md, "Sectors' creatures kept and seeded"),
+//! and skips small enclosed walkable pockets ([`is_open`]; docs/decisions/spawning.md, "Fills skip
+//! isolated walkable pockets").
 //!
 //! Also the crabs and fish that a sector entered with no creatures kept puts in its waters
 //! (`0x4939F0`, docs/re/spawning.md, "The waters' crabs and fish"): [`swimmers`].
@@ -20,6 +22,9 @@ const TRIES: u32 = 50;
 const ROW: i32 = 3;
 /// The cell flag that refuses a creature, a settlement's ground (`+0x1E` bit 1, docs/02 §5.2).
 const REFUSED: u8 = 0x2;
+/// Minimum size of a 4-connected walkable component for a fill creature to spawn in it
+/// (docs/decisions/spawning.md, "Fills skip isolated walkable pockets").
+pub const MIN_OPEN_CELLS: usize = 160;
 /// The `Creature.pak` classes whose records' density takes `SpawnAnimalsSP` rather than
 /// `SpawnEnemysSP`.
 const ANIMALS: [u8; 3] = [3, 4, 6];
@@ -177,6 +182,29 @@ const ROWS: [Cell; 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 /// every class whose low nibble is not 0 (`0x47C610`).
 fn allowed(cell: Cell, class: u8, flags: &impl Fn(Cell) -> Option<u8>) -> bool {
     flags(cell).is_some_and(|f| f & REFUSED == 0 || class & 0xF == 0)
+}
+
+/// Whether `start` is walkable and belongs to a 4-connected walkable region of at least
+/// [`MIN_OPEN_CELLS`] cells rather than an enclosed pocket (docs/decisions/spawning.md,
+/// "Fills skip isolated walkable pockets").
+pub fn is_open(start: Cell, walkable: &impl Fn(Cell) -> bool) -> bool {
+    if !walkable(start) {
+        return false;
+    }
+    let mut visited = std::collections::HashSet::with_capacity(MIN_OPEN_CELLS);
+    visited.insert(start);
+    let mut stack = vec![start];
+    while let Some((x, y)) = stack.pop() {
+        for next in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+            if walkable(next) && visited.insert(next) {
+                if visited.len() == MIN_OPEN_CELLS {
+                    return true;
+                }
+                stack.push(next);
+            }
+        }
+    }
+    false
 }
 
 /// A cell at random inside the box of origin `(x0, y0)` and dimensions `(w, h)`.
@@ -339,13 +367,14 @@ where
 }
 
 /// The creatures a `FillSector` or `FillRegion` makes in the box of origin `ground.origin` and
-/// dimensions `size` (`(width, height)` in cells), `count` of them (`0x47C610`): first each one's
-/// type by the weights, whether it leads a pack ([`lead`]), and a cell ([`spot_in`]; a leader's
-/// also no nearer an earlier leader than [`LEADERS_APART`]), a creature without one dropped; then
-/// each one that does not lead put by the first leader of its class with slots left, within two
-/// cells of it, and joined to its pack, or else on any walkable cell of the box that its flags
-/// allow, or else left where it was; last, some of them made of their type's variants
-/// ([`variant`]).
+/// dimensions `size` (`(width, height)` in cells), `count` of them (`0x47C610`;
+/// docs/decisions/spawning.md, "Fills skip isolated walkable pockets"): first each one's
+/// type by the weights, whether it leads a pack ([`lead`]), and an open cell ([`spot_in`] and
+/// [`is_open`]; a leader's also no nearer an earlier leader than [`LEADERS_APART`]), a creature
+/// without one dropped; then each one that does not lead put by the first leader of its class with
+/// slots left, within two cells of it on an open cell its flags allow, and joined to its pack, or
+/// else on any open cell of the box that its flags allow, or else left where it was; last, some of
+/// them made of their type's variants ([`variant`]).
 pub fn make_in<C, W, F>(
     fill: &Fill,
     count: u32,
@@ -382,7 +411,7 @@ where
             rng,
             &ground.walkable,
             &ground.flags,
-            apart,
+            |cell| apart(cell) && is_open(cell, &ground.walkable),
         );
         if let Some(cell) = cell {
             placed.push((entry, cell, leads.map_or(Role::Alone, Role::Leader)));
@@ -404,8 +433,9 @@ where
                 let dx = i32::try_from(rng.below(5)).ok()? - 2;
                 let dy = i32::try_from(rng.below(5)).ok()? - 2;
                 let cell = (at.0 + dx, at.1 + dy);
-                ((ground.walkable)(cell) && allowed(cell, class.unwrap_or(0), &ground.flags))
-                    .then_some((leader, cell))
+                (allowed(cell, class.unwrap_or(0), &ground.flags)
+                    && is_open(cell, &ground.walkable))
+                .then_some((leader, cell))
             })
         });
         if let Some((leader, cell)) = near {
@@ -415,7 +445,7 @@ where
             placed[index] = (entry, cell, Role::Follower(leader));
         } else if let Some(cell) = (0..TRIES).find_map(|_| {
             anywhere_in(ground.origin, size, rng).filter(|&cell| {
-                (ground.walkable)(cell) && allowed(cell, class.unwrap_or(0), &ground.flags)
+                allowed(cell, class.unwrap_or(0), &ground.flags) && is_open(cell, &ground.walkable)
             })
         }) {
             placed[index].1 = cell;
@@ -1662,5 +1692,113 @@ mod tests {
             &mut Script::new(vec![0, 0, 0, 10, 10]),
         );
         assert_eq!(made[0].cell, (10, 10));
+    }
+
+    #[test]
+    fn is_open_distinguishes_enclosed_pockets_from_open_areas() {
+        let span = i32::try_from(MIN_OPEN_CELLS).expect("fits in i32");
+        // Unwalkable start next to an open area returns false.
+        assert!(!is_open((0, 0), &|cell| cell != (0, 0)));
+        // Exact boundary: MIN_OPEN_CELLS - 1 cells fails; MIN_OPEN_CELLS cells passes.
+        assert!(!is_open((0, 0), &|(x, y)| y == 0 && (0..(span - 1)).contains(&x)));
+        assert!(is_open((0, 0), &|(x, y)| y == 0 && (0..span).contains(&x)));
+        // A 4 × 4 enclosed pocket (like sector 27,47's pine forest hole) fails even though
+        // its 12 perimeter cells have 4 walkable cells in a row.
+        assert!(!is_open((24, 20), &|(x, y)| {
+            (24..28).contains(&x) && (20..24).contains(&y)
+        }));
+        // A 2-cell pocket fails (kills `==` -> `!=` mutation on MIN_OPEN_CELLS).
+        assert!(!is_open((0, 0), &|(x, y)| y == 0 && (0..=1).contains(&x)));
+        // Four directional 1-wide corridors of length MIN_OPEN_CELLS starting at (0, 0) verify
+        // every orthogonal neighbour step (+x, -x, +y, -y).
+        assert!(is_open((0, 0), &|(x, y)| y == 0 && (0..span).contains(&x)));
+        assert!(is_open((0, 0), &|(x, y)| y == 0 && (1 - span..=0).contains(&x)));
+        assert!(is_open((0, 0), &|(x, y)| x == 0 && (0..span).contains(&y)));
+        assert!(is_open((0, 0), &|(x, y)| x == 0 && (1 - span..=0).contains(&y)));
+    }
+
+    #[test]
+    fn make_in_skips_isolated_pockets_in_every_pass() {
+        // Layout in sector (0, 0):
+        // - Open area: x in 40..60, y in 0..10 (200 walkable cells >= MIN_OPEN_CELLS).
+        // - Isolated 4 × 4 forest pocket: x in 24..28, y in 20..24 (16 walkable cells, passes
+        //   4-in-a-row on its perimeter, completely enclosed).
+        // - Isolated 1-cell pocket at (38, 5), across a 1-cell wall (x = 39) from open cell
+        //   (40, 5), within ±2 of a leader standing at (40, 5).
+        let is_pocket =
+            |(x, y): Cell| ((24..28).contains(&x) && (20..24).contains(&y)) || (x, y) == (38, 5);
+        let is_open_area = |(x, y): Cell| (40..60).contains(&x) && (0..10).contains(&y);
+        let walkable = move |cell: Cell| is_open_area(cell) || is_pocket(cell);
+
+        // Pass 1 and pass-2 fallback (non-leader class 7, type 275):
+        // Rolls: choose=0; pass-1 tries pocket (24, 20) [rejected] then open (40, 0) [accepted];
+        // pass-2 fallback tries pocket (24, 20) [rejected], pocket (27, 23) [rejected], then open
+        // (45, 5) [accepted].
+        let non_leader = Fill {
+            per_area: (1, 1, 4096),
+            entries: vec![Entry {
+                creature: 275,
+                weight: 100,
+                hostile: true,
+            }],
+            hostile: true,
+            word: 0,
+        };
+        let ground_non_leader = Ground {
+            origin: (0, 0),
+            dungeon: false,
+            class: |_| Some(7),
+            walkable,
+            flags: |_| Some(0),
+        };
+        let mut dice = Script::new(vec![0, 24, 20, 40, 0, 24, 20, 27, 23, 45, 5]);
+        let made = make(&non_leader, 1, &ground_non_leader, &mut dice);
+        assert_eq!(made.len(), 1);
+        assert_eq!(made[0].cell, (45, 5));
+
+        // When only the 4 × 4 pocket is walkable, pass 1 drops the creature.
+        let pocket_only = Ground {
+            origin: (0, 0),
+            dungeon: false,
+            class: |_| Some(7),
+            walkable: is_pocket,
+            flags: |_| Some(0),
+        };
+        assert!(make(&non_leader, 3, &pocket_only, &mut Rng::of(27, 47, 0)).is_empty());
+
+        // Pass-2 follower near an open leader at (40, 5) must reject both:
+        // - the 1-cell pocket at (38, 5) (dx=-2, dy=0 -> rolls 0, 2), and
+        // - a settlement-refused open cell at (41, 5) (dx=+1, dy=0 -> rolls 3, 2),
+        // before accepting open allowed cell (40, 6) (dx=0, dy=+1 -> rolls 2, 3).
+        let pack_fill = Fill {
+            per_area: (2, 2, 4096),
+            entries: vec![Entry {
+                creature: 304,
+                weight: 100,
+                hostile: true,
+            }],
+            hostile: true,
+            word: 0,
+        };
+        let ground_pack = Ground {
+            origin: (0, 0),
+            dungeon: false,
+            class: |_| Some(14),
+            walkable,
+            flags: |cell| Some(if cell == (41, 5) { REFUSED } else { 0 }),
+        };
+        // Rolls:
+        // creature 0 (leader, class 14): choose=0, slots_roll=0 (3 slots), pass-1 cell=(40, 5)
+        // creature 1 (non-leader): choose=0, slots_roll=0 (counter>0), pass-1 cell=(40, 0)
+        // pass-2 near leader (40, 5):
+        //   try 0: dx=0-2=-2, dy=2-2=0 -> (38, 5) [pocket, rejected]
+        //   try 1: dx=3-2=+1, dy=2-2=0 -> (41, 5) [refused, rejected]
+        //   try 2: dx=2-2=0,  dy=3-2=+1 -> (40, 6) [open & allowed, accepted]
+        let mut pack_dice = Script::new(vec![0, 0, 40, 5, 0, 0, 40, 0, 0, 2, 3, 2, 2, 3]);
+        let pack = make(&pack_fill, 2, &ground_pack, &mut pack_dice);
+        assert_eq!(pack.len(), 2);
+        assert_eq!(pack[0].cell, (40, 5));
+        assert_eq!(pack[1].cell, (40, 6));
+        assert_eq!(pack[1].pack, Some(0));
     }
 }
