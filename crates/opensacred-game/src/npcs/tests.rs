@@ -1289,11 +1289,13 @@ fn a_create_obj_of_a_quest_item_lays_it_to_be_picked_up() {
     );
     assert!(plant.object);
     assert_eq!(plant.quest, Some(Some("od_15001".to_owned())));
+    assert!(!plant.special);
     // Without `0x8E` it is no quest's item lying, whose taking runs its function all the
     // same (quest 10254's note, #2891), and a chest, which nobody picks up, none either.
     let note = made(6001, std::slice::from_ref(&take));
     assert_eq!(note.quest, None);
     assert!(note.lies);
+    assert!(!note.special);
     assert_eq!(note.taking.as_deref(), Some("od_15001"));
     assert_eq!(made(6001, &[]).taking, None);
     assert_eq!(
@@ -1305,10 +1307,11 @@ fn a_create_obj_of_a_quest_item_lays_it_to_be_picked_up() {
     assert!(!takeable(&of(4)) && !takeable(&of(10)) && !takeable(&of(12)));
     assert!(!takeable(&of(26)));
     // A plain item of a `CreateObj` lies to be picked up, a signpost not (#1476).
-    assert!(made(6001, &[]).lies);
+    let plain = made(6001, &[]);
+    assert!(plain.lies && !plain.special);
     assert!(!takeable(&signpost));
     let sign = made(4993, &[]);
-    assert!(sign.object && !sign.lies && sign.quest.is_none());
+    assert!(sign.object && !sign.lies && sign.quest.is_none() && sign.special);
     // An item's type sinks under a liquid's surface, a chest's not, nor a type of no
     // `Weapon.pak` record (`0x62AE90`, #3065).
     assert!(made(6001, &[]).sinks);

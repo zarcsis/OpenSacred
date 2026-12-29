@@ -460,7 +460,7 @@ impl Makers {
             },
             blocks: record.kind == CREATE_OBJ && category(item) == CHEST,
             door: record.kind == CREATE_OBJ && category(item) == DOOR,
-            special: record.kind == CREATE_OBJ && category(item) == SPECIAL,
+            special: record.kind == CREATE_OBJ && category(item) == SPECIAL && !takeable(item),
             fx,
             fx_loop,
             fx_loop_height: fx_loop.map_or(0.0, |_| fx_height),
