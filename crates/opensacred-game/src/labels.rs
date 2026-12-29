@@ -376,6 +376,7 @@ fn label(
         &mut Node,
         &mut Text,
         &mut TextColor,
+        &mut Visibility,
         &ComputedNode,
     )>,
     (mut shown, mut skipped): (ResMut<Shown>, Local<Option<HashSet<u32>>>),
@@ -608,14 +609,15 @@ fn label(
         }
     }
     // The sizes of the labels laid out before, in the original's pixels (the node's inverse scale
-    // takes the window's and `UiScale` both); a new one's estimated.
+    // takes the window's and `UiScale` both), read from `unrounded_size` so fractional-scale pixel
+    // snapping does not vary a label's width with its screen position; a new one's is estimated.
     // Each laid out a line high, a foe's lines of values below its name's line as they draw
     // (`0x627180` measures the text's width alone).
     let measured: HashMap<Entity, Vec2> = labels
         .iter()
-        .map(|(_, label, _, _, _, computed)| {
-            let size = computed.size() * computed.inverse_scale_factor();
-            (label.0, Vec2::new(size.x, size.y.min(HEIGHT)))
+        .map(|(_, label, .., computed)| {
+            let size = computed.unrounded_size * computed.inverse_scale_factor();
+            (label.0, Vec2::new(size.x, HEIGHT))
         })
         .collect();
     let corners: Vec<Vec2> = wanted.iter().map(|wanted| wanted.corner).collect();
@@ -634,13 +636,12 @@ fn label(
         })
         .collect();
     let rects = lay_out(&corners, &sizes);
+    // Keep nodes alive (hidden when unplaced) while their entity stays in `wanted`, so unplaced
+    // labels retain their measured width instead of falling back to `CHARACTER` and oscillating.
+    let wanted_entities: HashSet<Entity> = wanted.iter().map(|wanted| wanted.entity).collect();
     let mut nodes: HashMap<Entity, Entity> = HashMap::new();
     for (entity, label, ..) in &labels {
-        let kept = wanted
-            .iter()
-            .zip(&rects)
-            .any(|(wanted, rect)| wanted.entity == label.0 && rect.is_some());
-        if kept {
+        if wanted_entities.contains(&label.0) {
             nodes.insert(label.0, entity);
         } else {
             commands.entity(entity).despawn();
@@ -649,39 +650,56 @@ fn label(
     let cursor = pointer.0.map(|at| at / scale);
     shown.0.clear();
     for (wanted, rect) in wanted.iter().zip(&rects) {
-        let Some(rect) = *rect else {
-            continue;
-        };
-        shown.0.push((
-            wanted.entity,
-            Rect::from_corners(rect.min * scale, rect.max * scale),
-            wanted.item,
-        ));
-        let under = cursor.is_some_and(|at| at.cmpge(rect.min).all() && at.cmple(rect.max).all());
-        let colour = crate::tooltip::argb(if under { UNDER_CURSOR } else { wanted.colour });
         let name = &wanted.text;
+        let (place, visibility, colour) = match *rect {
+            Some(rect) => {
+                shown.0.push((
+                    wanted.entity,
+                    Rect::from_corners(rect.min * scale, rect.max * scale),
+                    wanted.item,
+                ));
+                let under =
+                    cursor.is_some_and(|at| at.cmpge(rect.min).all() && at.cmple(rect.max).all());
+                let colour = crate::tooltip::argb(if under { UNDER_CURSOR } else { wanted.colour });
+                (Some(rect.min), Visibility::Inherited, colour)
+            }
+            None => (
+                None,
+                Visibility::Hidden,
+                crate::tooltip::argb(wanted.colour),
+            ),
+        };
         if let Some(&node) = nodes.get(&wanted.entity)
-            && let Ok((_, _, mut at, mut words, mut tint, _)) = labels.get_mut(node)
+            && let Ok((_, _, mut at, mut words, mut tint, mut shown_vis, _)) = labels.get_mut(node)
         {
-            at.left = Val::Px(rect.min.x);
-            at.top = Val::Px(rect.min.y);
+            if let Some(place) = place {
+                if at.left != Val::Px(place.x) {
+                    at.left = Val::Px(place.x);
+                }
+                if at.top != Val::Px(place.y) {
+                    at.top = Val::Px(place.y);
+                }
+            }
             if words.0 != *name {
                 name.clone_into(&mut words.0);
             }
             if tint.0 != colour {
                 tint.0 = colour;
             }
+            shown_vis.set_if_neq(visibility);
             continue;
         }
+        let place = place.unwrap_or(wanted.corner);
         commands.spawn((
             Label(wanted.entity),
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(rect.min.x),
-                top: Val::Px(rect.min.y),
+                left: Val::Px(place.x),
+                top: Val::Px(place.y),
                 padding: UiRect::axes(Val::Px(MARGIN.x), Val::Px(MARGIN.y)),
                 ..default()
             },
+            visibility,
             BackgroundColor(PANEL),
             Text::new(name.clone()),
             TextFont {
@@ -691,6 +709,7 @@ fn label(
             },
             bevy::text::LineHeight::Px(LINE),
             TextColor(colour),
+            TextLayout::no_wrap(),
             // Below every interface window (-1 and up) and above the weather layer (`skies::LAYER_Z`).
             GlobalZIndex(-2),
             Pickable::IGNORE,
@@ -1595,5 +1614,289 @@ mod tests {
             vec![approaching],
             "only the approaching on-foot creature should be labelled"
         );
+    }
+
+    #[test]
+    fn unplaced_labels_keep_measured_width_instead_of_flickering_in_dense_piles() {
+        use bevy::camera::CameraProjection as _;
+        let hash = |name: &str| opensacred_data::text::sacred_hash(name.as_bytes());
+        // Short 6-char name (`W_est = 54 px`) whose measured width is `300 px`: all 14 fit on
+        // frame 1 under `W_est`, then only 11 fit vertically in `TRIES = 128` (`±126 px`, while
+        // `±248 px < 300 px` leaves no horizontal slot). Without keeping hidden nodes alive, the 3
+        // unplaced labels would despawn, revert to `W_est = 54 px`, and re-spawn every other frame.
+        // Separately, a 40-char name (`W_est = 326 px`) whose measured width is `40 px` fails on
+        // frame 1 once 11 wide slots are full, spawns `Visibility::Hidden`, and appears on frame 2
+        // once measured.
+        let ftl = format!(
+            "id-{} = Hammer\nid-{} = Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+            hash("1711"),
+            hash("1764"),
+        );
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::state::app::StatesPlugin,
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Mesh>()
+        .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+        .insert_state(AppState::InGame)
+        .insert_resource(UiScale(1.0))
+        .insert_resource(Texts::of(&ftl))
+        .init_resource::<crate::hud::Pointer>()
+        .init_resource::<crate::cursors::Foe>()
+        .init_resource::<crate::fight::Rules>()
+        .init_resource::<Shown>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .add_systems(Update, label);
+
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(1024.0, 768.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(1024, 768),
+            scale_factor: 1.0,
+        });
+        let world = app.world_mut();
+        world.spawn((
+            camera,
+            Projection::Orthographic(projection),
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        let lying = |item| Lying {
+            dropped: opensacred_rules::drops::Dropped {
+                kind: opensacred_rules::drops::Kind::Weapon,
+                item,
+                level: 1,
+                key: 0,
+                quality: 0,
+                amount: 1,
+                values: None,
+                named: None,
+                socketed: Vec::new(),
+                name_key: 0,
+                script: None,
+            },
+            resting: true,
+            level: None,
+        };
+        for _ in 0..14 {
+            world.spawn((
+                lying(1711),
+                GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ));
+        }
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::AltLeft);
+
+        let vis_counts = |app: &mut App| {
+            let mut visible = 0;
+            let mut hidden = 0;
+            for vis in app
+                .world_mut()
+                .query_filtered::<&Visibility, With<Label>>()
+                .iter(app.world())
+            {
+                match *vis {
+                    Visibility::Inherited | Visibility::Visible => visible += 1,
+                    Visibility::Hidden => hidden += 1,
+                }
+            }
+            (visible, hidden)
+        };
+
+        // Frame 1: all 14 short-named items fit under `W_est = 54 px`; then measure at `300 px`.
+        app.update();
+        assert_eq!(vis_counts(&mut app), (14, 0));
+        let spawned: Vec<Entity> = app
+            .world_mut()
+            .query_filtered::<Entity, With<Label>>()
+            .iter(app.world())
+            .collect();
+        for node in spawned {
+            app.world_mut().entity_mut(node).insert(ComputedNode {
+                unrounded_size: Vec2::new(300.0, HEIGHT),
+                size: Vec2::new(300.0, HEIGHT),
+                inverse_scale_factor: 1.0,
+                ..ComputedNode::DEFAULT
+            });
+        }
+
+        // Frame 2: only 11 wide items fit; 3 stay alive as `Visibility::Hidden`, outside `Shown`.
+        app.update();
+        let frame2_shown = app.world().resource::<Shown>().0.clone();
+        assert_eq!(frame2_shown.len(), 11);
+        assert_eq!(vis_counts(&mut app), (11, 3));
+
+        // Frames 3..5: hidden nodes retain their measured width, so `Shown` never flickers.
+        for _ in 0..3 {
+            app.update();
+            assert_eq!(app.world().resource::<Shown>().0, frame2_shown);
+            assert_eq!(vis_counts(&mut app), (11, 3));
+        }
+
+        // Now add a 15th item with a long unmeasured estimate (`W_est = 326 px`): it fails on its
+        // first frame (spawning `Visibility::Hidden`), then appears once measured at `40 px`.
+        let long_item = app
+            .world_mut()
+            .spawn((
+                lying(1764),
+                GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        app.update();
+        assert_eq!(vis_counts(&mut app), (11, 4));
+        assert!(
+            !app.world()
+                .resource::<Shown>()
+                .0
+                .iter()
+                .any(|&(e, ..)| e == long_item)
+        );
+        let long_node = app
+            .world_mut()
+            .query::<(Entity, &Label)>()
+            .iter(app.world())
+            .find_map(|(node, lbl)| (lbl.0 == long_item).then_some(node))
+            .expect("initially unplaced label must still spawn hidden for measurement");
+        app.world_mut().entity_mut(long_node).insert(ComputedNode {
+            unrounded_size: Vec2::new(40.0, HEIGHT),
+            size: Vec2::new(40.0, HEIGHT),
+            inverse_scale_factor: 1.0,
+            ..ComputedNode::DEFAULT
+        });
+        app.update();
+        assert_eq!(vis_counts(&mut app), (12, 3));
+        assert!(
+            app.world()
+                .resource::<Shown>()
+                .0
+                .iter()
+                .any(|&(e, ..)| e == long_item)
+        );
+
+        // Releasing Alt despawns all label nodes, including hidden ones.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::AltLeft);
+        app.update();
+        assert!(
+            app.world_mut()
+                .query::<&Label>()
+                .iter(app.world())
+                .next()
+                .is_none()
+        );
+        assert!(app.world().resource::<Shown>().0.is_empty());
+    }
+
+    #[test]
+    fn labels_disable_wrapping_and_measure_unrounded_size() {
+        use bevy::camera::CameraProjection as _;
+        let hash = |name: &str| opensacred_data::text::sacred_hash(name.as_bytes());
+        let ftl = format!("id-{} = Broad Sword\n", hash("1711"));
+        let scale = 1080.0 / 768.0;
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::state::app::StatesPlugin,
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Mesh>()
+        .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+        .insert_state(AppState::InGame)
+        .insert_resource(UiScale(scale))
+        .insert_resource(Texts::of(&ftl))
+        .init_resource::<crate::hud::Pointer>()
+        .init_resource::<crate::cursors::Foe>()
+        .init_resource::<crate::fight::Rules>()
+        .init_resource::<Shown>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .add_systems(Update, label);
+
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(1920.0, 1080.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(1920, 1080),
+            scale_factor: 1.0,
+        });
+        let world = app.world_mut();
+        world.spawn((
+            camera,
+            Projection::Orthographic(projection),
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        let item = world
+            .spawn((
+                Lying {
+                    dropped: opensacred_rules::drops::Dropped {
+                        kind: opensacred_rules::drops::Kind::Weapon,
+                        item: 1711,
+                        level: 1,
+                        key: 0,
+                        quality: 0,
+                        amount: 1,
+                        values: None,
+                        named: None,
+                        socketed: Vec::new(),
+                        name_key: 0,
+                        script: None,
+                    },
+                    resting: true,
+                    level: None,
+                },
+                GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::AltLeft);
+
+        app.update();
+
+        let (node, layout) = app
+            .world_mut()
+            .query::<(Entity, &TextLayout)>()
+            .single(app.world())
+            .expect("one spawned label");
+        assert_eq!(layout.linebreak, bevy::text::LineBreak::NoWrap);
+
+        // Provide distinct `unrounded_size` (100 logical px) vs rounded `size` (180 logical px):
+        // layout must use `unrounded_size`, ignoring pixel-snapped `size`.
+        app.world_mut().entity_mut(node).insert(ComputedNode {
+            unrounded_size: Vec2::new(100.0 * scale, HEIGHT * scale),
+            size: Vec2::new(180.0 * scale, HEIGHT * scale),
+            inverse_scale_factor: 1.0 / scale,
+            ..ComputedNode::DEFAULT
+        });
+        app.update();
+
+        let &(_, rect, _) = app
+            .world()
+            .resource::<Shown>()
+            .0
+            .iter()
+            .find(|&&(e, ..)| e == item)
+            .expect("shown item rect");
+        assert!((rect.width() / scale - 100.0).abs() < 1e-3, "{rect:?}");
     }
 }
