@@ -10,11 +10,13 @@ use std::sync::LazyLock;
 use fluent_syntax::ast::{Entry, Expression, InlineExpression, PatternElement};
 
 /// The files, in English: the keys' help's (`help`), its boxes' over the windows (`help_boxes`),
-/// and the backpack and town stash sort modes (`sort`).
-const FILES: [&str; 3] = [
+/// the backpack and town stash sort modes (`sort`), and extra combat art tooltip labels
+/// (`tooltips`).
+const FILES: [&str; 4] = [
     include_str!("../text/en-US/help.ftl"),
     include_str!("../text/en-US/help_boxes.ftl"),
     include_str!("../text/en-US/sort.ftl"),
+    include_str!("../text/en-US/tooltips.ftl"),
 ];
 
 /// The texts of every file, by their messages' names.
