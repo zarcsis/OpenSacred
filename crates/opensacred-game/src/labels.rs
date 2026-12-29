@@ -194,8 +194,8 @@ pub(crate) fn lay_out_in(order: &[usize], corners: &[Vec2], sizes: &[Vec2]) -> V
 }
 
 /// The creatures that may take a label: their place, their mind, their script's name, whether
-/// they die, and their visibility, skipping the hero and ridden mounts (whose label is their
-/// rider's, `0x627303`, `0x6276D9`).
+/// they die, their visibility, and their mount seat, skipping the hero and ridden mounts (whose
+/// label is their rider's, `0x627303`, `0x6276D9`).
 type Creatures<'w, 's> = Query<
     'w,
     's,
@@ -209,9 +209,22 @@ type Creatures<'w, 's> = Query<
         ),
         Has<crate::npcs::Dies>,
         Option<&'static InheritedVisibility>,
+        Option<&'static crate::riding::Seat>,
     ),
     (Without<crate::hero::Body>, Without<crate::riding::Ridden>),
 >;
+
+/// Where a potential rider's overhead label anchors (`0x5FC8B0`, `0x627303`, `0x6276D9`): on foot
+/// at its own box, on its visible on-screen mount's halved box, or omitted while mounted on a
+/// hidden or off-screen mount.
+enum RiderMount {
+    /// Not riding any mount: anchor on the creature's own box.
+    OnFoot,
+    /// Riding a visible mount within the view margin: anchor on the mount's halved box.
+    Shown(Entity, Vec2),
+    /// Riding a mount that is hidden, outside the view margin, or missing: emit no label.
+    Unshown,
+}
 
 /// Whether an entity is currently visible (skipping entities hidden on unseen building floors,
 /// `0x627180`).
@@ -300,6 +313,7 @@ fn label(
                 &GlobalTransform,
                 Has<crate::npcs::Dies>,
                 Option<&InheritedVisibility>,
+                Option<&crate::riding::Seat>,
             ),
             With<crate::hero::Body>,
         >,
@@ -403,33 +417,45 @@ fn label(
         // A rider's label is laid about its horse's halved box and names the horse, the horse's
         // link giving the rider's text (`0x627303`, `0x6276D9`); unmounted bit-26 horses reserve
         // no invisible layout box (docs/decisions/interface.md, "No invisible layout box for
-        // unlabelled mounts").
-        let mount = |rider: Entity| {
-            horses
+        // unlabelled mounts"). A mounted rider is out of the world (`0x5FC8B0`) and never falls
+        // back to its own box if its mount is hidden or outside the view margin.
+        let mount = |rider: Entity, seat: Option<&crate::riding::Seat>| {
+            if let Some((horse, at, _, mind, visible)) = horses
                 .iter()
-                .find(|(_, _, ridden, _, visible)| {
-                    ridden.rider == rider && visible_in_world(*visible)
+                .find(|(_, _, ridden, _, _)| ridden.rider == rider)
+            {
+                let corner = visible_in_world(visible)
+                    .then(|| {
+                        view.creature(at.translation(), mind.creature, true)
+                            .map(corner_of)
+                    })
+                    .flatten();
+                corner.map_or(RiderMount::Unshown, |corner| {
+                    RiderMount::Shown(horse, corner)
                 })
-                .and_then(|(horse, at, _, mind, _)| {
-                    let corner = view
-                        .creature(at.translation(), mind.creature, true)
-                        .map(corner_of)?;
-                    Some((horse, corner))
-                })
+            } else if seat.is_some_and(|seat| seat.ridden().is_some()) {
+                RiderMount::Unshown
+            } else {
+                RiderMount::OnFoot
+            }
         };
         let class = arts.as_deref().map_or(1, |arts| arts.kind);
-        if let (Some((entity, at, dies, visible)), Some(text)) = (
+        if let (Some((entity, at, dies, visible, seat)), Some(text)) = (
             heroes.iter().next(),
             hero_name(texts, request.as_deref(), class),
         ) && visible_in_world(visible)
-            && let Some((entity, corner)) = mount(entity).or_else(|| {
-                let corner = if dies {
-                    modelled(entity, at.translation()).or_else(|| tall(at.translation(), class))
-                } else {
-                    tall(at.translation(), class)
-                }?;
-                Some((entity, corner))
-            })
+            && let Some((entity, corner)) = match mount(entity, seat) {
+                RiderMount::Shown(horse, corner) => Some((horse, corner)),
+                RiderMount::Unshown => None,
+                RiderMount::OnFoot => {
+                    let corner = if dies {
+                        modelled(entity, at.translation()).or_else(|| tall(at.translation(), class))
+                    } else {
+                        tall(at.translation(), class)
+                    };
+                    corner.map(|corner| (entity, corner))
+                }
+            }
         {
             wanted.push(Wanted {
                 entity,
@@ -443,23 +469,26 @@ fn label(
             .iter()
             .next()
             .is_some_and(|holding| holding.0.sets.knows_enemies());
-        for (entity, at, mind, keys, dies, visible) in &creatures {
+        for (entity, at, mind, keys, dies, visible, seat) in &creatures {
             if !visible_in_world(visible) || skipped.contains(&mind.creature) {
                 continue;
             }
             // A dead creature's box of its model as it falls and lies (`+0xB0` bit 2, which its
             // death sets, `0x53FB4C`), a living one's of its type's size; a rider's its horse's.
-            let ridden = mount(entity);
-            let named = ridden.map_or(entity, |(horse, _)| horse);
-            let corner = if let Some((_, corner)) = ridden {
-                Some(corner)
-            } else if dies {
-                modelled(entity, at.translation()).or_else(|| tall(at.translation(), mind.creature))
-            } else {
-                tall(at.translation(), mind.creature)
-            };
-            let Some(corner) = corner else {
-                continue;
+            let (named, corner) = match mount(entity, seat) {
+                RiderMount::Shown(horse, corner) => (horse, corner),
+                RiderMount::Unshown => continue,
+                RiderMount::OnFoot => {
+                    let Some(corner) = (if dies {
+                        modelled(entity, at.translation())
+                            .or_else(|| tall(at.translation(), mind.creature))
+                    } else {
+                        tall(at.translation(), mind.creature)
+                    }) else {
+                        continue;
+                    };
+                    (entity, corner)
+                }
             };
             let Some(mut text) =
                 crate::npcs::name_of_creature(texts, keys, mind.creature).map(str::to_owned)
@@ -1381,5 +1410,190 @@ mod tests {
             1
         );
         assert_eq!(shown.iter().filter(|&&(e, ..)| e == loose_horse).count(), 1);
+    }
+
+    #[test]
+    fn mounted_rider_does_not_fall_back_to_own_box_when_mount_is_hidden_or_off_screen() {
+        use bevy::camera::CameraProjection as _;
+        let hash = |name: &str| opensacred_data::text::sacred_hash(name.as_bytes());
+        let ftl = format!(
+            "id-{} = Rider\nid-{} = Steed\nid-{} = Guard\n",
+            hash("256"),
+            hash("261"),
+            hash("279"),
+        );
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::state::app::StatesPlugin,
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Mesh>()
+        .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+        .insert_state(AppState::InGame)
+        .insert_resource(UiScale(1.0))
+        .insert_resource(Texts::of(&ftl))
+        .insert_resource(crate::game::Request(crate::game::NewGame {
+            name: Some("Borsch".into()),
+            ..default()
+        }))
+        .init_resource::<crate::hud::Pointer>()
+        .init_resource::<crate::cursors::Foe>()
+        .init_resource::<crate::fight::Rules>()
+        .init_resource::<Shown>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .add_systems(Update, label);
+
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(1024.0, 768.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(1024, 768),
+            scale_factor: 1.0,
+        });
+        let world = app.world_mut();
+        world.spawn((
+            camera,
+            Projection::Orthographic(projection),
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        // 1. Mounted hero whose horse is hidden: must emit no fallback label on the hero.
+        let hidden_horse = world.spawn_empty().id();
+        let hero = world
+            .spawn((
+                crate::hero::Body::standing(),
+                crate::riding::Seat::Riding {
+                    horse: hidden_horse,
+                    speeds: [1.0, 1.0],
+                    offset: Vec3::ZERO,
+                },
+                GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        world.entity_mut(hidden_horse).insert((
+            crate::ai::Mind::new(
+                Vec3::new(0.0, 0.0, 0.0),
+                0,
+                (false, false),
+                None,
+                [1.0, 1.0],
+                (551, opensacred_rules::horses::CLASS),
+            ),
+            crate::riding::Ridden::by(hero, None),
+            GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+            InheritedVisibility::HIDDEN,
+        ));
+        // 2. Mounted NPC on screen whose mount is far outside the viewport margin.
+        let offscreen_rider = world
+            .spawn((
+                crate::ai::Mind::new(
+                    Vec3::new(40.0, 0.0, 0.0),
+                    0x80001,
+                    (true, false),
+                    None,
+                    [1.0, 1.0],
+                    (opensacred_rules::minds::BLACK_RIDER, 5),
+                ),
+                GlobalTransform::from_xyz(40.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        let offscreen_horse = world
+            .spawn((
+                crate::ai::Mind::new(
+                    Vec3::new(10_000.0, 0.0, 0.0),
+                    0,
+                    (true, false),
+                    None,
+                    [1.0, 1.0],
+                    (
+                        opensacred_rules::minds::BLACK_HORSE,
+                        opensacred_rules::horses::CLASS,
+                    ),
+                ),
+                crate::riding::Ridden::by(offscreen_rider, None),
+                GlobalTransform::from_xyz(10_000.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        // 3. Mounted NPC whose `Seat::Riding` points at an absent mount entity.
+        let missing_horse = Entity::from_raw_u32(99_999).expect("valid entity");
+        let orphan_rider = world
+            .spawn((
+                crate::ai::Mind::new(
+                    Vec3::new(-40.0, 0.0, 0.0),
+                    0x80001,
+                    (true, false),
+                    None,
+                    [1.0, 1.0],
+                    (opensacred_rules::minds::BLACK_RIDER, 5),
+                ),
+                crate::riding::Seat::Riding {
+                    horse: missing_horse,
+                    speeds: [1.0, 1.0],
+                    offset: Vec3::ZERO,
+                },
+                GlobalTransform::from_xyz(-40.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        // 4. Creature approaching a horse (`Seat::Approaching`, still on foot) keeps its label.
+        let approaching = world
+            .spawn((
+                crate::ai::Mind::new(
+                    Vec3::new(100.0, 0.0, 0.0),
+                    0x100,
+                    (false, true),
+                    None,
+                    [1.0, 1.0],
+                    (279, 0),
+                ),
+                crate::riding::Seat::Approaching {
+                    horse: hidden_horse,
+                    point: Vec3::ZERO,
+                    heading: Vec3::X,
+                    tries: 0,
+                },
+                GlobalTransform::from_xyz(100.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::AltLeft);
+
+        app.update();
+
+        let labelled: Vec<Entity> = app
+            .world_mut()
+            .query::<&Label>()
+            .iter(app.world())
+            .map(|label| label.0)
+            .collect();
+        assert!(
+            !labelled.contains(&hero) && !labelled.contains(&hidden_horse),
+            "hero with hidden mount must emit no label: {labelled:?}"
+        );
+        assert!(
+            !labelled.contains(&offscreen_rider) && !labelled.contains(&offscreen_horse),
+            "rider with off-screen mount must emit no label: {labelled:?}"
+        );
+        assert!(
+            !labelled.contains(&orphan_rider),
+            "rider with Seat::Riding and missing mount must emit no label: {labelled:?}"
+        );
+        assert_eq!(
+            labelled,
+            vec![approaching],
+            "only the approaching on-foot creature should be labelled"
+        );
     }
 }
