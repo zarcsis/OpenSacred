@@ -195,7 +195,17 @@ fn tips(
     (images, assets, texts): (Res<UiImages>, Res<AssetServer>, Option<Res<Texts>>),
     (entries, experience, keys): (Option<Res<bar::Entries>>, Res<Experience>, Keys),
     bars: Query<(), With<bar::BarRoot>>,
-    (heroes, healths): (Query<&Health, With<Body>>, Query<&Health>),
+    (heroes, healths): (
+        Query<
+            (
+                &Health,
+                Option<&crate::fight::Base>,
+                Option<&crate::fight::Combat>,
+            ),
+            With<Body>,
+        >,
+        Query<&Health>,
+    ),
     (holding, arts, data, rules, difficulty): (
         Query<&crate::fight::Holding, With<Body>>,
         Option<Res<crate::arts::HeroArts>>,
@@ -280,7 +290,7 @@ fn tips(
         }
         Control::Health(k) => {
             let health = match k {
-                0 => heroes.iter().next(),
+                0 => heroes.iter().next().map(|(health, ..)| health),
                 k => entries
                     .get(k - 1)
                     .and_then(|&entity| healths.get(entity).ok()),
@@ -308,7 +318,18 @@ fn tips(
                 .next()
                 .map_or(&[][..], |holding| &holding.0.items[..]);
             let holder = arts.as_deref().map_or(1, |arts| arts.kind);
-            let list = opensacred_rules::fight::listed_bonuses(items, holder);
+            let hero_stats = heroes.iter().next();
+            let combat = hero_stats
+                .and_then(|(_, _, combat)| combat)
+                .map_or([0.0; 6], |combat| combat.attributes);
+            let grown = hero_stats
+                .and_then(|(_, base, _)| base)
+                .map_or(combat, |base| {
+                    opensacred_rules::fight::grown_attributes(base, experience.level)
+                });
+            let list = opensacred_rules::fight::listed_bonuses(items, holder, grown, combat);
+            let clock_rates = opensacred_rules::fight::clock_rates(items, holder, grown);
+            let marked = opensacred_rules::fight::is_marked(items, holder);
             let text = |name: &str| texts.and_then(|texts| texts.named(name)).map(str::to_owned);
             let art = |id: u32| {
                 let arts = arts.as_deref()?;
@@ -348,7 +369,16 @@ fn tips(
                 .and_then(|data| data.0.tables.balance().ok());
             let chances = balance.map_or(&[][..], |balance| &balance.effect_chances[..]);
             let difficulty = difficulty.as_deref().map(|d| d.0).unwrap_or_default();
-            let list = crate::bonus_list::text(&list, holder, difficulty, &words, chances);
+            let ctx = crate::bonus_list::Context {
+                holder,
+                difficulty,
+                marked: Some(marked),
+                clock_rates,
+                skills: arts.as_deref().map(|arts| &arts.skills[..]),
+                arts: arts.as_deref().map(|arts| arts.tables.as_ref()),
+                chances,
+            };
+            let list = crate::bonus_list::text(&list, &ctx, &words);
             (!list.is_empty()).then_some((ShownContent::Text(list), BONUSES_AT, Frame::Screen))
         }
     };

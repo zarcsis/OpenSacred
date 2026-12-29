@@ -14,9 +14,12 @@
 //! (`opensacred_rules::fight::rare_odds`; docs/decisions/interface.md, "Rare effects' odds in the
 //! bonuses list"); the magic defence's (858) has none, its chance being the caster's.
 
-use opensacred_data::tables::EffectChance;
+use opensacred_data::tables::{Arts, EffectChance};
 use opensacred_rules::drops::Difficulty;
 use opensacred_rules::fight::{self, Listed};
+
+/// Skill 30 (Two-handed Weapons) is unlearnable by every hero class and unhandled in `0x566070`.
+const DEAD_SKILL: u8 = 30;
 
 /// The colours: white, the kinds' (physical, fire, magic, poison), the rare effects' gold and the
 /// others' blue.
@@ -86,47 +89,66 @@ fn ftol(x: f64) -> i64 {
     x.trunc() as i64
 }
 
-/// The list's text of the entries `list`, the game's `difficulty` (scaling life leech `841` by
-/// [`Difficulty::leech`] and capping gold-for-health `866` at [`fight::gold_for_health_cap`]), and
-/// the rare effects' chances of `chances`: a line each, coloured by the tags of the game's texts,
-/// omitting entries against an unread opponent class
-/// (`opensacred_rules::fight::counts_against_class`), dead open wounds (857), and unmarked alchemy
-/// (868) (docs/decisions/interface.md, "Bonus lines of what the code applies").
-pub(crate) fn text(
-    list: &[Listed],
-    holder: u32,
-    difficulty: Difficulty,
-    words: &Words,
-    chances: &[EffectChance],
-) -> String {
-    let marked = list.iter().any(|listed| {
-        fight::Bonus {
-            condition: listed.condition,
-            effect: listed.effect,
-            value: 0,
-        }
-        .holds(holder)
-            && fight::marks(listed.effect & 0xFFFF)
+/// Hero and rules context for formatting the `+` bonuses list ([`text`]).
+pub(crate) struct Context<'a> {
+    /// The hero's `Creature.pak` type (`1..=9`).
+    pub holder: u32,
+    /// Active difficulty (scales life leech `841` and caps gold-for-health `866`).
+    pub difficulty: Difficulty,
+    /// Whether worn items mark the hero for `item_effect` (`fight::is_marked`); derived from the
+    /// passed list when `None`.
+    pub marked: Option<bool>,
+    /// Applied `[day, night]` clock rates (`fight::clock_rates`).
+    pub clock_rates: [f32; 2],
+    /// Currently held hero skills (`HeroArts::skills`); when `Some`, unheld skill bonuses are
+    /// omitted.
+    pub skills: Option<&'a [(u8, u32)]>,
+    /// Combat-art tables (`HeroArts::tables`); when `Some`, class-inapplicable spell/weapon-art
+    /// and specific-art bonuses are omitted.
+    pub arts: Option<&'a Arts>,
+    /// Rare-effect curve parameters (`Balance::effect_chances`).
+    pub chances: &'a [EffectChance],
+}
+
+/// The list's text of the entries `list` under `ctx`: a line each, coloured by the tags of the
+/// game's texts, omitting dead (`844`, `857`, skill `30`), unmarked `item_effect`, unread
+/// opponent-class, class-inapplicable, unheld-skill, and no-op clock-rate entries
+/// (docs/decisions/interface.md, "Bonus lines of what the code applies").
+pub(crate) fn text(list: &[Listed], ctx: &Context, words: &Words) -> String {
+    let marked = ctx.marked.unwrap_or_else(|| {
+        list.iter().any(|listed| {
+            fight::Bonus {
+                condition: listed.condition,
+                effect: listed.effect,
+                value: 0,
+            }
+            .holds(ctx.holder)
+                && fight::marks(listed.effect & 0xFFFF)
+        })
     });
+    let mut shown_clock = [false; 2];
     list.iter()
         .filter(|listed| fight::counts_against_class(listed.condition, listed.effect))
-        .filter_map(|listed| line(listed, holder, (difficulty, marked), words, chances))
+        .filter_map(|listed| line(listed, ctx, marked, &mut shown_clock, words))
         .collect::<Vec<_>>()
         .join("<n>")
 }
 
-/// The line of the entry `listed` for `holder`, none of an effect of no text or an inapplicable
-/// generic weapon art (`opensacred_rules::arts::for_class`; docs/decisions/interface.md, "Generic
-/// art bonuses named by the hero's class").
+/// The line of the entry `listed` under `ctx`, none for dead, unmarked, or inapplicable entries
+/// (docs/decisions/interface.md, "Bonus lines of what the code applies", "Generic art bonuses
+/// named by the hero's class").
 fn line(
     listed: &Listed,
-    holder: u32,
-    (difficulty, marked): (Difficulty, bool),
+    ctx: &Context,
+    marked: bool,
+    shown_clock: &mut [bool; 2],
     words: &Words,
-    chances: &[EffectChance],
 ) -> Option<String> {
     let c = u32::from(listed.condition);
     let e = listed.effect & 0xFFFF;
+    if fight::is_item_effect(e) && !marked {
+        return None;
+    }
     let a = (listed.effect >> 16) & 0xFF;
     let v = ftol(f64::from(listed.value));
     let attribute = match a {
@@ -142,7 +164,8 @@ fn line(
     let kind = |from: u32| usize::try_from(e - from).unwrap_or(0).min(3);
     let named = |number: u32| format!("{}: {v:+}", words.n(number));
     let per_cent_of = |number: u32| format!("{}: {v:+}%", words.n(number));
-    let params = chances
+    let params = ctx
+        .chances
         .iter()
         .find(|chance| chance.effect == e)
         .map_or(fight::RARE, |chance| [chance.a, chance.b, chance.most]);
@@ -150,16 +173,32 @@ fn line(
     // (docs/decisions/interface.md, "Rare effects' odds in the bonuses list").
     let odds = |name: String, faces: u32| {
         let odds = fight::rare_odds(listed.value, params, faces);
-        format!("{name}: {v:+} ({})", per_cent(odds))
+        format!("{}: {v:+} ({})", name.trim_end(), per_cent(odds))
     };
     let body = match e {
-        0..200 | 1000.. => {
+        1..200 | 1000.. => {
             let art = u16::try_from(e)
                 .ok()
-                .and_then(|id| opensacred_rules::arts::for_class(id, holder))?;
+                .and_then(|id| opensacred_rules::arts::for_class(id, ctx.holder))?;
+            if !ctx.arts.is_none_or(|tables| {
+                opensacred_rules::arts::class_admits_art(art, ctx.holder, tables)
+            }) {
+                return None;
+            }
             format!("{}: {v:+}", (words.art)(u32::from(art))?)
         }
-        600..=798 => named(e + 8800),
+        600..=798 => {
+            let skill = u8::try_from(e - 599).ok()?;
+            if skill == DEAD_SKILL {
+                return None;
+            }
+            if let Some(skills) = ctx.skills
+                && !skills.iter().any(|&(id, _)| id == skill)
+            {
+                return None;
+            }
+            named(e + 8800)
+        }
         801..=804 => {
             let (sign, name) = attribute.as_deref().map_or(("", ""), |name| ("%", name));
             if c & 0x8000 == 0 {
@@ -180,6 +219,11 @@ fn line(
             let of = if c & 0x4000 != 0 {
                 1087
             } else if c & 0x2000 != 0 {
+                if !ctx.arts.is_none_or(|tables| {
+                    opensacred_rules::arts::uses_spell_damage(ctx.holder, tables)
+                }) {
+                    return None;
+                }
                 1088
             } else {
                 1076
@@ -200,8 +244,23 @@ fn line(
         }
         811 => named(1100),
         812 => named(1098),
-        813 => per_cent_of(1148),
-        814 => per_cent_of(1149),
+        813 => {
+            if !ctx.arts.is_none_or(|tables| {
+                opensacred_rules::arts::uses_spell_regeneration(ctx.holder, tables)
+            }) {
+                return None;
+            }
+            per_cent_of(1148)
+        }
+        814 => {
+            if !ctx
+                .arts
+                .is_none_or(|tables| opensacred_rules::arts::uses_weapon_arts(ctx.holder, tables))
+            {
+                return None;
+            }
+            per_cent_of(1149)
+        }
         815 => named(1090),
         816 => named(1092),
         817 => named(1091),
@@ -216,27 +275,48 @@ fn line(
         841 => format!(
             "{}: {}",
             words.n(1125),
-            per_cent(f64::from(listed.value.trunc()) * f64::from(difficulty.leech()))
+            per_cent(f64::from(listed.value.trunc()) * f64::from(ctx.difficulty.leech()))
         ),
         842 => per_cent_of(1127),
         843 => per_cent_of(1128),
-        844 => named(1138),
-        845 => named(1137),
+        // Dead "all spells" (844) and open wounds on worn items (857) do nothing
+        // (docs/decisions/interface.md, "Bonus lines of what the code applies").
+        844 | 857 => return None,
+        845 => {
+            if !ctx
+                .arts
+                .is_none_or(|tables| opensacred_rules::arts::uses_weapon_arts(ctx.holder, tables))
+            {
+                return None;
+            }
+            named(1137)
+        }
         846 => per_cent_of(1238),
         847 => per_cent_of(1139),
         848 => per_cent_of(1140),
         849 => named(1136),
-        850 => per_cent_of(1141),
-        851 => per_cent_of(1142),
+        fight::NIGHT_SLOWER => {
+            if shown_clock[1] {
+                return None;
+            }
+            let pct = fight::clock_extension_percent(ctx.clock_rates[1])?;
+            shown_clock[1] = true;
+            format!("{}: {}", words.n(1141), per_cent(pct))
+        }
+        fight::DAY_SLOWER => {
+            if shown_clock[0] {
+                return None;
+            }
+            let pct = fight::clock_extension_percent(ctx.clock_rates[0])?;
+            shown_clock[0] = true;
+            format!("{}: {}", words.n(1142), per_cent(pct))
+        }
         853 => named(1130),
         856 => per_cent_of(1143),
-        // Open wounds on worn items do nothing (docs/decisions/interface.md, "Bonus lines of what
-        // the code applies").
-        857 => return None,
         // The magic defence's chance is its caster's (M17, #1727): the value alone.
-        858 => format!("{}: {v:+}", words.of("UI_RARE_MAGIEABWEHR")),
+        858 => format!("{}: {v:+}", words.of("UI_RARE_MAGIEABWEHR").trim_end()),
         859 => odds(words.n(1132), fight::CRITICAL_FACES),
-        860 => format!("{}: {v:+}%", words.of("UI_RARE_SCHADEN")),
+        860 => format!("{}: {v:+}%", words.of("UI_RARE_SCHADEN").trim_end()),
         861 => odds(words.of("UI_RARE_STONEWALL"), fight::STONEWALL_FACES),
         862 => odds(words.of("UI_RARE_SCHOCK"), fight::STUN_FACES),
         863 => odds(
@@ -248,19 +328,12 @@ fn line(
         // Gold-for-health is capped by difficulty (`fight::gold_for_health_cap`, 40%–80%;
         // docs/decisions/interface.md, "Bonus lines of what the code applies").
         866 => {
-            let cap = fight::gold_for_health_cap(difficulty);
+            let cap = fight::gold_for_health_cap(ctx.difficulty);
             let capped = ftol(f64::from(listed.value.min(cap)));
             format!("{}: {capped:+}%", words.n(1134))
         }
         867 => per_cent_of(1135),
-        // Alchemy requires a marking effect on worn items (docs/decisions/interface.md, "Bonus
-        // lines of what the code applies").
-        868 => {
-            if !marked {
-                return None;
-            }
-            odds(words.of("UI_RARE_ALCHEMIE"), fight::ALCHEMY_FACES)
-        }
+        868 => odds(words.of("UI_RARE_ALCHEMIE"), fight::ALCHEMY_FACES),
         // The trap of the flyers: the chance that a swooping flyer's pass at the hero cages it, of
         // the faces of the roll's 101 below the value (docs/decisions/interface.md, "Bonus lines
         // of what the code applies").
@@ -294,16 +367,18 @@ fn line(
         )),
     }
     line.push_str(&format!("<colorl={colour:08X}>"));
-    // The opponent by the condition's low byte, as an item's tooltip names it (`0x43D0E0`).
-    let opponent = match c & 0xFF {
-        0x80 => Some("RES_GEG_FERNK"),
-        0x81 => Some("RES_GEG_REITER"),
-        low => usize::try_from(low)
-            .ok()
-            .and_then(|low| low.checked_sub(1))
-            .and_then(|k| crate::tooltip::lines::OPPONENTS.get(k))
-            .copied(),
-    };
+    // The opponent by the condition's low byte, only when the effect filters by opponent class.
+    let opponent = fight::reads_against_opponent(e)
+        .then(|| match c & 0xFF {
+            0x80 => Some("RES_GEG_FERNK"),
+            0x81 => Some("RES_GEG_REITER"),
+            low => usize::try_from(low)
+                .ok()
+                .and_then(|low| low.checked_sub(1))
+                .and_then(|k| crate::tooltip::lines::OPPONENTS.get(k))
+                .copied(),
+        })
+        .flatten();
     if let Some(key) = opponent {
         line.push_str(&format!("{} {} ", words.n(1161), words.of(key)));
     }
@@ -341,6 +416,18 @@ mod tests {
         }
     }
 
+    fn ctx<'a>(holder: u32, difficulty: Difficulty, chances: &'a [EffectChance]) -> Context<'a> {
+        Context {
+            holder,
+            difficulty,
+            marked: None,
+            clock_rates: [1.0, 1.0],
+            skills: None,
+            arts: None,
+            chances,
+        }
+    }
+
     #[test]
     fn the_terrors_text_takes_its_three_numbers() {
         // The text's own format (`SCHRECKEN_NEU`): the base, the value and the highest level.
@@ -375,7 +462,7 @@ mod tests {
             listed(0x000B, 805, 15.0),
             listed(0, 852, 3.0),
         ];
-        let text = text(&list, 1, Difficulty::Bronze, &words(), &chances);
+        let text = text(&list, &ctx(1, Difficulty::Bronze, &chances), &words());
         let lines: Vec<&str> = text.split("<n>").collect();
         assert_eq!(
             lines,
@@ -403,50 +490,50 @@ mod tests {
         assert_eq!(
             text(
                 &[listed(0, 841, 10.0)],
-                1,
-                Difficulty::Silver,
+                &ctx(1, Difficulty::Silver, &[]),
                 &words(),
-                &[]
             ),
             "<colorl=FFD8AB30>[1125]: +8%"
         );
         assert_eq!(
-            text(&[listed(0, 841, 5.0)], 1, Difficulty::Gold, &words(), &[]),
+            text(
+                &[listed(0, 841, 5.0)],
+                &ctx(1, Difficulty::Gold, &[]),
+                &words(),
+            ),
             "<colorl=FFD8AB30>[1125]: +3.5%"
         );
         // Open wounds (857) is omitted, and alchemy (868) alone is omitted.
         assert_eq!(
             text(
                 &[listed(0, 857, 10.0)],
-                1,
-                Difficulty::Bronze,
+                &ctx(1, Difficulty::Bronze, &[]),
                 &words(),
-                &[]
             ),
             ""
         );
         assert_eq!(
-            text(&[listed(0, 868, 5.0)], 1, Difficulty::Bronze, &words(), &[]),
+            text(
+                &[listed(0, 868, 5.0)],
+                &ctx(1, Difficulty::Bronze, &[]),
+                &words(),
+            ),
             ""
         );
         // Opponent-classed or wrong-class marking bonuses do NOT mark alchemy (`Bonus::holds`).
         assert_eq!(
             text(
                 &[listed(5, 857, 10.0), listed(0, 868, 10.0)],
-                1,
-                Difficulty::Bronze,
+                &ctx(1, Difficulty::Bronze, &[]),
                 &words(),
-                &[],
             ),
             ""
         );
         assert_eq!(
             text(
                 &[listed(0x0200, 857, 10.0), listed(0, 868, 10.0)],
-                1,
-                Difficulty::Bronze,
+                &ctx(1, Difficulty::Bronze, &[]),
                 &words(),
-                &[],
             ),
             ""
         );
@@ -454,10 +541,8 @@ mod tests {
         assert_eq!(
             text(
                 &[listed(0, 857, 10.0), listed(0, 868, 10.0)],
-                1,
-                Difficulty::Bronze,
+                &ctx(1, Difficulty::Bronze, &[]),
                 &words(),
-                &[],
             ),
             "<colorl=FFD8AB30>[UI_RARE_ALCHEMIE]: +10 (+10%)"
         );
@@ -468,10 +553,8 @@ mod tests {
                     listed(0x8000, 801, 12.0),
                     listed(0x8000, 801 | (1 << 16), 12.0)
                 ],
-                1,
-                Difficulty::Bronze,
+                &ctx(1, Difficulty::Bronze, &[]),
                 &words(),
-                &[],
             ),
             "<colorl=FFFFFFA0>[INVENTAR_RES_PHYSICAL]: +12 <n>\
              <colorl=FFFFFFA0>[INVENTAR_RES_PHYSICAL]: +12% [1090]"
@@ -484,10 +567,8 @@ mod tests {
         assert_eq!(
             text(
                 &[listed(0, 840, 23.0)],
-                1,
-                Difficulty::Bronze,
+                &ctx(1, Difficulty::Bronze, &[]),
                 &words(),
-                &[]
             ),
             "<colorl=FFD8AB30>[1124]: +23 (+23%)"
         );
@@ -495,10 +576,8 @@ mod tests {
         assert_eq!(
             text(
                 &[listed(0, 813, 12.0), listed(0, 814, 15.0)],
-                1,
-                Difficulty::Bronze,
+                &ctx(1, Difficulty::Bronze, &[]),
                 &words(),
-                &[],
             ),
             "<colorl=FF449BEA>[1148]: +12%<n><colorl=FF449BEA>[1149]: +15%"
         );
@@ -506,10 +585,8 @@ mod tests {
         assert_eq!(
             text(
                 &[listed(0, 809, -10.0), listed(0, 810, -5.0)],
-                1,
-                Difficulty::Bronze,
+                &ctx(1, Difficulty::Bronze, &[]),
                 &words(),
-                &[],
             ),
             "<colorl=FF449BEA>-10%  [1110] [1074]<n><colorl=FF449BEA>-5%  [1110] [1075]"
         );
@@ -517,26 +594,26 @@ mod tests {
         assert_eq!(
             text(
                 &[listed(0, 866, 65.0)],
-                1,
-                Difficulty::Bronze,
+                &ctx(1, Difficulty::Bronze, &[]),
                 &words(),
-                &[]
             ),
             "<colorl=FFD8AB30>[1134]: +40%"
         );
         assert_eq!(
             text(
                 &[listed(0, 866, 65.0)],
-                1,
-                Difficulty::Niobium,
+                &ctx(1, Difficulty::Niobium, &[]),
                 &words(),
-                &[],
             ),
             "<colorl=FFD8AB30>[1134]: +65%"
         );
         // Effect 54 keeps its own ID (no dead remap to 1089).
         assert_eq!(
-            text(&[listed(0, 54, 2.0)], 1, Difficulty::Bronze, &words(), &[]),
+            text(
+                &[listed(0, 54, 2.0)],
+                &ctx(1, Difficulty::Bronze, &[]),
+                &words(),
+            ),
             "<colorl=FF449BEA>[art 54]: +2"
         );
     }
@@ -551,23 +628,26 @@ mod tests {
         ];
         // Dwarf (8): 1078, 1079, 1080; 1009 omitted.
         assert_eq!(
-            text(&all_four, 8, Difficulty::Bronze, &words(), &[]),
+            text(&all_four, &ctx(8, Difficulty::Bronze, &[]), &words()),
             "<colorl=FF449BEA>[art 1078]: +1<n>\
              <colorl=FF449BEA>[art 1079]: +2<n>\
              <colorl=FF449BEA>[art 1080]: +3"
         );
         // Battle Mage (3): all four omitted.
-        assert_eq!(text(&all_four, 3, Difficulty::Bronze, &words(), &[]), "");
+        assert_eq!(
+            text(&all_four, &ctx(3, Difficulty::Bronze, &[]), &words()),
+            ""
+        );
         // Wood Elf (5): 1061, 1062, 1063; 1009 omitted.
         assert_eq!(
-            text(&all_four, 5, Difficulty::Bronze, &words(), &[]),
+            text(&all_four, &ctx(5, Difficulty::Bronze, &[]), &words()),
             "<colorl=FF449BEA>[art 1061]: +1<n>\
              <colorl=FF449BEA>[art 1062]: +2<n>\
              <colorl=FF449BEA>[art 1063]: +3"
         );
         // Daemon (9): 1000 and 1009 omitted; 1001 -> 1091, 1002 -> 1092.
         assert_eq!(
-            text(&all_four, 9, Difficulty::Bronze, &words(), &[]),
+            text(&all_four, &ctx(9, Difficulty::Bronze, &[]), &words()),
             "<colorl=FF449BEA>[art 1091]: +2<n>\
              <colorl=FF449BEA>[art 1092]: +3"
         );
@@ -575,22 +655,113 @@ mod tests {
         assert_eq!(
             text(
                 &[listed(0, 1000, 1.0)],
-                6,
-                Difficulty::Bronze,
+                &ctx(6, Difficulty::Bronze, &[]),
                 &words(),
-                &[]
             ),
             "<colorl=FF449BEA>[art 1073]: +1"
         );
         assert_eq!(
             text(
                 &[listed(0, 1000, 1.0)],
-                7,
-                Difficulty::Bronze,
+                &ctx(7, Difficulty::Bronze, &[]),
                 &words(),
-                &[]
             ),
             "<colorl=FF449BEA>[art 1038]: +1"
+        );
+    }
+
+    #[test]
+    fn bonus_list_omits_dead_844_class_no_ops_unheld_skills_dead_clock_and_unread_opponents() {
+        use opensacred_data::tables::{Spell, WeaponArt};
+
+        let spell = |id, classes, dmg: u16| {
+            let mut effects = [[0; 2]; 13];
+            effects[0] = [dmg, 0];
+            Spell {
+                id,
+                name: 0,
+                description: 0,
+                short_description: 0,
+                icon: String::new(),
+                sprites: [0; 3],
+                launch: 1,
+                regeneration: [10, 0],
+                effects,
+                values: [[0; 2]; 3],
+                caps: [0; 3],
+                element: 0,
+                classes,
+                flags: 0,
+            }
+        };
+        let wa = |id, classes| WeaponArt {
+            id,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [10.0, 0.0],
+            distance: 130,
+            launch: 1,
+            factor: [0.0; 2],
+            value_58: [0.0; 2],
+            value_60: [0; 2],
+            value_68: [0; 2],
+            classes,
+            flags: 0,
+        };
+        let tables = Arts {
+            spells: vec![spell(13, 0x1, 10), spell(18, 0x4, 20)],
+            weapon_arts: vec![wa(1078, 0x0040_0000), wa(1049, 0x8)],
+        };
+        let held = [(1, 5)];
+        let mage_ctx = Context {
+            holder: 3,
+            difficulty: Difficulty::Bronze,
+            marked: Some(true),
+            clock_rates: [1.0, 0.5],
+            skills: Some(&held),
+            arts: Some(&tables),
+            chances: &[],
+        };
+        let list = [
+            listed(0, 844, 2.0),      // dead
+            listed(0, 814, 15.0),     // Battle Mage has no weapon arts
+            listed(0, 845, 3.0),      // Battle Mage has no weapon arts
+            listed(0, 13, 2.0),       // Seraphim spell
+            listed(0, 18, 2.0),       // Battle Mage spell
+            listed(0, 629, 4.0),      // dead Skill 30
+            listed(0, 602, 3.0),      // unheld Skill 3
+            listed(0, 600, 2.0),      // held Skill 1
+            listed(0, 851, 17.0),     // clock_rates[0] == 1.0 -> omitted
+            listed(0, 850, 5.0),      // clock_rates[1] == 0.5 -> +100%
+            listed(0x0300, 850, 5.0), // duplicate 850 -> emitted once
+            listed(7, 841, 10.0),     // non-859 item_effect -> no opponent prefix
+            listed(5, 859, 10.0),     // 859 -> keeps opponent prefix
+        ];
+        assert_eq!(
+            text(&list, &mage_ctx, &words()),
+            "<colorl=FF449BEA>[art 18]: +2<n>\
+             <colorl=FF449BEA>[9400]: +2<n>\
+             <colorl=FFD8AB30>[1141]: +100%<n>\
+             <colorl=FFD8AB30>[1125]: +10%<n>\
+             <colorl=FFD8AB30>[1161] [1180] [1132]: +10 (+9.9%)"
+        );
+
+        // Unmarked hero omits all item_effect rows.
+        let unmarked = Context {
+            marked: Some(false),
+            ..mage_ctx
+        };
+        assert_eq!(
+            text(
+                &[listed(7, 841, 10.0), listed(5, 859, 10.0)],
+                &unmarked,
+                &words()
+            ),
+            ""
         );
     }
 }

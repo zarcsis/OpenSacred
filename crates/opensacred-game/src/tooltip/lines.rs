@@ -113,18 +113,30 @@ pub(super) const SET_PIECE: u32 = 0xFF15_FF25;
 pub(super) const SET_NAME: u32 = 0xFFFF_D070;
 
 /// The hero that the tooltip weighs the item for: its creature type, its level, its attributes
-/// with its items' bonuses (the stats' words `+0x10`…), its skills and their levels, its
+/// with its items' bonuses (the stats' words `+0x10`…), its pre-item grown attributes, its skills
+/// and their levels, its class's learnable skills, its combat-art tables and fight rules, its
 /// damage's multipliers (the stats' `+0x96` and `+0xA6`) and its resistances' factors (the
 /// stats' `+0xD6`).
 pub(crate) struct Hero<'a> {
     pub creature: u32,
     pub level: u32,
     pub attributes: [f32; 6],
+    /// Pre-item grown attributes (`opensacred_rules::fight::grown_attributes`, `0x5796A0` before
+    /// the item loop), used to evaluate `850`/`851` clock-rate bonuses as applied.
+    pub grown_attributes: [f32; 6],
     pub skills: &'a [(u8, u32)],
+    /// The hero class's learnable skills (`Base::learnable`, `Creature.pak +0x16`), when known.
+    pub learnable_skills: Option<&'a [u8]>,
+    /// The combat-art tables (`HeroArts::tables`), used to omit bonuses for arts and categories
+    /// that the target class cannot use.
+    pub arts: Option<&'a opensacred_data::tables::Arts>,
+    /// The fight rules (`Rules::rare`), used to show rolled odds on rare effects
+    /// (`859`, `861`, `862`, `863`, `868`).
+    pub rules: Option<&'a opensacred_rules::fight::Rules>,
     pub multipliers: [f32; KINDS],
     pub resistance_factors: [f32; KINDS],
     /// Whether what it holds and wears marks it for the special effects' getter
-    /// (`opensacred_rules::fight::marks`), which the alchemy's line asks.
+    /// (`opensacred_rules::fight::marks`), which `item_effect` bonuses ask.
     pub marked: bool,
     /// The life leech's factor of the game's difficulty (`Difficulty::leech`).
     pub leech: f32,
@@ -201,7 +213,7 @@ pub(crate) fn lines(item: &Item, hero: Option<&Hero>, words: &Words, flags: u16)
             if flags & LEVEL_RED != 0 { RED } else { WHITE },
         ));
     }
-    lines.extend(details(item, hero, words));
+    lines.extend(details(item, hero, words, false));
     if flags & HINT != 0 {
         lines.extend(hint(item, words));
     }
@@ -270,13 +282,15 @@ fn price_lines(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
 /// wearable and all condition-0 bonuses of the socketed item apply regardless of its own class
 /// bits (docs/decisions/interface.md, "Class refusal as the slots refuse").
 pub(crate) fn socket_lines(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
-    details(item, hero, words)
+    details(item, hero, words, true)
 }
 
 /// An item's details (the flag `0x10`): its `A` and `D`, each kind of damage with its bonuses,
 /// its requirements, its resistances with their bonuses, then its other bonuses in their slots'
-/// order.
-fn details(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
+/// order. When `socketed` is false and the item is non-socketable equipment restricted to one
+/// other class, class-specific bonus applicability is weighed for that owning class rather than
+/// hiding its class bonuses behind `UI_ITEM_CANTUSE`.
+fn details(item: &Item, hero: &Hero, words: &Words, socketed: bool) -> Vec<Line> {
     let values = &item.values;
     let mut lines = Vec::new();
     for (value, text) in [(values.attack, "1074"), (values.defence, "1075")] {
@@ -284,11 +298,19 @@ fn details(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
             lines.push(Line::of(format!("{}: {value}", words.of(text)), WHITE));
         }
     }
-    // The bonuses listed, each taken where a line before claims it; but the open wounds (857),
-    // which the code reads on the struck creature's own items, and the alchemy (868) where
-    // neither this item nor what the hero wears marks it for the getter, whose lines would tell
-    // what never happens (#1759; docs/decisions/interface.md, "Bonus lines of what the code
-    // applies").
+    let viewer = if !socketed
+        && !matches!(item.category, RUNE | RING | AMULET | NO_DAMAGE)
+        && refused(&item.asks(), hero.creature)
+    {
+        single_class(item.record.word).unwrap_or(hero.creature)
+    } else {
+        hero.creature
+    };
+    // The bonuses listed, each taken where a line before claims it: dead effect 844 and open
+    // wounds (857, read on the struck creature's own items) are omitted, and item_effect slots
+    // that cannot mark their wearer (alchemy 868, or opponent-conditioned item_effect slots) are
+    // omitted unless this item or worn equipment marks the hero (#1759, #7168;
+    // docs/decisions/interface.md, "Bonus lines of what the code applies").
     let marked = hero.marked
         || values.bonuses.iter().any(|bonus| {
             bonus.holds(hero.creature) && opensacred_rules::fight::marks(bonus.effect & 0xFFFF)
@@ -297,10 +319,17 @@ fn details(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
         .bonuses
         .iter()
         .copied()
-        .filter(|bonus| match bonus.effect & 0xFFFF {
-            0 | 857 => false,
-            868 => marked,
-            _ => true,
+        .filter(|bonus| {
+            let e = bonus.effect & 0xFFFF;
+            match e {
+                0 | 844 | 857 => false,
+                _ if opensacred_rules::fight::is_item_effect(e)
+                    && (e == 868 || !opensacred_rules::fight::of_no_opponents(bonus.condition)) =>
+                {
+                    marked
+                }
+                _ => true,
+            }
         })
         .collect();
     let mut claim = |test: &dyn Fn(&Bonus) -> bool, lines: &mut Vec<Line>| {
@@ -310,7 +339,7 @@ fn details(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
         lines.extend(
             taken
                 .iter()
-                .filter_map(|bonus| bonus_line(bonus, hero.creature, hero.leech, words)),
+                .filter_map(|bonus| bonus_line(bonus, hero, viewer, words)),
         );
     };
     for (k, &[least, most]) in values.damage.iter().enumerate() {
@@ -617,8 +646,11 @@ fn attribute_text(a: u32) -> Option<&'static str> {
     }
 }
 
+/// Skill 30 (Two-handed Weapons) is unlearnable by every hero class and unhandled in `0x566070`.
+const DEAD_SKILL: u8 = 30;
+
 /// The bonuses' texts of the form `name: +v` and of the form `name: +v%` by their effects.
-const PLUS: [(u32, &str); 19] = [
+const PLUS: [(u32, &str); 13] = [
     (811, "1100"),
     (812, "1098"),
     (815, "1090"),
@@ -628,36 +660,36 @@ const PLUS: [(u32, &str); 19] = [
     (819, "1094"),
     (820, "1095"),
     (840, "1124"),
-    (844, "1138"),
     (845, "1137"),
     (849, "1136"),
     (853, "1130"),
     (858, "UI_RARE_MAGIEABWEHR"),
-    (859, "1132"),
-    (861, "UI_RARE_STONEWALL"),
-    (862, "UI_RARE_SCHOCK"),
-    (863, "UI_RARE_EXORZIST"),
-    (868, "UI_RARE_ALCHEMIE"),
 ];
-const PER_CENT: [(u32, &str); 17] = [
+const PER_CENT: [(u32, &str); 13] = [
     (813, "1148"),
     (814, "1149"),
-    (841, "1125"),
     (842, "1127"),
     (843, "1128"),
     (846, "1238"),
     (847, "1139"),
     (848, "1140"),
-    (850, "1141"),
-    (851, "1142"),
     (852, "1129"),
     (856, "1143"),
-    (857, "1151"),
     (860, "UI_RARE_SCHADEN"),
     (865, "1133"),
     (866, "1134"),
     (867, "1135"),
 ];
+
+/// A per cent signed, to a tenth, whole where the tenth is 0.
+fn signed_tenths_percent(x: f64) -> String {
+    let tenths = (x * 10.0).round() / 10.0;
+    if tenths.fract() == 0.0 {
+        format!("{tenths:+}%")
+    } else {
+        format!("{tenths:+.1}%")
+    }
+}
 
 /// The texts of the creatures' classes 1 to 12 that a bonus holds against (`0x8EB778`, the
 /// 17-entry table `{u32 index, char name[32], u32 text_id}` whose `+0x24` text ID `0x43D0E0` reads
@@ -668,15 +700,11 @@ pub(crate) const OPPONENTS: [&str; 12] = [
 
 /// A bonus's line (`0x5C4450`): the class it holds for, in the class's colour, then in the
 /// effect's colour (the kinds' for 801 to 808, gold for 840 to 868 but 854, else blue) the
-/// opponent it holds against and its text by the effect; none for an effect of no text. The
-/// life leech's (841) at the value that the strike takes on the game's difficulty, `leech` its
-/// factor, where the original's shows its face value (#1759); none for a slot against a class of
-/// opponents that counts nowhere, which the original's lists
-/// (`opensacred_rules::fight::counts_against_class`, #3485); generic weapon-art bonuses (1000,
-/// 1001, 1002, 1009) resolved to the hero's class art or omitted when inapplicable
-/// (`opensacred_rules::arts::for_class`; docs/decisions/interface.md, "Generic art bonuses named
-/// by the hero's class").
-fn bonus_line(bonus: &Bonus, creature: u32, leech: f32, words: &Words) -> Option<Line> {
+/// opponent it holds against (only when [`opensacred_rules::fight::reads_against_opponent`]) and
+/// its text by the effect; none for dead or class-inapplicable effects (docs/decisions/interface.md,
+/// "Bonus lines of what the code applies", "Generic art bonuses named by the hero's class", "Rare
+/// effects' odds in the bonuses list").
+fn bonus_line(bonus: &Bonus, hero: &Hero, viewer: u32, words: &Words) -> Option<Line> {
     if !opensacred_rules::fight::counts_against_class(bonus.condition, bonus.effect) {
         return None;
     }
@@ -685,95 +713,201 @@ fn bonus_line(bonus: &Bonus, creature: u32, leech: f32, words: &Words) -> Option
         bonus.effect & 0xFFFF,
         (bonus.effect >> 16) & 0xFF,
     );
+    if matches!(e, 0 | 844 | 857) {
+        return None;
+    }
+    let target = match (c >> 8) & 0xF {
+        0 | 15 => viewer,
+        6 if viewer == opensacred_rules::arts::VAMPIRESS_BY_NIGHT => viewer,
+        class => class,
+    };
     let v = i32::from(bonus.value);
     let attribute = attribute_text(a).map(|text| words.of(text));
+    let plus_suffix = attribute
+        .as_deref()
+        .map_or(String::new(), |name| format!("% {name}"));
+    let percent_suffix = attribute
+        .as_deref()
+        .map_or(String::new(), |name| format!(" {name}"));
     let kind = |offset: u32| usize::try_from(e - offset).unwrap_or(0).min(KINDS - 1);
-    let body = match e {
-        0..200 | 1000.. => {
-            let target = match (c >> 8) & 0xF {
-                0 | 15 => creature,
-                6 if creature == opensacred_rules::arts::VAMPIRESS_BY_NIGHT => creature,
-                class => class,
-            };
-            let art = u16::try_from(e)
-                .ok()
-                .and_then(|id| opensacred_rules::arts::for_class(id, target))?;
-            format!("{}: {v:+}", (words.art)(u32::from(art))?)
-        }
-        600..=798 => format!("{}: {v:+}", words.of(&(e + 8800).to_string())),
-        801..=804 if c & 0x8000 == 0 => {
-            let (sign, name) = attribute.as_deref().map_or(("", ""), |name| ("%", name));
-            format!(
-                "{} {}: {v:+}{sign} {name}",
-                words.of("1154"),
-                words.of(KIND_TEXTS[kind(801)])
-            )
-        }
-        801..=804 => {
-            // Unscaled 801–804 adds flat resistance, not a percentage (`fight::combat`,
-            // `fight::items`; docs/decisions/interface.md, "Bonus lines of what the code applies").
-            let (sign, name) = attribute.as_deref().map_or(("", ""), |name| ("%", name));
-            format!(
-                "{}: {v:+}{sign} {name}",
-                words.of(RESISTANCE_KEYS[kind(801)])
-            )
-        }
-        805..=808 if c & 0x8000 != 0 => {
-            format!("{}: {v:+}%", words.of(RESISTANCE_KEYS[kind(805)]))
-        }
-        805..=808 => {
-            let of = if c & 0x4000 != 0 {
-                "1087"
-            } else if c & 0x2000 != 0 {
-                "1088"
-            } else {
-                "1076"
-            };
-            format!(
-                "{} {}: {v:+}%",
-                words.of(KIND_TEXTS[kind(805)]),
-                words.of(of)
-            )
-        }
-        809 | 810 => {
-            let (space, name) = attribute.as_deref().map_or(("", ""), |name| (" ", name));
-            format!(
-                "{v:+}% {space}{name} {} {}",
-                words.of("1110"),
-                words.of(if e == 809 { "1074" } else { "1075" })
-            )
-        }
-        864 => format!("{} ", words.of("1144")),
-        841 => {
-            // To a tenth, the float factors' last bits aside.
-            let taken = (f64::from(v) * f64::from(leech) * 10.0).round() / 10.0;
-            let shown = if taken.fract() == 0.0 {
-                format!("{taken:+}")
-            } else {
-                format!("{taken:+.1}")
-            };
-            format!("{}: {shown}%", words.of("1125"))
-        }
-        // The trap of the flyers: the chance that a swooping flyer's pass at the bearer cages it,
-        // of the faces of the roll's 101 below the value, where the original's line shows the value
-        // as a per cent (#3597).
-        opensacred_rules::fight::CAGING => format!(
-            "{}: {}",
-            words.of("1150"),
-            super::set::share(opensacred_rules::fight::caging_chance(f32::from(
-                bonus.value
-            )))
-        ),
-        _ => {
-            if let Some((_, text)) = PLUS.iter().find(|&&(effect, _)| effect == e) {
-                format!("{}: {v:+}", words.of(text))
-            } else if let Some((_, text)) = PER_CENT.iter().find(|&&(effect, _)| effect == e) {
-                format!("{}: {v:+}%", words.of(text))
-            } else {
-                return None;
-            }
-        }
+    let rare_line = |label: String, faces: u32| {
+        let params = hero
+            .rules
+            .map_or(opensacred_rules::fight::RARE, |rules| rules.rare(e));
+        let odds =
+            opensacred_rules::fight::rare_odds(bonus.scaled_value(hero.attributes), params, faces);
+        format!(
+            "{}: {v:+}{plus_suffix} ({})",
+            label.trim_end(),
+            signed_tenths_percent(odds)
+        )
     };
+    let body =
+        match e {
+            1..200 | 1000.. => {
+                let art = u16::try_from(e)
+                    .ok()
+                    .and_then(|id| opensacred_rules::arts::for_class(id, target))?;
+                if !hero.arts.is_none_or(|tables| {
+                    opensacred_rules::arts::class_admits_art(art, target, tables)
+                }) {
+                    return None;
+                }
+                format!("{}: {v:+}{plus_suffix}", (words.art)(u32::from(art))?)
+            }
+            600..=798 => {
+                let skill = u8::try_from(e - 599).ok()?;
+                if skill == DEAD_SKILL {
+                    return None;
+                }
+                if target == hero.creature
+                    && let Some(learnable) = hero.learnable_skills
+                    && hero.skill(skill) == 0
+                    && !learnable.contains(&skill)
+                {
+                    return None;
+                }
+                format!("{}: {v:+}{plus_suffix}", words.of(&(e + 8800).to_string()))
+            }
+            801..=804 if c & 0x8000 == 0 => {
+                let (sign, name) = attribute.as_deref().map_or(("", ""), |name| ("%", name));
+                format!(
+                    "{} {}: {v:+}{sign} {name}",
+                    words.of("1154"),
+                    words.of(KIND_TEXTS[kind(801)])
+                )
+            }
+            801..=804 => {
+                // Unscaled 801–804 adds flat resistance, not a percentage (`fight::combat`,
+                // `fight::items`; docs/decisions/interface.md, "Bonus lines of what the code applies").
+                let (sign, name) = attribute.as_deref().map_or(("", ""), |name| ("%", name));
+                format!(
+                    "{}: {v:+}{sign} {name}",
+                    words.of(RESISTANCE_KEYS[kind(801)])
+                )
+            }
+            805..=808 if c & 0x8000 != 0 => {
+                format!(
+                    "{}: {v:+}%{percent_suffix}",
+                    words.of(RESISTANCE_KEYS[kind(805)])
+                )
+            }
+            805..=808 => {
+                let of = if c & 0x4000 != 0 {
+                    "1087"
+                } else if c & 0x2000 != 0 {
+                    if !hero.arts.is_none_or(|tables| {
+                        opensacred_rules::arts::uses_spell_damage(target, tables)
+                    }) {
+                        return None;
+                    }
+                    "1088"
+                } else {
+                    "1076"
+                };
+                format!(
+                    "{} {}: {v:+}%{percent_suffix}",
+                    words.of(KIND_TEXTS[kind(805)]),
+                    words.of(of)
+                )
+            }
+            809 | 810 => {
+                let (space, name) = attribute.as_deref().map_or(("", ""), |name| (" ", name));
+                format!(
+                    "{v:+}% {space}{name} {} {}",
+                    words.of("1110"),
+                    words.of(if e == 809 { "1074" } else { "1075" })
+                )
+            }
+            813 => {
+                if !hero.arts.is_none_or(|tables| {
+                    opensacred_rules::arts::uses_spell_regeneration(target, tables)
+                }) {
+                    return None;
+                }
+                format!("{}: {v:+}%{percent_suffix}", words.of("1148"))
+            }
+            814 => {
+                if !hero
+                    .arts
+                    .is_none_or(|tables| opensacred_rules::arts::uses_weapon_arts(target, tables))
+                {
+                    return None;
+                }
+                format!("{}: {v:+}%{percent_suffix}", words.of("1149"))
+            }
+            845 => {
+                if !hero
+                    .arts
+                    .is_none_or(|tables| opensacred_rules::arts::uses_weapon_arts(target, tables))
+                {
+                    return None;
+                }
+                format!("{}: {v:+}{plus_suffix}", words.of("1137"))
+            }
+            864 => format!("{} ", words.of("1144")),
+            841 => {
+                // To a tenth, the float factors' last bits aside.
+                let taken = (f64::from(v) * f64::from(hero.leech) * 10.0).round() / 10.0;
+                let shown = if taken.fract() == 0.0 {
+                    format!("{taken:+}")
+                } else {
+                    format!("{taken:+.1}")
+                };
+                format!("{}: {shown}%{percent_suffix}", words.of("1125"))
+            }
+            opensacred_rules::fight::NIGHT_SLOWER | opensacred_rules::fight::DAY_SLOWER => {
+                let rate = opensacred_rules::fight::clock_rate(
+                    1.0 - 0.1 * bonus.scaled_value(hero.grown_attributes),
+                );
+                let pct = opensacred_rules::fight::clock_extension_percent(rate)?;
+                let label = if e == opensacred_rules::fight::NIGHT_SLOWER {
+                    "1141"
+                } else {
+                    "1142"
+                };
+                format!("{}: {}", words.of(label), signed_tenths_percent(pct))
+            }
+            // The trap of the flyers: the chance that a swooping flyer's pass at the bearer cages it,
+            // of the faces of the roll's 101 below the value, where the original's line shows the value
+            // as a per cent (#3597).
+            opensacred_rules::fight::CAGING => {
+                let chance = super::set::share(opensacred_rules::fight::caging_chance(
+                    bonus.scaled_value(hero.attributes),
+                ));
+                if attribute.is_some() {
+                    format!("{}: {v:+}{plus_suffix} ({chance})", words.of("1150"))
+                } else {
+                    format!("{}: {chance}", words.of("1150"))
+                }
+            }
+            859 => rare_line(words.of("1132"), opensacred_rules::fight::CRITICAL_FACES),
+            861 => rare_line(
+                words.of("UI_RARE_STONEWALL"),
+                opensacred_rules::fight::STONEWALL_FACES,
+            ),
+            862 => rare_line(
+                words.of("UI_RARE_SCHOCK"),
+                opensacred_rules::fight::STUN_FACES,
+            ),
+            863 => rare_line(
+                words.of("UI_RARE_EXORZIST"),
+                opensacred_rules::undead::EXORCISM_FACES,
+            ),
+            868 => rare_line(
+                words.of("UI_RARE_ALCHEMIE"),
+                opensacred_rules::fight::ALCHEMY_FACES,
+            ),
+            _ => {
+                if let Some((_, text)) = PLUS.iter().find(|&&(effect, _)| effect == e) {
+                    format!("{}: {v:+}{plus_suffix}", words.of(text).trim_end())
+                } else if let Some((_, text)) = PER_CENT.iter().find(|&&(effect, _)| effect == e) {
+                    format!("{}: {v:+}%{percent_suffix}", words.of(text).trim_end())
+                } else {
+                    return None;
+                }
+            }
+        };
     let colour = match e {
         801..=808 => KIND_COLOURS[usize::try_from((e - 801) % 4).unwrap_or(0)],
         840..=868 if e != 854 => GOLD,
@@ -788,17 +922,19 @@ fn bonus_line(bonus: &Bonus, creature: u32, leech: f32, words: &Words) -> Option
             crate::game::class_colour(class),
         )),
     }
-    // The opponent by the condition's low byte: a class of creatures from [`OPPONENTS`] (`0x43D0E0`),
-    // except 0, `CL_ALLENEMY` and classes with no text; else ranged opponents and riders.
-    let opponent = match c & 0xFF {
-        0x80 => Some("RES_GEG_FERNK"),
-        0x81 => Some("RES_GEG_REITER"),
-        low => usize::try_from(low)
-            .ok()
-            .and_then(|low| low.checked_sub(1))
-            .and_then(|k| OPPONENTS.get(k))
-            .copied(),
-    };
+    // The opponent by the condition's low byte: emitted only when the effect actually filters by
+    // opponent class (`fight::reads_against_opponent`).
+    let opponent = opensacred_rules::fight::reads_against_opponent(e)
+        .then(|| match c & 0xFF {
+            0x80 => Some("RES_GEG_FERNK"),
+            0x81 => Some("RES_GEG_REITER"),
+            low => usize::try_from(low)
+                .ok()
+                .and_then(|low| low.checked_sub(1))
+                .and_then(|k| OPPONENTS.get(k))
+                .copied(),
+        })
+        .flatten();
     if let Some(key) = opponent {
         pieces.push(Piece::Text(
             format!("{} {} ", words.of("1161"), words.of(key)),
@@ -938,13 +1074,14 @@ mod tests {
 
     #[test]
     fn a_bonus_names_the_class_of_its_opponents() {
+        let h = hero(&[]);
         let line = |condition: u16| {
             let bonus = Bonus {
                 condition,
                 effect: 805,
                 value: 80,
             };
-            bonus_line(&bonus, 1, 1.0, &words()).map(|line| texts(&line))
+            bonus_line(&bonus, &h, h.creature, &words()).map(|line| texts(&line))
         };
         // The sword 1712's against the monsters (seen 2026-11-01, #1708).
         assert_eq!(
@@ -997,18 +1134,22 @@ mod tests {
             }
         };
         let shown = |item: &Item, hero: &Hero| -> Vec<String> {
-            details(item, hero, &words()).iter().map(texts).collect()
+            details(item, hero, &words(), false)
+                .iter()
+                .map(texts)
+                .collect()
         };
         // The open wounds, read on the struck creature's own items, show no line (#1759).
         assert!(shown(&ring(&[(857, 10)]), &hero(&[])).is_empty());
         // The trap of the flyers, the chance of 20 faces of 101 that a swooping flyer's pass is
         // caged (#3597).
         assert_eq!(shown(&ring(&[(855, 20)]), &hero(&[])), ["<1150>: +19.8%"]);
-        // The alchemy alone, unmarked, none; beside a marked effect, or on a marked hero, its own.
+        // The alchemy alone, unmarked, none; beside a marked effect, or on a marked hero, its own
+        // with rolled odds.
         assert!(shown(&ring(&[(868, 5)]), &hero(&[])).is_empty());
         assert_eq!(
             shown(&ring(&[(868, 5), (843, 4)]), &hero(&[])),
-            ["<UI_RARE_ALCHEMIE>: +5", "<1128>: +4%"]
+            ["<UI_RARE_ALCHEMIE>: +5 (+6%)", "<1128>: +4%"]
         );
         let marked = Hero {
             marked: true,
@@ -1016,7 +1157,7 @@ mod tests {
         };
         assert_eq!(
             shown(&ring(&[(868, 5)]), &marked),
-            ["<UI_RARE_ALCHEMIE>: +5"]
+            ["<UI_RARE_ALCHEMIE>: +5 (+6%)"]
         );
         // The leech at the strike's value on silver, 0.8 of its face.
         let silver = Hero {
@@ -1057,7 +1198,11 @@ mod tests {
             creature: 1,
             level: 1,
             attributes: [10.0, 10.0, 10.0, 10.0, 10.0, 15.0],
+            grown_attributes: [10.0, 10.0, 10.0, 10.0, 10.0, 15.0],
             skills,
+            learnable_skills: None,
+            arts: None,
+            rules: None,
             multipliers: [1.0; KINDS],
             resistance_factors: [1.0; KINDS],
             marked: false,
@@ -1542,13 +1687,12 @@ mod tests {
             value,
         };
         let shown = |condition, effect, creature| {
-            bonus_line(
-                &generic_bonus(condition, effect, 1),
+            let h = Hero {
                 creature,
-                1.0,
-                &words(),
-            )
-            .map(|line| texts(&line))
+                ..hero(&[])
+            };
+            bonus_line(&generic_bonus(condition, effect, 1), &h, creature, &words())
+                .map(|line| texts(&line))
         };
         // Dwarf (8): 1000 -> 1078, 1001 -> 1079, 1002 -> 1080, 1009 omitted.
         assert_eq!(shown(0, 1000, 8).as_deref(), Some("<art 1078>: +1"));
@@ -1590,6 +1734,7 @@ mod tests {
     #[test]
     fn light_radius_has_percent_negative_809_810_have_single_sign_and_cross_class_socket_has_no_cantuse()
      {
+        let h = hero(&[]);
         let line_of = |effect, value| {
             bonus_line(
                 &Bonus {
@@ -1597,8 +1742,8 @@ mod tests {
                     effect,
                     value,
                 },
-                1,
-                1.0,
+                &h,
+                h.creature,
                 &words(),
             )
             .map(|l| texts(&l))
@@ -1644,5 +1789,200 @@ mod tests {
             .map(texts)
             .collect();
         assert_eq!(shown, ["<1100>: +5"]);
+    }
+
+    #[test]
+    fn dead_class_inapplicable_clock_opponent_scaled_and_rare_lines_match_execution() {
+        use opensacred_data::tables::{Arts, Spell, WeaponArt};
+
+        let spell = |id, classes, dmg: u16| {
+            let mut effects = [[0; 2]; 13];
+            effects[0] = [dmg, 0];
+            Spell {
+                id,
+                name: 0,
+                description: 0,
+                short_description: 0,
+                icon: String::new(),
+                sprites: [0; 3],
+                launch: 1,
+                regeneration: [10, 0],
+                effects,
+                values: [[0; 2]; 3],
+                caps: [0; 3],
+                element: 0,
+                classes,
+                flags: 0,
+            }
+        };
+        let wa = |id, classes| WeaponArt {
+            id,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [10.0, 0.0],
+            distance: 130,
+            launch: 1,
+            factor: [0.0; 2],
+            value_58: [0.0; 2],
+            value_60: [0; 2],
+            value_68: [0; 2],
+            classes,
+            flags: 0,
+        };
+        let tables = Arts {
+            spells: vec![
+                spell(13, 0x1, 10),         // Seraphim spell
+                spell(18, 0x4, 20),         // Battle Mage spell
+                spell(45, 0x0, 15),         // Dark Elf trap 1049's cast_spell
+                spell(56, 0x0040_0000, 30), // Dwarf Mine (uses weapon multipliers)
+            ],
+            weapon_arts: vec![
+                wa(1049, 0x8),         // Dark Elf trap (reads combat.spells)
+                wa(1057, 0x2),         // Gladiator
+                wa(1069, 0x1),         // Seraphim
+                wa(1073, 0x20),        // Vampiress
+                wa(1078, 0x0040_0000), // Dwarf
+            ],
+        };
+        let learnable = [2, 3, 12];
+        let mk_hero = |creature: u32, marked: bool| Hero {
+            creature,
+            learnable_skills: Some(&learnable),
+            arts: Some(&tables),
+            marked,
+            ..hero(&[(1, 5)])
+        };
+        let make_item = |bonuses: &[(u16, u32, i16)]| {
+            let mut values = ItemValues::default();
+            for (slot, &(condition, effect, value)) in bonuses.iter().enumerate() {
+                values.bonuses[slot] = Bonus {
+                    condition,
+                    effect,
+                    value,
+                };
+            }
+            Item {
+                item: 7204,
+                name: "Item",
+                category: WEAPON,
+                record: Record {
+                    word: CLASSES,
+                    ..Record::default()
+                },
+                price: 0,
+                buying: false,
+                quality: 0,
+                values,
+                level: 0,
+                asked: 0,
+                drink: None,
+                sockets: (0, 0),
+                takers: None,
+                set: None,
+            }
+        };
+        let show = |item: &Item, h: &Hero| -> Vec<String> {
+            details(item, h, &words(), false)
+                .iter()
+                .map(texts)
+                .collect()
+        };
+
+        // 844 is completely dead for every class.
+        assert!(show(&make_item(&[(0, 844, 2)]), &mk_hero(3, false)).is_empty());
+
+        // Battle Mage (3) drops 814, 845, and Seraphim art 13; keeps 813, spell damage 0x2000,
+        // and own spell 18.
+        let mixed = make_item(&[
+            (0, 813, 10),
+            (0, 814, 10),
+            (0, 845, 2),
+            (0x2000, 805, 15),
+            (0, 13, 2),
+            (0, 18, 2),
+        ]);
+        assert_eq!(
+            show(&mixed, &mk_hero(3, false)),
+            ["<1148>: +10%", "<1078> <1088>: +15%", "<art 18>: +2",]
+        );
+        // Dwarf (8) drops 813 and spell damage 0x2000, keeps 814 and 845.
+        assert_eq!(
+            show(&mixed, &mk_hero(8, false)),
+            ["<1149>: +10%", "<1137>: +2"]
+        );
+        // Dark Elf (4) drops 813 (traps use weapon_arts speed) but keeps spell damage 0x2000!
+        assert_eq!(
+            show(&mixed, &mk_hero(4, false)),
+            ["<1149>: +10%", "<1137>: +2", "<1078> <1088>: +15%"]
+        );
+        // Vampiress (6) drops both 813 and spell damage 0x2000.
+        assert_eq!(
+            show(&mixed, &mk_hero(6, false)),
+            ["<1149>: +10%", "<1137>: +2"]
+        );
+
+        // Skill 30 (629) is always dropped; held skill (1 -> 600) and learnable skill (3 -> 602)
+        // are kept; unlearnable skill (9 -> 608) is dropped.
+        let skills_item = make_item(&[(0, 629, 4), (0, 600, 2), (0, 602, 3), (0, 608, 5)]);
+        assert_eq!(
+            show(&skills_item, &mk_hero(1, false)),
+            ["<9400>: +2", "<9402>: +3"]
+        );
+
+        // Clock rate 850/851: v=17 and v=10 reset to 1.0 (dropped); v=5 doubles duration (+100%).
+        assert!(show(&make_item(&[(0, 851, 17)]), &mk_hero(1, false)).is_empty());
+        assert!(show(&make_item(&[(0, 850, 10)]), &mk_hero(6, false)).is_empty());
+        assert_eq!(
+            show(&make_item(&[(0, 850, 5)]), &mk_hero(6, false)),
+            ["<1141>: +100%"]
+        );
+
+        // Opponent-conditioned 847/860 dropped; opponent-conditioned 841/843/852/859 hidden when
+        // unmarked; when marked, 841 omits opponent prefix while 859 keeps it and shows odds.
+        let opp_item = make_item(&[(7, 847, 10), (9, 860, 10), (7, 841, 10), (5, 859, 10)]);
+        assert!(show(&opp_item, &mk_hero(1, false)).is_empty());
+        assert_eq!(
+            show(&opp_item, &mk_hero(1, true)),
+            ["<1125>: +10%", "<1161> <1180> <1132>: +10 (+9.9%)",]
+        );
+
+        // Attribute-scaled bonuses outside 801..=804, 809..=810 keep the scaling attribute name.
+        let scaled = make_item(&[
+            (0, 815 | (1 << 16), 25),
+            (0, 813 | (1 << 16), 40),
+            (0, 805 | (2 << 16), 35),
+            (0, 811 | (2 << 16), 15),
+        ]);
+        assert_eq!(
+            show(&scaled, &mk_hero(1, false)),
+            [
+                "<1090>: +25% <1090>",
+                "<1148>: +40% <1090>",
+                "<1078> <1076>: +35% <1092>",
+                "<1100>: +15% <1092>",
+            ]
+        );
+
+        // Trailing spaces on UI_RARE_* labels (e.g. "Banish Undead ") are trimmed before ":".
+        let spaced_words = Words {
+            text: &|name| {
+                Some(if name == "UI_RARE_EXORZIST" {
+                    "Banish Undead ".to_owned()
+                } else {
+                    format!("<{name}>")
+                })
+            },
+            art: &|id| Some(format!("<art {id}>")),
+        };
+        let exorcist = make_item(&[(0, 863, 5)]);
+        let rendered: Vec<String> = details(&exorcist, &mk_hero(1, false), &spaced_words, false)
+            .iter()
+            .map(texts)
+            .collect();
+        assert_eq!(rendered, ["Banish Undead: +5 (+6%)"]);
     }
 }

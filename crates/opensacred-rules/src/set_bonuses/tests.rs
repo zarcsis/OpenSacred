@@ -733,14 +733,19 @@ fn sets_40_43_62_and_64_set_the_health_the_experience_and_the_cut_flags() {
     assert!(healthy.healthier());
     assert!(!stats(&wearing(40, 5), Difficulty::Niobium, false).healthier());
     assert!(told(40, &wearing(40, 6), Difficulty::Niobium, false).contains(&Told::Health(4)));
-    // Set 51 at 6: the speeds' cap 40 higher, on every difficulty (#4567).
+    // Set 51 at 6: lifts the pace/cast speed cap from 220 to 260, on every difficulty (#4567).
     for difficulty in [Difficulty::Bronze, Difficulty::Niobium] {
-        assert!(told(51, &wearing(51, 6), difficulty, false).contains(&Told::FasterCap(40.0)));
+        assert!(
+            told(51, &wearing(51, 6), difficulty, false).contains(&Told::FasterCap(
+                crate::fight::SPEED_MOST,
+                crate::fight::SPEED_MOST_FASTER,
+            ))
+        );
     }
     assert!(
         !told(51, &wearing(51, 5), Difficulty::Bronze, false)
             .iter()
-            .any(|told| matches!(told, Told::FasterCap(_)))
+            .any(|told| matches!(told, Told::FasterCap(..)))
     );
     // Sets 43 at 5 and 64 at 4: a kill's base times `0.06·D` more (`0x57DC05`).
     assert!(close(
@@ -971,4 +976,86 @@ fn told_scales_reader_bonuses_by_difficulty_factor() {
     assert!(
         told(61, &wearing(61, 4), Difficulty::Silver, false).contains(&Told::Exorcist(0.15 * d))
     );
+}
+
+#[test]
+fn told_deduplicates_non_stacking_stun_open_wounds_experienced_and_sight() {
+    let worn_of = |sets: &[(u8, u8)]| {
+        Worn::of(sets.iter().flat_map(|&(set, count)| {
+            (0..count).map(move |i| (u32::from(set) * 100 + u32::from(i), set))
+        }))
+    };
+    let has_stun = |s: &[Told]| s.iter().any(|t| matches!(t, Told::Stun(_)));
+    let has_wounds = |s: &[Told]| s.iter().any(|t| matches!(t, Told::OpenWounds(_)));
+    let has_exp = |s: &[Told]| s.iter().any(|t| matches!(t, Told::KillExperience(_)));
+    let has_sight = |s: &[Told]| s.iter().any(|t| matches!(t, Told::Sight(_)));
+
+    // Set 64 (3 pieces) supersedes Set 42 (5), Set 49 (4), and Set 50 (6) for STUNS.
+    for other in [(42, 5), (49, 4), (50, 6)] {
+        let both = worn_of(&[(64, 3), other]);
+        assert!(has_stun(&told(64, &both, Difficulty::Bronze, false)));
+        assert!(!has_stun(&told(other.0, &both, Difficulty::Bronze, false)));
+    }
+    // Set 49 (4 pieces) supersedes Set 50 (6) and Set 42 (5); Set 50 (6) supersedes Set 42 (5).
+    let s49_50 = worn_of(&[(49, 4), (50, 6)]);
+    assert!(has_stun(&told(49, &s49_50, Difficulty::Bronze, false)));
+    assert!(!has_stun(&told(50, &s49_50, Difficulty::Bronze, false)));
+    let s50_42 = worn_of(&[(50, 6), (42, 5)]);
+    assert!(has_stun(&told(50, &s50_42, Difficulty::Bronze, false)));
+    assert!(!has_stun(&told(42, &s50_42, Difficulty::Bronze, false)));
+    // Set 42 (5 pieces) alone still emits Stun; below threshold (4) does not.
+    assert!(has_stun(&told(
+        42,
+        &worn_of(&[(42, 5)]),
+        Difficulty::Bronze,
+        false
+    )));
+    assert!(!has_stun(&told(
+        42,
+        &worn_of(&[(42, 4)]),
+        Difficulty::Bronze,
+        false
+    )));
+    // Set 64 at 2 pieces does not supersede Set 49 at 4 pieces.
+    let s64_2_49 = worn_of(&[(64, 2), (49, 4)]);
+    assert!(has_stun(&told(49, &s64_2_49, Difficulty::Bronze, false)));
+    assert!(!has_stun(&told(64, &s64_2_49, Difficulty::Bronze, false)));
+    // Set 50 at 5 pieces (below its TABLE threshold 6) does not supersede Set 42 at 5.
+    let s50_5_42 = worn_of(&[(50, 5), (42, 5)]);
+    assert!(has_stun(&told(42, &s50_5_42, Difficulty::Bronze, false)));
+
+    // OpenWounds: Set 31 (5) + Set 60 (3) share block 10.0 -> emitted only on Set 31.
+    let ow = worn_of(&[(31, 5), (60, 3)]);
+    assert!(has_wounds(&told(31, &ow, Difficulty::Bronze, false)));
+    assert!(!has_wounds(&told(60, &ow, Difficulty::Bronze, false)));
+    // Set 60 (3) alone emits OpenWounds; Set 40 (2) + Set 60 (3) are distinct blocks so both emit.
+    assert!(has_wounds(&told(
+        60,
+        &worn_of(&[(60, 3)]),
+        Difficulty::Bronze,
+        false
+    )));
+    let ow_diff = worn_of(&[(40, 2), (60, 3)]);
+    assert!(has_wounds(&told(40, &ow_diff, Difficulty::Bronze, false)));
+    assert!(has_wounds(&told(60, &ow_diff, Difficulty::Bronze, false)));
+
+    // EXPERIENCED: Set 43 (5) + Set 64 (4) share the same flag bit -> emitted only on Set 43;
+    // a lower-numbered set with reached bonuses but no EXPERIENCED (Set 2 at 3) does not
+    // supersede Set 64.
+    let exp = worn_of(&[(43, 5), (64, 4)]);
+    assert!(has_exp(&told(43, &exp, Difficulty::Bronze, false)));
+    assert!(!has_exp(&told(64, &exp, Difficulty::Bronze, false)));
+    assert!(has_exp(&told(
+        64,
+        &worn_of(&[(2, 3), (64, 4)]),
+        Difficulty::Bronze,
+        false
+    )));
+
+    // Sight group 1: Set 52 (4) + Set 57 (6) share group 1 -> emitted only on Set 52; group 0
+    // (Set 29 at 3) is independent and still emits.
+    let sights = worn_of(&[(29, 3), (52, 4), (57, 6)]);
+    assert!(has_sight(&told(29, &sights, Difficulty::Bronze, false)));
+    assert!(has_sight(&told(52, &sights, Difficulty::Bronze, false)));
+    assert!(!has_sight(&told(57, &sights, Difficulty::Bronze, false)));
 }

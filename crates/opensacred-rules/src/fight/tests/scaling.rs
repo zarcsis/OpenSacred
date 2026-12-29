@@ -387,7 +387,8 @@ fn the_heros_bonuses_are_summed_by_condition_and_effect_and_sorted() {
     ring.bonuses[0] = bonus(0, 816, 2);
     ring.bonuses[1] = bonus(0, 801, 5);
     ring.bonuses[2] = bonus(0, 650, 4);
-    let listed: Vec<(u16, u32, f32)> = listed_bonuses(&[sword, ring], 1)
+    let zero = [0.0; 6];
+    let listed: Vec<(u16, u32, f32)> = listed_bonuses(&[sword, ring], 1, zero, zero)
         .iter()
         .map(|l| (l.condition, l.effect, l.value))
         .collect();
@@ -404,7 +405,7 @@ fn the_heros_bonuses_are_summed_by_condition_and_effect_and_sorted() {
         ]
     );
     // For Gladiator (2), 1012 is included and Seraphim-only 15 is omitted.
-    let glad: Vec<(u16, u32, f32)> = listed_bonuses(&[sword], 2)
+    let glad: Vec<(u16, u32, f32)> = listed_bonuses(&[sword], 2, zero, zero)
         .iter()
         .map(|l| (l.condition, l.effect, l.value))
         .collect();
@@ -420,8 +421,61 @@ fn the_heros_bonuses_are_summed_by_condition_and_effect_and_sorted() {
     // Vampiress night (7) admits Vampiress day (6) slots.
     let mut vamp = ItemValues::default();
     vamp.bonuses[0] = bonus(0x0600, 1022, 3);
-    assert_eq!(listed_bonuses(&[vamp], 7).len(), 1);
-    assert!(listed_bonuses(&[vamp], 3).is_empty());
+    assert_eq!(listed_bonuses(&[vamp], 7, zero, zero).len(), 1);
+    assert!(listed_bonuses(&[vamp], 3, zero, zero).is_empty());
+
+    // Attribute-scaled slots evaluate via grown (combat_with) or combat (item_effect/opponent)
+    // attributes and merge into the base effect id; integer stats truncate per slot.
+    let mut scaled = ItemValues::default();
+    // 815 scaled by Strength (a0 = 40 grown -> 25*40/100 = 10, truncated from 10.5 at a0=42).
+    scaled.bonuses[0] = bonus(0, 815 | (1 << 16), 25);
+    // 805 scaled by Dexterity (a2 = 50 grown -> 35*50/100 = 17.5).
+    scaled.bonuses[1] = bonus(0, 805 | (2 << 16), 35);
+    // 840 scaled by Strength uses post-item combat a0 = 100 -> 1*100/100 = 1.0, and marks hero.
+    scaled.bonuses[2] = bonus(0, 840 | (1 << 16), 1);
+    // Opponent-classed 841 strips opponent byte and merges with unclassed 841.
+    scaled.bonuses[3] = bonus(5, 841, 5);
+    scaled.bonuses[4] = bonus(0, 841, 3);
+    // Opponent-classed 859 keeps its opponent byte.
+    scaled.bonuses[5] = bonus(0xA, 859, 4);
+    // Opponent-classed 847 and 860 are dropped (`counts_against_class`).
+    scaled.bonuses[6] = bonus(7, 847, 35);
+    // ANIMALS_FOE (864) with value 0 is retained.
+    scaled.bonuses[7] = bonus(0, ANIMALS_FOE, 0);
+    let grown = [42.0, 0.0, 50.0, 0.0, 0.0, 0.0];
+    let combat_attrs = [100.0, 0.0, 80.0, 0.0, 0.0, 0.0];
+    let got: Vec<(u16, u32, f32)> = listed_bonuses(&[scaled], 1, grown, combat_attrs)
+        .iter()
+        .map(|l| (l.condition, l.effect, l.value))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (0, 805, 17.5),
+            (0, 815, 10.0),
+            (0, 840, 1.0),
+            (0, 841, 8.0),
+            (0xA, 859, 4.0),
+            (0, ANIMALS_FOE, 0.0),
+        ]
+    );
+    // Opponent-conditioned 805 uses combat attributes (a2 = 80 -> 10*80/100 = 8.0, not grown 5.0).
+    let mut opp_scaled = ItemValues::default();
+    opp_scaled.bonuses[0] = bonus(5, 805 | (2 << 16), 10);
+    assert_eq!(
+        listed_bonuses(&[opp_scaled], 1, grown, combat_attrs)[0].value,
+        8.0
+    );
+    // Unmarked item_effect slots (868 or opponent-classed 859/843 alone) are omitted.
+    let mut unmarked = ItemValues::default();
+    unmarked.bonuses[0] = bonus(0, 868, 5);
+    unmarked.bonuses[1] = bonus(0xA, 859, 3);
+    unmarked.bonuses[2] = bonus(0xA, 843, 10);
+    assert!(listed_bonuses(&[unmarked], 1, grown, combat_attrs).is_empty());
+    // Zero-summing non-864 slots are omitted.
+    let mut zeroed = ItemValues::default();
+    zeroed.bonuses[0] = bonus(0, 815 | (1 << 16), 25);
+    assert!(listed_bonuses(&[zeroed], 1, zero, zero).is_empty());
 }
 
 #[test]
@@ -1199,11 +1253,27 @@ fn a_slot_against_a_class_counts_where_the_record_or_the_getter_reads_it() {
         assert!(counts_against_class(condition, 811));
         assert!(counts_against_class(condition, 4));
     }
-    // Against a class: the record's and the getter's, not the spells' 805 to 808 alone.
-    for effect in [801, 804, 809, 810, 840, 869, 805 | 1 << 16] {
+    // Against a class: the record's and `item_effect`'s, not the spells' 805 to 808 alone nor
+    // `0x5796A0`-only effects (845, 847-851, 860, 864) that require `of_no_opponents`.
+    for effect in [
+        801,
+        804,
+        809,
+        810,
+        840,
+        841,
+        843,
+        852,
+        859,
+        868,
+        805 | 1 << 16,
+    ] {
         assert!(counts_against_class(5, effect), "{effect}");
     }
-    for effect in [800, 811, 812, 816, 839, 870, 4, 1002] {
+    for effect in [
+        800, 811, 812, 816, 839, 844, 845, 847, 848, 849, 850, 851, 854, 857, 860, 864, 869, 870,
+        4, 1002,
+    ] {
         assert!(!counts_against_class(5, effect), "{effect}");
     }
     assert!(counts_against_class(0x0005, 806));
@@ -1213,6 +1283,27 @@ fn a_slot_against_a_class_counts_where_the_record_or_the_getter_reads_it() {
     assert!(!counts_against_class(0x2005, 806));
     assert!(counts_against_class(0x6005, 806));
     assert!(!counts_against_class(0x2080, 808));
+
+    // `reads_against_opponent` is true only for 801..=810 and 859 (CRITICAL).
+    for effect in [801, 805, 810, 859, 859 | (1 << 16)] {
+        assert!(reads_against_opponent(effect), "{effect}");
+    }
+    for effect in [800, 811, 840, 841, 843, 852, 858, 860, 868] {
+        assert!(!reads_against_opponent(effect), "{effect}");
+    }
+
+    // `clock_extension_percent` and `Bonus::scaled_value`.
+    assert_eq!(clock_extension_percent(1.0), None);
+    assert_eq!(clock_extension_percent(clock_rate(1.0 - 0.1 * 17.0)), None);
+    assert!(clock_extension_percent(1.0 + f32::EPSILON).is_some());
+    assert!((clock_extension_percent(0.5).unwrap() - 100.0).abs() < 1e-6);
+    assert!((clock_extension_percent(2.0).unwrap() - (-50.0)).abs() < 1e-6);
+    let b = Bonus {
+        condition: 0,
+        effect: 815 | (1 << 16),
+        value: 25,
+    };
+    assert!((b.scaled_value([40.0, 0.0, 0.0, 0.0, 0.0, 0.0]) - 10.0).abs() < 1e-6);
 }
 
 #[test]
