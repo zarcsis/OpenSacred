@@ -15,6 +15,7 @@
 //! bonuses list"); the magic defence's (858) has none, its chance being the caster's.
 
 use opensacred_data::tables::EffectChance;
+use opensacred_rules::drops::Difficulty;
 use opensacred_rules::fight::{self, Listed};
 
 /// The colours: white, the kinds' (physical, fire, magic, poison), the rare effects' gold and the
@@ -85,16 +86,16 @@ fn ftol(x: f64) -> i64 {
     x.trunc() as i64
 }
 
-/// The list's text of the entries `list`, the difficulty's life leech factor `leech`
-/// (`Difficulty::leech`), and the rare effects' chances of `chances`: a line each, coloured by the
-/// tags of the game's texts, omitting entries against an unread opponent class
+/// The list's text of the entries `list`, the game's `difficulty` (scaling life leech `841` by
+/// [`Difficulty::leech`] and capping gold-for-health `866` at [`fight::gold_for_health_cap`]), and
+/// the rare effects' chances of `chances`: a line each, coloured by the tags of the game's texts,
+/// omitting entries against an unread opponent class
 /// (`opensacred_rules::fight::counts_against_class`), dead open wounds (857), and unmarked alchemy
-/// (868), and scaling life leech (841) by `leech` (docs/decisions/interface.md, "Bonus lines of
-/// what the code applies").
+/// (868) (docs/decisions/interface.md, "Bonus lines of what the code applies").
 pub(crate) fn text(
     list: &[Listed],
     holder: u32,
-    leech: f32,
+    difficulty: Difficulty,
     words: &Words,
     chances: &[EffectChance],
 ) -> String {
@@ -109,7 +110,7 @@ pub(crate) fn text(
     });
     list.iter()
         .filter(|listed| fight::counts_against_class(listed.condition, listed.effect))
-        .filter_map(|listed| line(listed, holder, (leech, marked), words, chances))
+        .filter_map(|listed| line(listed, holder, (difficulty, marked), words, chances))
         .collect::<Vec<_>>()
         .join("<n>")
 }
@@ -120,15 +121,12 @@ pub(crate) fn text(
 fn line(
     listed: &Listed,
     holder: u32,
-    (leech, marked): (f32, bool),
+    (difficulty, marked): (Difficulty, bool),
     words: &Words,
     chances: &[EffectChance],
 ) -> Option<String> {
     let c = u32::from(listed.condition);
-    let mut e = listed.effect & 0xFFFF;
-    if e == 54 {
-        e = 1089;
-    }
+    let e = listed.effect & 0xFFFF;
     let a = (listed.effect >> 16) & 0xFF;
     let v = ftol(f64::from(listed.value));
     let attribute = match a {
@@ -195,28 +193,30 @@ fn line(
         809 | 810 => {
             let (space, name) = attribute.as_deref().map_or(("", ""), |name| (" ", name));
             format!(
-                "+{v}% {space}{name} {} {}",
+                "{v:+}% {space}{name} {} {}",
                 words.n(1110),
                 words.n(if e == 809 { 1074 } else { 1075 })
             )
         }
         811 => named(1100),
         812 => named(1098),
-        813 => named(1148),
-        814 => named(1149),
+        813 => per_cent_of(1148),
+        814 => per_cent_of(1149),
         815 => named(1090),
         816 => named(1092),
         817 => named(1091),
         818 => named(1093),
         819 => named(1094),
         820 => named(1095),
-        840 => format!("{}: {v:+} ({:+}%)", words.n(1124), v * 100),
+        // Luck adds `v` to base 100 (`fight::items_luck`), i.e. `+v%` (docs/decisions/interface.md,
+        // "Bonus lines of what the code applies").
+        840 => format!("{}: {v:+} ({v:+}%)", words.n(1124)),
         // Scaled by the difficulty's life leech factor (docs/decisions/interface.md, "Bonus lines
         // of what the code applies").
         841 => format!(
             "{}: {}",
             words.n(1125),
-            per_cent(f64::from(listed.value.trunc()) * f64::from(leech))
+            per_cent(f64::from(listed.value.trunc()) * f64::from(difficulty.leech()))
         ),
         842 => per_cent_of(1127),
         843 => per_cent_of(1128),
@@ -245,7 +245,13 @@ fn line(
         ),
         864 => format!("{} ", words.n(1144)),
         865 => per_cent_of(1133),
-        866 => per_cent_of(1134),
+        // Gold-for-health is capped by difficulty (`fight::gold_for_health_cap`, 40%–80%;
+        // docs/decisions/interface.md, "Bonus lines of what the code applies").
+        866 => {
+            let cap = fight::gold_for_health_cap(difficulty);
+            let capped = ftol(f64::from(listed.value.min(cap)));
+            format!("{}: {capped:+}%", words.n(1134))
+        }
         867 => per_cent_of(1135),
         // Alchemy requires a marking effect on worn items (docs/decisions/interface.md, "Bonus
         // lines of what the code applies").
@@ -369,14 +375,14 @@ mod tests {
             listed(0x000B, 805, 15.0),
             listed(0, 852, 3.0),
         ];
-        let text = text(&list, 1, 1.0, &words(), &chances);
+        let text = text(&list, 1, Difficulty::Bronze, &words(), &chances);
         let lines: Vec<&str> = text.split("<n>").collect();
         assert_eq!(
             lines,
             [
                 "<colorl=FFFFFFA0>[1154] [1078]: +35% [1092]",
                 "<colorl=FFFFFFA0>[1161] [RES_GEG_FERNK] [1078] [1076]: +80%",
-                "<colorl=FF449BEA>[1148]: +25",
+                "<colorl=FF449BEA>[1148]: +25%",
                 "<colorl=FF6C4CE5>[3] <colorl=FF449BEA>[1092]: +3",
                 // The magic defence's value alone; the stun's 4.04 holds on 5 rolls of 100, the
                 // critical hit's 9.59 of the default parameters on 10 of 101.
@@ -395,22 +401,40 @@ mod tests {
     fn bonus_list_scales_leech_omits_open_wounds_gates_alchemy_and_keeps_flat_resistance() {
         // Silver leech 0.8 scales +10 to +8%; Gold 0.7 scales +5 to +3.5%.
         assert_eq!(
-            text(&[listed(0, 841, 10.0)], 1, 0.8, &words(), &[]),
+            text(
+                &[listed(0, 841, 10.0)],
+                1,
+                Difficulty::Silver,
+                &words(),
+                &[]
+            ),
             "<colorl=FFD8AB30>[1125]: +8%"
         );
         assert_eq!(
-            text(&[listed(0, 841, 5.0)], 1, 0.7, &words(), &[]),
+            text(&[listed(0, 841, 5.0)], 1, Difficulty::Gold, &words(), &[]),
             "<colorl=FFD8AB30>[1125]: +3.5%"
         );
         // Open wounds (857) is omitted, and alchemy (868) alone is omitted.
-        assert_eq!(text(&[listed(0, 857, 10.0)], 1, 1.0, &words(), &[]), "");
-        assert_eq!(text(&[listed(0, 868, 5.0)], 1, 1.0, &words(), &[]), "");
+        assert_eq!(
+            text(
+                &[listed(0, 857, 10.0)],
+                1,
+                Difficulty::Bronze,
+                &words(),
+                &[]
+            ),
+            ""
+        );
+        assert_eq!(
+            text(&[listed(0, 868, 5.0)], 1, Difficulty::Bronze, &words(), &[]),
+            ""
+        );
         // Opponent-classed or wrong-class marking bonuses do NOT mark alchemy (`Bonus::holds`).
         assert_eq!(
             text(
                 &[listed(5, 857, 10.0), listed(0, 868, 10.0)],
                 1,
-                1.0,
+                Difficulty::Bronze,
                 &words(),
                 &[],
             ),
@@ -420,7 +444,7 @@ mod tests {
             text(
                 &[listed(0x0200, 857, 10.0), listed(0, 868, 10.0)],
                 1,
-                1.0,
+                Difficulty::Bronze,
                 &words(),
                 &[],
             ),
@@ -431,7 +455,7 @@ mod tests {
             text(
                 &[listed(0, 857, 10.0), listed(0, 868, 10.0)],
                 1,
-                1.0,
+                Difficulty::Bronze,
                 &words(),
                 &[],
             ),
@@ -445,12 +469,75 @@ mod tests {
                     listed(0x8000, 801 | (1 << 16), 12.0)
                 ],
                 1,
-                1.0,
+                Difficulty::Bronze,
                 &words(),
                 &[],
             ),
             "<colorl=FFFFFFA0>[INVENTAR_RES_PHYSICAL]: +12 <n>\
              <colorl=FFFFFFA0>[INVENTAR_RES_PHYSICAL]: +12% [1090]"
+        );
+    }
+
+    #[test]
+    fn bonus_list_formats_luck_regen_negative_attack_gold_cap_and_art_54() {
+        // Luck (840) shows +23 (+23%), not +23 (+2300%).
+        assert_eq!(
+            text(
+                &[listed(0, 840, 23.0)],
+                1,
+                Difficulty::Bronze,
+                &words(),
+                &[]
+            ),
+            "<colorl=FFD8AB30>[1124]: +23 (+23%)"
+        );
+        // 813 and 814 both carry `%`.
+        assert_eq!(
+            text(
+                &[listed(0, 813, 12.0), listed(0, 814, 15.0)],
+                1,
+                Difficulty::Bronze,
+                &words(),
+                &[],
+            ),
+            "<colorl=FF449BEA>[1148]: +12%<n><colorl=FF449BEA>[1149]: +15%"
+        );
+        // Negative 809/810 format as `-10%`, never `+-10%`.
+        assert_eq!(
+            text(
+                &[listed(0, 809, -10.0), listed(0, 810, -5.0)],
+                1,
+                Difficulty::Bronze,
+                &words(),
+                &[],
+            ),
+            "<colorl=FF449BEA>-10%  [1110] [1074]<n><colorl=FF449BEA>-5%  [1110] [1075]"
+        );
+        // 866 (gold for health) is capped by difficulty: 40% Bronze, 80% Niobium.
+        assert_eq!(
+            text(
+                &[listed(0, 866, 65.0)],
+                1,
+                Difficulty::Bronze,
+                &words(),
+                &[]
+            ),
+            "<colorl=FFD8AB30>[1134]: +40%"
+        );
+        assert_eq!(
+            text(
+                &[listed(0, 866, 65.0)],
+                1,
+                Difficulty::Niobium,
+                &words(),
+                &[],
+            ),
+            "<colorl=FFD8AB30>[1134]: +65%"
+        );
+        // Effect 54 keeps its own ID (no dead remap to 1089).
+        assert_eq!(
+            text(&[listed(0, 54, 2.0)], 1, Difficulty::Bronze, &words(), &[]),
+            "<colorl=FF449BEA>[art 54]: +2"
         );
     }
 
@@ -464,33 +551,45 @@ mod tests {
         ];
         // Dwarf (8): 1078, 1079, 1080; 1009 omitted.
         assert_eq!(
-            text(&all_four, 8, 1.0, &words(), &[]),
+            text(&all_four, 8, Difficulty::Bronze, &words(), &[]),
             "<colorl=FF449BEA>[art 1078]: +1<n>\
              <colorl=FF449BEA>[art 1079]: +2<n>\
              <colorl=FF449BEA>[art 1080]: +3"
         );
         // Battle Mage (3): all four omitted.
-        assert_eq!(text(&all_four, 3, 1.0, &words(), &[]), "");
+        assert_eq!(text(&all_four, 3, Difficulty::Bronze, &words(), &[]), "");
         // Wood Elf (5): 1061, 1062, 1063; 1009 omitted.
         assert_eq!(
-            text(&all_four, 5, 1.0, &words(), &[]),
+            text(&all_four, 5, Difficulty::Bronze, &words(), &[]),
             "<colorl=FF449BEA>[art 1061]: +1<n>\
              <colorl=FF449BEA>[art 1062]: +2<n>\
              <colorl=FF449BEA>[art 1063]: +3"
         );
         // Daemon (9): 1000 and 1009 omitted; 1001 -> 1091, 1002 -> 1092.
         assert_eq!(
-            text(&all_four, 9, 1.0, &words(), &[]),
+            text(&all_four, 9, Difficulty::Bronze, &words(), &[]),
             "<colorl=FF449BEA>[art 1091]: +2<n>\
              <colorl=FF449BEA>[art 1092]: +3"
         );
         // Vampiress day (6) vs night (7).
         assert_eq!(
-            text(&[listed(0, 1000, 1.0)], 6, 1.0, &words(), &[]),
+            text(
+                &[listed(0, 1000, 1.0)],
+                6,
+                Difficulty::Bronze,
+                &words(),
+                &[]
+            ),
             "<colorl=FF449BEA>[art 1073]: +1"
         );
         assert_eq!(
-            text(&[listed(0, 1000, 1.0)], 7, 1.0, &words(), &[]),
+            text(
+                &[listed(0, 1000, 1.0)],
+                7,
+                Difficulty::Bronze,
+                &words(),
+                &[]
+            ),
             "<colorl=FF449BEA>[art 1038]: +1"
         );
     }

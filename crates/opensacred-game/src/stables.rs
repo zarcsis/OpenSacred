@@ -185,6 +185,8 @@ struct Sheet {
     riding: (u32, u32, bool),
     asking: u32,
     healing: u32,
+    /// Whether the horse is alive (a dead horse sells for 0 gold in [`sell`]).
+    alive: bool,
 }
 
 /// The open window: the horse and the trader it was opened on, its state, its title, the type of
@@ -428,6 +430,7 @@ pub(crate) fn opened(world: &mut World, horse: Option<Entity>, trader: Option<En
                 } else {
                     0
                 },
+                alive,
             }
         });
     // A horse's owner that is no horse trader, another NPC (`0x6BE6E0`): one of no owner in the
@@ -727,10 +730,11 @@ fn draw(
                     );
                 }
             }
-            // The price: the exact gold `sell` pays on the sell sheet (docs/decisions/horses.md,
-            // "Horse trader sell sheet displays the exact gold paid"), else the asking price, red
-            // where the gold falls short (`0x6BDE64`).
-            let (price, colour) = displayed_price(opened.state, sheet.asking, pack.gold);
+            // The price: the exact gold `sell` pays on the sell sheet (0 for a dead horse;
+            // docs/decisions/horses.md, "Horse trader sell sheet displays the exact gold paid"),
+            // else the asking price, red where the gold falls short (`0x6BDE64`).
+            let (price, colour) =
+                displayed_price(opened.state, sheet.asking, pack.gold, sheet.alive);
             write(
                 &mut commands,
                 label(said(PRICE_LABEL), colour),
@@ -1249,11 +1253,12 @@ impl Plugin for StablesPlugin {
 }
 
 /// The price and colour shown on the horse window's sheet (`0x6BDE64`): on the sell sheet, the
-/// exact gold [`sell`] pays (`horses::paid_for`; docs/decisions/horses.md, "Horse trader sell
-/// sheet displays the exact gold paid"), else the asking price, red when `gold` falls short.
-fn displayed_price(state: State, asking: u32, gold: u32) -> (u32, u32) {
+/// exact gold [`sell`] pays (`horses::paid_for` when `alive`, `0` when dead;
+/// docs/decisions/horses.md, "Horse trader sell sheet displays the exact gold paid"), else the
+/// asking price, red when `gold` falls short.
+fn displayed_price(state: State, asking: u32, gold: u32, alive: bool) -> (u32, u32) {
     if state == State::Sell {
-        (horses::paid_for(asking), YELLOW)
+        (if alive { horses::paid_for(asking) } else { 0 }, YELLOW)
     } else if asking > gold {
         (asking, RED)
     } else {
@@ -1715,13 +1720,17 @@ mod tests {
         // docs/decisions/horses.md, "Horse trader sell sheet displays the exact gold paid":
         // at asking 762,603, `horses::sale` (float) is 503,318 while `horses::paid_for` (double)
         // is 503,317; the sell sheet displays the exact gold `sell` pays.
-        assert_eq!(displayed_price(State::Sell, 762_603, 0), (503_317, YELLOW));
         assert_eq!(
-            displayed_price(State::Buy, 762_603, 762_602),
+            displayed_price(State::Sell, 762_603, 0, true),
+            (503_317, YELLOW)
+        );
+        assert_eq!(displayed_price(State::Sell, 762_603, 0, false), (0, YELLOW));
+        assert_eq!(
+            displayed_price(State::Buy, 762_603, 762_602, true),
             (762_603, RED)
         );
         assert_eq!(
-            displayed_price(State::Buy, 762_603, 762_603),
+            displayed_price(State::Buy, 762_603, 762_603, true),
             (762_603, YELLOW)
         );
     }

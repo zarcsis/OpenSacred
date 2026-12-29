@@ -619,7 +619,7 @@ fn upper_panel(
                     [255, 0, 0, 0],
                 ));
             }
-            more_lines(sheet, sheet.bonuses.0, "1152", &mut |t, a, w, s| {
+            more_lines(sheet, sheet.art.bonus, "1152", &mut |t, a, w, s| {
                 write(t, a, w, s, false);
             });
         }
@@ -666,7 +666,7 @@ fn upper_panel(
                     [255, 0, 0, 0],
                 ));
             }
-            more_lines(sheet, sheet.bonuses.0, "1152", &mut |t, a, w, s| {
+            more_lines(sheet, sheet.art.bonus, "1152", &mut |t, a, w, s| {
                 write(t, a, w, s, false);
             });
         }
@@ -766,6 +766,21 @@ fn damage_bonus(combat: &Combat) -> i64 {
             } else {
                 0.0
             };
+            (plain + own, raised + own * f64::from(m))
+        },
+    );
+    bonus(plain, raised)
+}
+
+/// The spell damage's bonus in per cent for a selected spell whose `window_damage` takes
+/// `Combat::spells` (`Block::F`; docs/decisions/interface.md, "Statistics art line and panel match
+/// executed art"): weights `spells` multipliers by the spell's own base damages.
+fn spell_damage_bonus(damage: [[f64; 2]; 4], spells: [f32; 4]) -> i64 {
+    let (plain, raised) = damage.iter().zip(spells).fold(
+        (0.0_f64, 0.0_f64),
+        |(plain, raised), (&[least, most], m)| {
+            let end = if most <= 0.001 { least } else { most };
+            let own = if m > 0.001 { end / f64::from(m) } else { 0.0 };
             (plain + own, raised + own * f64::from(m))
         },
     );
@@ -956,8 +971,12 @@ fn effects(texts: &Texts, sheet: &Sheet, rules: &Rules) -> Option<Vec<(String, u
         DESCRIPTION_NAME,
     )];
     lines.extend(at(*level));
-    lines.push((format!("{}:", text("1072")), DESCRIPTION_NAME));
-    lines.extend(at(level + 1));
+    // Skills cannot advance beyond level 255 (docs/decisions/interface.md, "Skill effects panel
+    // stops at cap 255").
+    if *level < 255 {
+        lines.push((format!("{}:", text("1072")), DESCRIPTION_NAME));
+        lines.extend(at(level + 1));
+    }
     Some(lines)
 }
 
@@ -1052,7 +1071,7 @@ fn description(texts: &Texts, sheet: &Sheet) -> Option<(String, String)> {
 
 /// The selected art's line and panel (`0x6AB808`, `0x6A82F0`, #1545): the line's least and most,
 /// its kinds' alphas and whether its icons show; the panel's rows by kind, none for a kind of no
-/// damage (`-`), and their total.
+/// damage (`-`), their total, and the damage bonus shown in `Block::F`.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct ArtValues {
     line: (i64, i64),
@@ -1060,15 +1079,16 @@ struct ArtValues {
     icons: bool,
     rows: [Option<(i64, i64)>; 4],
     total: Option<(i64, i64)>,
+    bonus: i64,
 }
 
-/// The selected art's values of its damage's ends `damage` (zeros where it has none) and the
-/// survival bonus's share `sb` of the damage (`survival_share`, the set's part with it): the
-/// line's totals each `T·sb·0.01 + T + 0.5` stored as a float, its icons below a raised most of
-/// 10,000 at the alphas of the kinds' mosts; the panel's rows each end `sb·d·0.01 + d`, the
-/// share the fight takes, where the original's line takes the set's part halved and its panel
-/// whole (docs/decisions/interface.md, "Art damage's survival share as the fight takes it").
-fn art_values(damage: [[f64; 2]; 4], sb: f64) -> ArtValues {
+/// The selected art's values of its damage's ends `damage` (zeros where it has none), the
+/// survival bonus's share `sb` of the damage (`art_survival_share`), and the panel's damage bonus
+/// `bonus`: the panel's rows each end `⌊sb·d·0.01 + d⌋`, and the line's totals equal their sum
+/// without the original's `+ 0.5` drift (docs/decisions/interface.md, "Art damage's survival share
+/// as the fight takes it", "Statistics art line and panel match executed art"); its icons show
+/// below a raised most of 10,000 at the alphas of the kinds' mosts.
+fn art_values(damage: [[f64; 2]; 4], sb: f64, bonus: i64) -> ArtValues {
     let floor = |value: f64| {
         #[expect(
             clippy::cast_possible_truncation,
@@ -1077,10 +1097,6 @@ fn art_values(damage: [[f64; 2]; 4], sb: f64) -> ArtValues {
         let whole = value as f32 as i64;
         whole
     };
-    let raise = |total: f64| total * sb * 0.01 + total + 0.5;
-    let (least, most) = damage
-        .iter()
-        .fold((0.0, 0.0), |(l, m), &[least, most]| (l + least, m + most));
     let rows = damage.map(|[least, most]| {
         let (least, most) = (sb * least * 0.01 + least, sb * most * 0.01 + most);
         (least != 0.0 || most != 0.0).then(|| (floor(least), floor(most)))
@@ -1095,11 +1111,36 @@ fn art_values(damage: [[f64; 2]; 4], sb: f64) -> ArtValues {
     )]
     let mosts = damage.map(|[_, most]| most as f32);
     ArtValues {
-        line: (floor(raise(least)), floor(raise(most))),
+        line: (low, high),
         shares: shares(mosts),
-        icons: raise(most) < 10_000.0,
+        icons: high < 10_000,
         rows,
         total: (low != 0 || high != 0).then_some((low, high)),
+        bonus,
+    }
+}
+
+/// The active combat art evaluated by the statistics window for the selected slot `selected`
+/// (`arts::right_button`; docs/decisions/interface.md, "Statistics art line and panel match
+/// executed art"): maps Vampiress day/night arts and active Daemon form pairs so the window shows
+/// the art that right-click will execute.
+fn active_art(arts: &HeroArts, selected: Option<u16>, effects: Option<&Effects>) -> Option<u16> {
+    selected.map(|art| {
+        opensacred_rules::arts::right_button(art, arts.kind, |key| {
+            effects.is_some_and(|effects| effects.holds_any(&[key]))
+        })
+    })
+}
+
+/// The survival bonus share applied to the selected combat art `art`: `0.0` for Gladiator Hurled
+/// Weapon `1013` (`Kind::Hurled` takes no survival bonus in `0x56A50F`;
+/// docs/decisions/interface.md, "Statistics art line and panel match executed art"), otherwise
+/// [`survival_share`].
+fn art_survival_share(art: Option<u16>, minutes: u32, set: f32, factor: f32) -> f64 {
+    if art == Some(1013) {
+        0.0
+    } else {
+        survival_share(minutes, set, factor)
     }
 }
 
@@ -1555,7 +1596,7 @@ fn show(
                     (last_foe, 0, rules.longevity_combat()),
                     (attributes.0, false, false),
                 );
-                sheet.art = art_values([[0.0; 2]; 4], 0.0);
+                sheet.art = art_values([[0.0; 2]; 4], 0.0, sheet.bonuses.0);
                 sheet.portrait = Some(false);
                 Some(sheet)
             },
@@ -1603,20 +1644,44 @@ fn show(
                             tables.as_deref(),
                             sets.as_deref(),
                         );
-                        let damage = arts.as_deref().and_then(|arts| {
-                            art_damage(
-                                (arts, selected.0),
-                                (combat, holding, base.extras),
-                                (halved, thrown),
-                                experience.0.level,
-                                &rules,
-                            )
-                        });
+                        let selected_art = arts
+                            .as_deref()
+                            .and_then(|arts| active_art(arts, selected.0, effects));
+                        let damage = arts
+                            .as_deref()
+                            .and_then(|arts| {
+                                art_damage(
+                                    (arts, selected_art),
+                                    (combat, holding, base.extras),
+                                    (halved, thrown),
+                                    experience.0.level,
+                                    &rules,
+                                )
+                            })
+                            .unwrap_or_default();
                         let set = holding.map_or(0.0, |holding| holding.0.sets.survival);
-                        sheet.art = art_values(
-                            damage.unwrap_or_default(),
-                            survival_share(played.minutes(), set, rules.longevity_combat()),
+                        let sb = art_survival_share(
+                            selected_art,
+                            played.minutes(),
+                            set,
+                            rules.longevity_combat(),
                         );
+                        let ranged =
+                            holding.is_some_and(|holding| holding.0.ranged && !holding.0.gun);
+                        let art_bonus = if selected_art.is_some_and(|art| {
+                            arts.as_deref().is_some_and(|arts| {
+                                crate::tooltip::art::uses_spell_multipliers(
+                                    art,
+                                    ranged,
+                                    &arts.tables,
+                                )
+                            })
+                        }) {
+                            spell_damage_bonus(damage, combat.spells)
+                        } else {
+                            sheet.bonuses.0
+                        };
+                        sheet.art = art_values(damage, sb, art_bonus);
                         sheet
                     },
                 )
@@ -2998,28 +3063,102 @@ mod tests {
 
     #[test]
     fn the_selected_arts_line_raises_its_totals_and_its_panel_its_kinds() {
-        // A weapon art's: each kind's ends `f·d + 0.5`, the kinds of no damage 0.5 each.
-        let weapon = art_values([[10.5, 18.5], [0.5, 0.5], [0.5, 0.5], [0.5, 0.5]], 0.0);
-        assert_eq!(weapon.line, (12, 20));
-        assert_eq!(
-            weapon.rows,
-            [Some((10, 18)), Some((0, 0)), Some((0, 0)), Some((0, 0))]
-        );
+        // A single-element weapon art: exact line equals panel total, zero kinds stay None (`-`).
+        let weapon = art_values([[10.0, 18.0], [0.0; 2], [0.0; 2], [0.0; 2]], 0.0, 25);
+        assert_eq!(weapon.line, (10, 18));
+        assert_eq!(weapon.rows, [Some((10, 18)), None, None, None]);
         assert_eq!(weapon.total, Some((10, 18)));
+        assert_eq!(weapon.shares, [255, 0, 0, 0]);
+        assert_eq!(weapon.bonus, 25);
         assert!(weapon.icons);
-        // A spell's: its kinds of no damage `-`, its line half up.
-        let spell = art_values([[57.0, 57.0], [0.0; 2], [22.0, 22.0], [0.0; 2]], 0.0);
+        // A spell's: its kinds of no damage `-`, its line equals the sum of its rows.
+        let spell = art_values([[57.0, 57.0], [0.0; 2], [22.0, 22.0], [0.0; 2]], 0.0, 40);
         assert_eq!(spell.line, (79, 79));
         assert_eq!(spell.rows, [Some((57, 57)), None, Some((22, 22)), None]);
         assert_eq!(spell.shares, [255, 0, 98, 0]);
-        // No art: `0-0` on the line, `-` in the panel.
-        let none = art_values([[0.0; 2]; 4], 10.0);
-        assert_eq!((none.line, none.total), ((0, 0), None));
+        // Zero-damage art: `0-0` on the line, `-` in the panel, no element icons lit.
+        let none = art_values([[0.0; 2]; 4], 10.0, 0);
+        assert_eq!((none.line, none.total, none.shares), ((0, 0), None, [0; 4]));
         // The survival bonus's share of the damage, as the fight takes it, on the line and the
         // panel alike (#1761): a curve of 20 raises by 10.
-        let raised = art_values([[100.0, 100.0], [0.0; 2], [0.0; 2], [0.0; 2]], 10.0);
+        let raised = art_values([[100.0, 100.0], [0.0; 2], [0.0; 2], [0.0; 2]], 10.0, 0);
         assert_eq!(raised.line, (110, 110));
         assert_eq!(raised.rows[0], Some((110, 110)));
+        // Icons hide at 10,000 and above.
+        let huge = art_values([[10_000.0, 10_000.0], [0.0; 2], [0.0; 2], [0.0; 2]], 0.0, 0);
+        assert!(!huge.icons);
+    }
+
+    #[test]
+    fn active_art_maps_forms_1013_skips_survival_and_spells_use_spell_bonus() {
+        // Daemon Poison Form (1099): inactive stays 1099, active maps to Poison Ring 1101.
+        let daemon_arts = HeroArts {
+            kind: 9,
+            ..default()
+        };
+        let mut effects = Effects::default();
+        assert_eq!(
+            active_art(&daemon_arts, Some(1099), Some(&effects)),
+            Some(1099)
+        );
+        effects.add(
+            opensacred_rules::fight::Effect {
+                art: 1099,
+                ..opensacred_rules::fight::Effect::new(opensacred_rules::arts::DAEMON_FORM, 0.0)
+            },
+            60.0,
+        );
+        assert_eq!(
+            active_art(&daemon_arts, Some(1099), Some(&effects)),
+            Some(1101)
+        );
+        // Vampiress by night (7) maps day art 1073 to night art 1038.
+        let vamp_arts = HeroArts {
+            kind: 7,
+            ..default()
+        };
+        assert_eq!(active_art(&vamp_arts, Some(1073), None), Some(1038));
+
+        // Hurled Weapon 1013 takes no survival bonus; other arts do.
+        assert_eq!(art_survival_share(Some(1013), 120, 10.0, 0.5), 0.0);
+        assert!(art_survival_share(Some(1001), 120, 10.0, 0.5) > 0.0);
+
+        // Spell damage bonus reflects `Combat::spells`, not `Combat::multipliers`.
+        assert_eq!(
+            spell_damage_bonus(
+                [[0.0; 2], [150.0, 150.0], [0.0; 2], [0.0; 2]],
+                [1.0, 1.5, 1.0, 1.0],
+            ),
+            50
+        );
+        assert_eq!(spell_damage_bonus([[0.0; 2]; 4], [1.0, 1.5, 1.0, 1.0]), 0);
+    }
+
+    #[test]
+    fn skill_effects_panel_omits_next_level_at_cap_255() {
+        let texts = Texts::of(&format!(
+            "{} = Level\n{} = Next level\n",
+            opensacred_data::text::message("1070"),
+            opensacred_data::text::message("1072"),
+        ));
+        let rules = Rules::default();
+        let make_sheet = |level: u32| Sheet {
+            level: 50,
+            skills: vec![("Weapon Lore".into(), level, level)],
+            skill_ids: vec![2],
+            hover: Hover::SkillLevel(0),
+            ..Sheet::default()
+        };
+        let below = effects(&texts, &make_sheet(254), &rules).unwrap();
+        assert!(
+            below.iter().any(|(line, _)| line == "Next level:"),
+            "{below:?}"
+        );
+        let at_cap = effects(&texts, &make_sheet(255), &rules).unwrap();
+        assert!(
+            !at_cap.iter().any(|(line, _)| line == "Next level:"),
+            "{at_cap:?}"
+        );
     }
 
     #[test]
@@ -3076,7 +3215,7 @@ mod tests {
             &rules,
         );
         let factor = rules.glance_factor(&[], 10.0) * f64::from(1.2_f32 + 0.1_f32);
-        let expected = hurled.map(|ends| ends.map(|e| factor * f64::from(e) + 0.5));
+        let expected = hurled.map(|ends| ends.map(|e| factor * f64::from(e)));
         assert_eq!(damage, Some(expected));
     }
 
@@ -3152,10 +3291,10 @@ mod tests {
             &rules,
         )
         .unwrap();
-        // Level 1: 1078 factor = 0.9 -> 90.5 (not 1061's 0.75 -> 75.5);
-        // 1079 factor = 1.6 -> 160.5 (not 1062's 1.3 -> 130.5).
-        assert!((d_1078[0][0] - 90.5).abs() < 1e-4, "{d_1078:?}");
-        assert!((d_1079[0][0] - 160.5).abs() < 1e-4, "{d_1079:?}");
+        // Level 1: 1078 factor = 0.9 -> 90.0 (not 1061's 0.75 -> 75.0);
+        // 1079 factor = 1.6 -> 160.0 (not 1062's 1.3 -> 130.0).
+        assert!((d_1078[0][0] - 90.0).abs() < 1e-4, "{d_1078:?}");
+        assert!((d_1079[0][0] - 160.0).abs() < 1e-4, "{d_1079:?}");
     }
 
     #[test]

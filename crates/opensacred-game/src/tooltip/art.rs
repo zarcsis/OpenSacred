@@ -496,12 +496,27 @@ pub(crate) fn lines(
     lines
 }
 
+/// Whether the selected art `art`'s statistics damage takes the hero's spell multipliers
+/// (`Combat::spells`) rather than weapon damage multipliers (`Combat::multipliers`): spells other
+/// than mines `56` and `1018` (`0x6A6550`, [`window_damage`]; docs/decisions/interface.md,
+/// "Statistics art line and panel match executed art").
+pub(crate) fn uses_spell_multipliers(art: u16, ranged: bool, tables: &Tables) -> bool {
+    let id = shown_id(art, ranged);
+    let weapon_art = tables.weapon_arts.iter().find(|w| w.id == id);
+    let cast = weapon_art
+        .and_then(|_| arts::cast_spell(id))
+        .and_then(|spell| tables.spells.iter().find(|s| s.id == spell));
+    let spell = cast.or_else(|| tables.spells.iter().find(|s| s.id == id));
+    spell.is_some() && id != 56 && id != 1018
+}
+
 /// The statistics window's damage of the art `art` (`0x6A6550`, docs/re/character.md, "The
 /// hovered lines and their panels"): each kind's least and most at the hero's level of it, a
 /// spell's of its record's effects times its multipliers (the traps' times their factor), a
 /// weapon art's of the weapon's damages `weapon` (1013's and 1054's of `hero.thrown`, or of its
-/// own values) times its factor by the art, each end `f·d + 0.5`; none where the hero holds no
-/// such art or neither record is found.
+/// own values) times its factor by the art, without the original's unconditional `+ 0.5` per
+/// element (docs/decisions/interface.md, "Statistics art line and panel match executed art");
+/// none where the hero holds no such art or neither record is found.
 pub(crate) fn window_damage(
     art: u16,
     hero: &Hero,
@@ -543,7 +558,7 @@ pub(crate) fn window_damage(
         return Some(damages.map(|d| [float(d), float(d)]));
     }
     let weapon_art = weapon_art?;
-    let (w50, w58) = (values.w50(), values.w58());
+    let w50 = values.w50();
     let gamma = values.gun();
     let own = |d: f64| [d, d];
     let weapons = weapon.map(|ends| ends.map(f64::from));
@@ -600,8 +615,10 @@ pub(crate) fn window_damage(
             d[0] = own(strikes);
             1.0
         }
+        // Claw Jump deals clamped physical damage (`arts::claw_quake`; docs/decisions/interface.md,
+        // "Statistics art line and panel match executed art").
         1032 => {
-            d[1] = own(w58);
+            d[0] = own(f64::from(arts::claw_quake(weapon_art, held).1));
             1.0
         }
         // The Dwarf's guns' damages as `arts::gun_damage` and `arts::cannon_damages` deal them
@@ -669,7 +686,7 @@ pub(crate) fn window_damage(
             arts::window_level_factor(id, held, weapon_art, hero.halved)
         }
     };
-    Some(d.map(|ends| ends.map(|end| f * end + 0.5)))
+    Some(d.map(|ends| ends.map(|end| f * end)))
 }
 
 /// The key of the line of where the art may not be made, from its records' flags (the spell's
@@ -2057,20 +2074,19 @@ mod tests {
         // 1013: glance = 1 + 10/200 = 1.05, strike factor = 1.3 (unhalved even with two weapons).
         let glance = rules.glance_factor(&[], 10.0);
         let factor_1013 = glance * f64::from(1.2_f32 + 0.1_f32);
-        let expected_1013 = hurled.map(|ends| ends.map(|e| factor_1013 * f64::from(e) + 0.5));
+        let expected_1013 = hurled.map(|ends| ends.map(|e| factor_1013 * f64::from(e)));
         assert_eq!(
             window_damage(1013, &hero(2, true, thrown), &tables, other_weapon),
             Some(expected_1013)
         );
         // 1054: strike factor = 1.3 whole, 0.65 halved with two weapons.
         let factor_1054 = f64::from(1.2_f32 + 0.1_f32);
-        let expected_1054 = strike.map(|ends| ends.map(|e| factor_1054 * f64::from(e) + 0.5));
+        let expected_1054 = strike.map(|ends| ends.map(|e| factor_1054 * f64::from(e)));
         assert_eq!(
             window_damage(1054, &hero(1, false, thrown), &tables, other_weapon),
             Some(expected_1054)
         );
-        let expected_halved =
-            strike.map(|ends| ends.map(|e| 0.5 * factor_1054 * f64::from(e) + 0.5));
+        let expected_halved = strike.map(|ends| ends.map(|e| 0.5 * factor_1054 * f64::from(e)));
         assert_eq!(
             window_damage(1054, &hero(1, true, thrown), &tables, other_weapon),
             Some(expected_halved)
@@ -2140,15 +2156,15 @@ mod tests {
         }
         .gun();
         let shot = arts::cannon_damages(&tables.weapon_arts[0], 1, multipliers, gamma, true);
-        let expected_phys = f64::from(shot[0]) + 0.5;
-        let expected_fire = f64::from(shot[1]) + 0.5;
+        let expected_phys = f64::from(shot[0]);
+        let expected_fire = f64::from(shot[1]);
         let got = window_damage(1087, &hero, &tables, [[0.0; 2]; KINDS]).unwrap();
         assert!((got[0][0] - expected_phys).abs() < 1e-6);
         assert!((got[0][1] - expected_phys).abs() < 1e-6);
         assert!((got[1][0] - expected_fire).abs() < 1e-6);
         assert!((got[1][1] - expected_fire).abs() < 1e-6);
-        assert_eq!(got[2], [0.5, 0.5]);
-        assert_eq!(got[3], [0.5, 0.5]);
+        assert_eq!(got[2], [0.0, 0.0]);
+        assert_eq!(got[3], [0.0, 0.0]);
     }
 
     #[test]
@@ -2205,20 +2221,20 @@ mod tests {
         // 1041 window_damage: 0.9 single, 0.45 dual-wield.
         let d_1041_one = window_damage(1041, &make_hero(7, false), &tables, weapon).unwrap();
         let d_1041_two = window_damage(1041, &make_hero(7, true), &tables, weapon).unwrap();
-        assert!((d_1041_one[0][0] - (90.0 + 0.5)).abs() < 1e-4);
-        assert!((d_1041_two[0][0] - (45.0 + 0.5)).abs() < 1e-4);
+        assert!((d_1041_one[0][0] - 90.0).abs() < 1e-4);
+        assert!((d_1041_two[0][0] - 45.0).abs() < 1e-4);
 
         // 1001 window_damage: 1.6 single, 0.8 dual-wield.
         let d_1001_one = window_damage(1001, &make_hero(2, false), &tables, weapon).unwrap();
         let d_1001_two = window_damage(1001, &make_hero(2, true), &tables, weapon).unwrap();
-        assert!((d_1001_one[0][0] - (160.0 + 0.5)).abs() < 1e-4);
-        assert!((d_1001_two[0][0] - (80.0 + 0.5)).abs() < 1e-4);
+        assert!((d_1001_one[0][0] - 160.0).abs() < 1e-4);
+        assert!((d_1001_two[0][0] - 80.0).abs() < 1e-4);
 
         // 1003 window_damage: 2.0 single, 1.0 dual-wield.
         let d_1003_one = window_damage(1003, &make_hero(2, false), &tables, weapon).unwrap();
         let d_1003_two = window_damage(1003, &make_hero(2, true), &tables, weapon).unwrap();
-        assert!((d_1003_one[0][0] - (200.0 + 0.5)).abs() < 1e-4);
-        assert!((d_1003_two[0][0] - (100.0 + 0.5)).abs() < 1e-4);
+        assert!((d_1003_one[0][0] - 200.0).abs() < 1e-4);
+        assert!((d_1003_two[0][0] - 100.0).abs() < 1e-4);
     }
 
     #[test]
@@ -2366,7 +2382,73 @@ mod tests {
         let weapon = [[100.0, 100.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]];
         let d_1078 = window_damage(1078, &gun_hero, &tables, weapon).unwrap();
         let d_1079 = window_damage(1079, &gun_hero, &tables, weapon).unwrap();
-        assert!((d_1078[0][0] - 90.5).abs() < 1e-4, "{d_1078:?}");
-        assert!((d_1079[0][0] - 160.5).abs() < 1e-4, "{d_1079:?}");
+        assert!((d_1078[0][0] - 90.0).abs() < 1e-4, "{d_1078:?}");
+        assert!((d_1079[0][0] - 160.0).abs() < 1e-4, "{d_1079:?}");
+        assert_eq!(d_1078[1], [0.0, 0.0]);
+    }
+
+    #[test]
+    fn claw_jump_1032_and_zero_damage_arts_in_window_damage() {
+        let mut claw = weapon_art(1032);
+        claw.value_58 = [5.0, 10.0];
+        let mut huge_claw = weapon_art(1032);
+        huge_claw.value_58 = [70_000.0, 0.0];
+        let war_cry = weapon_art(1089);
+        let tables = Tables {
+            spells: vec![spell(5), spell(56)],
+            weapon_arts: vec![claw, war_cry],
+        };
+        let arts = Arts {
+            entries: vec![
+                entry(Table::WeaponArts, 1032, 3, 5.0),
+                entry(Table::WeaponArts, 1089, 1, 5.0),
+            ],
+        };
+        let rules = opensacred_rules::fight::Rules::default();
+        let hero = Hero {
+            kind: 7,
+            level: 10,
+            arts: &arts,
+            speeds: Speeds {
+                spells: 1.0,
+                weapon_arts: 1.0,
+            },
+            multipliers: [1.0; KINDS],
+            spells: [1.0; KINDS],
+            attributes: [10.0; 6],
+            spent: [0; 6],
+            skills: &[],
+            ranged: false,
+            gun: false,
+            day: true,
+            rules: &rules,
+            halved: false,
+            thrown: Thrown::default(),
+            night_times: 1.0,
+            flight_times: 1.0,
+        };
+        // 1032 deals physical damage (d[0]), not fire (d[1]), at 5 + 10*3 = 35.
+        let d_claw = window_damage(1032, &hero, &tables, [[100.0, 100.0]; KINDS]).unwrap();
+        assert_eq!(d_claw, [[35.0, 35.0], [0.0; 2], [0.0; 2], [0.0; 2]]);
+        // Clamped at 65,534 via `arts::claw_quake`.
+        let huge_tables = Tables {
+            spells: Vec::new(),
+            weapon_arts: vec![huge_claw],
+        };
+        let d_huge = window_damage(1032, &hero, &huge_tables, [[0.0; 2]; KINDS]).unwrap();
+        assert_eq!(d_huge, [[65_534.0, 65_534.0], [0.0; 2], [0.0; 2], [0.0; 2]]);
+        // Zero-damage weapon art (War Cry 1089) stays all zeros (no +0.5 -> 2-2).
+        let d_cry = window_damage(
+            1089,
+            &hero,
+            &tables,
+            [[50.0, 80.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        )
+        .unwrap();
+        assert_eq!(d_cry, [[0.0; 2]; KINDS]);
+        // `uses_spell_multipliers`: true for spells (5), false for mines (56) and weapon arts (1032).
+        assert!(uses_spell_multipliers(5, false, &tables));
+        assert!(!uses_spell_multipliers(56, false, &tables));
+        assert!(!uses_spell_multipliers(1032, false, &tables));
     }
 }
