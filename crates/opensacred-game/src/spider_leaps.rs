@@ -202,7 +202,7 @@ impl Plugin for SpiderLeapsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            hop.after(crate::npcs::walk)
+            hop.after(crate::npcs::Updated)
                 .in_set(Unpaused)
                 .in_set(Step::Npcs)
                 .run_if(in_state(AppState::InGame)),

@@ -1243,7 +1243,10 @@ impl Plugin for SectorsPlugin {
             )
                 .in_set(Step::Sectors),
         )
-        .add_systems(Update, relink.in_set(Step::Npcs))
+        .add_systems(
+            Update,
+            relink.after(crate::npcs::Updated).in_set(Step::Npcs),
+        )
         .add_systems(OnExit(AppState::InGame), leave)
         .add_observer(forget)
         .hold_assets("sectors building", |streamer: Option<Res<Streamer>>| {
