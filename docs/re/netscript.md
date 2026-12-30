@@ -293,6 +293,7 @@ What the tags mean in each type is told where the type is read, in the sections 
   During an `Enter`, creatures of some types also join a group keyed `0xFFFF0000` with the creature's word `+0x18` (**hypothesis**: its sector), which never meets the scripts' numbers.
 - `GroupIsDead` (24, `0x48C860`) answers alive at the first member that lives (`0x549080`) and lacks `+0x1F4` bit `0x2000000`, wherever it stands, and takes the others out of the group.
 - `SetGroupState` (73, `0x49E760`) takes out of the group the members of `+0x14` bit `0x10`; with `0x51` it makes an object of type `0x30C` (780, `FX_PUZZLE_SOLVED`) at each other creature's place, posts it the FX event `0xC` and destroys the creature where it lives, wherever it is ("`SetGroupState`, `DelNPC`, `SetOnKill` and `SetOnCollect`" below).
+- `GroupGoto` (74, `0x49FC50`) walks or teleports each creature in a group from the same map ("`GroupGoto`" below).
 - `Attack` (92, `0x4A2B40`) looks both of its groups up in the same map.
 
 Not read: when the map of groups is emptied, and whether a save keeps it.
@@ -556,6 +557,42 @@ The start sets quest 45 up and its `TriggerQuest` enters it at once (`0x48F030`,
 - A pickup counts the item's type (`0x4AAAE0`, from `cCreature::pickupItem` at `0x558175`), but an item of `+0x14` bit `0x4000`: first every entry whose type is a creature's takes the item of that creature's `SetDrop` (`+0x762C`).
   Then the item's entry counts down as a kill's does, and an item counted is kept among the main quest's items and destroyed (docs/re/items.md, "What becomes of the item").
 - The Seraphim's tree has 13 `SetOnKill`s and 17 `SetOnCollect`s.
+
+## `GroupGoto`
+
+**Confirmed** by code (`0x49FC50`) and on all 20 trees unless marked otherwise.
+
+- **Operands** (`0x49FC78`–`0x49FD85`, switch `0x4A0200` over tags `0x04..=0x8A`): locals start at `group = -1`, `world_x = -1`, `world_y = -1`, `floor = -1`, teleport flag 0 and FX flag 0.
+  Only five tags are handled, and every other tag (including `0x66`, `0x37`, `0x0B`, `0x0C` and `0x0D`) is ignored:
+  - `0x11` (`0x49FCD3`) sets the raw script group number (without the `0x40000000` AI-group bit); a repeated `0x11` overwrites.
+  - `0x04` (`0x49FD02`) reads a cell or `DefPos` name through `0x472BC0`, drops the operand's floor in `sdk_BUILD_POS(0, x, y, 0)`, computes cell-centre world coordinates `trunc((c + 0.5) * 53.66563)` (`0x890670`, `0x890DC0`), and sets `floor = -1`.
+  - `0x20` (`0x49FCE2`) copies raw `(world_x, world_y, floor)` directly; when tag `0x04` holds `CPOS:HERO` or `CPOS:RES:...`, `0x472BC0` (`0x47427D`–`0x474445`) resolves the creature's world position and returns `0x20`, so `CPOS:` runs this case and keeps `floor`.
+  - `0x7B` (`0x49FD59`) sets the teleport flag; `0x8A` (`0x49FD60`) sets the FX flag.
+  - A repeated `0x04` or `0x20` overwrites the target; missing coordinates are not checked, leaving `world_x = -1` and `world_y = -1`.
+- **Immediate run and group walk** (`0x49FD89`–`0x49FE5F`): `GroupGoto` (74) never reads the anim-mode word (`0xAB73DC`) and always runs at once, outside or inside `SetAnimMode` and `SetCinemaMode` spans.
+  It returns immediately if `group <= 0`, looks up `group` in the interpreter's group map `+0x7510` (`0x4C4E40`), and returns if absent or empty.
+  If the group holds more than 1,000 ids (`0x49FDC8`–`0x49FDDE`), it empties the list (`0x6AFD20`) and returns without moving anyone.
+  It walks the stored object ids in vector order (`i = 0 .. count - 1`), resolving each via `cObjectManager::get` (`0x5FE000`) and `dynamic_cast<cCreature*>` (`0x84A961`).
+  It skips null or non-creature slots and does not filter dead, deaf, fighting, mounted or hero creatures itself.
+  In a network game (`DAT_0182EBEC != 0`), it claims ownership (`+0x39`) for non-player ids above 16 (`0x7DB090`).
+  It leaves each member's script queue (`+0x588`) and own home (`+0x2B9`) untouched.
+- **Walk mode** (`0x7B` absent, `0x49FF40`–`0x4A00FF`): index `i` is the raw vector index (counting skipped slots), and member `i == 0` targets `(world_x, world_y)` directly (`0x49FF86`).
+  For `i >= 1`, it chooses ring radius `r = 20` for `1 <= i <= 4`, `r = 40` for `5 <= i <= 12` and `r = 60` for `i >= 13` (`0x41A00000`, `0x42200000`, `0x42700000`).
+  It draws `deg = rand() % 360` (`0x849B40`) with `rad = deg * 3.1415 / 180` (`0x890E18`, `0x890E14`) and computes `tx = trunc(world_x + r * (cos(rad) - sin(rad)))` and `ty = trunc(world_y + r * (sin(rad) + cos(rad)))` (grid radius `r * sqrt(2)`, no walkability test).
+  When `floor < 0`, it reads the member's floor `*(u8*)(member + 0x24)` (`0x49FFED`) and stores it back into the shared local `floor` (`0x49FFF6`), so later members `i >= 1` inherit the first live member's floor rather than reading their own.
+  If the member's model is unloaded (`0x44C320 == 0`), it calls `vtable+0x28(1)` (`0x44C330(1)`, which loads only while timer bit `+8` bit 7 is set) and starts the standing clip `0x5467A0(0)` via `vtable+0x2C` (`0x49FFFA`–`0x4A0025`).
+  It posts `cEvent_creature` type 4 (`0x4A0070`–`0x4A00FF`) with gait `+0x14 = 2` (always running; `0x66` is ignored), `(tx, ty)`, `+0x20 = 0` and `floor`.
+  In `cCreature::receive` (`0x52E62B`, `0x52EE60`–`0x52F19A`), dead (`+0xFC == 9`), deaf (`+0x200 & 0x10`; docs/re/ai.md, "The bit `0x10` of `+0x200`") and heroes in dialogue (`+0xC <= 16`, `+0xFC == 10` or `+0x150 == 7`) drop event 4.
+  Mounted riders forward event 4 to their mount, and standing creatures within `|dx| < 30 && |dy| < 30` (60 for a horse) turn in place; otherwise it sets AI state `+0xFC = 2` and `+0xFE = 0` (interrupting idle or combat) with running target `(tx, ty, floor)`.
+- **Teleport mode** (`0x7B` present, `0x49FE64`–`0x49FF3B`): replaces `floor < 0` with `0`, converts `(world_x, world_y)` back to cell `(cx, cy)` via `0x6224E0` (`trunc(w / 53.66563)`), and computes a 3-wide grid cell `base_x = cx + (i % 3) - 1`, `base_y = cy + (i / 3) - 1`.
+  It calls `sdk_ENGINE_TP(base_x, base_y, f, 1)` (`0x54D9D0` at `0x49FEDD`); if that returns 0, it scans a 5 × 5 fallback (`dx = 0..4`, `dy = 0..4`) calling `sdk_ENGINE_TP(base_x + dx - 2, base_y + dy - 2, f, 1)` until the first non-zero return (`0x49FEEA`–`0x49FF33`).
+  This branch skips model preloading and does not filter dead or deaf members.
+  `sdk_ENGINE_TP` registers the timer listener (`0x640640`), forwards riders to their mount, checks walkability (`0x4EBCA0`) and horse-in-dungeon (`0x63D1C0`), moves to cell centre, stamps fog explored (`0x5997C0`), resets AI state and action to 0, and moves followers and slot-18 mounts (updating followers' `+0x2B9` home, not the member's own).
+- **Per-member FX** (`0x8A` present, `0x4A0107`–`0x4A01BD`): after walking or teleporting each member, tag `0x8A` spawns object 856 (`FX_GENERIC`, `0x4A0120`) at the member's current `cPos` (`+0x18`) and sends FX event `0x50` with `caster = target = member_id`, colour `+0x38 = 0x000080FF` and variant `+0x3C = 1` (docs/re/effects.md, "The generic system's flashes").
+- **Across the 20 trees**: there are 340 `GroupGoto` records (32 unique entries): 30 in `netscript` and `addon-netscript`, 19 in `type_npc_seraphim`, 18 in the other 8 Ancaria trees, and 13 in the 9 Underworld campaign trees.
+  Observed tags are `0x11` (340), `0x04` (340), `0x7B` (44, in quests 32, 34 and 35), `0x8A` (22, in quests 32 and 34) and `0x37` (11, ignored, in `Dialog:take403`); none uses `0x20`, `0x66`, negative coordinates or a floor above 0.
+  Of the 340 records, 285 stand outside anim/cinema mode, 33 inside `SetAnimMode` (`ding1002`, `ablehnen9010`, `belohnung1_9010`) and 22 inside `SetCinemaMode` (`QIS_OnEnter35`).
+  Destinations comprise 287 literal positive floor-0 cells, 42 `DefPos` names (4 floor-0 places: `pos_kuh403`, `pos_go2_703`, `pos_schergengo1111`, `posgehFeenbach`) and 11 `CPOS:HERO` (`spinnen1503`).
 
 ## Dialogues
 

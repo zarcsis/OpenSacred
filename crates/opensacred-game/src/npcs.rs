@@ -1114,10 +1114,12 @@ fn clear_queues(
     mut area_changes: ResMut<AreaChanges>,
     mut morphs: ResMut<Morphs>,
     mut script_attacks: ResMut<ScriptAttacks>,
+    mut group_gotos: ResMut<PendingGroupGotos>,
 ) {
     area_changes.0.clear();
     morphs.0.clear();
     script_attacks.0.clear();
+    group_gotos.0.clear();
 }
 
 /// The NPCs and objects that the scripts and the fills place: placed as their sectors come in,
@@ -1132,6 +1134,7 @@ impl Plugin for NpcsPlugin {
             .init_resource::<AreaChanges>()
             .init_resource::<Morphs>()
             .init_resource::<ScriptAttacks>()
+            .init_resource::<PendingGroupGotos>()
             .add_systems(
                 bevy::prelude::OnExit(crate::game::AppState::InGame),
                 clear_queues,
@@ -1168,6 +1171,7 @@ impl Plugin for NpcsPlugin {
                                 bevy::prelude::resource_exists::<crate::saves::Restore>,
                             )),
                         take_up,
+                        group_gotos,
                     )
                         .chain(),
                     rearm,
