@@ -242,6 +242,7 @@ mod rewards;
 mod riding;
 mod ripples;
 mod runes;
+mod save_notice;
 mod save_picture;
 mod saves;
 mod saves_window;
@@ -901,11 +902,14 @@ fn run(cli: Cli) -> Result<AppExit> {
     .add_plugins((
         ripples::RipplesPlugin,
         runes::RunesPlugin,
+        save_notice::SaveNoticePlugin,
         save_picture::SavePicturePlugin,
         saves::SavesPlugin,
         saves_window::SavesWindowPlugin,
         screenshot::ScreenshotPlugin,
         script_attacks::ScriptAttacksPlugin,
+    ))
+    .add_plugins((
         script_particles::ScriptParticlesPlugin,
         scripts::ScriptsPlugin,
         sectors::SectorsPlugin,

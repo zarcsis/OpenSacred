@@ -2643,15 +2643,41 @@ enum Quick {
 #[derive(Resource, Default)]
 struct Asked(Option<Quick>);
 
-/// F9 and Control+Z ask for the quick save where the interface allows one, F8 and Control+X for
-/// its load (`cEngine_receiveEvent`, `0x618090`; docs/re/saves.md, "When it saves";
-/// docs/decisions/saves.md, "Quick save and load held back by pause and modal windows").
-fn quick_keys(mut keys: crate::controls::KeysMut, refusing: Refusing, mut asked: ResMut<Asked>) {
+/// System set grouping the quick-save input, capture request, and write completion systems so
+/// `save_notice` runs after them in the same frame.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct QuickSave;
+
+/// Whether a hero entity exists in `world` and is currently dead (`health.current == 0`).
+fn hero_dead(world: &mut bevy::prelude::World) -> bool {
+    let mut heroes = world.query_filtered::<&Health, With<Body>>();
+    heroes.iter(world).next().is_some_and(|h| h.current == 0)
+}
+
+/// F9 and Control+Z ask for the quick save where the interface allows one and the hero is alive,
+/// F8 and Control+X for its load (`cEngine_receiveEvent`, `0x618090`; docs/re/saves.md, "When it
+/// saves"; docs/decisions/saves.md, "Quick save and load held back by pause and modal windows",
+/// "Dead hero not saved", "Quick save status notice").
+fn quick_keys(
+    mut keys: crate::controls::KeysMut,
+    refusing: Refusing,
+    heroes: Query<&Health, With<Body>>,
+    mut asked: ResMut<Asked>,
+    mut notice: Option<ResMut<crate::save_notice::Notice>>,
+) {
     if keys.take(crate::controls::Action::QuickSave) {
-        if allowed(&refusing) {
-            asked.0 = Some(Quick::Save);
-        } else {
+        if !allowed(&refusing) {
             info!("saves: no quick save while a trader's, a stash's or a dialogue's window shows");
+            if let Some(notice) = notice.as_deref_mut() {
+                notice.show(crate::save_notice::Kind::Refused);
+            }
+        } else if heroes.iter().next().is_some_and(|h| h.current == 0) {
+            info!("saves: no quick save while the hero is dead");
+            if let Some(notice) = notice.as_deref_mut() {
+                notice.show(crate::save_notice::Kind::Refused);
+            }
+        } else {
+            asked.0 = Some(Quick::Save);
         }
     } else if keys.take(crate::controls::Action::QuickLoad) {
         asked.0 = Some(Quick::Load);
@@ -2754,11 +2780,18 @@ fn waited(world: &mut bevy::prelude::World) {
     }
     for save in ready {
         match save {
-            Waits::Quick => {
-                if let Err(e) = save_in(world, QUICK_FILE, QUICK_SAVE) {
+            Waits::Quick => match save_in(world, QUICK_FILE, QUICK_SAVE) {
+                Ok(_) => crate::save_notice::show_in(world, crate::save_notice::Kind::Saved),
+                Err(e) => {
                     warn!("saves: the quick save: {e:#}");
+                    let kind = if hero_dead(world) {
+                        crate::save_notice::Kind::Refused
+                    } else {
+                        crate::save_notice::Kind::Failed
+                    };
+                    crate::save_notice::show_in(world, kind);
                 }
-            }
+            },
             Waits::Auto(number) => autosave_now(world, number),
             Waits::Named { stem, name } => {
                 if let Err(e) = save_in(world, &stem, &name) {
@@ -2928,6 +2961,7 @@ impl Plugin for SavesPlugin {
                 Update,
                 quick_keys
                     .before(quick)
+                    .in_set(QuickSave)
                     .in_set(crate::frame::Menus)
                     .run_if(in_state(crate::pause::Play::Running))
                     .run_if(not(resource_exists::<Restore>))
@@ -2937,6 +2971,7 @@ impl Plugin for SavesPlugin {
                 Update,
                 (quick, autosave, waited)
                     .chain()
+                    .in_set(QuickSave)
                     .run_if(in_state(AppState::InGame))
                     .run_if(not(resource_exists::<Restore>))
                     .run_if(not(resource_exists::<Resuming>)),
