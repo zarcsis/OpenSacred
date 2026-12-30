@@ -24,6 +24,8 @@ pub(super) const SET_HP: u16 = 52;
 pub(super) const SET_CV: u16 = 103;
 pub(super) const DEL_NPC: u16 = 55;
 pub(super) const SET_GROUP_STATE: u16 = 73;
+/// `GroupGoto` (`0x49FC50`): moves or teleports a script group's members immediately.
+pub(super) const GROUP_GOTO: u16 = 74;
 pub(super) const SET_ICON: u16 = 86;
 pub(super) const SET_RGN_DIALOG: u16 = 106;
 pub(super) const TELEPORT: u16 = 46;
@@ -33,9 +35,10 @@ pub(super) const CREATURE_POSITION: &str = "cpos:";
 /// The operand of a `SetGroupState` that removes its group's living creatures (`0x49E760`).
 pub(super) const REMOVES: u8 = 0x51;
 pub(super) use opensacred_rules::quests::npcs::{
-    ART, DIALOGUE, DIALOGUE_NUMBER, Given, NO_SPELL, ON_DEATH, ON_SIGHT, STAMPED, STOCK, TELEPORTS,
-    UNKNOWN_SPELL, VISION, created_spell, level_tag, ruled_spell, script_group, script_spell,
-    trader_of,
+    ART, DIALOGUE, DIALOGUE_NUMBER, GROUP_GOTO_CAP, GROUP_GOTO_FX_COLOUR, Given, GroupGoto,
+    GroupGotoTarget, NO_SPELL, ON_DEATH, ON_SIGHT, STAMPED, STOCK, TELEPORTS, UNKNOWN_SPELL,
+    VISION, created_spell, group_goto_close_turn, group_goto_teleport_cell, group_goto_walk_point,
+    level_tag, ruled_spell, script_group, script_spell, trader_of,
 };
 #[cfg(test)]
 pub(super) use opensacred_rules::quests::npcs::{BUTTERFLIES, GROUP, HOME, LEVEL, RELEASES, RISES};

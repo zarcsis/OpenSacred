@@ -784,8 +784,9 @@ fn move_followers(
 }
 
 /// Syncs a teleported NPC's followers, its slot-18 mount, and the mount's own followers after
-/// queued `Teleport` kind 9 (`0x59F11B`–`0x59F264`, `0x51CE60`, `0x556F50(0x12)`, `0x4B4ED0`).
-fn sync_teleported_party(
+/// queued `Teleport` kind 9 (`0x59F11B`–`0x59F264`, `0x51CE60`, `0x556F50(0x12)`, `0x4B4ED0`) or
+/// `GroupGoto` teleport (`0x7B`, `0x54D9D0`).
+pub(super) fn sync_teleported_party(
     world: &mut bevy::prelude::World,
     leader: Entity,
     at: Vec3,

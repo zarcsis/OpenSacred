@@ -436,6 +436,11 @@ impl GroupState {
 /// keep their text.
 pub(super) fn locate(records: &mut [Record], at: impl Fn(Option<&str>) -> Option<(i32, i32, i32)>) {
     for record in records.iter_mut() {
+        // `GroupGoto` (`0x49FC50`) distinguishes `CPOS:` (resolved as `0x20` with explicit floor)
+        // from literal `0x04` (which ignores its floor).
+        if record.kind == GROUP_GOTO {
+            continue;
+        }
         let Body::Operands(ops) = &mut record.body else {
             continue;
         };

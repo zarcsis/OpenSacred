@@ -1,9 +1,11 @@
-//! Engine-free NetScript NPC record and `SetNPCState` decoders ([`NpcState`], [`Hire`], [`Given`],
-//! [`script_spell`], [`created_spell`], [`ruled_spell`], [`stated_spell`], [`world_to_cell`],
-//! [`hire_of`], [`rises_of`], [`dialogue_table`], [`dialogues_from_index`], [`trade`],
-//! [`trader_of`], [`level_tag`], [`script_group`]; docs/re/netscript.md, "`SetNPCState`",
-//! "The tree's load and its tables"; docs/re/ai.md, "The creatures' spells";
-//! docs/decisions/netscript.md, "Tag 0x0A always clears creature dialogues").
+//! Engine-free NetScript NPC record, `SetNPCState` and `GroupGoto` decoders ([`NpcState`],
+//! [`GroupGoto`], [`GroupGotoTarget`], [`Hire`], [`Given`], [`script_spell`], [`created_spell`],
+//! [`ruled_spell`], [`stated_spell`], [`world_to_cell`], [`group_goto_walk_point`],
+//! [`group_goto_teleport_cell`], [`group_goto_close_turn`], [`hire_of`], [`rises_of`],
+//! [`dialogue_table`], [`dialogues_from_index`], [`trade`], [`trader_of`], [`level_tag`],
+//! [`script_group`]; docs/re/netscript.md, "`SetNPCState`", "`GroupGoto`", "The tree's load and
+//! its tables"; docs/re/ai.md, "The creatures' spells"; docs/decisions/netscript.md, "Tag 0x0A
+//! always clears creature dialogues").
 
 use opensacred_data::netscript::{Body, Operand, Record, Value};
 use serde::{Deserialize, Serialize};
@@ -48,6 +50,27 @@ pub const RELEASES: u8 = 0x80;
 pub const VISION: u8 = 0xA1;
 /// Tag of a trader whose dialogue `CreateNPC`/`SetNPCState` stamps (`0x484326`).
 pub const STAMPED: u8 = 0x64;
+/// Operand tag of `GroupGoto` that teleports group members instead of walking them (`0x49FD59`).
+pub const GROUP_GOTO_TELEPORT: u8 = 0x7B;
+/// Operand tag of `GroupGoto` that spawns `FX_GENERIC` variant 1 at each member (`0x49FD60`).
+pub const GROUP_GOTO_FX: u8 = 0x8A;
+/// ARGB colour passed by `GroupGoto` tag `0x8A` to `FX_GENERIC` variant 1 (`0x4A0120`).
+pub const GROUP_GOTO_FX_COLOUR: u32 = 0x0000_80FF;
+/// Maximum group size before `GroupGoto` clears the group list and returns (`0x49FDC8`).
+pub const GROUP_GOTO_CAP: usize = 1000;
+/// `GroupGoto` walk-mode ring radii in world units (`0x49FF40`–`0x4A00FF`): indices `1..=4`,
+/// `5..=12`, and `13..`.
+const GROUP_GOTO_RADII: [f32; 3] = [20.0, 40.0, 60.0];
+/// Degrees-to-radians pi constant read by `GroupGoto` (`0x890E18`).
+#[expect(
+    clippy::approx_constant,
+    reason = "matches Sacred.exe 0x890E18 literal"
+)]
+const GROUP_GOTO_PI: f32 = 3.1415;
+/// Per-axis world-unit threshold below which event `4` turns a standing creature in place instead
+/// of walking (`0x52EE60`–`0x52F19A`), and its wider value for horses.
+pub const GROUP_GOTO_CLOSE: f32 = 30.0;
+pub const GROUP_GOTO_HORSE_CLOSE: f32 = 60.0;
 
 /// The tags of `CreateNPC`/`SetNPCState` that make a trader and their `+0x200` bits (`0x484326`).
 pub const TRADES: [(u8, u32); 4] = [
@@ -473,6 +496,122 @@ impl NpcState {
     }
 }
 
+/// Destination operand of a `GroupGoto` record (`74`, `0x49FC50`; docs/re/netscript.md,
+/// "`GroupGoto`").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GroupGotoTarget {
+    /// Cell `(x, y)` from tag `0x04` (`0x49FD02`), ignoring the record's floor.
+    Cell(i32, i32),
+    /// Named `DefPos` or `CPOS:<name>` from tag `0x04` (`0x47427D`, `0x49FD02`).
+    Named(String),
+    /// Raw world coordinates `(wx, wy, floor)` from tag `0x20` (`0x49FCE2`), keeping `floor`.
+    World(i32, i32, i32),
+}
+
+/// Decoded `GroupGoto` record (`74`, `0x49FC50`; docs/re/netscript.md, "`GroupGoto`").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupGoto {
+    /// Script group id tagged with [`SCRIPT_GROUP`] (`0x11`, `> 0`).
+    pub group: u32,
+    /// Destination from the last `0x04` or `0x20` operand, if present.
+    pub target: Option<GroupGotoTarget>,
+    /// Teleport mode (`0x7B`, `0x49FD59`).
+    pub teleport: bool,
+    /// Per-member `FX_GENERIC` variant 1 marker (`0x8A`, `0x49FD60`).
+    pub fx: bool,
+}
+
+impl GroupGoto {
+    /// Decodes a `GroupGoto` record from `ops` (`0x49FC78`–`0x49FD85`), returning `None` when
+    /// `0x11` is absent or non-positive (`0x49FD89`).
+    pub fn of(ops: &[Operand]) -> Option<Self> {
+        let group = script_group(ops)?;
+        let mut target = None;
+        let mut teleport = false;
+        let mut fx = false;
+        for op in ops {
+            match (op.tag, &op.value) {
+                (0x04, Value::I32x3([x, y, _])) => target = Some(GroupGotoTarget::Cell(*x, *y)),
+                (0x04, Value::Name(name) | Value::Str(name)) => {
+                    target = Some(GroupGotoTarget::Named(name.clone()));
+                }
+                (0x20, Value::I32x3([x, y, floor])) => {
+                    target = Some(GroupGotoTarget::World(*x, *y, *floor));
+                }
+                (GROUP_GOTO_TELEPORT, Value::Marker) => teleport = true,
+                (GROUP_GOTO_FX, Value::Marker) => fx = true,
+                _ => {}
+            }
+        }
+        Some(Self {
+            group,
+            target,
+            teleport,
+            fx,
+        })
+    }
+}
+
+/// World-unit target `(x, z)` for member `index` of a walk-mode `GroupGoto` (`0x49FF40`–
+/// `0x4A00FF`; docs/re/netscript.md, "`GroupGoto`"): member `0` goes to `target` truncated, while
+/// `index >= 1` offsets along the isometric-rotated circle of radius 20 (`1..=4`), 40 (`5..=12`),
+/// or 60 (`>= 13`) at `degrees` (`0..360`).
+pub fn group_goto_walk_point(target: [f32; 2], index: usize, degrees: u32) -> [f32; 2] {
+    if index == 0 {
+        return [target[0].trunc(), target[1].trunc()];
+    }
+    let radius = if index <= 4 {
+        GROUP_GOTO_RADII[0]
+    } else if index <= 12 {
+        GROUP_GOTO_RADII[1]
+    } else {
+        GROUP_GOTO_RADII[2]
+    };
+    let deg = f32::from(u16::try_from(degrees % 360).unwrap_or(0));
+    let rad = deg * GROUP_GOTO_PI * (1.0_f32 / 180.0_f32);
+    let (sin, cos) = rad.sin_cos();
+    [
+        (target[0] + radius * (cos - sin)).trunc(),
+        (target[1] + radius * (sin + cos)).trunc(),
+    ]
+}
+
+/// Landing cell for member `index` of a teleport-mode `GroupGoto` (`0x7B`, `0x49FE64`–`0x49FF3B`;
+/// docs/re/netscript.md, "`GroupGoto`"): tries the 3-wide grid slot `(cx + i % 3 - 1,
+/// cy + i / 3 - 1)`, then scans the 5 × 5 block centred on that slot (`dx` 0..5, `dy` 0..5) and
+/// returns the first cell accepted by `can_land`.
+pub fn group_goto_teleport_cell(
+    center: (i32, i32),
+    index: usize,
+    mut can_land: impl FnMut((i32, i32)) -> bool,
+) -> Option<(i32, i32)> {
+    let idx = i32::try_from(index).ok()?;
+    let base = (center.0 + (idx % 3) - 1, center.1 + (idx / 3) - 1);
+    if can_land(base) {
+        return Some(base);
+    }
+    for dx in 0..5 {
+        for dy in 0..5 {
+            let cell = (base.0 + dx - 2, base.1 + dy - 2);
+            if can_land(cell) {
+                return Some(cell);
+            }
+        }
+    }
+    None
+}
+
+/// Whether a standing creature receiving event `4` (`0x52F07A`–`0x52F0E9`) is close enough along
+/// both axes to turn in place toward the target instead of starting a walk.
+pub fn group_goto_close_turn(dx: f32, dz: f32, is_horse: bool) -> bool {
+    let limit = if is_horse {
+        GROUP_GOTO_HORSE_CLOSE
+    } else {
+        GROUP_GOTO_CLOSE
+    };
+    dx.abs() < limit && dz.abs() < limit
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -742,5 +881,166 @@ mod tests {
         for case in &cases {
             assert!(case.restates(), "expected restates() true for {case:?}");
         }
+    }
+
+    #[test]
+    fn group_goto_decodes_and_computes_walk_teleport_and_close_turn() {
+        // Missing or non-positive group returns `None`.
+        assert_eq!(GroupGoto::of(&[]), None);
+        assert_eq!(GroupGoto::of(&[op(GROUP, Value::I32(0))]), None);
+        assert_eq!(GroupGoto::of(&[op(GROUP, Value::I32(-5))]), None);
+
+        // Literal `0x04` cell, `DefPos`/`CPOS:` name, raw `0x20` world point, `0x7B`, `0x8A`,
+        // last destination wins and unknown tags (`0x37`, `0x66`) are ignored.
+        assert_eq!(
+            GroupGoto::of(&[
+                op(GROUP, Value::I32(1002)),
+                op(0x04, Value::I32x3([1655, 2410, 2])),
+                op(0x37, Value::Str(String::new())),
+                op(0x66, Value::Marker),
+            ]),
+            Some(GroupGoto {
+                group: SCRIPT_GROUP | 1002,
+                target: Some(GroupGotoTarget::Cell(1655, 2410)),
+                teleport: false,
+                fx: false,
+            })
+        );
+        assert_eq!(
+            GroupGoto::of(&[
+                op(GROUP, Value::I32(3101)),
+                op(0x04, Value::Name("pos_kuh403".into())),
+                op(GROUP_GOTO_TELEPORT, Value::Marker),
+                op(GROUP_GOTO_FX, Value::Marker),
+            ]),
+            Some(GroupGoto {
+                group: SCRIPT_GROUP | 3101,
+                target: Some(GroupGotoTarget::Named("pos_kuh403".into())),
+                teleport: true,
+                fx: true,
+            })
+        );
+        assert_eq!(
+            GroupGoto::of(&[
+                op(GROUP, Value::I32(15031)),
+                op(0x04, Value::Str("CPOS:HERO".into())),
+            ]),
+            Some(GroupGoto {
+                group: SCRIPT_GROUP | 15031,
+                target: Some(GroupGotoTarget::Named("CPOS:HERO".into())),
+                teleport: false,
+                fx: false,
+            })
+        );
+        assert_eq!(
+            GroupGoto::of(&[
+                op(GROUP, Value::I32(10)),
+                op(0x04, Value::I32x3([1, 2, 0])),
+                op(0x20, Value::I32x3([1000, 2000, 1])),
+            ]),
+            Some(GroupGoto {
+                group: SCRIPT_GROUP | 10,
+                target: Some(GroupGotoTarget::World(1000, 2000, 1)),
+                teleport: false,
+                fx: false,
+            })
+        );
+
+        // Walk-mode target spread: member 0 exact truncated; ring radii 20 (1..=4), 40 (5..=12),
+        // 60 (>= 13); isometric rotation at 0° (`cos=1, sin=0 -> (+r, +r)`) and 90° (`(-r, +r)`).
+        assert_eq!(
+            group_goto_walk_point([1000.9, 2000.7], 0, 123),
+            [1000.0, 2000.0]
+        );
+        assert_eq!(
+            group_goto_walk_point([1000.0, 2000.0], 1, 0),
+            [1020.0, 2020.0]
+        );
+        assert_eq!(
+            group_goto_walk_point([1000.0, 2000.0], 4, 0),
+            [1020.0, 2020.0]
+        );
+        assert_eq!(
+            group_goto_walk_point([1000.0, 2000.0], 5, 0),
+            [1040.0, 2040.0]
+        );
+        assert_eq!(
+            group_goto_walk_point([1000.0, 2000.0], 12, 0),
+            [1040.0, 2040.0]
+        );
+        assert_eq!(
+            group_goto_walk_point([1000.0, 2000.0], 13, 0),
+            [1060.0, 2060.0]
+        );
+        // 90° (`rad = 90 * 3.1415 / 180` ≈ π/2): `cos - sin ≈ -1`, `sin + cos ≈ +1`.
+        assert_eq!(
+            group_goto_walk_point([1000.0, 2000.0], 1, 90),
+            [980.0, 2020.0]
+        );
+        // Modulo 360 wraps cleanly.
+        assert_eq!(
+            group_goto_walk_point([1000.0, 2000.0], 1, 360),
+            [1020.0, 2020.0]
+        );
+
+        // Teleport-mode 3-wide grid slots centered at (100, 200).
+        let open = |_| true;
+        assert_eq!(
+            group_goto_teleport_cell((100, 200), 0, open),
+            Some((99, 199))
+        );
+        assert_eq!(
+            group_goto_teleport_cell((100, 200), 1, open),
+            Some((100, 199))
+        );
+        assert_eq!(
+            group_goto_teleport_cell((100, 200), 2, open),
+            Some((101, 199))
+        );
+        assert_eq!(
+            group_goto_teleport_cell((100, 200), 3, open),
+            Some((99, 200))
+        );
+        assert_eq!(
+            group_goto_teleport_cell((100, 200), 4, open),
+            Some((100, 200))
+        );
+        // Blocked base slot falls back to first passable cell in 5×5 scan around base.
+        assert_eq!(
+            group_goto_teleport_cell((100, 200), 4, |c| c == (98, 198)),
+            Some((98, 198))
+        );
+        assert_eq!(
+            group_goto_teleport_cell((100, 200), 4, |c| c == (102, 202)),
+            Some((102, 202))
+        );
+        // Outside 5×5 scan returns `None`.
+        assert_eq!(
+            group_goto_teleport_cell((100, 200), 4, |c| c == (103, 200)),
+            None
+        );
+        // Exact scan order: `dx` outer, `dy` inner from `(base - 2, base - 2)`.
+        let mut visited = Vec::new();
+        assert_eq!(
+            group_goto_teleport_cell((100, 200), 4, |c| {
+                visited.push(c);
+                false
+            }),
+            None
+        );
+        assert_eq!(visited.len(), 26);
+        assert_eq!(visited[0], (100, 200));
+        assert_eq!(visited[1], (98, 198));
+        assert_eq!(visited[2], (98, 199));
+        assert_eq!(visited[6], (99, 198));
+        assert_eq!(visited[25], (102, 202));
+
+        // Close-turn thresholds: < 30 for creatures, < 60 for horses, strict inequality.
+        assert!(group_goto_close_turn(29.9, -29.9, false));
+        assert!(!group_goto_close_turn(30.0, 0.0, false));
+        assert!(!group_goto_close_turn(0.0, -30.0, false));
+        assert!(group_goto_close_turn(-59.9, 59.9, true));
+        assert!(!group_goto_close_turn(60.0, 0.0, true));
+        assert!(!group_goto_close_turn(0.0, 60.0, true));
     }
 }
