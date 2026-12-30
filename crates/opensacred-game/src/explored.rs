@@ -87,6 +87,24 @@ pub(crate) fn stamp_about(
     land.stamp(cell, Stamp::at(minute, dungeon));
 }
 
+/// Reveals the fog of war and marks every sector of `world` entered, visited, and seen
+/// (the console's `reveal-map`). Returns how many sectors were revealed.
+pub(crate) fn reveal_all(
+    world: &opensacred_data::world::World,
+    land: &mut Land,
+    sectors: &mut MapSectors,
+) -> usize {
+    let mut count = 0;
+    for entry in &world.sectors {
+        if let (Ok(x), Ok(y)) = (u16::try_from(entry.x), u16::try_from(entry.y)) {
+            land.0.reveal_sector((x, y));
+            sectors.0.enter((x, y));
+            count += 1;
+        }
+    }
+    count
+}
+
 /// A new game's land, unexplored, and its sectors those of its first walk
 /// (`Sectors::new_game`); a load puts its own back after it (`saves`).
 fn reset(mut land: ResMut<Land>, mut sectors: ResMut<MapSectors>, mut last: ResMut<LastCell>) {

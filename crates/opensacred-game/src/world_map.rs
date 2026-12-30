@@ -1427,14 +1427,17 @@ fn scroll(
     }
 }
 
-/// Makes the map as it shows and takes it away as it hides.
+/// Makes the map as it shows and takes it away as it hides, rebuilding an open map's layers when
+/// [`crate::explored::MapSectors`] changes (as on `reveal-map`).
 fn show(
     mut commands: Commands,
     map: Res<Map>,
+    sectors: Option<Res<crate::explored::MapSectors>>,
     (images, assets): (Res<UiImages>, Res<AssetServer>),
     roots: Query<Entity, With<MapRoot>>,
 ) {
-    if !map.is_changed() || map.shown == !roots.is_empty() {
+    let rebuild = map.shown && sectors.is_some_and(|sectors| sectors.is_changed());
+    if !rebuild && (!map.is_changed() || map.shown == !roots.is_empty()) {
         return;
     }
     for root in &roots {
@@ -2818,5 +2821,85 @@ mod tests {
         app.update();
         assert!(app.world().resource::<Map>().shown);
         assert_eq!(app.world().resource::<Map>().edge(), None);
+    }
+
+    #[test]
+    fn changing_map_sectors_while_map_is_open_rebuilds_layers_and_clears_frontier() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_resource::<Map>()
+            .init_resource::<UiImages>()
+            .init_resource::<UiScale>()
+            .init_resource::<Names>()
+            .init_resource::<crate::explored::MapSectors>()
+            .add_systems(Update, (show, show_layers).chain());
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+        let entry = |x: u32, y: u32| opensacred_data::world::SectorEntry {
+            x,
+            y,
+            id: y * 100 + x,
+            file: String::new(),
+            music: 0,
+            area: 1,
+            dungeon: false,
+            weather: Vec::new(),
+            nature: 0,
+            reach: None,
+        };
+        let world = opensacred_data::world::World {
+            sectors: vec![entry(50, 39), entry(51, 39)],
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        };
+        app.insert_resource(crate::game::Data(std::sync::Arc::new(
+            crate::sectors::Shared {
+                assets: std::path::PathBuf::new(),
+                world,
+                sprites: opensacred_data::world::Sprites {
+                    sprites: Vec::new(),
+                },
+                tables: crate::tables::Tables::new(std::path::Path::new("")),
+                shadows: None,
+            },
+        )));
+        app.world_mut()
+            .resource_mut::<crate::explored::MapSectors>()
+            .0
+            .enter((50, 39));
+        app.world_mut().resource_mut::<Map>().shown = true;
+        app.update();
+
+        let dots_before = app
+            .world_mut()
+            .query_filtered::<Entity, With<FrontierDot>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(dots_before, 1);
+
+        // Entering the remaining world sector while the map is still open rebuilds layers and
+        // clears the frontier dot.
+        app.world_mut()
+            .resource_mut::<crate::explored::MapSectors>()
+            .0
+            .enter((51, 39));
+        app.update();
+
+        let roots_after = app
+            .world_mut()
+            .query_filtered::<Entity, With<MapRoot>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(roots_after, 1);
+        let dots_after = app
+            .world_mut()
+            .query_filtered::<Entity, With<FrontierDot>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(dots_after, 0);
     }
 }
