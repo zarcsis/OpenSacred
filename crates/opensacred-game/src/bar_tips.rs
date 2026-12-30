@@ -206,12 +206,13 @@ fn tips(
         >,
         Query<&Health>,
     ),
-    (holding, arts, data, rules, difficulty): (
+    (holding, arts, data, rules, difficulty, sets): (
         Query<&crate::fight::Holding, With<Body>>,
         Option<Res<crate::arts::HeroArts>>,
         Option<Res<crate::game::Data>>,
         Option<Res<crate::fight::Rules>>,
         Option<Res<crate::game::Difficulty>>,
+        Option<Res<crate::sets::WeaponSets>>,
     ),
     (owned, sheet): (Option<Res<crate::riding::Owned>>, crate::riding::HorseSheet),
     (tips, mut tip_nodes): (Query<Entity, With<TipRoot>>, Query<&mut Node, With<Tip>>),
@@ -330,6 +331,8 @@ fn tips(
             let list = opensacred_rules::fight::listed_bonuses(items, holder, grown, combat);
             let clock_rates = opensacred_rules::fight::clock_rates(items, holder, grown);
             let marked = opensacred_rules::fight::is_marked(items, holder);
+            let torch_light = crate::daynight::holds_torch(sets.as_deref());
+            let marks_undead = opensacred_rules::fight::marks_undead(items, holder);
             let text = |name: &str| texts.and_then(|texts| texts.named(name)).map(str::to_owned);
             let art = |id: u32| {
                 let arts = arts.as_deref()?;
@@ -378,6 +381,8 @@ fn tips(
                 arts: arts.as_deref().map(|arts| arts.tables.as_ref()),
                 rules: rules.as_deref().map(|r| &r.0),
                 chances,
+                torch_light,
+                marks_undead,
             };
             let list = crate::bonus_list::text(&list, &ctx, &words);
             (!list.is_empty()).then_some((ShownContent::Text(list), BONUSES_AT, Frame::Screen))

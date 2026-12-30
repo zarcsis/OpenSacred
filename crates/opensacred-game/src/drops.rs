@@ -147,6 +147,11 @@ impl Tables {
         self.items.set_name_of(set)
     }
 
+    /// Forwards [`ItemTables::set_of`].
+    pub(crate) fn set_of(&self, item: u32) -> Option<u8> {
+        self.items.set_of(item)
+    }
+
     /// Forwards [`ItemTables::plain`].
     pub(crate) fn plain(&self, item: u32) -> Option<Dropped> {
         self.items.plain(item)

@@ -111,11 +111,17 @@ pub(crate) struct Context<'a> {
     pub rules: Option<&'a fight::Rules>,
     /// Rare-effect curve parameters (`Balance::effect_chances`).
     pub chances: &'a [EffectChance],
+    /// Whether the hero holds a lit torch in the active weapon set (`daynight::holds_torch`).
+    pub torch_light: bool,
+    /// Whether any worn/held item marks struck undead (`fight::marks_undead`, halving their
+    /// resurrection chance).
+    pub marks_undead: bool,
 }
 
 /// The list's text of the entries `list` under `ctx`: a line each, coloured by the tags of the
 /// game's texts, omitting dead (`844`, `857`, skill `30`), unmarked `item_effect`, unread
-/// opponent-class, class-inapplicable, unheld-skill, and no-op clock-rate entries
+/// opponent-class, class-inapplicable, unheld-skill, and no-op clock-rate entries, and appending
+/// active lit-torch light-radius and anti-undead resurrection-halving lines
 /// (docs/decisions/interface.md, "Bonus lines of what the code applies").
 pub(crate) fn text(list: &[Listed], ctx: &Context, words: &Words) -> String {
     let marked = ctx.marked.unwrap_or_else(|| {
@@ -130,11 +136,27 @@ pub(crate) fn text(list: &[Listed], ctx: &Context, words: &Words) -> String {
         })
     });
     let mut shown_clock = [false; 2];
-    list.iter()
+    let mut lines: Vec<String> = list
+        .iter()
         .filter(|listed| fight::counts_against_class(listed.condition, listed.effect))
         .filter_map(|listed| line(listed, ctx, marked, &mut shown_clock, words))
-        .collect::<Vec<_>>()
-        .join("<n>")
+        .collect();
+    if ctx.torch_light {
+        lines.push(format!(
+            "<colorl={GOLD:08X}>{}: {} ({})",
+            words.n(1133),
+            per_cent(opensacred_rules::daynight::torch_light_bonus_percent()),
+            crate::own_texts::text("tooltip-torch-light"),
+        ));
+    }
+    if ctx.marks_undead {
+        lines.push(format!(
+            "<colorl={GOLD:08X}>{}: -{}%",
+            crate::own_texts::text("tooltip-undead-resurrection"),
+            opensacred_rules::undead::RISE_HALVING_PERCENT,
+        ));
+    }
+    lines.join("<n>")
 }
 
 /// The line of the entry `listed` under `ctx`, none for dead, unmarked, or inapplicable entries
@@ -280,14 +302,15 @@ fn line(
             words.n(1125),
             per_cent(f64::from(listed.value.trunc()) * f64::from(ctx.difficulty.leech()))
         ),
-        // Scaled by `Balance.bin`'s `Painkiller` factor (docs/decisions/interface.md, "Bonus
-        // lines of what the code applies").
+        // Scaled by `Balance.bin`'s `Painkiller` factor and clarified as bonus damage
+        // (docs/decisions/interface.md, "Bonus lines of what the code applies").
         842 => {
             let factor = ctx.rules.map_or(1.0, fight::Rules::painkiller_factor);
             format!(
-                "{}: {}",
+                "{}: {} ({})",
                 words.n(1127),
-                per_cent(f64::from(listed.value.trunc()) * f64::from(factor))
+                per_cent(f64::from(listed.value.trunc()) * f64::from(factor)),
+                crate::own_texts::text("tooltip-painkiller-bonus"),
             )
         }
         843 => per_cent_of(1128),
@@ -335,7 +358,11 @@ fn line(
             words.of("UI_RARE_EXORZIST"),
             opensacred_rules::undead::EXORCISM_FACES,
         ),
-        864 => format!("{} ", words.n(1144)),
+        864 => format!(
+            "{} ({})",
+            words.n(1144).trim_end(),
+            crate::own_texts::text("tooltip-animals-hostile"),
+        ),
         865 => per_cent_of(1133),
         // Gold-for-health is capped by difficulty (`fight::gold_for_health_cap`, 40%–80%;
         // docs/decisions/interface.md, "Bonus lines of what the code applies").
@@ -447,6 +474,8 @@ mod tests {
             arts: None,
             rules: None,
             chances,
+            torch_light: false,
+            marks_undead: false,
         }
     }
 
@@ -748,6 +777,8 @@ mod tests {
             arts: Some(&tables),
             rules: None,
             chances: &[],
+            torch_light: false,
+            marks_undead: false,
         };
         let list = [
             listed(0, 844, 2.0),      // dead
@@ -814,7 +845,21 @@ mod tests {
                 &modded_ctx,
                 &words()
             ),
-            "<colorl=FFD8AB30>[1127]: +2.5%<n><colorl=FFD8AB30>[1135]: +15%"
+            "<colorl=FFD8AB30>[1127]: +2.5% (+equal bonus damage)<n>\
+             <colorl=FFD8AB30>[1135]: +15%"
+        );
+
+        // Animals' Foe (864), held lit torch, and undead resurrection halving appear clearly.
+        let hidden_ctx = Context {
+            torch_light: true,
+            marks_undead: true,
+            ..ctx(1, Difficulty::Bronze, &[])
+        };
+        assert_eq!(
+            text(&[listed(0, 864, 2.0)], &hidden_ctx, &words()),
+            "<colorl=FFD8AB30>[1144] (animals turn hostile)<n>\
+             <colorl=FFD8AB30>[1133]: +50% (at night and in dungeons)<n>\
+             <colorl=FFD8AB30>Undead resurrection chance: -50%"
         );
     }
 }

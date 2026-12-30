@@ -1059,3 +1059,18 @@ fn told_deduplicates_non_stacking_stun_open_wounds_experienced_and_sight() {
     assert!(has_sight(&told(52, &sights, Difficulty::Bronze, false)));
     assert!(!has_sight(&told(57, &sights, Difficulty::Bronze, false)));
 }
+
+#[test]
+fn filled_socket_requirement_and_is_filled_cover_sets_60_to_65() {
+    for set in 60..=65 {
+        assert_eq!(filled_socket_requirement(set), Some((4, 3)), "set {set}");
+    }
+    for set in [0, 1, 23, 59, 66] {
+        assert_eq!(filled_socket_requirement(set), None, "set {set}");
+    }
+    let unfilled = Worn::of([(7688, 60)]);
+    assert!(!unfilled.is_filled(60));
+    let filled = unfilled.filled(60);
+    assert!(filled.is_filled(60));
+    assert!(!filled.is_filled(61));
+}

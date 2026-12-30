@@ -328,6 +328,20 @@ pub const TABLE: &[Entry] = &[
     at(65, 4, ArtsSpeedWhenFilled(0.15)),
 ];
 
+/// If `set` has a bonus gated on filling sockets 0 to 2 with pieces of the same set ([`FILLED`],
+/// `0x571710`: sets 60 to 65), returns `(pieces, required_sockets)` derived directly from
+/// [`TABLE`] and [`FILLED`].
+pub fn filled_socket_requirement(set: u8) -> Option<(u8, u32)> {
+    TABLE.iter().find_map(|entry| {
+        (entry.set == set
+            && matches!(
+                entry.gives,
+                FlagWhenFilled(_) | AttackSpeedWhenFilled(_) | ArtsSpeedWhenFilled(_)
+            ))
+        .then_some((entry.pieces, FILLED.count_ones()))
+    })
+}
+
 /// The bits of a set's sockets that its filled bonuses ask (`0x571710`'s test of the byte
 /// `+0x154 + set` for 7): the sockets 0, 1 and 2 of its pieces holding pieces of it.
 pub const FILLED: u8 = 7;
@@ -413,6 +427,11 @@ impl Worn {
         self.types.keys().map(|&set| (set, self.count(set)))
     }
 
+    /// Whether `set`'s worn pieces hold pieces of the same set across sockets 0 to 2 ([`FILLED`]).
+    pub fn is_filled(&self, set: u8) -> bool {
+        self.filled.contains(&set)
+    }
+
     /// The entries of [`TABLE`] that the counts reach, those of a filled set's sockets only
     /// where it is filled.
     pub fn reached(&self) -> impl Iterator<Item = &'static Entry> + '_ {
@@ -421,7 +440,7 @@ impl Worn {
                 entry.gives,
                 FlagWhenFilled(_) | AttackSpeedWhenFilled(_) | ArtsSpeedWhenFilled(_)
             );
-            self.count(entry.set) >= entry.pieces && (!filled || self.filled.contains(&entry.set))
+            self.count(entry.set) >= entry.pieces && (!filled || self.is_filled(entry.set))
         })
     }
 }

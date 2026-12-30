@@ -47,6 +47,19 @@ pub struct ItemValues {
     pub difficulty: u8,
 }
 
+impl ItemValues {
+    /// Whether this item record carries any non-zero attack, defence, damage, resistance, or
+    /// bonus slot (used to tell socketable quest items that grant stats, such as `5100`, `6076`
+    /// and `6089`, from empty ones such as `6075`, `6112` and `6113`).
+    pub fn has_combat_values(&self) -> bool {
+        self.attack != 0.0
+            || self.defence != 0.0
+            || self.damage.iter().any(|&[l, m]| l != 0.0 || m != 0.0)
+            || self.resistance.iter().any(|&r| r != 0.0)
+            || self.bonuses.iter().any(|b| b.effect & 0xFFFF != 0)
+    }
+}
+
 /// How many bonus slots an item's record has.
 pub const BONUSES: usize = 8;
 
@@ -540,15 +553,25 @@ pub fn listed_bonuses(
     list
 }
 
+/// Whether any bonus slot in `bonuses` marks an undead that its holder of type `holder` fights
+/// (`+0x2B7` bit `0x80`; `0x568D70` at `0x569095`, `0x56ACD0` at `0x56AE38`; docs/re/fight.md,
+/// "The undead that rise again", #3385): its condition's low byte is [`crate::undead::CLASS`] and
+/// its bits 8 to 11 admit `holder`, regardless of effect ID.
+pub fn bonuses_mark_undead(bonuses: &[Bonus], holder: u32) -> bool {
+    bonuses.iter().any(|bonus| {
+        bonus.condition.to_le_bytes()[0] == crate::undead::CLASS && bonus.admits(holder)
+    })
+}
+
 /// Whether the items `items` of a holder of the type `holder` mark an undead that it fights
 /// (`+0x2B7` bit `0x80`; `0x568D70` at `0x569095`, `0x56ACD0` at `0x56AE38`; docs/re/fight.md,
 /// "The undead that rise again", #3385): one of their bonus slots against the undead's class, its
 /// condition's low byte [`crate::undead::CLASS`], whose bits 8 to 11 admit the holder, whatever
 /// its effect.
 pub fn marks_undead(items: &[ItemValues], holder: u32) -> bool {
-    items.iter().flat_map(|item| item.bonuses).any(|bonus| {
-        bonus.condition.to_le_bytes()[0] == crate::undead::CLASS && bonus.admits(holder)
-    })
+    items
+        .iter()
+        .any(|item| bonuses_mark_undead(&item.bonuses, holder))
 }
 
 /// A bonus slot of an item's record (docs/re/items.md): its condition word (`+0x3A`), its effect

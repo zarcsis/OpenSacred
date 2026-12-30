@@ -135,9 +135,15 @@ pub fn upgrade(button: Button, tier: u8, smith: Smith) -> u32 {
     first + u32::from(tier.min(TOP_TIER))
 }
 
+/// Whether an item of type `kind` is one of the non-jewel, non-rune, non-upgrade items that the
+/// blacksmith accepts into a socket (`0x428780`; [`SOCKETED_QUEST_ITEMS`]).
+pub fn is_socketed_quest_item(kind: u32) -> bool {
+    SOCKETED_QUEST_ITEMS.contains(&kind)
+}
+
 /// Whether an item of type `kind` and category `category` may go into a socket (`0x428780`).
 pub fn socketable(kind: u32, category: u8) -> bool {
-    matches!(category, RINGS | AMULETS | UPGRADES | RUNES) || SOCKETED_QUEST_ITEMS.contains(&kind)
+    matches!(category, RINGS | AMULETS | UPGRADES | RUNES) || is_socketed_quest_item(kind)
 }
 
 /// Whether the smith works an item of category `category` with `sockets` sockets (`0x6A4380`):
@@ -548,6 +554,11 @@ mod tests {
         assert!(!socketable(1, 9));
         assert!(socketable(6112, 15));
         assert!(!socketable(6114, 15));
+        for kind in SOCKETED_QUEST_ITEMS {
+            assert!(is_socketed_quest_item(kind), "{kind}");
+        }
+        assert!(!is_socketed_quest_item(6114));
+        assert!(!is_socketed_quest_item(5101));
         assert!(worked(5, 1) && worked(33, 2) && !worked(8, 1) && !worked(9, 1));
         // Seen 2026-11-03: the grid refused a bow and wings of no socket, took a sword of one.
         assert!(!worked(5, 0) && !worked(6, 0));

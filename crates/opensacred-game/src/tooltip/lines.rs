@@ -21,7 +21,7 @@ use super::{Line, Piece, WHITE};
 use crate::drops::Record;
 
 pub(crate) const RED: u32 = 0xFFFF_0000;
-const GREY: u32 = 0xFFAF_AFAF;
+pub(super) const GREY: u32 = 0xFFAF_AFAF;
 const GREEN: u32 = 0xFF30_FF30;
 const PROTECTION: u32 = 0xFF00_7700;
 const GOLD: u32 = 0xFFD8_AB30;
@@ -73,7 +73,8 @@ pub(crate) const PLAIN: u32 = 0xFFEF_EFEF;
 /// price (its record's, a made item's worth) and whether the hero would buy it (a merchant's), its
 /// quality, its values, its level and the level it asks, what drinking it does, of a potion (the
 /// rules' own, by which its hint tells it), its sockets filled and its sockets, and its set's
-/// name where it is a set's piece.
+/// name and number where it is a set's piece.
+#[derive(Default)]
 pub(crate) struct Item<'a> {
     pub item: u32,
     pub name: &'a str,
@@ -88,8 +89,12 @@ pub(crate) struct Item<'a> {
     pub drink: Option<Drink>,
     pub sockets: (usize, usize),
     pub set: Option<String>,
+    /// The item's set number (`tables.set_of`, `Weapon.pak +0x23`), when it belongs to a set.
+    pub set_number: Option<u8>,
     /// The takers of its class's variants, where it has some (#1516).
     pub takers: Option<Takers>,
+    /// Whether any unmerged socketed item's bonuses mark struck undead (`fight::bonuses_mark_undead`).
+    pub socket_marks_undead: bool,
 }
 
 impl Item<'_> {
@@ -215,7 +220,7 @@ pub(crate) fn lines(item: &Item, hero: Option<&Hero>, words: &Words, flags: u16)
     }
     lines.extend(details(item, hero, words, false));
     if flags & HINT != 0 {
-        lines.extend(hint(item, words));
+        lines.extend(hint(item, hero, words));
     }
     lines
 }
@@ -392,6 +397,32 @@ fn details(item: &Item, hero: &Hero, words: &Words, socketed: bool) -> Vec<Line>
         }
     }
     claim(&|_| true, &mut lines);
+    if !socketed {
+        if opensacred_rules::daynight::is_lit_torch(item.item) {
+            let pct = opensacred_rules::daynight::torch_light_bonus_percent();
+            lines.push(Line::of(
+                format!(
+                    "{}: {} ({})",
+                    words.of("1133"),
+                    signed_tenths_percent(pct),
+                    crate::own_texts::text("tooltip-torch-light"),
+                ),
+                GOLD,
+            ));
+        }
+        if item.socket_marks_undead
+            || opensacred_rules::fight::bonuses_mark_undead(&values.bonuses, viewer)
+        {
+            lines.push(Line::of(
+                format!(
+                    "{}: -{}%",
+                    crate::own_texts::text("tooltip-undead-resurrection"),
+                    opensacred_rules::undead::RISE_HALVING_PERCENT,
+                ),
+                GOLD,
+            ));
+        }
+    }
     lines
 }
 
@@ -843,7 +874,11 @@ fn bonus_line(bonus: &Bonus, hero: &Hero, viewer: u32, words: &Words) -> Option<
                 }
                 format!("{}: {v:+}{plus_suffix}", words.of("1137"))
             }
-            864 => format!("{} ", words.of("1144")),
+            864 => format!(
+                "{} ({})",
+                words.of("1144").trim_end(),
+                crate::own_texts::text("tooltip-animals-hostile"),
+            ),
             841 => {
                 // To a tenth, the float factors' last bits aside.
                 let taken = (f64::from(v) * f64::from(hero.leech) * 10.0).round() / 10.0;
@@ -859,7 +894,11 @@ fn bonus_line(bonus: &Bonus, hero: &Hero, viewer: u32, words: &Words) -> Option<
                     .rules
                     .map_or(1.0, opensacred_rules::fight::Rules::painkiller_factor);
                 let pct = signed_tenths_percent(f64::from(v) * f64::from(factor));
-                format!("{}: {pct}{percent_suffix}", words.of("1127"))
+                format!(
+                    "{}: {pct}{percent_suffix} ({})",
+                    words.of("1127"),
+                    crate::own_texts::text("tooltip-painkiller-bonus"),
+                )
             }
             867 => {
                 let factor = hero
@@ -959,15 +998,18 @@ fn bonus_line(bonus: &Bonus, hero: &Hero, viewer: u32, words: &Words) -> Option<
 
 /// The hint of the item's use, grey (the flag 8): a potion's effect and the right button's line
 /// (1012), a rune's (1010) but of the bit 6, a book's (1011), a bridle's (`UI_HORSE_BRIDDLE_USE`,
-/// whose `<n>` line breaks split into lines via [`crate::talk::shown_text`]).
-fn hint(item: &Item, words: &Words) -> Vec<Line> {
+/// whose `<n>` line breaks split into lines via [`crate::talk::shown_text`]), plus hints for
+/// pistol/musket range fall-off, special blacksmith-socketable items, Set 23 backpack icons and
+/// Sets 60–65's 3-same-set-socket requirement (docs/decisions/interface.md, "Hidden single-player
+/// item abilities shown in tooltips").
+fn hint(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
     let grey = |text: String| {
         crate::talk::shown_text(&text)
             .split('\n')
             .map(|line| Line::of(line, GREY))
             .collect::<Vec<_>>()
     };
-    match item.category {
+    let mut lines = match item.category {
         POTION => {
             let mut effects = Vec::new();
             match (item.drink, potion_key(item.item)) {
@@ -1028,7 +1070,46 @@ fn hint(item: &Item, words: &Words) -> Vec<Line> {
         BOOK => grey(words.of("1011")),
         BRIDLE => grey(words.of("UI_HORSE_BRIDDLE_USE")),
         _ => Vec::new(),
+    };
+    if item.category == WEAPON
+        && let Some((range, falloff)) = hero
+            .rules
+            .and_then(|rules| rules.gun_range_falloff(item.values.family))
+        && falloff > 0.0
+    {
+        let metres = f64::from(range) * f64::from(super::art::UNIT_METRES);
+        let dist = if (metres - metres.round()).abs() < 1e-4 {
+            format!("{:.0}m", metres.round())
+        } else {
+            format!("{metres:.1}m")
+        };
+        lines.extend(grey(format!(
+            "{} {dist}",
+            crate::own_texts::text("tooltip-gun-falloff")
+        )));
     }
+    if opensacred_rules::smith::is_socketed_quest_item(item.item) && item.values.has_combat_values()
+    {
+        lines.extend(grey(
+            crate::own_texts::text("tooltip-socketable-item").to_owned(),
+        ));
+    }
+    if opensacred_rules::set_bonuses::CARRIED.contains(&item.item) {
+        lines.extend(grey(
+            crate::own_texts::text("tooltip-set-carried").to_owned(),
+        ));
+    }
+    if let Some((pieces, sockets)) = item
+        .set_number
+        .and_then(opensacred_rules::set_bonuses::filled_socket_requirement)
+    {
+        lines.extend(grey(format!(
+            "{pieces}-{}: {sockets} {}",
+            crate::own_texts::text("tooltip-set-pieces-bonus"),
+            crate::own_texts::text("tooltip-set-filled-sockets"),
+        )));
+    }
+    lines
 }
 
 /// The text's name of the effect of a potion of the type `item` that does not heal
@@ -1094,8 +1175,7 @@ mod tests {
             asked: 0,
             drink: None,
             sockets: (0, 0),
-            takers: None,
-            set: None,
+            ..Item::default()
         };
         let two_handed = |item, kind, parent| {
             name_lines(&weapon(item, kind, parent), &words())
@@ -1173,8 +1253,7 @@ mod tests {
                 asked: 0,
                 drink: None,
                 sockets: (0, 0),
-                takers: None,
-                set: None,
+                ..Item::default()
             }
         };
         let shown = |item: &Item, hero: &Hero| -> Vec<String> {
@@ -1238,7 +1317,7 @@ mod tests {
         };
         assert_eq!(
             shown(&ring(&[(842, 5), (867, 10)]), &modded_hero),
-            ["<1127>: +2.5%", "<1135>: +15%"]
+            ["<1127>: +2.5% (+equal bonus damage)", "<1135>: +15%"]
         );
         // Unscaled 801–804 with `0x8000` adds flat resistance (no `%`), while attribute-scaled
         // adds a percentage of that attribute.
@@ -1298,8 +1377,7 @@ mod tests {
             asked: 14,
             drink: None,
             sockets: (0, 0),
-            takers: None,
-            set: None,
+            ..Item::default()
         };
         // The Seraphim's factors at her start, as the original's `stats` shows them: 32 and 21
         // where the original's tooltip shows 53 (seen 2026-11-01, #1706).
@@ -1336,8 +1414,7 @@ mod tests {
             asked: 0,
             drink: Some(Drink::Heals(100)),
             sockets: (0, 0),
-            takers: None,
-            set: None,
+            ..Item::default()
         };
         let lines: Vec<String> = lines(&item, Some(&hero(&[])), &words(), GRID_ASK)
             .iter()
@@ -1373,8 +1450,7 @@ mod tests {
             asked: 0,
             drink: potions.drink(item_id),
             sockets: (0, 0),
-            takers: None,
-            set: None,
+            ..Item::default()
         };
         let shown = |item_id, name| -> Vec<String> {
             lines(&make(item_id, name), Some(&hero(&[])), &words(), GRID_ASK)
@@ -1427,10 +1503,9 @@ mod tests {
             asked: 0,
             drink,
             sockets: (0, 0),
-            takers: None,
-            set: None,
+            ..Item::default()
         };
-        let hint = |item: &Item| texts(&hint(item, &words())[0]);
+        let hint = |item: &Item| texts(&hint(item, &hero(&[]), &words())[0]);
         // The small one's cocktail of the balance fills every combo, as the large one's does
         // (#1740): the large one's hint, where the original names a quarter.
         let rules = opensacred_rules::potions::Potions::default();
@@ -1467,8 +1542,7 @@ mod tests {
             asked: 0,
             drink: None,
             sockets: (0, 0),
-            takers: None,
-            set: None,
+            ..Item::default()
         };
         let text = |name: &str| {
             (name == "UI_HORSE_BRIDDLE_USE").then(|| "First line<n>Second line".to_owned())
@@ -1479,7 +1553,7 @@ mod tests {
             art: &art,
         };
         assert_eq!(
-            hint(&bridle, &words),
+            hint(&bridle, &hero(&[]), &words),
             vec![Line::of("First line", GREY), Line::of("Second line", GREY)]
         );
     }
@@ -1512,8 +1586,7 @@ mod tests {
             asked: 1,
             drink: None,
             sockets: (0, 0),
-            takers: None,
-            set: None,
+            ..Item::default()
         };
         let lines = lines(&item, Some(&hero(&[])), &words(), GRID_ASK);
         let shown: Vec<String> = lines.iter().map(texts).collect();
@@ -1558,8 +1631,7 @@ mod tests {
             asked: 1,
             drink: None,
             sockets: (0, 0),
-            takers: None,
-            set: None,
+            ..Item::default()
         };
         let dwarf = Hero {
             creature: 8,
@@ -1608,8 +1680,7 @@ mod tests {
             asked: 2,
             drink: None,
             sockets: (0, 0),
-            takers: None,
-            set: None,
+            ..Item::default()
         };
         let shown: Vec<String> = lines(&item, Some(&hero(&[])), &words(), GRID_ASK)
             .iter()
@@ -1657,8 +1728,7 @@ mod tests {
             asked: 0,
             drink: None,
             sockets: (0, 0),
-            takers: None,
-            set: None,
+            ..Item::default()
         };
         let shown: Vec<String> = lines(&item, Some(&hero(&[])), &words(), WAITING_ASK)
             .iter()
@@ -1685,8 +1755,7 @@ mod tests {
             asked: 0,
             drink: None,
             sockets,
-            set: None,
-            takers: None,
+            ..Item::default()
         };
         let name = |item: &Item| texts(&name_lines(item, &words())[0]);
         assert_eq!(
@@ -1734,8 +1803,8 @@ mod tests {
             asked: 0,
             drink: None,
             sockets: (0, 0),
-            takers: None,
             set: Some("The Set".into()),
+            ..Item::default()
         };
         let lines = lines(&item, Some(&hero(&[])), &words(), GRID_ASK);
         // The set's green before the quality's bronze, the set's name after the name.
@@ -1781,8 +1850,7 @@ mod tests {
             asked: 0,
             drink: None,
             sockets: (0, 0),
-            takers: None,
-            set: None,
+            ..Item::default()
         };
         let h = hero(&[]);
         let cat27 = make("Special", 27, 20, 0);
@@ -1901,8 +1969,7 @@ mod tests {
             asked: 0,
             drink: None,
             sockets: (0, 0),
-            takers: None,
-            set: None,
+            ..Item::default()
         };
         let mage = Hero {
             creature: 3,
@@ -2005,8 +2072,7 @@ mod tests {
                 asked: 0,
                 drink: None,
                 sockets: (0, 0),
-                takers: None,
-                set: None,
+                ..Item::default()
             }
         };
         let show = |item: &Item, h: &Hero| -> Vec<String> {
@@ -2066,12 +2132,20 @@ mod tests {
         );
 
         // Opponent-conditioned 847/860 dropped; opponent-conditioned 841/843/852/859 hidden when
-        // unmarked; when marked, 841 omits opponent prefix while 859 keeps it and shows odds.
+        // unmarked; class 5 still triggers undead resurrection halving even when unmarked; when
+        // marked, 841 omits opponent prefix while 859 keeps it and shows odds.
         let opp_item = make_item(&[(7, 847, 10), (9, 860, 10), (7, 841, 10), (5, 859, 10)]);
-        assert!(show(&opp_item, &mk_hero(1, false)).is_empty());
+        assert_eq!(
+            show(&opp_item, &mk_hero(1, false)),
+            ["Undead resurrection chance: -50%"]
+        );
         assert_eq!(
             show(&opp_item, &mk_hero(1, true)),
-            ["<1125>: +10%", "<1161> <1180> <1132>: +10 (+9.9%)",]
+            [
+                "<1125>: +10%",
+                "<1161> <1180> <1132>: +10 (+9.9%)",
+                "Undead resurrection chance: -50%",
+            ]
         );
 
         // Attribute-scaled bonuses outside 801..=804, 809..=810 keep the scaling attribute name.
@@ -2108,5 +2182,231 @@ mod tests {
             .map(texts)
             .collect();
         assert_eq!(rendered, ["Banish Undead: +5 (+6%)"]);
+    }
+
+    #[test]
+    fn hidden_single_player_abilities_show_in_tooltips() {
+        let rules = opensacred_rules::fight::Rules::default();
+        let h = Hero {
+            rules: Some(&rules),
+            ..hero(&[])
+        };
+        let render = |item: &Item| -> Vec<String> {
+            lines(item, Some(&h), &words(), GRID_ASK)
+                .iter()
+                .map(texts)
+                .collect()
+        };
+
+        // Lit torches (5632, 5633) show +50% light radius; a regular weapon does not.
+        let torch = Item {
+            item: 5632,
+            name: "Torch",
+            category: WEAPON,
+            record: Record {
+                word: CLASSES,
+                ..Record::default()
+            },
+            ..Item::default()
+        };
+        assert!(
+            render(&torch).contains(&"<1133>: +50% (at night and in dungeons)".to_owned()),
+            "{:?}",
+            render(&torch)
+        );
+        let plain_sword = Item {
+            item: 1712,
+            ..torch
+        };
+        assert!(
+            !render(&plain_sword)
+                .iter()
+                .any(|l| l.contains("at night and in dungeons"))
+        );
+
+        // Anti-undead resurrection halving fires even when the vs.-undead bonus effect (811) is
+        // omitted as dead against an opponent class (weapons 1713/2067/3134), and also when
+        // supplied by a socketed item without duplicating on socket_lines.
+        let mut silent_undead_values = ItemValues::default();
+        silent_undead_values.bonuses[0] = Bonus {
+            condition: 5,
+            effect: 811,
+            value: 10,
+        };
+        let silent_undead = Item {
+            item: 1713,
+            name: "Dagger",
+            category: WEAPON,
+            record: Record {
+                word: CLASSES,
+                ..Record::default()
+            },
+            values: silent_undead_values,
+            ..Item::default()
+        };
+        assert_eq!(
+            details(&silent_undead, &h, &words(), false)
+                .iter()
+                .map(texts)
+                .collect::<Vec<_>>(),
+            ["Undead resurrection chance: -50%"]
+        );
+        assert!(socket_lines(&silent_undead, &h, &words()).is_empty());
+
+        let host_with_undead_socket = Item {
+            item: 1712,
+            name: "Blade",
+            category: WEAPON,
+            record: Record {
+                word: CLASSES,
+                ..Record::default()
+            },
+            socket_marks_undead: true,
+            ..Item::default()
+        };
+        assert_eq!(
+            details(&host_with_undead_socket, &h, &words(), false)
+                .iter()
+                .map(texts)
+                .collect::<Vec<_>>(),
+            ["Undead resurrection chance: -50%"]
+        );
+
+        // Special blacksmith-socketable items with stats (5100, 6076, 6089) show the hint, while
+        // empty ones (6075, 6112, 6113) omit it.
+        let mut scale_values = ItemValues::default();
+        scale_values.bonuses[0] = Bonus {
+            condition: 0x8000,
+            effect: 806,
+            value: 40,
+        };
+        let dragon_scale = Item {
+            item: 6089,
+            name: "Scale",
+            category: 15,
+            values: scale_values,
+            ..Item::default()
+        };
+        assert!(
+            render(&dragon_scale).contains(&"Can be socketed at a blacksmith".to_owned()),
+            "{:?}",
+            render(&dragon_scale)
+        );
+        let empty_symbol = Item {
+            item: 6112,
+            name: "Symbol",
+            category: 15,
+            ..Item::default()
+        };
+        assert!(
+            !render(&empty_symbol)
+                .iter()
+                .any(|l| l.contains("blacksmith"))
+        );
+
+        // Set 23 icon (5101) shows the backpack-carry hint.
+        let set23_icon = Item {
+            item: 5101,
+            name: "Statue",
+            category: 15,
+            set: Some("Icons".into()),
+            set_number: Some(23),
+            ..Item::default()
+        };
+        assert!(
+            render(&set23_icon).contains(&"Counts toward its set from the backpack".to_owned()),
+            "{:?}",
+            render(&set23_icon)
+        );
+
+        // Set 60 piece shows the 3-socket requirement hint; non-60..65 set does not.
+        let set60_piece = Item {
+            item: 7688,
+            name: "Blade",
+            category: WEAPON,
+            record: Record {
+                word: CLASSES,
+                ..Record::default()
+            },
+            set: Some("Regalia".into()),
+            set_number: Some(60),
+            ..Item::default()
+        };
+        assert!(
+            render(&set60_piece)
+                .contains(&"4-piece set bonus: 3 sockets filled with set pieces".to_owned()),
+            "{:?}",
+            render(&set60_piece)
+        );
+        let set2_piece = Item {
+            set_number: Some(2),
+            ..set60_piece
+        };
+        assert!(
+            !render(&set2_piece)
+                .iter()
+                .any(|l| l.contains("sockets filled"))
+        );
+
+        // Animals' Foe (864) clarifies that animals turn hostile.
+        let mut animals_values = ItemValues::default();
+        animals_values.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 864,
+            value: 3,
+        };
+        let animals_item = Item {
+            item: 7203,
+            name: "Sword",
+            category: WEAPON,
+            record: Record {
+                word: CLASSES,
+                ..Record::default()
+            },
+            values: animals_values,
+            ..Item::default()
+        };
+        assert_eq!(
+            details(&animals_item, &h, &words(), false)
+                .iter()
+                .map(texts)
+                .collect::<Vec<_>>(),
+            ["<1144> (animals turn hostile)"]
+        );
+
+        // Pistol (family 30) and musket (family 31) show their range fall-off distance.
+        let pistol = Item {
+            item: 1855,
+            name: "Pistol",
+            category: WEAPON,
+            record: Record {
+                word: CLASSES,
+                kind: 13,
+                ..Record::default()
+            },
+            values: ItemValues {
+                family: opensacred_rules::fight::PISTOLS_FAMILY,
+                ..ItemValues::default()
+            },
+            ..Item::default()
+        };
+        assert!(
+            render(&pistol).contains(&"Damage falls off beyond 6m".to_owned()),
+            "{:?}",
+            render(&pistol)
+        );
+        let musket = Item {
+            item: 1853,
+            values: ItemValues {
+                family: opensacred_rules::fight::MUSKETS_FAMILY,
+                ..ItemValues::default()
+            },
+            ..pistol
+        };
+        assert!(
+            render(&musket).contains(&"Damage falls off beyond 9m".to_owned()),
+            "{:?}",
+            render(&musket)
+        );
     }
 }
