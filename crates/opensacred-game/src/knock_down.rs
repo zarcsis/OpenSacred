@@ -47,6 +47,7 @@ impl Plugin for KnockDownPlugin {
                     .chain()
                     .after(crate::fight::resolve)
                     .after(crate::hero::run)
+                    .before(crate::frame::Step::Sectors)
                     .in_set(Unpaused),
             );
     }

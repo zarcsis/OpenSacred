@@ -1226,7 +1226,7 @@ impl Plugin for BoltsPlugin {
                 Update,
                 (fire, launch, fly)
                     .chain()
-                    .after(Step::Npcs)
+                    .after(Step::Models)
                     .in_set(Playing)
                     .in_set(Flown),
             );

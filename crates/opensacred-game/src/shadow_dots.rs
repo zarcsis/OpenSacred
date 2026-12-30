@@ -275,6 +275,7 @@ impl Plugin for ShadowDotsPlugin {
                 Update,
                 (make, unmake)
                     .chain()
+                    .after(crate::frame::Step::Models)
                     .in_set(Playing)
                     .run_if(in_state(AppState::InGame)),
             )

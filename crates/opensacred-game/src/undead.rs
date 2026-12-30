@@ -968,7 +968,9 @@ impl Plugin for UndeadPlugin {
             Update,
             (last, rise, burn, burn_after_clip, destroy)
                 .chain()
+                .after(crate::bodies::Updated)
                 .after(Step::Npcs)
+                .before(Step::Models)
                 .in_set(Playing),
         );
     }

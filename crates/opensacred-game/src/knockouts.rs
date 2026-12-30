@@ -175,6 +175,7 @@ const HEAD_HEIGHT: f32 = 85.0;
 /// holds, blue.
 fn knock_out(
     mut commands: Commands,
+    entities: &bevy::ecs::entity::Entities,
     mut knocks: MessageReader<KnockOut>,
     heroes: Query<Entity, With<crate::hero::Body>>,
     mut held: Query<&mut Effects>,
@@ -183,6 +184,9 @@ fn knock_out(
         let Some(creature) = knock.creature.or_else(|| heroes.iter().next()) else {
             continue;
         };
+        if !entities.contains(creature) {
+            continue;
+        }
         let effect = Effect {
             art: knock.art,
             ..Effect::new(KNOCKOUT, 0.0)
@@ -341,6 +345,7 @@ impl Plugin for KnockoutsPlugin {
                 Update,
                 (knock_out, make)
                     .chain()
+                    .after(crate::frame::Step::Models)
                     .in_set(Playing)
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
@@ -367,5 +372,22 @@ mod tests {
             let art = potion_art(&mut dice);
             assert!((400..=1000).contains(&art), "{art}");
         }
+    }
+
+    #[test]
+    fn knock_out_skips_despawned_creature_without_panicking() {
+        let mut app = App::new();
+        app.add_message::<KnockOut>().add_systems(Update, knock_out);
+        let gone = app.world_mut().spawn_empty().id();
+        app.world_mut().despawn(gone);
+        app.world_mut().write_message(KnockOut {
+            creature: Some(gone),
+            art: 500,
+        });
+        app.update();
+        assert_eq!(
+            app.world_mut().query::<&Unmade>().iter(app.world()).count(),
+            0
+        );
     }
 }

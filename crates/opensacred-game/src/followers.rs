@@ -795,7 +795,7 @@ fn chain(
             continue;
         }
         debug!("followers: {}'s kill of {} rises", kill.killer, kill.victim);
-        commands.entity(kill.victim).insert(Rising {
+        commands.entity(kill.victim).try_insert(Rising {
             master: follower.master,
             level: mind.level.saturating_sub(1).max(1),
         });
@@ -1837,6 +1837,11 @@ fn answer_strikes(
     }
 }
 
+/// The followers' post-[`Step::Npcs`] systems, including chained corpse raising, ordered after
+/// [`crate::spells::Updated`] and before [`Step::Models`].
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct Updated;
+
 /// The followers and the summonings that make them.
 pub struct FollowersPlugin;
 
@@ -1850,15 +1855,17 @@ impl Plugin for FollowersPlugin {
             .add_systems(Update, keep_list.in_set(crate::frame::Playing))
             .add_systems(
                 Update,
-                (make, chain, faint, rise_again)
+                (
+                    (make, chain, faint, rise_again)
+                        .chain()
+                        .in_set(crate::frame::Playing),
+                    take_hires.run_if(any_with_component::<Hired>),
+                )
+                    .chain()
+                    .in_set(Updated)
+                    .after(crate::spells::Updated)
                     .after(Step::Npcs)
-                    .in_set(crate::frame::Playing),
-            )
-            .add_systems(
-                Update,
-                take_hires
-                    .after(Step::Npcs)
-                    .run_if(any_with_component::<Hired>),
+                    .before(Step::Models),
             )
             .add_systems(
                 Update,
@@ -3348,5 +3355,44 @@ mod tests {
         assert_eq!(run_case(195.0, false, true), None);
         // Walking at 220 (> 200, <= 270): continues walking until within 200.
         assert!(run_case(220.0, false, true).is_some());
+    }
+
+    #[test]
+    fn chain_skips_despawned_kill_victim_without_panicking() {
+        let mut app = App::new();
+        app.init_resource::<Dice>()
+            .add_message::<crate::fight::Kill>()
+            .add_systems(Update, chain);
+        let master = app.world_mut().spawn_empty().id();
+        let killer = app
+            .world_mut()
+            .spawn((
+                Follower::of(master),
+                Mind::new(
+                    Vec3::ZERO,
+                    RAISED,
+                    (false, false),
+                    None,
+                    [70.0, 180.0],
+                    (76, 2),
+                ),
+            ))
+            .id();
+        let victim = app.world_mut().spawn_empty().id();
+        app.world_mut().despawn(victim);
+        // Send several kills so the 1-in-2 coin flip triggers `try_insert(Rising)` on `victim`.
+        for _ in 0..16 {
+            app.world_mut().write_message(crate::fight::Kill {
+                killer,
+                victim,
+                worth: crate::fight::Worth([0, 0]),
+                level: 1,
+                rank: opensacred_rules::fight::Rank::Common,
+                earns: false,
+                fixed: None,
+            });
+        }
+        app.update();
+        assert!(app.world().get_entity(victim).is_err());
     }
 }

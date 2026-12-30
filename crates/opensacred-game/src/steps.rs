@@ -648,7 +648,8 @@ impl Plugin for StepsPlugin {
         app.add_systems(OnEnter(AppState::InGame), begin)
             .add_systems(
                 Update,
-                step.run_if(resource_exists::<Moments>)
+                step.after(crate::frame::Step::Models)
+                    .run_if(resource_exists::<Moments>)
                     .in_set(Playing)
                     .in_set(Unpaused),
             );

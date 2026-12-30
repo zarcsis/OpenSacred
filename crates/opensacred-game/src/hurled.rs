@@ -497,7 +497,7 @@ impl Plugin for HurledPlugin {
                 Update,
                 (throw, fly)
                     .chain()
-                    .after(Step::Npcs)
+                    .after(Step::Models)
                     .in_set(Playing)
                     .in_set(Unpaused),
             );
