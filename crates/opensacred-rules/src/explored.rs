@@ -216,6 +216,11 @@ impl Explored {
         }
     }
 
+    /// Marks every cell of `sector` explored (all [`BYTES`] bytes `0xFF`).
+    pub fn reveal_sector(&mut self, sector: (u16, u16)) {
+        self.0.insert(sector, vec![0xFF; BYTES]);
+    }
+
     /// Every stored sector and its [`BYTES`]-byte explored bitmap.
     pub fn sectors(&self) -> impl Iterator<Item = ((u16, u16), &[u8])> + '_ {
         self.0
@@ -597,5 +602,19 @@ mod tests {
         };
         assert!(legacy.visited((33, 39)));
         assert_eq!(legacy.entered_count(), 1);
+    }
+
+    #[test]
+    fn reveal_sector_marks_every_cell_and_bit_explored() {
+        let mut explored = Explored::default();
+        explored.reveal_sector((50, 39));
+        assert!(explored.holds((50, 39)));
+        assert!(!explored.holds((51, 39)));
+        assert_eq!(explored.bits((50, 39)), Some([0xFF; BYTES].as_slice()));
+        assert!(explored.bit((50, 39), 0, 0));
+        assert!(explored.bit((50, 39), 31, 31));
+        assert!(explored.explored((50 * SECTOR_CELLS, 39 * SECTOR_CELLS)));
+        assert!(explored.explored((50 * SECTOR_CELLS + 63, 39 * SECTOR_CELLS + 63)));
+        assert!(!explored.explored((51 * SECTOR_CELLS, 39 * SECTOR_CELLS)));
     }
 }

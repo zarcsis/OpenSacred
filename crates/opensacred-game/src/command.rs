@@ -508,6 +508,9 @@ enum Command {
     /// The hero goes straight where it is sent, through walls and over water, on the ground's
     /// level, through no door and up no stair, or walks again; without a switch, toggles
     Fly { on: Option<Switch> },
+    /// Reveal the fog of war and every world-map layer across all sectors of the world, bringing
+    /// the statistics' explored share to 100 % without unlocking portals or changing scripts
+    RevealMap,
     /// Make the hostile creature nearest the hero drop, as if the hero killed it, TIMES times, and
     /// list what fell
     Drop { times: Option<u32> },
@@ -2551,6 +2554,17 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                 "the hero walks"
             }))
         }
+        Command::RevealMap => {
+            in_game(world)?;
+            let shared = world.get_resource::<Data>().ok_or("no world")?.0.clone();
+            world.init_resource::<crate::explored::Land>();
+            world.init_resource::<crate::explored::MapSectors>();
+            let count = world.resource_scope(|world, mut land: Mut<crate::explored::Land>| {
+                let mut sectors = world.resource_mut::<crate::explored::MapSectors>();
+                crate::explored::reveal_all(&shared.world, &mut land, &mut sectors)
+            });
+            Ok(Outcome::say(format!("revealed {count} sectors")))
+        }
         Command::Drop { times } => {
             in_game(world)?;
             let line = crate::drops::drop_nearest(world, times.unwrap_or(1))?;
@@ -3796,6 +3810,83 @@ mod tests {
                 .get::<crate::attack::Attack>(hero)
                 .and_then(|ordered| ordered.target()),
             Some(goblin)
+        );
+    }
+
+    #[test]
+    fn reveal_map_marks_every_world_sector_explored_and_entered() {
+        let mut menu_world = World::new();
+        assert!(
+            run(&mut menu_world, "reveal-map")
+                .unwrap_err()
+                .contains("no game is played")
+        );
+
+        let mut app = app("reveal-map");
+        assert!(
+            run(app.world_mut(), "reveal-map")
+                .unwrap_err()
+                .contains("no world")
+        );
+
+        let entry = |x: u32, y: u32, dungeon: bool| opensacred_data::world::SectorEntry {
+            x,
+            y,
+            id: y * 100 + x,
+            file: String::new(),
+            music: 0,
+            area: 1,
+            dungeon,
+            weather: Vec::new(),
+            nature: 0,
+            reach: None,
+        };
+        let world = opensacred_data::world::World {
+            sectors: vec![
+                entry(33, 39, false),
+                entry(50, 39, false),
+                entry(51, 39, false),
+                entry(92, 16, true),
+            ],
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        };
+        app.insert_resource(Data(std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::new(),
+            world,
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(std::path::Path::new("")),
+            shadows: None,
+        })));
+
+        let out = run(app.world_mut(), "reveal-map").unwrap();
+        assert_eq!(out, Outcome::say("revealed 4 sectors"));
+
+        let land = app.world().resource::<crate::explored::Land>();
+        let sectors = app.world().resource::<crate::explored::MapSectors>();
+        for sector @ (x, y) in [(33, 39), (50, 39), (51, 39), (92, 16)] {
+            assert!(land.0.holds(sector));
+            assert!(land.0.explored((i32::from(x) * 64, i32::from(y) * 64)));
+            assert!(
+                land.0
+                    .explored((i32::from(x) * 64 + 63, i32::from(y) * 64 + 63))
+            );
+            assert!(sectors.0.entered(sector));
+            assert!(sectors.0.visited(sector));
+            assert!(sectors.0.seen(sector));
+        }
+        assert_eq!(sectors.0.entered_count(), 4);
+        assert!(
+            sectors
+                .0
+                .frontier_filtered(
+                    |s| s == (92, 16),
+                    |s| [(33, 39), (50, 39), (51, 39), (92, 16)].contains(&s),
+                )
+                .is_empty()
         );
     }
 }
