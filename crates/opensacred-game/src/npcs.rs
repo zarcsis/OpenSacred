@@ -1209,6 +1209,7 @@ impl Plugin for NpcsPlugin {
             .add_systems(
                 Update,
                 first_fight
+                    .after(Step::HeroMove)
                     .before(fight::resolve)
                     .in_set(crate::frame::Playing)
                     .in_set(crate::frame::Unpaused),
@@ -1216,6 +1217,7 @@ impl Plugin for NpcsPlugin {
             .add_systems(
                 Update,
                 earn.after(fight::resolve)
+                    .before(Step::Sectors)
                     .in_set(crate::frame::Playing)
                     .in_set(crate::frame::Unpaused),
             );

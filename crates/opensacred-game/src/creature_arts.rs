@@ -1347,13 +1347,14 @@ impl Plugin for CreatureArtsPlugin {
                 Update,
                 (at_range, start, strike, kick, give, end)
                     .chain()
+                    .after(crate::frame::Step::Models)
                     .run_if(in_state(crate::game::AppState::InGame)),
             )
             .add_systems(
                 Update,
                 (volleys, daggers, leaps)
                     .chain()
-                    .after(crate::frame::Step::Npcs)
+                    .after(crate::frame::Step::Models)
                     .in_set(crate::frame::Playing)
                     .in_set(crate::frame::Unpaused),
             );

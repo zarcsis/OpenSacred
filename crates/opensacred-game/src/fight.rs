@@ -4479,6 +4479,8 @@ impl Plugin for FightPlugin {
                     keep_health,
                 )
                     .chain()
+                    .after(crate::frame::Step::HeroMove)
+                    .before(crate::frame::Step::Sectors)
                     .in_set(crate::frame::Playing)
                     .in_set(crate::frame::Unpaused),
             )
@@ -4489,13 +4491,19 @@ impl Plugin for FightPlugin {
                     .after(keep_health)
                     .in_set(crate::frame::Playing),
             )
-            .add_systems(Update, vanish.in_set(crate::frame::Unpaused))
+            .add_systems(
+                Update,
+                vanish
+                    .after(crate::frame::Step::HeroMove)
+                    .before(crate::frame::Step::Sectors)
+                    .in_set(crate::frame::Unpaused),
+            )
             .add_systems(Update, calm.in_set(crate::frame::Unpaused))
             .add_systems(
                 Update,
                 terrify
                     .in_set(crate::frame::Unpaused)
-                    .after(crate::frame::Step::Crowd)
+                    .after(crate::frame::Step::HeroMove)
                     .before(resolve),
             )
             .add_systems(

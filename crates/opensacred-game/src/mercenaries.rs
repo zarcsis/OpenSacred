@@ -474,6 +474,7 @@ impl Plugin for MercenariesPlugin {
             .add_systems(
                 Update,
                 press
+                    .after(crate::frame::Step::Models)
                     .run_if(in_state(AppState::InGame))
                     .run_if(crate::cinema::free),
             )

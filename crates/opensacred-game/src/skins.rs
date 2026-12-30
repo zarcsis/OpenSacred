@@ -1053,6 +1053,7 @@ impl Plugin for SkinsPlugin {
             Update,
             (hidden_by_set, bloodlines, ask, form_items, dress, run)
                 .chain()
+                .after(crate::frame::Step::Models)
                 .in_set(Playing)
                 .in_set(Unpaused),
         )

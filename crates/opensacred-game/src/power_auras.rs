@@ -180,7 +180,9 @@ impl Plugin for PowerAurasPlugin {
         app.init_resource::<Made>()
             .add_systems(
                 Update,
-                show.in_set(Playing).run_if(in_state(AppState::InGame)),
+                show.after(crate::frame::Step::Models)
+                    .in_set(Playing)
+                    .run_if(in_state(AppState::InGame)),
             )
             .add_systems(
                 PostUpdate,

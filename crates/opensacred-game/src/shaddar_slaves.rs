@@ -590,13 +590,16 @@ impl Plugin for ShaddarSlavesPlugin {
                 Update,
                 (make, fly, draw)
                     .chain()
+                    .after(crate::frame::Step::Models)
                     .in_set(Playing)
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             )
             .add_systems(
                 Update,
-                mark.in_set(Playing).run_if(in_state(AppState::InGame)),
+                mark.after(crate::frame::Step::Models)
+                    .in_set(Playing)
+                    .run_if(in_state(AppState::InGame)),
             )
             .add_systems(
                 PostUpdate,

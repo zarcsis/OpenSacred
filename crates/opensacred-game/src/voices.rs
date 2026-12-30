@@ -2047,7 +2047,13 @@ impl Plugin for VoicesPlugin {
                 bevy::prelude::OnEnter(crate::game::AppState::InGame),
                 (names, reset_clock),
             )
-            .add_systems(Update, (dies, speak).chain().in_set(Unpaused))
+            .add_systems(
+                Update,
+                (dies, speak)
+                    .chain()
+                    .after(crate::frame::Step::Models)
+                    .in_set(Unpaused),
+            )
             .init_resource::<Engaged>()
             .init_resource::<HeroMotions>()
             .init_resource::<Breath>()

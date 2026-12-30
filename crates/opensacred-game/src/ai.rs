@@ -2800,7 +2800,12 @@ impl Plugin for AiPlugin {
                     .run_if(crate::frame::ticked),
             )
             .add_systems(Update, face_shooed.in_set(Step::Crowd).after(behave))
-            .add_systems(Update, dash_knocks.after(crate::hit_clips::ask))
+            .add_systems(
+                Update,
+                dash_knocks
+                    .after(crate::hit_clips::ask)
+                    .before(Step::Sectors),
+            )
             .add_systems(
                 OnExit(crate::game::AppState::InGame),
                 |mut alarmings: ResMut<Alarmings>| alarmings.0.clear(),

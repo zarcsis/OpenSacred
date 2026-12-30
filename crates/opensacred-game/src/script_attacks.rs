@@ -549,7 +549,7 @@ impl Plugin for ScriptAttacksPlugin {
         app.init_resource::<Dice>().add_systems(
             Update,
             (attack, phase)
-                .after(crate::frame::Step::Npcs)
+                .after(crate::frame::Step::Models)
                 .in_set(Playing),
         );
     }

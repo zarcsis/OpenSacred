@@ -641,7 +641,12 @@ impl Plugin for RidingPlugin {
                     .in_set(crate::frame::Unpaused)
                     .run_if(crate::cinema::free),
             )
-            .add_systems(Update, bridle.run_if(in_state(AppState::InGame)))
+            .add_systems(
+                Update,
+                bridle
+                    .after(Step::Models)
+                    .run_if(in_state(AppState::InGame)),
+            )
             .add_systems(
                 Update,
                 pick.before(hero::steer)

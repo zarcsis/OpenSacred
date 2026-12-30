@@ -259,6 +259,11 @@ fn fade(time: Res<Time>, mut commands: Commands, mut sights: Query<(Entity, &mut
     }
 }
 
+/// The spells' chained systems, which run after [`Step::Npcs`] and before [`Step::Models`] so
+/// changeling despawns flush before downstream systems run.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct Updated;
+
 /// The spells' acts.
 pub struct SpellsPlugin;
 
@@ -294,7 +299,9 @@ impl Plugin for SpellsPlugin {
                     ),
                 )
                     .chain()
+                    .in_set(Updated)
                     .after(Step::Npcs)
+                    .before(Step::Models)
                     .in_set(Playing)
                     .in_set(crate::frame::Unpaused),
             );
