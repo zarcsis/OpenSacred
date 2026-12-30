@@ -665,10 +665,9 @@ const PLUS: [(u32, &str); 13] = [
     (853, "1130"),
     (858, "UI_RARE_MAGIEABWEHR"),
 ];
-const PER_CENT: [(u32, &str); 13] = [
+const PER_CENT: [(u32, &str); 11] = [
     (813, "1148"),
     (814, "1149"),
-    (842, "1127"),
     (843, "1128"),
     (846, "1238"),
     (847, "1139"),
@@ -678,7 +677,6 @@ const PER_CENT: [(u32, &str); 13] = [
     (860, "UI_RARE_SCHADEN"),
     (865, "1133"),
     (866, "1134"),
-    (867, "1135"),
 ];
 
 /// A per cent signed, to a tenth, whole where the tenth is 0.
@@ -856,6 +854,20 @@ fn bonus_line(bonus: &Bonus, hero: &Hero, viewer: u32, words: &Words) -> Option<
                 };
                 format!("{}: {shown}%{percent_suffix}", words.of("1125"))
             }
+            842 => {
+                let factor = hero
+                    .rules
+                    .map_or(1.0, opensacred_rules::fight::Rules::painkiller_factor);
+                let pct = signed_tenths_percent(f64::from(v) * f64::from(factor));
+                format!("{}: {pct}{percent_suffix}", words.of("1127"))
+            }
+            867 => {
+                let factor = hero
+                    .rules
+                    .map_or(1.0, opensacred_rules::fight::Rules::tollwut_factor);
+                let pct = signed_tenths_percent(f64::from(v) * f64::from(factor));
+                format!("{}: {pct}{percent_suffix}", words.of("1135"))
+            }
             opensacred_rules::fight::NIGHT_SLOWER | opensacred_rules::fight::DAY_SLOWER => {
                 let rate = opensacred_rules::fight::clock_rate(
                     1.0 - 0.1 * bonus.scaled_value(hero.grown_attributes),
@@ -957,24 +969,56 @@ fn hint(item: &Item, words: &Words) -> Vec<Line> {
     };
     match item.category {
         POTION => {
-            let effect = match (item.drink, potion_key(item.item)) {
+            let mut effects = Vec::new();
+            match (item.drink, potion_key(item.item)) {
                 (Some(Drink::Heals(share)), _) => {
-                    Some(format!("{}: {share}%", words.of("POTION_GENERIC_RED_USE")))
+                    effects.push(format!("{}: {share}%", words.of("POTION_GENERIC_RED_USE")));
                 }
                 // A yellow potion's hint by what its cocktail fills (`combos::refilled`), the
                 // large one's where it fills every combo, where the original names its size's,
                 // a quarter or a part for the small and the medium ones, though every cocktail
                 // of the balance fills them all (docs/decisions/interface.md, "Yellow potions'
                 // hint by their fill").
-                (Some(Drink::Refills(factor)), _) => Some(words.of(if factor >= 1.0 {
+                (Some(Drink::Refills(factor)), _) => effects.push(words.of(if factor >= 1.0 {
                     "POTION_L_YELLOW_USE"
                 } else {
                     "POTION_M_YELLOW_USE"
                 })),
-                (_, Some(key)) => Some(words.of(&key)),
-                (_, None) => None,
-            };
-            effect
+                // Purple, blue and knockout potions include their applied bonuses and duration
+                // (docs/decisions/interface.md, "Potion hints show active bonuses and duration").
+                (Some(Drink::Lasts(effect, seconds)), key) => {
+                    if let Some(key) = key {
+                        effects.push(words.of(&key));
+                    }
+                    let secs = seconds.max(0.0).trunc();
+                    if effect.whole == opensacred_rules::potions::MENTORS {
+                        let pct = signed_tenths_percent(f64::from(effect.value) * 100.0);
+                        effects.push(format!("{}: {pct}", words.of("1071")));
+                        effects.push(format!("{}: {secs}s", words.of("1097")));
+                    } else if effect.whole == opensacred_rules::potions::BANISHES {
+                        let boost = signed_tenths_percent(f64::from(effect.value) * 100.0);
+                        effects.push(format!(
+                            "{}: {boost}",
+                            crate::own_texts::text("tooltip-potion-undead-boost")
+                        ));
+                        let weaken = (f64::from(effect.value) - 1.0) * 100.0;
+                        if weaken.abs() > 1e-4 {
+                            effects.push(format!(
+                                "{}: {}",
+                                crate::own_texts::text("tooltip-potion-undead-weaken"),
+                                signed_tenths_percent(weaken)
+                            ));
+                        }
+                        effects.push(format!("{}: {secs}s", words.of("1097")));
+                    }
+                }
+                (Some(Drink::KnocksOut), _) => {
+                    effects.push(crate::own_texts::text("tooltip-potion-knockout").to_owned());
+                }
+                (_, Some(key)) => effects.push(words.of(&key)),
+                (_, None) => {}
+            }
+            effects
                 .into_iter()
                 .chain([words.of("1012")])
                 .flat_map(grey)
@@ -1171,6 +1215,31 @@ mod tests {
             ..hero(&[])
         };
         assert_eq!(shown(&ring(&[(841, 5)]), &gold), ["<1125>: +3.5%"]);
+        // Painkiller (842) and Wounds (867) scale with modded `Balance.bin` factors.
+        let modded_balance = opensacred_data::tables::Balance {
+            variables: vec![
+                opensacred_data::tables::BalanceVariable {
+                    name: "Painkiller".to_owned(),
+                    offset: 0,
+                    value: opensacred_data::tables::BalanceValue::F32(50.0),
+                },
+                opensacred_data::tables::BalanceVariable {
+                    name: "TollwutFactor".to_owned(),
+                    offset: 0,
+                    value: opensacred_data::tables::BalanceValue::F32(1.5),
+                },
+            ],
+            ..Default::default()
+        };
+        let modded_rules = opensacred_rules::fight::Rules::of(Some(&modded_balance));
+        let modded_hero = Hero {
+            rules: Some(&modded_rules),
+            ..hero(&[])
+        };
+        assert_eq!(
+            shown(&ring(&[(842, 5), (867, 10)]), &modded_hero),
+            ["<1127>: +2.5%", "<1135>: +15%"]
+        );
         // Unscaled 801–804 with `0x8000` adds flat resistance (no `%`), while attribute-scaled
         // adds a percentage of that attribute.
         let mut flat_res = ring(&[]);
@@ -1282,6 +1351,61 @@ mod tests {
                 "<POTION_GENERIC_RED_USE>: 100%",
                 "<1012>"
             ]
+        );
+    }
+
+    #[test]
+    fn purple_blue_and_knockout_potions_show_numerical_effects_and_duration() {
+        let potions = opensacred_rules::potions::Potions::default();
+        let make = |item_id, name| Item {
+            item: item_id,
+            name,
+            category: POTION,
+            record: Record {
+                word: CLASSES,
+                ..Record::default()
+            },
+            price: 0,
+            buying: false,
+            quality: 0,
+            values: ItemValues::default(),
+            level: 0,
+            asked: 0,
+            drink: potions.drink(item_id),
+            sockets: (0, 0),
+            takers: None,
+            set: None,
+        };
+        let shown = |item_id, name| -> Vec<String> {
+            lines(&make(item_id, name), Some(&hero(&[])), &words(), GRID_ASK)
+                .iter()
+                .map(texts)
+                .collect()
+        };
+        assert_eq!(
+            shown(5137, "Purple"),
+            [
+                "Purple",
+                "<POTION_L_BLACK_USE>",
+                "vs. Undead Damage / Resistance: +80%",
+                "Undead Damage / Resistance: -20%",
+                "<1097>: 90s",
+                "<1012>",
+            ]
+        );
+        assert_eq!(
+            shown(5138, "Blue"),
+            [
+                "Blue",
+                "<POTION_L_BLUE_USE>",
+                "<1071>: +50%",
+                "<1097>: 90s",
+                "<1012>",
+            ]
+        );
+        assert_eq!(
+            shown(6081, "Whiskey"),
+            ["Whiskey", "Makes the drinker dizzy (60-150s)", "<1012>",]
         );
     }
 

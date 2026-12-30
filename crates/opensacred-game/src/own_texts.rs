@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 use fluent_syntax::ast::{Entry, Expression, InlineExpression, PatternElement};
 
 /// The files, in English: the keys' help's (`help`), its boxes' over the windows (`help_boxes`),
-/// the backpack and town stash sort modes (`sort`), and extra combat art tooltip labels
+/// the backpack and town stash sort modes (`sort`), and extra tooltip and skill panel labels
 /// (`tooltips`).
 const FILES: [&str; 4] = [
     include_str!("../text/en-US/help.ftl"),
@@ -23,9 +23,14 @@ const FILES: [&str; 4] = [
 static TEXTS: LazyLock<HashMap<&'static str, String>> =
     LazyLock::new(|| FILES.into_iter().flat_map(messages).collect());
 
+/// The text of the message `name`, if any file has it.
+pub fn get(name: &str) -> Option<&'static str> {
+    TEXTS.get(name).map(String::as_str)
+}
+
 /// The text of the message `name`, the name itself where no file has it.
 pub fn text(name: &str) -> &str {
-    TEXTS.get(name).map_or(name, String::as_str)
+    get(name).unwrap_or(name)
 }
 
 /// The messages of the Fluent file `ftl` and their texts. What it cannot parse and a message's

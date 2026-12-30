@@ -2693,12 +2693,36 @@ fn a_skills_effects_list_its_curves_at_its_level() {
     );
     assert_eq!(
         skill_effects(15, 1, 1, false, &rules),
-        [value(&["1107", "9414"], "+6%"), value(&["1100"], "+6%")]
+        [
+            value(&["1107", "9414"], "+6%"),
+            value(&["tooltip-cast-speed", "9414"], "+6%"),
+        ]
     );
     assert_eq!(
         skill_effects(25, 1, 1, false, &rules),
         [value(&["1107", "1147"], "+12%")]
     );
+    // Mod-balance factors for Painkiller (842) and Wounds (867).
+    assert!((rules.painkiller_factor() - 1.0).abs() < f32::EPSILON);
+    assert!((rules.tollwut_factor() - 1.0).abs() < f32::EPSILON);
+    let modded = Balance {
+        variables: vec![
+            BalanceVariable {
+                name: "Painkiller".to_owned(),
+                offset: 0,
+                value: BalanceValue::F32(50.0),
+            },
+            BalanceVariable {
+                name: "TollwutFactor".to_owned(),
+                offset: 0,
+                value: BalanceValue::F32(1.5),
+            },
+        ],
+        ..Balance::default()
+    };
+    let modded_rules = Rules::of(Some(&modded));
+    assert!((modded_rules.painkiller_factor() - 0.5).abs() < f32::EPSILON);
+    assert!((modded_rules.tollwut_factor() - 1.5).abs() < f32::EPSILON);
     // None at level 0 nor of the skill 30.
     assert!(skill_effects(14, 0, 14, false, &rules).is_empty());
     assert!(skill_effects(30, 5, 14, false, &rules).is_empty());

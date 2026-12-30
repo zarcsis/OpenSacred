@@ -106,6 +106,9 @@ pub(crate) struct Context<'a> {
     /// Combat-art tables (`HeroArts::tables`); when `Some`, class-inapplicable spell/weapon-art
     /// and specific-art bonuses are omitted.
     pub arts: Option<&'a Arts>,
+    /// Fight rules (`Rules`), used to scale Painkiller (`842`) and Wounds (`867`) on modded
+    /// balances.
+    pub rules: Option<&'a fight::Rules>,
     /// Rare-effect curve parameters (`Balance::effect_chances`).
     pub chances: &'a [EffectChance],
 }
@@ -277,7 +280,16 @@ fn line(
             words.n(1125),
             per_cent(f64::from(listed.value.trunc()) * f64::from(ctx.difficulty.leech()))
         ),
-        842 => per_cent_of(1127),
+        // Scaled by `Balance.bin`'s `Painkiller` factor (docs/decisions/interface.md, "Bonus
+        // lines of what the code applies").
+        842 => {
+            let factor = ctx.rules.map_or(1.0, fight::Rules::painkiller_factor);
+            format!(
+                "{}: {}",
+                words.n(1127),
+                per_cent(f64::from(listed.value.trunc()) * f64::from(factor))
+            )
+        }
         843 => per_cent_of(1128),
         // Dead "all spells" (844) and open wounds on worn items (857) do nothing
         // (docs/decisions/interface.md, "Bonus lines of what the code applies").
@@ -332,7 +344,16 @@ fn line(
             let capped = ftol(f64::from(listed.value.min(cap)));
             format!("{}: {capped:+}%", words.n(1134))
         }
-        867 => per_cent_of(1135),
+        // Scaled by `Balance.bin`'s `TollwutFactor` (docs/decisions/interface.md, "Bonus lines
+        // of what the code applies").
+        867 => {
+            let factor = ctx.rules.map_or(1.0, fight::Rules::tollwut_factor);
+            format!(
+                "{}: {}",
+                words.n(1135),
+                per_cent(f64::from(listed.value.trunc()) * f64::from(factor))
+            )
+        }
         868 => odds(words.of("UI_RARE_ALCHEMIE"), fight::ALCHEMY_FACES),
         // The trap of the flyers: the chance that a swooping flyer's pass at the hero cages it, of
         // the faces of the roll's 101 below the value (docs/decisions/interface.md, "Bonus lines
@@ -424,6 +445,7 @@ mod tests {
             clock_rates: [1.0, 1.0],
             skills: None,
             arts: None,
+            rules: None,
             chances,
         }
     }
@@ -724,6 +746,7 @@ mod tests {
             clock_rates: [1.0, 0.5],
             skills: Some(&held),
             arts: Some(&tables),
+            rules: None,
             chances: &[],
         };
         let list = [
@@ -762,6 +785,36 @@ mod tests {
                 &words()
             ),
             ""
+        );
+
+        // Modded `Painkiller` (50 -> 0.5x) and `TollwutFactor` (1.5x) scale 842 and 867.
+        let modded_balance = opensacred_data::tables::Balance {
+            variables: vec![
+                opensacred_data::tables::BalanceVariable {
+                    name: "Painkiller".to_owned(),
+                    offset: 0,
+                    value: opensacred_data::tables::BalanceValue::F32(50.0),
+                },
+                opensacred_data::tables::BalanceVariable {
+                    name: "TollwutFactor".to_owned(),
+                    offset: 0,
+                    value: opensacred_data::tables::BalanceValue::F32(1.5),
+                },
+            ],
+            ..Default::default()
+        };
+        let modded_rules = fight::Rules::of(Some(&modded_balance));
+        let modded_ctx = Context {
+            rules: Some(&modded_rules),
+            ..ctx(1, Difficulty::Bronze, &[])
+        };
+        assert_eq!(
+            text(
+                &[listed(0, 842, 5.0), listed(0, 867, 10.0)],
+                &modded_ctx,
+                &words()
+            ),
+            "<colorl=FFD8AB30>[1127]: +2.5%<n><colorl=FFD8AB30>[1135]: +15%"
         );
     }
 }

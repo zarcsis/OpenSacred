@@ -520,6 +520,18 @@ impl Rules {
         self.longevity_combat
     }
 
+    /// `Balance.bin`'s `Painkiller` per cent as a multiplier (`Balance.bin +0x12B8`, default
+    /// `1.0` for `100.0`, [`painkiller`]).
+    pub fn painkiller_factor(&self) -> f32 {
+        self.painkiller * 0.01
+    }
+
+    /// `Balance.bin`'s `TollwutFactor` multiplier (`Balance.bin +0x1268`, default `1.0`,
+    /// [`wounded`]).
+    pub fn tollwut_factor(&self) -> f32 {
+        self.tollwut
+    }
+
     /// These rules under the hero's table `hero`: its skill slots, and its levels that open one
     /// more skill where it names them, the balance's where not.
     #[must_use]

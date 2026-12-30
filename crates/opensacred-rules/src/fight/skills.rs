@@ -586,14 +586,19 @@ pub fn skill_effects(
         lines
     };
     // The arts' skills (`0x565DC0`): the per cent their arts' times shorten by, and with the flag
-    // 1 the bow's speed's curve (`FEK…SP`) after it.
+    // 1 the ranged speed curve (`FEK…SP`), which `combat_with` adds to `combat.cast` only while
+    // an art of this skill is selected (`arts::raises_casts`, not weapon Attack Speed `1100`;
+    // docs/decisions/interface.md, "Skill hover panels match applied effects").
     let arts = |first: &str, name: String, speed: bool| {
         let mut lines = vec![EffectLine::Value(
-            vec![text("1107"), name],
+            vec![text("1107"), name.clone()],
             format!("{:+}%", at(first)),
         )];
         if speed {
-            lines.push(signed(&["1100"], at("FEKoffSP")));
+            lines.push(EffectLine::Value(
+                vec![text("tooltip-cast-speed"), name],
+                format!("{:+}%", at("FEKoffSP")),
+            ));
         }
         lines
     };
@@ -659,21 +664,26 @@ pub fn skill_effects(
             // `level.min(255) + 1` (docs/decisions/horses.md, "Riding skill tooltip matches
             // mounted combat attack multiplier").
             let share = ftol(curve(effects.riding, level.min(255) + 1) + 0.5);
+            // Total trample damage multiplier without a leading `+` (docs/decisions/interface.md,
+            // "Skill hover panels match applied effects").
             vec![
                 EffectLine::Colon(text("UI_EFFECTIVE_UEBERREITEN"), effective.to_string()),
-                EffectLine::Colon(text("UI_SCHADEN_UEBERREITEN"), format!("{damage:+}%")),
+                EffectLine::Colon(text("UI_SCHADEN_UEBERREITEN"), format!("{damage}%")),
                 EffectLine::Colon(text("UI_DAUER_UEBERREITEN"), format!("{time:.1}s")),
                 EffectLine::Colon(text("1166"), format!("{share}%")),
             ]
         }
         23 => {
             // `0x566070` case 23 evaluates on the render thread's 53-bit x87 unit using the
-            // single-precision constants `1.1f`, `1/3f`, and `0.01f`.
+            // single-precision constants `1.1f`, `1/3f`, and `0.01f`, clamped to
+            // `DISARM_MAX_CHANCE` (99.99%) as `melee_disarm_chance` (`0x4EA702`) clamps the roll
+            // (docs/decisions/interface.md, "Skill hover panels match applied effects").
             const SCALE: f32 = 1.1;
             const THIRD: f32 = 1.0 / 3.0;
             const CENT: f32 = 0.01;
             let numerator = f64::from(l) * f64::from(SCALE);
-            let share = |denom: f64| (numerator / denom * 100.0).trunc() * f64::from(CENT);
+            let cap = f64::from(DISARM_MAX_CHANCE);
+            let share = |denom: f64| (numerator / denom * 100.0).trunc().min(cap) * f64::from(CENT);
             let h = f64::from(h);
             let (low, high) = (share(h + 1.0), share(h * f64::from(THIRD) + 1.0));
             vec![EffectLine::Colon(
@@ -683,7 +693,14 @@ pub fn skill_effects(
         }
         24 => pair("FKoffAW", "FKoffSP"),
         25 => arts("KOoff", "1147".to_owned(), false),
-        26 => arts("BAoff", own_name, true),
+        26 => {
+            // Ballistics also raises Dark Elf trap damage by `curve(BAoff, level)`%
+            // (`Rules::trap_factor`; docs/decisions/interface.md, "Skill hover panels match
+            // applied effects").
+            let mut lines = arts("BAoff", own_name, true);
+            lines.push(signed(&["tooltip-trap-damage"], at("BAoff")));
+            lines
+        }
         28 => arts("BLoff", own_name, true),
         29 => arts("WToff", own_name, true),
         32 => arts("HOMoff", own_name, false),
@@ -793,7 +810,7 @@ mod tests {
             skill_effects(22, 30, 10, false, &rules),
             vec![
                 EffectLine::Colon("UI_EFFECTIVE_UEBERREITEN".into(), "13".into()),
-                EffectLine::Colon("UI_SCHADEN_UEBERREITEN".into(), "+136%".into()),
+                EffectLine::Colon("UI_SCHADEN_UEBERREITEN".into(), "136%".into()),
                 EffectLine::Colon("UI_DAUER_UEBERREITEN".into(), "12.3s".into()),
                 EffectLine::Colon("1166".into(), "100%".into()),
             ]
@@ -929,6 +946,8 @@ mod tests {
             ((3, 2), "1.10% - 1.98%"),
             ((5, 2), "1.83% - 3.30%"),
             ((17, 8), "2.07% - 5.09%"),
+            ((150, 1), "82.50% - 99.99%"),
+            ((200, 1), "99.99% - 99.99%"),
         ] {
             assert_eq!(
                 skill_effects(23, level, hero_level, false, &rules),
@@ -938,6 +957,37 @@ mod tests {
                 )],
                 "disarming ({level}, {hero_level})",
             );
+        }
+    }
+
+    #[test]
+    fn cast_speed_skills_use_cast_speed_label_and_ballistics_adds_trap_damage() {
+        let rules = Rules::default();
+        for skill in [1_u8, 15, 16, 17, 18, 19, 28, 29] {
+            let own = (9399 + u32::from(skill)).to_string();
+            assert_eq!(
+                skill_effects(skill, 5, 1, false, &rules),
+                vec![
+                    EffectLine::Value(vec!["1107".into(), own.clone()], "+19%".into()),
+                    EffectLine::Value(vec!["tooltip-cast-speed".into(), own], "+19%".into()),
+                ],
+                "skill {skill}"
+            );
+        }
+        assert_eq!(
+            skill_effects(26, 5, 1, false, &rules),
+            vec![
+                EffectLine::Value(vec!["1107".into(), "9425".into()], "+19%".into()),
+                EffectLine::Value(
+                    vec!["tooltip-cast-speed".into(), "9425".into()],
+                    "+19%".into()
+                ),
+                EffectLine::Value(vec!["tooltip-trap-damage".into()], "+19%".into()),
+            ]
+        );
+        // Non-cast-speed arts skills omit the cast-speed line.
+        for skill in [20_u8, 27, 31, 32] {
+            assert_eq!(skill_effects(skill, 5, 1, false, &rules).len(), 1);
         }
     }
 

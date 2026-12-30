@@ -950,7 +950,13 @@ fn effects(texts: &Texts, sheet: &Sheet, rules: &Rules) -> Option<Vec<(String, u
     let i = usize::from(i);
     let skill = *sheet.skill_ids.get(i)?;
     let (name, level, _) = sheet.skills.get(i)?;
-    let text = |name: &str| texts.named(name).unwrap_or_default().to_owned();
+    let text = |name: &str| {
+        texts
+            .named(name)
+            .or_else(|| crate::own_texts::get(name))
+            .unwrap_or_default()
+            .to_owned()
+    };
     let line = |effect: EffectLine| match effect {
         EffectLine::Text(name) => text(&name),
         EffectLine::Value(names, value) => {

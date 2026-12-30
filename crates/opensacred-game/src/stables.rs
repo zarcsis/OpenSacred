@@ -7,10 +7,11 @@
 //! test fails, else the sheet with the purchase; on a trader, the Dwarf's refusal, the hero
 //! without a horse, the hero's horse more than 1,000 from the hero, else the hero's horse's sheet
 //! with its sale and its healing. The sheet (`0x6BD3F0`): the owner's name over it, its portrait,
-//! and the horse's class, level, pace, trample, health bonus, the hero's resistances, the riding
-//! needed against the hero's, the healing's price and the price, as `riding::description` tells
-//! them; its buttons, plain texts, yellow under the pointer (`0x754140`): the healing, the deal
-//! and the leave.
+//! and the horse's class, level, pace, trample, health bonus, the riding needed against the
+//! hero's, the healing's price and the price, as `riding::description` tells them (omitting the
+//! hero's own resistances; docs/decisions/horses.md, "Horse tooltips show actual price and omit
+//! hero resistances"); its buttons, plain texts, yellow under the pointer (`0x754140`): the
+//! healing, the deal and the leave.
 //!
 //! The purchase pays the asking price (`opensacred_rules::horses::asking`) and makes the horse
 //! the hero's own, no stable's any longer; the sale gives the trader the hero's horse, a stable's
@@ -33,7 +34,7 @@ use bevy::prelude::*;
 use opensacred_rules::horses;
 
 use crate::ai::Mind;
-use crate::bar::{self, UiImages};
+use crate::bar;
 use crate::fight::Health;
 use crate::fixed_step::LoadTracked as _;
 use crate::game::{AppState, FONT};
@@ -223,7 +224,6 @@ struct Sheet {
     pace: u32,
     trample: horses::Trample,
     bonus: u32,
-    resistances: [f32; 4],
     /// The riding skill needed, the hero's, and whether the hero may ride the horse.
     riding: (u32, u32, bool),
     asking: u32,
@@ -310,8 +310,6 @@ const WHITE: u32 = 0xFFFF_FFFF;
 const YELLOW: u32 = 0xFFFF_FF00;
 const RED: u32 = 0xFFFF_0000;
 const FONT_SIZE: f32 = 20.0;
-/// The resistances' images, the physical, fire, magic and poison.
-const RESISTANCES: [u32; 4] = [209, 210, 211, 212];
 /// The texts: the class's label and names from `9069 + 1`, the level's, the pace's, the riding's,
 /// the healing's and the price's labels; the buttons' (the healing, the purchase, the sale, the
 /// theft, the leave, the leave of the states without a sheet); the states' texts.
@@ -387,13 +385,11 @@ pub(crate) fn opened(world: &mut World, horse: Option<Entity>, trader: Option<En
     let hero_level = world
         .get_resource::<crate::fight::Experience>()
         .map_or(1, |experience| experience.level);
-    let mut heroes = world.query_filtered::<(&Transform, &crate::fight::Combat), With<Body>>();
-    let (hero_at, resistances) = heroes
+    let mut heroes = world.query_filtered::<&Transform, With<Body>>();
+    let hero_at = heroes
         .iter(world)
         .next()
-        .map_or((Vec3::ZERO, [0.0; 4]), |(at, combat)| {
-            (at.translation, combat.0.resistance)
-        });
+        .map_or(Vec3::ZERO, |at| at.translation);
     // The horse's class, level, health, whether it is alive, its place and its stable's trader:
     // on a trader, a dead owned horse still opens the sheet so it can be let go unpaid (`0x6BE400`,
     // `npcs::die` moves `Mind` into `Stashed`), whereas buying/stealing requires a living horse.
@@ -465,7 +461,6 @@ pub(crate) fn opened(world: &mut World, horse: Option<Entity>, trader: Option<En
                 pace: pace.map_or(row.pace, crate::riding::truncated),
                 trample: horses::trample(&row, (level, hero_level, riding), time),
                 bonus: horses::health_bonus(&row, level, hero_level),
-                resistances,
                 riding: (row.riding, riding, horses::rides(hero_kind, riding, &row)),
                 asking,
                 healing: if alive {
@@ -578,7 +573,7 @@ fn draw(
     mut commands: Commands,
     opened: Option<Res<Opened>>,
     roots: Query<Entity, With<WindowRoot>>,
-    (images, assets): (Res<UiImages>, Res<AssetServer>),
+    assets: Res<AssetServer>,
     texts: Option<Res<crate::lines::Texts>>,
     portraits: Option<Res<crate::talk::Portraits>>,
     pack: Res<Pack>,
@@ -632,7 +627,7 @@ fn draw(
         );
     }
     let write = |commands: &mut Commands,
-                 pieces: Vec<Piece>,
+                 (text, colour): (String, u32),
                  (at, width): (Vec2, f32),
                  justify: JustifyContent|
      -> Entity {
@@ -641,100 +636,70 @@ fn draw(
         node.justify_content = justify;
         node.align_items = AlignItems::Center;
         let row = commands.spawn((node, Pickable::IGNORE)).id();
-        for piece in pieces {
-            let entity = match piece {
-                Piece::Text(text, colour) => commands
-                    .spawn((
-                        Text::new(text),
-                        TextFont {
-                            font: font.clone().into(),
-                            font_size: FontSize::Px(FONT_SIZE),
-                            ..default()
-                        },
-                        TextLayout {
-                            linebreak: LineBreak::NoWrap,
-                            ..default()
-                        },
-                        TextColor(argb(colour)),
-                        Pickable::IGNORE,
-                    ))
-                    .id(),
-                Piece::Image(index) => {
-                    let (image, mut node) =
-                        bar::piece(&images, &assets, index, Vec2::ZERO, Vec2::ZERO);
-                    node.position_type = PositionType::Relative;
-                    commands.spawn((image, node, Pickable::IGNORE)).id()
-                }
-            };
-            commands.entity(row).add_child(entity);
-        }
+        let entity = commands
+            .spawn((
+                Text::new(text),
+                TextFont {
+                    font: font.clone().into(),
+                    font_size: FontSize::Px(FONT_SIZE),
+                    ..default()
+                },
+                TextLayout {
+                    linebreak: LineBreak::NoWrap,
+                    ..default()
+                },
+                TextColor(argb(colour)),
+                Pickable::IGNORE,
+            ))
+            .id();
+        commands.entity(row).add_child(entity);
         commands.entity(root).add_child(row);
         row
     };
-    let label = |text: String, colour: u32| vec![Piece::Text(text, colour)];
     match &opened.sheet {
         Some(sheet) => {
             write(
                 &mut commands,
-                label(opened.title.clone(), WHITE),
+                (opened.title.clone(), WHITE),
                 (Vec2::new(PANEL.min.x, TITLE_TOP), PANEL.width()),
                 JustifyContent::Center,
             );
             let whole = |x: f32| x.max(0.0).trunc().to_string();
             let (needed, skill, rides) = sheet.riding;
             let riding_colour = if rides { WHITE } else { RED };
-            let resisted = |k: usize| {
-                let mut pieces = Vec::new();
-                for i in [k, k + 1] {
-                    pieces.push(Piece::Image(RESISTANCES[i]));
-                    pieces.push(Piece::Text(whole(sheet.resistances[i]), WHITE));
-                }
-                pieces
-            };
-            let rows: [(String, Vec<Piece>, u32); 10] = [
+            // Omits the hero's own `UI_TT_RESISTANCES` rows (docs/decisions/horses.md, "Horse
+            // tooltips show actual price and omit hero resistances").
+            let rows: [(String, String, u32); 8] = [
                 (
                     said(CLASS_LABEL),
-                    label(
-                        said(&(CLASS_NAMES + u32::from(sheet.class)).to_string()),
-                        WHITE,
-                    ),
+                    said(&(CLASS_NAMES + u32::from(sheet.class)).to_string()),
                     WHITE,
                 ),
-                (
-                    said(LEVEL_LABEL),
-                    label(sheet.level.to_string(), WHITE),
-                    WHITE,
-                ),
-                (
-                    said(PACE_LABEL),
-                    label(sheet.pace.to_string(), WHITE),
-                    WHITE,
-                ),
+                (said(LEVEL_LABEL), sheet.level.to_string(), WHITE),
+                (said(PACE_LABEL), sheet.pace.to_string(), WHITE),
                 (
                     said("UI_TT_OVERRIDETIME"),
-                    label(format!("{}s", whole(sheet.trample.seconds)), WHITE),
+                    format!("{}s", whole(sheet.trample.seconds)),
                     WHITE,
                 ),
                 (
                     said("UI_TT_OVERRIDEDAMAGE"),
-                    label(whole(sheet.trample.damage), WHITE),
+                    whole(sheet.trample.damage),
                     WHITE,
                 ),
                 (
                     said("UI_TT_OVERRIDEREGENERATION"),
-                    label(format!("{}s", whole(sheet.trample.regeneration)), WHITE),
+                    format!("{}s", whole(sheet.trample.regeneration)),
                     WHITE,
                 ),
                 (
                     said("UI_TT_OVERRIDEHPBONUS"),
-                    label(format!("{}%", sheet.bonus), WHITE),
+                    format!("{}%", sheet.bonus),
                     WHITE,
                 ),
-                (said("UI_TT_RESISTANCES"), resisted(0), WHITE),
-                (String::new(), resisted(2), WHITE),
                 (
                     said(RIDING_LABEL),
-                    label(format!("{needed}/{skill}"), riding_colour),
+                    format!("{needed}/{skill}"),
                     riding_colour,
                 ),
             ];
@@ -744,13 +709,13 @@ fn draw(
             {
                 write(
                     &mut commands,
-                    label(name, colour),
+                    (name, colour),
                     (Vec2::new(LABEL_X, y), VALUE_WIDTH),
                     JustifyContent::FlexStart,
                 );
                 write(
                     &mut commands,
-                    value,
+                    (value, colour),
                     (Vec2::new(VALUE_X, y), VALUE_WIDTH),
                     JustifyContent::Center,
                 );
@@ -767,7 +732,7 @@ fn draw(
                     };
                     write(
                         &mut commands,
-                        label(text, RED),
+                        (text, RED),
                         (Vec2::new(at, HEALING_ROW), VALUE_WIDTH),
                         justify,
                     );
@@ -780,13 +745,13 @@ fn draw(
                 displayed_price(opened.state, sheet.asking, pack.gold, sheet.alive);
             write(
                 &mut commands,
-                label(said(PRICE_LABEL), colour),
+                (said(PRICE_LABEL), colour),
                 (Vec2::new(LABEL_X, PRICE_ROW), VALUE_WIDTH),
                 JustifyContent::FlexStart,
             );
             write(
                 &mut commands,
-                label(price.to_string(), colour),
+                (price.to_string(), colour),
                 (Vec2::new(VALUE_X, PRICE_ROW), VALUE_WIDTH),
                 JustifyContent::Center,
             );
@@ -824,7 +789,7 @@ fn draw(
         }
         let row = write(
             &mut commands,
-            label(said(button_text(&opened, i)), WHITE),
+            (said(button_text(&opened, i)), WHITE),
             (rect.min, rect.width()),
             JustifyContent::Center,
         );
@@ -847,12 +812,6 @@ fn draw(
             .id();
         commands.entity(root).add_child(entity);
     }
-}
-
-/// A piece of a row: a text in its colour, or an interface image.
-enum Piece {
-    Text(String, u32),
-    Image(u32),
 }
 
 /// The buttons' texts yellow under the pointer, white else (`0x754140`).
