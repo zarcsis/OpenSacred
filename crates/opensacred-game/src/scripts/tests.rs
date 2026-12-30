@@ -4188,3 +4188,168 @@ fn script_state_serves_read_consumers_without_vm_and_tracks_collect_claims_and_d
     assert!(replacements);
     assert_eq!(area_turn, Some(21));
 }
+
+#[test]
+fn has_gold_gates_dialogue_reward_and_resolves_named_add_gold() {
+    let mut app = App::new();
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .init_resource::<ObjStates>()
+        .init_resource::<BuildingStates>()
+        .init_resource::<Healths>()
+        .init_resource::<WorldRecords>()
+        .init_resource::<HeroHome>()
+        .init_resource::<Infos>()
+        .init_resource::<Popups>()
+        .init_resource::<crate::pickup::Pack>()
+        .init_resource::<crate::rewards::Owed>()
+        .add_message::<ScriptSound>()
+        .add_message::<ScriptLine>()
+        .add_message::<Partikel>()
+        .add_message::<crate::knockouts::KnockOut>()
+        .add_message::<crate::effects::ScriptBleeding>()
+        .add_message::<crate::compass::GroupAsked>()
+        .add_message::<Remark>()
+        .add_message::<crate::pickup::Given>()
+        .add_message::<crate::stashes::RandomItem>()
+        .add_message::<crate::rewards::QuestWon>()
+        .add_systems(PreUpdate, carried);
+    insert_test_scripts(
+        app.world_mut(),
+        &[(
+            "quest203.luau",
+            "local F = {}\n\
+             F[\"StartCode\"] = function()\n\
+               set_var { _01 = \"RG0203aGold\", _0B = -500 }\n\
+               set_var { _01 = \"203\", _0B = 0 }\n\
+               set_var_bit { _01 = \"203\", _0B = 3 }\n\
+               return true\n\
+             end\n\
+             F[\"Dialog:Auftrag203\"] = function()\n\
+               if test { _49 = { 2, \"203\" } } then\n\
+                 text { _1E = \"Qpostsieg\" }\n\
+                 set_button { _01 = { \"Res:1024\", \"ok200\" } }\n\
+               elseif test { _49 = { 3, \"203\" } } then\n\
+                 text { _1E = \"Qsieg\" }\n\
+                 set_button { _01 = { \"Res:1024\", \"belohnung203\" } }\n\
+               end\n\
+               return true\n\
+             end\n\
+             F[\"belohnung203\"] = function()\n\
+               if test { _93 = 500 } then\n\
+                 add_gold { _01 = \"HERO\", _0B = \"RG0203aGold\" }\n\
+                 prize { _0B = { 2, 10, 3 } }\n\
+                 set_var_bit { _01 = \"203\", _0B = 2 }\n\
+               else\n\
+                 info_player { _01 = \"res:17751\", _0B = 0 }\n\
+               end\n\
+               return true\n\
+             end\n\
+             F[\"check_cached\"] = function()\n\
+               if test { _93 = 500 } then\n\
+                 set_var { _01 = \"rich\", _0B = 1 }\n\
+               end\n\
+               return true\n\
+             end\n\
+             return F",
+        )],
+    );
+
+    // Below 500 gold: `HasGold` fails, showing `res:17751` and leaving bit 2 clear.
+    app.world_mut().resource_mut::<crate::pickup::Pack>().gold = 499;
+    let first = speak(app.world_mut(), "Auftrag203", None).unwrap();
+    assert_eq!(first.texts, ["Qsieg"]);
+    assert_eq!(
+        first.buttons,
+        [("Res:1024".to_owned(), "belohnung203".to_owned())]
+    );
+    answer(app.world_mut(), "belohnung203");
+    assert_eq!(
+        app.world().resource::<Infos>().0,
+        [(0, "res:17751".to_owned())]
+    );
+    assert!(app.world().resource::<crate::rewards::Owed>().0.is_empty());
+    let repeat = speak(app.world_mut(), "Auftrag203", None).unwrap();
+    assert_eq!(repeat.texts, ["Qsieg"]);
+
+    // At 500 gold: `HasGold` passes, `AddGold` resolves `RG0203aGold` to `-500`, and bit 2 locks
+    // `Dialog:Auftrag203` onto the post-reward branch.
+    app.world_mut().resource_mut::<Infos>().0.clear();
+    app.world_mut().resource_mut::<crate::pickup::Pack>().gold = 500;
+    answer(app.world_mut(), "belohnung203");
+    assert!(app.world().resource::<Infos>().0.is_empty());
+    let owed = &app.world().resource::<crate::rewards::Owed>().0;
+    assert_eq!(kinds(owed), [18, 125]);
+    assert_eq!(
+        owed[0].body,
+        Body::Operands(vec![
+            opensacred_data::netscript::Operand {
+                tag: 0x01,
+                value: Value::Str("HERO".into()),
+            },
+            opensacred_data::netscript::Operand {
+                tag: 0x0B,
+                value: Value::I32(-500),
+            },
+        ])
+    );
+    let after = speak(app.world_mut(), "Auftrag203", None).unwrap();
+    assert_eq!(after.texts, ["Qpostsieg"]);
+    assert_eq!(after.buttons, [("Res:1024".to_owned(), "ok200".to_owned())]);
+
+    // `PreUpdate`'s `carried` also keeps `ScriptState.gold` in sync for non-`World` runs.
+    app.world_mut().resource_mut::<crate::pickup::Pack>().gold = 600;
+    app.update();
+    app.world_mut()
+        .resource_scope(|world, mut state: Mut<ScriptState>| {
+            let vm = world.non_send::<ScriptVm>();
+            state.run_named(vm, "check_cached");
+            assert_eq!(state.variable("rich"), 1);
+        });
+}
+
+#[test]
+fn add_gold_resolves_named_0b_variables_and_load_time_has_gold_is_false() {
+    let runtime = runtime(&[(
+        "gold_vars.luau",
+        "local F = {}\n\
+         F[\"StartCode\"] = function()\n\
+           set_var { _01 = \"Belohnung_Whiskey\", _0B = 800 }\n\
+           set_var { _01 = \"k\", _0B = 1 }\n\
+           set_var { _01 = \"a1\", _0B = 999 }\n\
+           if test { _93 = 0 } then\n\
+             set_var { _01 = \"load_gold_passed\", _0B = 1 }\n\
+           end\n\
+           add_gold { _01 = \"hero\", _0B = \"belohnung_whiskey\" }\n\
+           add_gold { _01 = \"HERO\", _0B = \"missing_gold\" }\n\
+           add_gold { _01 = \"HERO\", _0B = \"a+Var(k)\" }\n\
+           return true\n\
+         end\n\
+         return F",
+    )]);
+    let mut state = quests::Scripts::default();
+    let mut rng = Rng::of(0, 0, SEED);
+    let ran = records(
+        &runtime,
+        ("TEST", &HashSet::new()),
+        (START, 0),
+        &mut state,
+        &mut rng,
+        &mut Vec::new(),
+    );
+    // Load-time `IF 0x93` fails without a hero (`WorldFacts.gold == None`).
+    assert_eq!(state.variables.value("load_gold_passed"), 0);
+    // `AddGold` `0x0B` `Value::Name` resolves case-insensitively without `+Var(...)` expansion
+    // (`0x47487C`–`0x4749A7`), yielding 0 when unset.
+    let amounts: Vec<Value> = ran
+        .iter()
+        .filter(|r| r.kind == 18)
+        .filter_map(|r| match &r.body {
+            Body::Operands(ops) => ops
+                .iter()
+                .find(|op| op.tag == 0x0B)
+                .map(|op| op.value.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(amounts, [Value::I32(800), Value::I32(0), Value::I32(0)]);
+}

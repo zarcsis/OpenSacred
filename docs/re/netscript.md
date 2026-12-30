@@ -114,6 +114,11 @@ It moves the cursor past the name whether or not the name is found.
   The data relies on every reference resolving (**hypothesis**: the script defines its variables before using them).
 - The handler of tag 0x9F reads 4 bytes at the tag itself when the reference does not resolve.
 
+**Named integer operands (`0x0B`, `0x38`, `0x5F`).**
+When the `i32` after tag `0x0B`, `0x38` or `0x5F` equals `0xFFED2979` (`-0x12D687`), `0x47487C`–`0x4749A7` initializes `this+0xA860` to 0 and reads a NUL-terminated variable name immediately following.
+It scans `this+0x7550..0x7554` (`0x24`-byte variable entries, case-insensitive via `0x859690` with an exact-length match and no `ConstructVar` `+Var(…)` expansion) and copies `entry+0x20` (`i32`) into `this+0xA860`, leaving 0 when the variable is unset.
+Across all 20 trees, 60 operands carry the `0xFFED2979` sentinel, all on `AddGold` (18) tag `0x0B` (none on `0x38`, `0x5F`, or any other record type): `belohnung203` (`RG0203aGold`, 11 trees), `verkaufe_whiskey` (`Belohnung_Whiskey`, 20 trees × 2 branches = 40) and `Exit65` (`HQ65Gold`, 9 campaign trees).
+
 **Truncated operands.**
 A payload that runs past the record end is read from whatever follows the record in the copy buffer.
 In the release, 11 records of type 50 (`TriggerPatch`) end with tag 0x2A and no payload; each names `chestTrigger`, one in the `StartCode.bin` of each of the 9 Underworld trees and of both multiplayer trees.
@@ -288,6 +293,20 @@ What the tags mean in each type is told where the type is read, in the sections 
   For `0x48` alone, a name starting with `LOC_RG` (6 bytes, case aside, `0x85AA60` at `0x49911E`) scans `+0x334` (`DefPos`, `+0x00` equal to 0, exact-length case-insensitive match at `+0x04`) and compares only `+0x44` (`x`) against the number (`0x4991BD`–`0x4991DB`).
   When that `LOC_RG` name is absent from `+0x334`, `0x48` answers true (`0x49914F`, `0x4991B8`).
   `0x47`, `0x49`, `0x4A`, `0x6D` and `0x6E` have no `LOC_RG` branch and scan `+0x7550` directly (`0x498CD3`, `0x4992A3`, `0x4993A0`, `0x498F6A`, `0x499045`).
+- The `IF` and `ELSEIF` operand `0x93` (compiler keyword `HasGold:` at `0x94D668`, resolved in `0x454420` at `0x454626`–`0x454640`) reads a `u16` threshold zero-extended to `u32` in `this+0xA880` (`0x473A58`–`0x473A81`) and tests the local hero's gold (`0x4987B0`, `0x498C3C`–`0x498C83`, fail exits `0x499956`–`0x4999A1`).
+  It fetches the local hero via `0x603E30` (failing when null) and compares the unsigned 32-bit gold field `*(u32*)(hero + 0x3EE)` (`cInventory + 0x46` with `cInventory` at `hero + 0x3A8`, clamped by `0x57FD80` to `0..0x7FFFFFFE`) against `this+0xA880`, failing on `<` and passing on `>=`.
+  Because `0x4987B0` loops over every operand in the record and returns 0 on the first failure, repeated `0x93` operands in one `IF` or `ELSEIF` must all hold (no record in the 20 trees repeats `0x93`).
+  Because the operand is `u16`, script thresholds above 65,535 wrap modulo 65,536 in the shipped bytecode: `trigger5001` and `btn_FinishLose9520` test `34464` (`100000 mod 65536`) before deducting `100000` gold via `AddGold`.
+  Across all 20 trees, `0x93` occurs 280 times (102 in `IF`, 178 in `ELSEIF`, none in other record types) across 9 functions:
+  - `belohnung203` (11 trees): `500`;
+  - `Whiskeylieferant` (11): `800`;
+  - `onenter2303` (11): `1000`;
+  - `Dialog:DlgHure56` (9): `50`, `100`, `25`, `250`;
+  - `trigger5001` (20): `34464`;
+  - `rghs_goodie1_offen` (11): `800`;
+  - `Dialog:dlg_UW14_AUFTRAG` (20): `1`;
+  - `btn_Instrumente9515` (20): `3000`;
+  - `btn_FinishLose9520` (20): `34464`, `50000`, `10000`, `5000`, `1000`, `500`, `100`.
 - The groups of creatures are one map of the global interpreter (`0xAACF80`, `+0x7510`), keyed by the group's number alone, each a list of object ids: no quest, area or function enters the key.
   `CreateNPC`'s `0x11` adds the creature to its number's group (`0x4A9EF0`) and keeps the number in the creature (`+0x249`); a destroyed creature leaves its group (`0x463A70`).
   During an `Enter`, creatures of some types also join a group keyed `0xFFFF0000` with the creature's word `+0x18` (**hypothesis**: its sector), which never meets the scripts' numbers.
@@ -464,6 +483,8 @@ The trees hold 1,023 `AddExp` (17), 1,473 `AddGold` (18) and 5,666 `Gewinn` (125
   A record without a name differs between the two: `AddGold`'s name starts as `hero` (the string at `0x94E118`, copied at `0x48DA5B`), so that it acts on the local hero; `AddExp`'s starts empty (the byte at `0xAA453C`), so that it acts on the function's creature, and on nothing where the function runs without one, as a dialogue's button's does ("Dialogues").
   `AddExp` adds the points through the creature's `addExperience` (`0x549520`), with no difficulty's factor.
   `AddGold` adds the amount through the gold's handler (`0x57FD80`), less than 0 too, and sends the creature the engine's event 6, a line over it of the amount and the game's text 1004 (the word for gold), `0xFFFFFF80` for a gain and `0xFFFF4040` for a loss (**seen**: docs/re/evidence/netscript.md, "AddGold floating line on F_Gold").
+  `AddGold`'s `0x0B` operand resolves variable names after the `0xFFED2979` sentinel in `0x47487C` ("Operand reader `FUN_00472BC0`" above) before `0x48DA40` reads `this+0xA860`: 60 `AddGold` records across the 20 trees read a variable (`belohnung203`'s `RG0203aGold`, `verkaufe_whiskey`'s `Belohnung_Whiskey` and `Exit65`'s `HQ65Gold`).
+  Neither `AddGold` (`0x48DA40`) nor `0x57FD80` emits an insufficient-gold notice (`0x57FD80` clamps negative deductions to `-gold` at `hero + 0x3EE`); insufficient-gold notices (`res:17751`) come from `InfoPlayer` mode 0 (`0x4AE350`) in the `ELSE` branch of a `0x93` (`HasGold:`) guard.
   Of the trees' records, 659 `AddGold` and 231 `AddExp` name `HERO`, and the others no one: the prices of services (`AddGold` of −100 to −2,000) among them.
   The 792 `AddExp` without a name, of −50 to −200 by the function's creature's type, stand in the functions `Strafe:<n>.<m>` of nine trees, the dynamic quests' failures (`Strafen`, 123), which no script calls by name and only a template reaches, so that none runs in the release ("The dynamic quests").
 - `Gewinn` (`0x4AC940`) reads up to three numbers from the tags `0x0B` and `0x9F` in their order: its flags, a value `v` and a step `s` held to 0 to 5.
