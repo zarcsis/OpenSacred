@@ -1104,7 +1104,8 @@ fn blend(rate: f32) -> Duration {
 /// The hero that stands, once its way to an item it was sent to ends: within its reach of the
 /// item, with a straight line of walkable cells to it, it turns to it and plays its pick-up
 /// (the motion 172, `MOTION_PICKUP`) at the game's speed times its [`rate`] ([`picking`]), or
-/// takes it at once where its model has none or the clip's time is not sane; else it gives up.
+/// takes it at once while riding ([`crate::riding::Seat::ridden`]), without `PICKUPANIM`, or
+/// where its model has none or the clip's time is not sane; else it gives up.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments"
@@ -1133,13 +1134,18 @@ pub(crate) fn take(
         &mut Body,
         &Picks,
         Option<&QueuedTarget>,
-        Option<&fight::Combat>,
-        Option<&fight::Frenzy>,
-        Option<&crate::effects::Effects>,
+        Option<&crate::riding::Seat>,
+        (
+            Option<&fight::Combat>,
+            Option<&fight::Frenzy>,
+            Option<&crate::effects::Effects>,
+        ),
     )>,
 ) {
     let kind = the_hero.as_deref().map_or(0, |hero| hero.creature);
-    for (hero, mut transform, mut body, picks, queued, combat, frenzy, effects) in &mut heroes {
+    for (hero, mut transform, mut body, picks, queued, seat, (combat, frenzy, effects)) in
+        &mut heroes
+    {
         let Ok(at) = places.get(picks.0) else {
             if body.target().is_none() && !body.ordered() {
                 taking
@@ -1175,10 +1181,13 @@ pub(crate) fn take(
         }
         // It turns to the item and plays its pick-up, taking the item at the clip's half
         // (`0x44DD90`, `0x53A170`'s sub-state 3), at its attack speed, quickened by the
-        // Dwarf's frenzy (`0x584FE0`).
+        // Dwarf's frenzy (`0x584FE0`); while riding it skips the on-foot clip and takes at once.
         transform.rotation = hero::facing((at - here).with_y(0.0));
         let rate = hero_rate(combat, frenzy, (kind, effects, rules.as_deref()));
-        let clips = clips.as_deref().filter(|_| animated(settings.as_deref()));
+        let riding = seat.and_then(crate::riding::Seat::ridden).is_some();
+        let clips = clips
+            .as_deref()
+            .filter(|_| !riding && animated(settings.as_deref()));
         if let Some((node, length)) = play_pickup(
             clips,
             &mut players,
@@ -1703,11 +1712,12 @@ pub fn start_collecting(world: &mut World) -> Result<String, String> {
 /// cell ([`next_item`]) and walks to the item's point, stopping within [`COLLECT_STOP`]; nothing
 /// found, it goes idle (`0x54E6D0`). Standing, it plays its pick-up, takes every item of the
 /// 3 × 3 cells about it at the clip's half (`cCreature::pickupItem`, `0x558080`), or at once
-/// without a clip, and looks again [`LOOKS_AGAIN`] before the clip's end; nothing about it at
-/// the half, it goes idle. A fight, an art or another clip in its pick-up's place ends it. The
-/// items still in flight count as those at rest: neither the state 12 nor `0x558080` asks after
-/// the flight (`+0x14` bit `0x100000`, which `0x558080` clears as it takes the item; #1646). It
-/// neither seeks nor takes an item that the options' collect mode leaves ([`Taking::passes`]).
+/// while riding ([`crate::riding::Seat::ridden`], `0x4ECC71`–`0x4ECC77`) or without a clip, and
+/// looks again [`LOOKS_AGAIN`] before the clip's end; nothing about it at the half, it goes idle.
+/// A fight, an art or another clip in its pick-up's place ends it. The items still in flight count
+/// as those at rest: neither the state 12 nor `0x558080` asks after the flight (`+0x14` bit
+/// `0x100000`, which `0x558080` clears as it takes the item; #1646). It neither seeks nor takes an
+/// item that the options' collect mode leaves ([`Taking::passes`]).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments"
@@ -1731,13 +1741,16 @@ pub(crate) fn collect(
         &Transform,
         &mut Body,
         &mut Collects,
-        Option<&fight::Combat>,
-        Option<&fight::Frenzy>,
-        Option<&crate::effects::Effects>,
+        Option<&crate::riding::Seat>,
+        (
+            Option<&fight::Combat>,
+            Option<&fight::Frenzy>,
+            Option<&crate::effects::Effects>,
+        ),
     )>,
 ) {
     let kind = the_hero.as_deref().map_or(0, |hero| hero.creature);
-    for (hero, transform, mut body, mut collects, combat, frenzy, effects) in &mut heroes {
+    for (hero, transform, mut body, mut collects, seat, (combat, frenzy, effects)) in &mut heroes {
         if busy.contains(hero) {
             taking.commands.entity(hero).remove::<Collects>();
             continue;
@@ -1785,7 +1798,13 @@ pub(crate) fn collect(
                     "pickup: the hero stands {:.0} from {item} and picks up",
                     (at - here).xz().length()
                 );
-                let clips = clips.as_deref().filter(|_| animated(settings.as_deref()));
+                // Targetless AI state 12 (`0x4EC560`) skips on-foot clip 172 while mounted
+                // (`0x4ECC71`–`0x4ECC77`), collecting immediately from horseback regardless of
+                // `PICKUPANIM`.
+                let riding = seat.and_then(crate::riding::Seat::ridden).is_some();
+                let clips = clips
+                    .as_deref()
+                    .filter(|_| !riding && animated(settings.as_deref()));
                 match play_pickup(
                     clips,
                     &mut players,
@@ -3978,5 +3997,227 @@ mod tests {
         );
         assert_eq!(run(false, &[KeyCode::KeyA], |_| {}), (true, 0));
         assert_eq!(run(true, &[], |_| {}), (true, 1));
+    }
+
+    #[test]
+    fn mounted_collect_and_take_skip_on_foot_pickup_clip_with_pickup_animation_on() {
+        let setup_app = |system: fn(&mut App)| {
+            let mut app = App::new();
+            app.add_plugins((
+                MinimalPlugins,
+                bevy::asset::AssetPlugin::default(),
+                bevy::animation::AnimationPlugin,
+            ))
+            .insert_resource(Heights::row(&[0x40; 10]))
+            .insert_resource(crate::settings::Settings::default())
+            .init_resource::<Pack>()
+            .init_resource::<fight::Experience>()
+            .init_resource::<fight::Rules>()
+            .init_resource::<hero::GameSpeed>()
+            .add_message::<Taken>()
+            .add_message::<sfx::Play>()
+            .add_message::<TakenPlaced>()
+            .add_message::<TakenToRun>()
+            .add_message::<TakenForQuest>()
+            .add_message::<TakenForCollect>()
+            .add_message::<crate::remarks::Remark>()
+            .add_message::<crate::drops::Jump>();
+            let mut clip = AnimationClip::default();
+            clip.set_duration(0.4);
+            let clip_handle = app
+                .world_mut()
+                .resource_mut::<Assets<AnimationClip>>()
+                .add(clip);
+            let (graph, graph_node) = AnimationGraph::from_clip(clip_handle.clone());
+            let graph_handle = app
+                .world_mut()
+                .resource_mut::<Assets<AnimationGraph>>()
+                .add(graph);
+            let player_ent = app
+                .world_mut()
+                .spawn((
+                    AnimationPlayer::default(),
+                    AnimationTransitions::new(),
+                    AnimationGraphHandle(graph_handle),
+                ))
+                .id();
+            let mut hero_clips = hero::Clips::played_by(player_ent);
+            hero_clips.pickup = Some((graph_node, clip_handle));
+            app.insert_resource(hero_clips);
+            system(&mut app);
+            (app, player_ent, graph_node)
+        };
+
+        let item_pos = crate::iso::ground(5.5, 0.5);
+
+        // 1. Mounted Collect with `pickup_animation = true` skips `MOTION_PICKUP` (`0x4ECC71`)
+        // and takes the gold immediately from horseback, returning to `Seeking`.
+        let (mut app, player_ent, pickup_node) = setup_app(|app| {
+            app.add_systems(Update, collect);
+        });
+        let horse = app.world_mut().spawn_empty().id();
+        let item = app
+            .world_mut()
+            .spawn((
+                Lying {
+                    dropped: dropped(Kind::Gold, 5132, 30),
+                    resting: true,
+                    level: None,
+                },
+                GlobalTransform::from_translation(item_pos),
+            ))
+            .id();
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(item_pos),
+                Body::standing(),
+                Collects(Collecting::Walking(item)),
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [200.0, 400.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        app.update();
+        assert_eq!(app.world().resource::<Pack>().gold, 30);
+        assert!(matches!(
+            app.world().get::<Collects>(hero).map(|c| c.0),
+            Some(Collecting::Seeking)
+        ));
+        assert!(app.world().get::<crate::riding::Seat>(hero).is_some());
+        assert_eq!(
+            app.world()
+                .get::<AnimationTransitions>(player_ent)
+                .unwrap()
+                .get_main_animation(),
+            None
+        );
+
+        // On foot with `pickup_animation = true`, Collect plays `MOTION_PICKUP` first.
+        let (mut foot_app, foot_player, foot_pickup) = setup_app(|app| {
+            app.add_systems(Update, collect);
+        });
+        let foot_item = foot_app
+            .world_mut()
+            .spawn((
+                Lying {
+                    dropped: dropped(Kind::Gold, 5132, 30),
+                    resting: true,
+                    level: None,
+                },
+                GlobalTransform::from_translation(item_pos),
+            ))
+            .id();
+        let foot_hero = foot_app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(item_pos),
+                Body::standing(),
+                Collects(Collecting::Walking(foot_item)),
+            ))
+            .id();
+        foot_app.update();
+        assert_eq!(foot_app.world().resource::<Pack>().gold, 0);
+        assert!(
+            foot_app
+                .world()
+                .get::<Collects>(foot_hero)
+                .is_some_and(Collects::picks_up)
+        );
+        assert_eq!(
+            foot_app
+                .world()
+                .get::<AnimationTransitions>(foot_player)
+                .unwrap()
+                .get_main_animation(),
+            Some(foot_pickup)
+        );
+        let _ = pickup_node;
+
+        // 2. Mounted `take` with `pickup_animation = true` skips `MOTION_PICKUP` and takes
+        // immediately from horseback without inserting `Picking`.
+        let (mut take_app, take_player, _) = setup_app(|app| {
+            app.add_systems(Update, take);
+        });
+        let take_horse = take_app.world_mut().spawn_empty().id();
+        let take_item = take_app
+            .world_mut()
+            .spawn((
+                Lying {
+                    dropped: dropped(Kind::Gold, 5132, 45),
+                    resting: true,
+                    level: None,
+                },
+                GlobalTransform::from_translation(item_pos),
+            ))
+            .id();
+        let take_hero = take_app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(item_pos),
+                Body::standing(),
+                Picks(take_item),
+                crate::riding::Seat::Riding {
+                    horse: take_horse,
+                    speeds: [200.0, 400.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        take_app.update();
+        assert_eq!(take_app.world().resource::<Pack>().gold, 45);
+        assert!(take_app.world().get::<Picks>(take_hero).is_none());
+        assert!(take_app.world().get::<Picking>(take_hero).is_none());
+        assert_eq!(
+            take_app
+                .world()
+                .get::<AnimationTransitions>(take_player)
+                .unwrap()
+                .get_main_animation(),
+            None
+        );
+
+        // On foot with `pickup_animation = true`, `take` plays `MOTION_PICKUP` and inserts
+        // `Picking`.
+        let (mut foot_take_app, foot_take_player, foot_take_pickup) = setup_app(|app| {
+            app.add_systems(Update, take);
+        });
+        let foot_take_item = foot_take_app
+            .world_mut()
+            .spawn((
+                Lying {
+                    dropped: dropped(Kind::Gold, 5132, 45),
+                    resting: true,
+                    level: None,
+                },
+                GlobalTransform::from_translation(item_pos),
+            ))
+            .id();
+        let foot_take_hero = foot_take_app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(item_pos),
+                Body::standing(),
+                Picks(foot_take_item),
+            ))
+            .id();
+        foot_take_app.update();
+        assert_eq!(foot_take_app.world().resource::<Pack>().gold, 0);
+        assert!(
+            foot_take_app
+                .world()
+                .get::<Picking>(foot_take_hero)
+                .is_some()
+        );
+        assert_eq!(
+            foot_take_app
+                .world()
+                .get::<AnimationTransitions>(foot_take_player)
+                .unwrap()
+                .get_main_animation(),
+            Some(foot_take_pickup)
+        );
     }
 }
