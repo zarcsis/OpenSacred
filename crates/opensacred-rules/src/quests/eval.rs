@@ -127,7 +127,8 @@ pub fn spot_of(
 }
 
 /// Live world queries supplied to [`Tags::test`] (`party`, `carried`, `locked` object names,
-/// each lower-cased; `None` during load-time script execution before the world exists).
+/// each lower-cased, and `gold` carried by the local hero; `None` during load-time script
+/// execution before the world exists).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WorldFacts<'a> {
     /// Lower-cased script names of creatures currently following the hero (or its horse).
@@ -136,6 +137,8 @@ pub struct WorldFacts<'a> {
     pub carried: Option<&'a HashSet<String>>,
     /// Lower-cased script names of world objects that exist and are locked or triggerless.
     pub locked: Option<&'a HashSet<String>>,
+    /// Gold carried by the local hero (`cCreature + 0x3EE`, `0x498C3C`), for `IF` tag `0x93`.
+    pub gold: Option<u32>,
 }
 
 /// Result of evaluating a NetScript `IF` condition (`0x4987B0`).
@@ -295,6 +298,27 @@ impl<'a> Tags<'a> {
         };
         let (variables, difficulty) = (&state.variables, state.difficulty);
         for (key, operand) in tags {
+            if key == "_93" {
+                let Some(gold) = facts.gold else {
+                    return Condition::Unknown;
+                };
+                let items: &[Operand] = match operand {
+                    Operand::List(list) if !list.is_empty() => list.as_slice(),
+                    one => std::slice::from_ref(one),
+                };
+                for item in items {
+                    let Operand::Number(n) = item else {
+                        return Condition::Unknown;
+                    };
+                    let Some(threshold) = int(*n).and_then(|n| u32::try_from(n).ok()) else {
+                        return Condition::Unknown;
+                    };
+                    if gold < threshold {
+                        return Condition::Fail;
+                    }
+                }
+                continue;
+            }
             if key == "_81" {
                 let Some(locked) = facts.locked else {
                     return Condition::Unknown;
@@ -1164,6 +1188,7 @@ mod tests {
             party: Some(&party),
             carried: Some(&carried),
             locked: Some(&locked),
+            gold: Some(500),
         };
 
         assert_eq!(
@@ -1260,6 +1285,56 @@ mod tests {
         assert_eq!(
             Tags(Some(&map(&[("_9B", num(6))]))).test("x", &state, facts),
             Condition::Fail
+        );
+        // Hero gold _93 (`HasGold:`): boundary (`>=`), failure (`<`), repeated thresholds,
+        // empty/malformed/negative operands, and missing world facts.
+        assert_eq!(
+            Tags(Some(&map(&[("_93", num(500))]))).test("x", &state, facts),
+            Condition::Hold
+        );
+        assert_eq!(
+            Tags(Some(&map(&[("_93", num(499))]))).test("x", &state, facts),
+            Condition::Hold
+        );
+        assert_eq!(
+            Tags(Some(&map(&[("_93", num(501))]))).test("x", &state, facts),
+            Condition::Fail
+        );
+        assert_eq!(
+            Tags(Some(&map(&[(
+                "_93",
+                Operand::List(vec![num(100), num(500)])
+            )])))
+            .test("x", &state, facts),
+            Condition::Hold
+        );
+        assert_eq!(
+            Tags(Some(&map(&[(
+                "_93",
+                Operand::List(vec![num(100), num(501)])
+            )])))
+            .test("x", &state, facts),
+            Condition::Fail
+        );
+        assert_eq!(
+            Tags(Some(&map(&[("_93", Operand::List(Vec::new()))]))).test("x", &state, facts),
+            Condition::Unknown
+        );
+        assert_eq!(
+            Tags(Some(&map(&[("_93", txt("500"))]))).test("x", &state, facts),
+            Condition::Unknown
+        );
+        assert_eq!(
+            Tags(Some(&map(&[("_93", num(-1))]))).test("x", &state, facts),
+            Condition::Unknown
+        );
+        assert_eq!(
+            Tags(Some(&map(&[("_93", Operand::Number(1.5))]))).test("x", &state, facts),
+            Condition::Unknown
+        );
+        assert_eq!(
+            Tags(Some(&map(&[("_93", num(500))]))).test("x", &state, WorldFacts::default()),
+            Condition::Unknown
         );
         // Variable comparisons _48, _6D, _6E, _49, _4A and LOC_RG* DefPos test.
         let cmp = map(&[

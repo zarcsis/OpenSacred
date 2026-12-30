@@ -851,6 +851,10 @@ pub struct ScriptState {
     /// (`npcs::Npcs::locked_objects`, [`locked_objects`]), updated when `npcs` or live objects
     /// change.
     locked_objects: HashSet<String>,
+    /// Gold carried by the local hero for `IF` tag `0x93` ([`WorldFacts::gold`]), synced from
+    /// `pickup::Pack` by [`carried`] and refreshed on demand by [`speak`], [`answer`] and
+    /// [`carry_out`].
+    gold: u32,
     /// The world cells and floors of `"hero"`, named creatures (`ScriptName`), and named
     /// non-creature objects (`ObjectName`) for `CPOS:<name>` operands (`0x474222`, `0x474295`),
     /// taken on demand before each script run.
@@ -937,6 +941,7 @@ impl ScriptState {
             party: HashSet::new(),
             carried: HashSet::new(),
             locked_objects: HashSet::new(),
+            gold: 0,
             spots: HashMap::new(),
             pending_collect: None,
             talking: false,
@@ -1005,6 +1010,7 @@ impl ScriptState {
             party: HashSet::new(),
             carried: HashSet::new(),
             locked_objects: HashSet::new(),
+            gold: 0,
             spots: HashMap::new(),
             pending_collect: None,
             talking: false,
@@ -1527,6 +1533,7 @@ impl ScriptState {
         recorder.party = Some(&self.party);
         recorder.carried = Some(&self.carried);
         recorder.locked_objects = Some(&self.locked_objects);
+        recorder.gold = Some(self.gold);
         recorder.spots = Some(&self.spots);
         recorder.talking = self.talking;
         recorder.mode = self.mode;
@@ -1823,6 +1830,8 @@ struct Recorder<'a> {
     /// Lower-cased names of objects answering `true` to `IF` `0x81` (`IsLocked`), in play; at the
     /// start, none.
     locked_objects: Option<&'a HashSet<String>>,
+    /// Gold carried by the local hero (`WorldFacts::gold`), in play; at the start, none.
+    gold: Option<u32>,
     /// The cells and floors of `"hero"`, creatures, and non-creature objects for `CPOS:<name>`.
     spots: Option<&'a HashMap<String, (i32, i32, i32)>>,
     window: Window,
@@ -1909,6 +1918,7 @@ impl<'a> Recorder<'a> {
             party: None,
             carried: None,
             locked_objects: None,
+            gold: None,
             spots: None,
             window: Window::default(),
             infos: Vec::new(),
@@ -2096,6 +2106,7 @@ impl Host for Recorder<'_> {
                     party: self.party,
                     carried: self.carried,
                     locked: self.locked_objects,
+                    gold: self.gold,
                 },
             ) {
                 Condition::Hold => Handled::Answer(true),
@@ -2181,17 +2192,26 @@ impl Host for Recorder<'_> {
         if ran.is_empty()
             && let Some(mut record) = opensacred_scripts::record(name, effective)
         {
-            // A reward's numbers as its variables hold them now (`+0xA860`).
+            // A reward's numbers as its variables hold them now (`+0xA860`): `0x9F` (`0xFEEDBEEF`,
+            // expanded via `ConstructVar`) and `0x0B`/`0x38`/`0x5F` (`0xFFED2979`, direct
+            // case-insensitive lookup in `+0x7550`, `0x47487C`–`0x4749A7`).
             if REWARDS.contains(&name)
                 && let netscript::Body::Operands(ops) = &mut record.body
             {
                 for op in ops.iter_mut() {
-                    if let Value::Variable(variable) = &op.value {
-                        let value = self
-                            .state
-                            .variables
-                            .value(&expand(variable, &self.state.variables));
-                        op.value = Value::I32(value);
+                    match &op.value {
+                        Value::Variable(variable) => {
+                            let value = self
+                                .state
+                                .variables
+                                .value(&expand(variable, &self.state.variables));
+                            op.value = Value::I32(value);
+                        }
+                        Value::Name(variable) if matches!(op.tag, 0x0B | 0x38 | 0x5F) => {
+                            let value = self.state.variables.value(variable);
+                            op.value = Value::I32(value);
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -2702,7 +2722,11 @@ pub(crate) fn begin(world: &mut World) {
     world.insert_resource(HeroHome::default());
     match runtime(&started.assets, &started.tree, started.index.clone()) {
         Ok(runtime) => {
-            world.insert_resource(ScriptState::new(started));
+            let mut state = ScriptState::new(started);
+            if let Some(pack) = world.get_resource::<crate::pickup::Pack>() {
+                state.gold = pack.gold;
+            }
+            world.insert_resource(state);
             world.insert_non_send(ScriptVm::new(runtime));
         }
         Err(e) => bevy::log::warn!("scripts: {e:#}; the scripts do not run on"),
@@ -2904,10 +2928,16 @@ fn carry_out(
     }
     let living = living_in(world);
     let spots = spots_in(world);
+    let gold = world
+        .get_resource::<crate::pickup::Pack>()
+        .map(|pack| pack.gold);
     let (effects, first, timers) = world.resource_scope(|world, mut state: Mut<ScriptState>| {
         let vm = world.non_send::<ScriptVm>();
         state.living = living;
         state.spots = spots;
+        if let Some(gold) = gold {
+            state.gold = gold;
+        }
         let (effects, first) = run(&mut state, vm)?;
         let now = state.state.timers.minutes();
         let timers: Vec<String> = state
@@ -3133,10 +3163,16 @@ pub fn speak(world: &mut World, dialogue: &str, speaker: Option<&str>) -> Option
     }
     let living = living_in(world);
     let spots = spots_in(world);
+    let gold = world
+        .get_resource::<crate::pickup::Pack>()
+        .map(|pack| pack.gold);
     let effects = world.resource_scope(|world, mut state: Mut<ScriptState>| {
         let vm = world.non_send::<ScriptVm>();
         state.living = living;
         state.spots = spots;
+        if let Some(gold) = gold {
+            state.gold = gold;
+        }
         state.talk_as(vm, dialogue, speaker)
     })?;
     // Its sounds play as its window opens (`talk`).
@@ -3154,10 +3190,16 @@ pub fn answer(world: &mut World, function: &str) {
     }
     let living = living_in(world);
     let spots = spots_in(world);
+    let gold = world
+        .get_resource::<crate::pickup::Pack>()
+        .map(|pack| pack.gold);
     let effects = world.resource_scope(|world, mut state: Mut<ScriptState>| {
         let vm = world.non_send::<ScriptVm>();
         state.living = living;
         state.spots = spots;
+        if let Some(gold) = gold {
+            state.gold = gold;
+        }
         state.answer(vm, function)
     });
     hand_world(world, effects);
@@ -3358,8 +3400,9 @@ fn party(
     }
 }
 
-/// Takes the script names of the items that the hero carries for the scripts' `0x3A` whenever
-/// the pack or weapon sets change (`pickup::Pack::carried_names`, #3147, #3217).
+/// Takes the script names of the items that the hero carries for `0x3A`
+/// (`pickup::Pack::carried_names`, #3147, #3217) and the hero's gold for `0x93`
+/// ([`WorldFacts::gold`]) whenever the pack or weapon sets change.
 fn carried(
     state: Option<ResMut<ScriptState>>,
     pack: Option<Res<crate::pickup::Pack>>,
@@ -3377,6 +3420,9 @@ fn carried(
     let carried = pack.carried_names(sets.as_deref());
     if state.carried != carried {
         state.carried = carried;
+    }
+    if state.gold != pack.gold {
+        state.gold = pack.gold;
     }
 }
 
