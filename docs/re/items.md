@@ -637,7 +637,7 @@ Status: **confirmed** by code unless marked otherwise.
 
 - In the state 1's sub-state 0, the target's category (`items.pak +0x2E`, `0x426220`) chooses the branch: every category but 2 and 3 (the creatures), 4 (the chests) and 10 (the doors) takes the items' branch.
 - An item already out of the world (`+0x14` bit 1), or lying at a world point whose x or y is 0, ends the order (`0x54E6D0`, the idle).
-- The signposts 4993 to 4999 (`0x43F6C0`, category 15 `cSpecial3D`) match in sub-state 0 (`0x53B340`–`0x53B48B`) before both the pickable-item test (`0x427920`) and the mounted-dismount check (`+0x200` bit 2 at `0x53B4A3`).
+- The signposts 4993 to 4999 (`0x43F6C0`, category 15 `cSpecial3D`) match in sub-state 0 (`0x53B340`–`0x53B48B`) before both the pickable-item test (`0x427920`) and the mounted-dismount check (`+0x200` bit 4, mask `0x04`, at `0x53B4A3`).
   The creature starts the walk action (`+0x150` 1, `+0x152` 0) to `(target.x + 25, target.y + 25)` with stop distance 50 (`+0x176`) on the target's floor `+0x24`, or under a building footprint (`0x635240`) on the active floor of the building's trigger (`0x6354D0`, `0x635E50`, `0x634150`, `0x416570`), and enters sub-state 8.
   In sub-state 8 (`0x53C6B2`–`0x53C80F`), if the target is missing (`0x5FE000` returns 0) it aborts to idle (`0x54E6D0`), and otherwise it waits until the walk finishes (`+0x150` 0 and `+0x241` 0).
   Once stopped it performs no distance check, no line-of-sight check, no facing turn and no pick-up clip, looks up the signpost's `"Take:"` binding (`0x4A71F0`), and calls the function after `"Take:"` (`0x46BF40`) with the hero as the script's object.
@@ -648,7 +648,12 @@ Status: **confirmed** by code unless marked otherwise.
 - For an item it may pick up, the creature walks (`+0x150` 1) to the item's world point plus 25 along both x and y (`+0x158`, `+0x15C`), stopping within 50 (`+0x176`), and takes the sub-state 3.
   It walks on the item's layer (`+0x24`, `0x53B5FB`–`0x53B600`), unless the item's cell lies under a building's footprint (`0x635240`, ground flag `+0x1E` bit `0x01`, at `0x53B57C`).
   Under a building, it resolves the building's static record (`0x6354D0`, `0x635E50`), its trigger at `+0x27` (`0x634150`), and the lowest set bit (0–15, 0 if none) of that trigger's state `+0x0A` (`0x416570`, `0x53B585`–`0x53B5DF`, **confirmed**), walking on the building's currently active floor (docs/re/movement.md, "Changing layers").
-- A creature of `+0x200` bit 2 does not walk to it while the pick-up's clip plays (the bit not read).
+- While mounted (`+0x200` bit 4, mask `0x04`, tested at `0x53B4A3`, **confirmed** by code), `PICKUPANIM` (`0x81A690`) selects between dismounting to pick up and taking from horseback:
+  - With `PICKUPANIM` on, `0x53B4BA`–`0x53B4F1` saves the item in `+0x138` with `+0x13C` 1234 and replaces `+0x104` with the mount (`+0x1EC`).
+    On the next tick, state 1's mount check enters sub-state 5 to dismount where the horse stands, or drops to idle (`0x53B9AC`) if the horse is still moving (`+0x150` non-zero at `0x53ACE9`).
+    At the dismount's end (`0x53DEC9`–`0x53DF05`), it swaps `+0x104` back to the item and `+0x138` to the mount, returning to sub-state 0 to walk on foot and pick up the item.
+    At the pick-up clip's end (`0x53CF1D`–`0x53CF55`), it puts the mount back in `+0x104`, clears `+0x138` and `+0x13C`, and returns to state 1 sub-state 0 to remount.
+  - With `PICKUPANIM` off, `0x53B4B8` skips dismounting: the horse walks to the item (`0x53B4F2`), sub-state 3 waits until the horse stops (`0x53C829`–`0x53C865`), and the hero takes the item from horseback without a pick-up clip.
 
 ### The take
 
@@ -719,8 +724,14 @@ Status: **confirmed** by code unless marked otherwise.
   The creature's receive (`0x52E590`, the seventh entry of `cCreature`'s table) takes the events `0x110` to `0x201` through the tables `0x536CF0` and `0x536CCC`, and sends `0x113` to `0x530C9F`: nothing in a network game (`0x182EBEC`), nor while the AI's state (`+0xFC`, read at `0x52E62B`) is 4, 6, 8, 10 or 11, or the action (`+0x150`) is 7.
   Else it lets the button up 150 ms later (below, "The Collect button"), and the hero takes the state 12 (`0x4EC560`), sub-state 0, with no target (`+0x104` 0).
   The sub-state 0 walks the rings of the radius 0 to 19 about the hero's cell, each ring by its rows from its least y to its greatest and in a row from the least x, on the hero's layer (its horse's while it rides), and takes the first object of a cell's chain that may be picked up (`0x427920`), passes the filter (`PICKUPAUTO`, 0 in the installation's `Settings.cfg`: every item) and fits the backpack (`0x5DABA0` with its size `0x428D60`), or is gold (`0x43AF50`), or of the list at `0xAB45A0`; the hero walks to its point, stopping within 20 (`+0x176`), then takes the sub-state 3; nothing found, it goes idle (`0x54E6D0(1, 0)`).
-  The sub-state 3, standing, plays the pick-up (the action `0x65`), and at the clip's half (or at once without `PICKUPANIM`) takes every item that may be picked up and passes the filter on the 3 × 3 cells about the hero (`cCreature::pickupItem`, `0x558080`), once a clip (`+0x134`); nothing there, it goes idle; 0.2 s before the clip's end it goes back to the sub-state 0 and searches again.
+  On foot, sub-state 3 waits until standing and plays `MOTION_PICKUP` (action sub-mode `0x65`), taking every pickable, passing item on the 3 × 3 cells about the hero (`cCreature::pickupItem`, `0x558080`) once a clip (`+0x134`) at the clip's half or at once without `PICKUPANIM`.
+  Finding nothing there it goes idle; otherwise, 0.2 s before the clip's end it returns to sub-state 0 and searches again.
   It takes them in one pass, each sending its line at once (docs/re/ai.md, "The lines' senders").
+- **While mounted** (**confirmed** by code):
+  - Without a target (`+0x104` 0, Collect button or key A), state 12 jumps straight to the ring search at `0x4EC87B` and never dismounts.
+    In sub-state 3, a mounted creature (`+0x14` bit 2 and `+0x1EC` non-zero) waits for its mount to stop (`+0x150` 0, `0x4ECBFE`–`0x4ECC3E`) and skips `MOTION_PICKUP` (slot 172) at `0x4ECC71`–`0x4ECC77` regardless of `PICKUPANIM`.
+    Because no pick-up clip is ordered, `0x4ECE69`–`0x4ECE78` falls straight into the 3 × 3 sweep from horseback, and `0x4ED02F`–`0x4ED03E` resets to sub-state 0 so it searches again on the next tick.
+  - Only the targeted branch (`+0x104` non-zero, handed on from state 13 at `0x4EAB07`) reaches the dismount and remount path (`0x4EC71A`–`0x4EC745`, `0x4EDAB9`–`0x4EDAF5`, `0x4ED0C7`–`0x4ED103`), which dismounts unconditionally regardless of `PICKUPANIM` and remounts after the take.
 - **The Collect button** (**confirmed** by code and **seen**; docs/re/evidence/items.md, "The Collect button's pressed image"):
   - A toggle as the bar's other buttons (docs/re/interface.md, "The buttons"): a press sets its flag `0x10`, which draws its image 135 in place of 134, and runs its first command, the hero's event `0x113`; a press with the flag set clears it and runs its second command, of which Collect has none (`0x6E5C87`–`0x6E5D29`).
   - The hero's receive of the event, where it does not refuse it (above), sends the interface's message `0x12` of the flag `0x10` to `UI_TB_COLLECT` (a `cEventUI2`, `0x553210`) through the kernel with the mode 1 and the delay 150 (`sdk_SACRED_KERNEL_RECV`, `0x8092F0`, called at `0x530D27`).
@@ -764,7 +775,7 @@ Status: **confirmed** by code unless marked otherwise.
 The words 43, 46 and 49; the object's creation and the copy of a fixed item; the thread that runs the scripts.
 Of the drops: what the network events of a drop carry; what took the two items lying under the thieves' fight at the Seraphim's start ("On the ground"); whether any NPC wears 857 or 868, and whether 2151 or 3016 reach the player.
 Of the picking up: the state 13 (`0x4EA890`), which hands its target to the state 12 at `0x4EAB07`; the list at `0xAB45A0`, the order of a cell's chain, and what the state 12 does where its walk cannot reach the item; who receives the packet `0x143`; `0x43F3B0`'s classes by type.
-Also open in picking up: the item's `+0x14` bit `0x1000`, the creature's `+0x200` bit 2 and `+0x241`, and the network events `0x141`, `0x145` and `0x147` and the server's answer.
+Also open in picking up: the item's `+0x14` bit `0x1000`, the creature's `+0x241`, and the network events `0x141`, `0x145` and `0x147` and the server's answer.
 
 ## Defects the community reports
 
