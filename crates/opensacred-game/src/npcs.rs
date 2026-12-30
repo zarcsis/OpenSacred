@@ -74,8 +74,8 @@ use bevy::prelude::{
     AnimationTransitions, App, AssetId, AssetServer, Assets, ChildOf, Children, Commands,
     Component, DetectChangesMut, Entity, GlobalTransform, Handle, Has, Image, In,
     IntoScheduleConfigs, MeshMaterial3d, MessageReader, MessageWriter, Name, On, Plugin, Query,
-    Remove, Res, ResMut, Resource, StandardMaterial, Time, Transform, Update, Vec2, Vec3, With,
-    Without, WorldAssetRoot,
+    Remove, Res, ResMut, Resource, StandardMaterial, SystemSet, Time, Transform, Update, Vec2,
+    Vec3, With, Without, WorldAssetRoot,
 };
 use bevy::world_serialization::{
     WorldAsset, WorldInstance, WorldInstanceReady, WorldInstanceSpawner,
@@ -1122,6 +1122,12 @@ fn clear_queues(
     group_gotos.0.clear();
 }
 
+/// The NPCs' chained systems in [`Step::Npcs`], from script records and remakes through rider
+/// dismounts, death, stances, and equipping: peer systems in [`Step::Npcs`] that issue deferred
+/// commands on creatures run after this set so they never touch an entity despawned here.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct Updated;
+
 /// The NPCs and objects that the scripts and the fills place: placed as their sectors come in,
 /// animated, walked, retextured and equipped.
 pub struct NpcsPlugin;
@@ -1197,6 +1203,7 @@ impl Plugin for NpcsPlugin {
                     bind_worn.in_set(crate::fixed_step::Builds),
                 )
                     .chain()
+                    .in_set(Updated)
                     .in_set(Step::Npcs),
             )
             .add_systems(

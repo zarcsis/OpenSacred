@@ -2044,19 +2044,17 @@ impl Plugin for TalkPlugin {
                         .after(crate::doors::pick)
                         .before(crate::pickup::pick),
                     approach.after(hero::run),
+                    listen.after(approach),
                 )
                     .in_set(Unpaused)
                     .in_set(Step::HeroMove),
             )
             .add_systems(
                 Update,
-                (
-                    listen.after(approach),
-                    first_tick
-                        .run_if(crate::frame::ticked)
-                        .after(approach)
-                        .after(crate::fight::resolve),
-                )
+                first_tick
+                    .run_if(crate::frame::ticked)
+                    .after(approach)
+                    .after(crate::fight::resolve)
                     .in_set(Unpaused),
             )
             .add_systems(

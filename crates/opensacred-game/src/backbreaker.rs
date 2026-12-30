@@ -353,6 +353,8 @@ impl Plugin for BackbreakerPlugin {
         app.add_systems(
             Update,
             (carry, fling, put_away)
+                .chain()
+                .after(crate::npcs::Updated)
                 .in_set(Unpaused)
                 .in_set(Step::Npcs)
                 .run_if(in_state(AppState::InGame)),
