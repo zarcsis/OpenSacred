@@ -2134,3 +2134,132 @@ fn restore_and_resume_resolve_follower_and_horse_effect_sources() {
         );
     }
 }
+
+#[test]
+fn quick_keys_queues_refused_notice_when_blocked_or_hero_dead() {
+    use bevy::input::ButtonState;
+    use bevy::input::keyboard::{Key, KeyCode, KeyboardInput};
+
+    let mut app = App::new();
+    app.add_plugins((bevy::MinimalPlugins, bevy::input::InputPlugin))
+        .init_resource::<Asked>()
+        .init_resource::<crate::save_notice::Notice>()
+        .add_systems(Update, quick_keys);
+    let hero = app
+        .world_mut()
+        .spawn((
+            Body::standing(),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    app.update();
+
+    let press_f9 = |app: &mut App| {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            app.world_mut().write_message(KeyboardInput {
+                key_code: KeyCode::F9,
+                logical_key: Key::F9,
+                state,
+                text: None,
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+            app.update();
+        }
+        (
+            app.world_mut().resource_mut::<Asked>().0.take(),
+            app.world()
+                .resource::<crate::save_notice::Notice>()
+                .pending(),
+        )
+    };
+
+    // Allowed while alive: queues save, waits for write completion before showing notice.
+    assert_eq!(press_f9(&mut app), (Some(Quick::Save), None));
+
+    // Refused while town stash is open.
+    app.insert_resource(crate::town_stash::Opened(Some(Entity::PLACEHOLDER)));
+    assert_eq!(
+        press_f9(&mut app),
+        (None, Some(crate::save_notice::Kind::Refused))
+    );
+    app.insert_resource(crate::town_stash::Opened(None));
+    app.insert_resource(crate::save_notice::Notice::default());
+
+    // Refused while dialogue is open.
+    app.insert_resource(crate::talk::Shown::of(Entity::PLACEHOLDER));
+    assert_eq!(
+        press_f9(&mut app),
+        (None, Some(crate::save_notice::Kind::Refused))
+    );
+    app.world_mut().remove_resource::<crate::talk::Shown>();
+    app.insert_resource(crate::save_notice::Notice::default());
+
+    // Refused while hero is dead (docs/decisions/saves.md, "Dead hero not saved").
+    app.world_mut().get_mut::<Health>(hero).unwrap().current = 0;
+    assert_eq!(
+        press_f9(&mut app),
+        (None, Some(crate::save_notice::Kind::Refused))
+    );
+}
+
+#[test]
+fn waited_quick_save_queues_saved_refused_and_failed_notices() {
+    let dir = scratch("quick-save-notice");
+    let (mut world, saves_dir) = saveable_world(&dir);
+    world.init_resource::<crate::save_notice::Notice>();
+
+    // Successful quick save queues Kind::Saved.
+    picture_first(&mut world, Waits::Quick);
+    world.resource_mut::<crate::save_picture::Taken>().count = 1;
+    waited(&mut world);
+    assert_eq!(
+        world.resource::<crate::save_notice::Notice>().pending(),
+        Some(crate::save_notice::Kind::Saved)
+    );
+
+    // Autosave leaves the quick-save notice untouched.
+    world.insert_resource(crate::save_notice::Notice::default());
+    picture_first(&mut world, Waits::Auto(30000));
+    world.resource_mut::<crate::save_picture::Taken>().count = 2;
+    waited(&mut world);
+    assert_eq!(
+        world.resource::<crate::save_notice::Notice>().pending(),
+        None
+    );
+
+    // Hero dying between capture and write queues Kind::Refused.
+    {
+        let mut heroes = world.query_filtered::<&mut Health, With<Body>>();
+        heroes.iter_mut(&mut world).next().unwrap().current = 0;
+    }
+    picture_first(&mut world, Waits::Quick);
+    world.resource_mut::<crate::save_picture::Taken>().count = 3;
+    waited(&mut world);
+    assert_eq!(
+        world.resource::<crate::save_notice::Notice>().pending(),
+        Some(crate::save_notice::Kind::Refused)
+    );
+
+    // Write failure with an alive hero (blocked saves directory) queues Kind::Failed.
+    {
+        let mut heroes = world.query_filtered::<&mut Health, With<Body>>();
+        heroes.iter_mut(&mut world).next().unwrap().current = 100;
+    }
+    fs::remove_dir_all(&saves_dir).unwrap();
+    fs::write(&saves_dir, b"not a directory").unwrap();
+    world.insert_resource(crate::save_notice::Notice::default());
+    picture_first(&mut world, Waits::Quick);
+    world.resource_mut::<crate::save_picture::Taken>().count = 4;
+    waited(&mut world);
+    assert_eq!(
+        world.resource::<crate::save_notice::Notice>().pending(),
+        Some(crate::save_notice::Kind::Failed)
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

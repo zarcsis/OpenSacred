@@ -454,6 +454,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/riding.rs`: The hero on horseback
 - `crates/opensacred-game/src/ripples.rs`: The menus' water
 - `crates/opensacred-game/src/runes.rs`: The runes read from the backpack
+- `crates/opensacred-game/src/save_notice.rs`: The quick save's status notice
 - `crates/opensacred-game/src/save_picture.rs`: A save's picture
 - `crates/opensacred-game/src/saves.rs`: The saves
 - `crates/opensacred-game/src/saves/layouts.rs`: The saves' layouts
