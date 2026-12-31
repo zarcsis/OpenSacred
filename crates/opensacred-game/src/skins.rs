@@ -242,7 +242,7 @@ pub(crate) struct Asked(pub Overlay, pub f32);
 /// meshes that draw it, or its meshes that wear it, each with the material it wore before and the
 /// one it wears, and whether they wear it now.
 #[derive(Component)]
-struct Skin {
+pub(crate) struct Skin {
     overlay: Overlay,
     left: f32,
     blinking: bool,

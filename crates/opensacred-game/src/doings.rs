@@ -562,7 +562,7 @@ pub fn give(world: &mut World, doings: Doings) -> (usize, usize) {
 /// placements, the types' tables, the scripts' state, the ranks), that last a frame or a few, or
 /// that the development's commands give (`fight::Immortal`), by their types' paths: the command
 /// `unsaved` leaves them out.
-pub static DERIVED: std::sync::LazyLock<[&'static str; 43]> = std::sync::LazyLock::new(|| {
+pub static DERIVED: std::sync::LazyLock<[&'static str; 58]> = std::sync::LazyLock::new(|| {
     [
         std::any::type_name::<crate::names::Named>(),
         std::any::type_name::<crate::npcs::Placed>(),
@@ -589,6 +589,21 @@ pub static DERIVED: std::sync::LazyLock<[&'static str; 43]> = std::sync::LazyLoc
         std::any::type_name::<crate::npcs::ScriptName>(),
         std::any::type_name::<crate::npcs::Talk>(),
         std::any::type_name::<crate::npcs::Talks>(),
+        std::any::type_name::<crate::npcs::Trades>(),
+        std::any::type_name::<crate::npcs::ScriptQueue>(),
+        std::any::type_name::<crate::npcs::Vision>(),
+        std::any::type_name::<crate::npcs::Equipment>(),
+        std::any::type_name::<crate::npcs::Called>(),
+        std::any::type_name::<crate::npcs::Dies>(),
+        std::any::type_name::<crate::npcs::Corpse>(),
+        std::any::type_name::<crate::skins::Skin>(),
+        std::any::type_name::<crate::riding::Horse>(),
+        std::any::type_name::<crate::riding::Bridle>(),
+        std::any::type_name::<crate::riding::OwnHorse>(),
+        std::any::type_name::<crate::riding::Ridden>(),
+        std::any::type_name::<crate::stables::Stabled>(),
+        std::any::type_name::<crate::undead::Marked>(),
+        std::any::type_name::<crate::mercenaries::Own>(),
         std::any::type_name::<crate::pickup::Kneels>(),
         std::any::type_name::<crate::npcs::RisesAgain>(),
         std::any::type_name::<crate::npcs::JustPlaced>(),
@@ -964,14 +979,26 @@ mod tests {
         ));
         let npc = world
             .spawn((
-                Named(Id::Placed(1)),
-                mind(),
-                Transform::from_xyz(100.0, 0.0, 0.0),
-                crate::groups::Listed::default(),
-                crate::model_effects::ItemType(76),
-                crate::models::Spawned,
-                crate::npcs::Arms::for_test(Default::default(), &[], &[]),
-                crate::npcs::JustPlaced,
+                (
+                    Named(Id::Placed(1)),
+                    mind(),
+                    Transform::from_xyz(100.0, 0.0, 0.0),
+                    crate::groups::Listed::default(),
+                    crate::model_effects::ItemType(76),
+                    crate::models::Spawned,
+                    crate::npcs::Arms::for_test(Default::default(), &[], &[]),
+                    crate::npcs::JustPlaced,
+                ),
+                (
+                    crate::npcs::Trades(1),
+                    crate::npcs::ScriptQueue::default(),
+                    crate::npcs::Vision,
+                    crate::npcs::Called(1),
+                    crate::riding::Horse { class: 1 },
+                    crate::riding::OwnHorse,
+                    crate::stables::Stabled { trader: "t".into() },
+                    crate::undead::Marked,
+                ),
             ))
             .id();
         let listed = unsaved_list(&mut world, 20);
@@ -981,5 +1008,16 @@ mod tests {
             "expected no unsaved components, got {:?}",
             found.components
         );
+        for name in [
+            std::any::type_name::<crate::skins::Skin>(),
+            std::any::type_name::<crate::npcs::Equipment>(),
+            std::any::type_name::<crate::npcs::Dies>(),
+            std::any::type_name::<crate::npcs::Corpse>(),
+            std::any::type_name::<crate::riding::Bridle>(),
+            std::any::type_name::<crate::riding::Ridden>(),
+            std::any::type_name::<crate::mercenaries::Own>(),
+        ] {
+            assert!(DERIVED.contains(&name), "missing from DERIVED: {name}");
+        }
     }
 }
