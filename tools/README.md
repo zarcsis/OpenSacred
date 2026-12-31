@@ -90,6 +90,7 @@ A scenario is a TOML file of the game's script lines and of expectations on the 
 
 `tools/game/clips.py --out <scratch>/clips [--types …] [--frames N]` shows every clip of every creature type on the stand and checks it by its bones' poses (docs/10 §8, #5750): that it plays, that its length is its listing's, that a looping clip closes and that an item held stays in its hand; a failure prints the line that checks its type again.
 Its poses and the game's log stay on the machine (docs/08 §3).
+`sizes.py`, `scenario.py`, `clips.py`, `conformance.py` and `arts.py` each accept `--coverage FILE` to merge content coverage into one RON file (`opensacred-game --coverage`) and audit the game's logs for `ERROR` and `WARN` records via `remote.py` (#7216), failing with a non-zero exit status on unexpected `ERROR` records.
 
 With the original running beside the game under its driver, three more compare them (docs/03 §3.7):
 - `tools/game/compare.py X,Y …` puts both heroes onto each cell and compares their creatures, and `compare.py stats --types T,… --levels L,…` makes each type at each level in both and compares their fight values (#574, #587), the game's side read from the JSON of `creatures` and `stats` (#5743);
