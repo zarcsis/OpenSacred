@@ -84,6 +84,10 @@ class FakeSession:
     def wait_ready(self, timeout=120):
         return self.state()
 
+    def save_and_wait(self, name, timeout=30.0):
+        self.exec(f'save {name}')
+        return {'target': 'opensacred_game::saves', 'message': f'saves: {name} saved in GAME01.sav'}
+
     def exec(self, line, fmt='text', timeout=120):
         self.ran.append(line)
         if line.startswith(('quest ', 'answer', 'kill ', 'talk ')):
@@ -282,6 +286,35 @@ class SolverTests(unittest.TestCase):
             self.assertEqual(len(errs), 1)
             self.assertEqual(errs[0]['message'], 'fail')
             self.assertEqual(sess.log_cursor, 12)
+        finally:
+            campaign.remote.call = orig
+
+    def test_save_and_wait_polls_until_saved_in_log(self):
+        polls = iter([
+            [{'sequence': 4, 'level': 'INFO', 'target': 'opensacred_game::saves', 'message': 'saves: old saved in GAME00.sav'}],
+            [],
+            [{'sequence': 6, 'level': 'INFO', 'target': 'opensacred_game::saves', 'message': 'saves: q-35-mid saved in GAME03.sav'}],
+        ])
+        called = []
+
+        def fake_call(port, method, params=None):
+            called.append((method, params))
+            if method == 'opensacred/exec':
+                return {'output': ['saving']}
+            if method == 'opensacred/logs':
+                return next(polls)
+            return {}
+
+        orig = campaign.remote.call
+        campaign.remote.call = fake_call
+        try:
+            sess = campaign.GameSession(port=19999)
+            rec = sess.save_and_wait('q-35-mid', timeout=2.0)
+            self.assertIn('q-35-mid saved in', rec['message'])
+            # Must not consume errors from `log_cursor` before `drain_new_errors`.
+            self.assertEqual(sess.log_cursor, 0)
+            self.assertEqual(called[1], ('opensacred/exec', {'line': 'save q-35-mid', 'format': 'text'}))
+            self.assertEqual(called[2], ('opensacred/logs', {'after': 5}))
         finally:
             campaign.remote.call = orig
 

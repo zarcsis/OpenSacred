@@ -178,6 +178,10 @@ class FakeSession:
     def wait_menu(self, timeout=60):
         return {'state': 'menu'}
 
+    def save_and_wait(self, name, timeout=30.0):
+        self.exec(f'save {name}')
+        return {'target': 'opensacred_game::saves', 'message': f'saves: {name} saved in GAME01.sav'}
+
     def send_key(self, name, hold=1):
         self.keys.append((name, hold))
         return {}
@@ -436,6 +440,29 @@ class SweepRunnerTests(unittest.TestCase):
             self.assertEqual(sweep.finalize_run(str(sub_dir), cases), 1)
             (sub_dir / 'game.log').write_text('  1.000 INFO  opensacred_game::fight: ok\n', encoding='utf-8')
             self.assertEqual(sweep.finalize_run(str(sub_dir), cases), 0)
+
+    def test_game_session_save_and_wait_polls_logs(self):
+        polls = iter([
+            [{'sequence': 2, 'level': 'INFO', 'target': 't', 'message': 'earlier'}],
+            [{'sequence': 4, 'level': 'INFO', 'target': 'opensacred_game::saves', 'message': 'saves: sweep-dirty saved in GAME01.sav'}],
+        ])
+
+        def fake_call(port, method, params=None):
+            if method == 'opensacred/exec':
+                return {'output': ['saving']}
+            if method == 'opensacred/logs':
+                return next(polls)
+            return {}
+
+        orig = sweep.remote.call
+        sweep.remote.call = fake_call
+        try:
+            sess = sweep.GameSession(port=19999)
+            rec = sess.save_and_wait('sweep-dirty', timeout=2.0)
+            self.assertIn('sweep-dirty saved in', rec['message'])
+            self.assertEqual(sess.last_log_seq, 0)
+        finally:
+            sweep.remote.call = orig
 
 
 if __name__ == '__main__':
