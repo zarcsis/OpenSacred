@@ -604,8 +604,9 @@ pub fn group_goto_teleport_cell(
     None
 }
 
-/// Whether a standing creature receiving event `4` (`0x52F07A`–`0x52F0E9`) is close enough along
-/// both axes to turn in place toward the target instead of starting a walk.
+/// Whether a standing creature receiving event `4` is close enough along both axes to skip
+/// starting a walk: horses drop the event without turning (`0x52F03F`–`0x52F074`), while
+/// non-horse standing creatures turn in place toward the target (`0x52F07A`–`0x52F0E9`).
 pub fn group_goto_close_turn(dx: f32, dz: f32, is_horse: bool) -> bool {
     let limit = if is_horse {
         GROUP_GOTO_HORSE_CLOSE

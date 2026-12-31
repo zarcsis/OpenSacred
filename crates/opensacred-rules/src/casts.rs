@@ -737,9 +737,9 @@ pub const GOD: u32 = 144;
 
 /// Whether a magician of the mark 8 that turns to its target, casting nor running, decides that
 /// turn alone (answers 1), else fights hand to hand at once (answers 0), by a roll of four faces
-/// that `roll` draws: the god ([`GOD`]) in one case of four (`0x4D6C53`–`0x4D6C7D`), Anducar's
-/// copy ([`ANDUCAR`], [`ANDUCARS_DEMON`]) in three (`0x4D7152`–`0x4D71A0`); any other always,
-/// with no roll. Which face answers is not read: the god's 0, Anducar's copy's all but 0.
+/// that `roll` draws: the god ([`GOD`]) on 0 in one case of four (`0x4D6C53`–`0x4D6C7D`),
+/// Anducar's copy ([`ANDUCAR`], [`ANDUCARS_DEMON`]) on non-zero in three (`0x4D7152`–`0x4D71A0`);
+/// any other always, with no roll.
 pub fn mage_turns(creature: u32, roll: impl FnOnce() -> u32) -> bool {
     match creature {
         GOD => roll() == 0,

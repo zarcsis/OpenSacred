@@ -1165,7 +1165,8 @@ pub fn follow_again(
         crate::followers::rehire(world, entity, master, (escorted, listed));
         hired.push(entity);
         if let Some(mut mind) = world.get_mut::<ai::Mind>(entity) {
-            // The party's load clears the follower's flag for one of the flag 4 (`0x60BB41`).
+            // An exported hero import's party clears the follower's flag for one of the flag 4
+            // (`0x60BB41`).
             mind.flags = if escorted {
                 (flags & !minds::FOLLOWS) | minds::ESCORTED
             } else {
