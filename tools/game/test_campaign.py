@@ -246,6 +246,33 @@ class SolverTests(unittest.TestCase):
             (Path(tmp) / 'game.log').write_text('  1.000 INFO  opensacred_game::scripts: fine\n', encoding='utf-8')
             self.assertEqual(campaign.finalize_logs(tmp, results), 0)
 
+    def test_game_session_remote_wire_contract(self):
+        calls = []
+
+        def fake_call(port, method, params=None):
+            calls.append((port, method, params))
+            if method == 'opensacred/exec':
+                return {'output': {'quests': []}}
+            if method == 'opensacred/logs':
+                return [
+                    {'sequence': 10, 'level': 'INFO', 'target': 't', 'message': 'ok'},
+                    {'sequence': 11, 'level': 'ERROR', 'target': 'opensacred_game::scripts', 'message': 'fail'},
+                ]
+            return {}
+
+        orig = campaign.remote.call
+        campaign.remote.call = fake_call
+        try:
+            sess = campaign.GameSession(port=19999)
+            out = sess.exec_json('quests')
+            self.assertEqual(out, {'quests': []})
+            errs = sess.drain_new_errors()
+            self.assertEqual(len(errs), 1)
+            self.assertEqual(errs[0]['message'], 'fail')
+            self.assertEqual(sess.log_cursor, 12)
+        finally:
+            campaign.remote.call = orig
+
 
 if __name__ == '__main__':
     unittest.main()

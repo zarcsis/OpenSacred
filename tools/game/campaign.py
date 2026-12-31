@@ -450,7 +450,7 @@ class GameSession:
             self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.wait_state('menu', timeout=120)
         elif self.coverage:
-            remote.start_live_coverage(self.port)
+            remote.start_live_coverage(self.port, self.coverage)
         return self
 
     def __exit__(self, exc_type, exc, tb):
@@ -472,23 +472,23 @@ class GameSession:
                 self.proc.kill()
                 self.proc.wait(timeout=10)
 
-    def call(self, method, params=None, timeout=120):
-        return remote.call(self.port, method, params or {}, timeout=timeout)
+    def call(self, method, params=None):
+        return remote.call(self.port, method, params)
 
     def state(self):
         return self.call('opensacred/state')
 
-    def exec(self, line, fmt='text', timeout=120):
-        return self.call('opensacred/exec', {'line': line, 'format': fmt}, timeout=timeout)
+    def exec(self, line, fmt='text'):
+        res = self.call('opensacred/exec', {'line': line, 'format': fmt})
+        return res.get('output') if isinstance(res, dict) else res
 
-    def exec_json(self, line, timeout=120):
-        return self.exec(line, fmt='json', timeout=timeout)
+    def exec_json(self, line):
+        return self.exec(line, fmt='json')
 
-    def exec_batch(self, lines, fmt='text', stop_on_error=True, timeout=120):
+    def exec_batch(self, lines, fmt='text', stop_on_error=True):
         return self.call(
             'opensacred/exec-batch',
             {'lines': list(lines), 'format': fmt, 'stop_on_error': stop_on_error},
-            timeout=timeout,
         )
 
     def wait_state(self, want, timeout=120):
@@ -521,9 +521,9 @@ class GameSession:
             res = self.call('opensacred/logs', {'after': self.log_cursor})
         except Exception:
             return []
-        records = res.get('records', [])
+        records = res if isinstance(res, list) else (res.get('records', []) if isinstance(res, dict) else [])
         if records:
-            self.log_cursor = records[-1].get('seq', self.log_cursor) + 1
+            self.log_cursor = max(r.get('sequence', self.log_cursor) for r in records) + 1
         return [
             r for r in records
             if r.get('level') == 'ERROR' and r.get('target') != 'opensacred_game::command'
@@ -585,6 +585,8 @@ def drive_quest(session, meta, max_steps=12, save_load=False, allow_setup=True):
         if snap is None:
             return result(FAIL, f'quest {qid} absent from active script tree')
 
+        if snap.get('lost'):
+            return result(FAIL, 'quest already lost')
         if snap.get('won') or snap.get('done'):
             return result(PASS, 'already completed')
 
@@ -597,10 +599,10 @@ def drive_quest(session, meta, max_steps=12, save_load=False, allow_setup=True):
         visited_cells = set()
         for step in range(max_steps):
             snap, timers = quest_snapshot(session, qid)
-            if snap and (snap.get('won') or snap.get('done')):
-                return result(PASS, f'completed in {step} steps')
             if snap and snap.get('lost'):
                 return result(FAIL, 'quest ended lost')
+            if snap and (snap.get('won') or snap.get('done')):
+                return result(PASS, f'completed in {step} steps')
 
             # 1. Resolve open dialogue window if present.
             try:
@@ -686,8 +688,8 @@ def drive_quest(session, meta, max_steps=12, save_load=False, allow_setup=True):
                     time.sleep(0.2)
                     continue
 
-            # 6. If quest is set_up but not yet triggered, try `quest trigger <qid>` once.
-            if snap and snap.get('set_up') and not snap.get('entered') and allow_setup:
+            # 6. If quest is set_up but not yet active, try `quest trigger <qid>` once.
+            if snap and snap.get('set_up') and not snap.get('active') and allow_setup:
                 session.exec_json(f'quest trigger {qid}')
                 actions.append(f'quest trigger {qid}')
                 continue
