@@ -619,10 +619,16 @@ fn click(
 pub(crate) enum Dress {
     /// Lists what the hero holds and wears.
     List,
-    /// Puts an item of the type `item` on, in the slot `slot` or in its own.
-    On { item: u32, slot: Option<u8> },
-    /// Takes the item worn in the slot off into the backpack.
-    Off(u8),
+    /// Puts an item of the type `item` on, in the slot `slot` or in its own; when `discard` is
+    /// true, any replaced item is discarded instead of placed into the backpack.
+    On {
+        item: u32,
+        slot: Option<u8>,
+        discard: bool,
+    },
+    /// Takes the item worn in the slot off into the backpack, or discards it when `discard` is
+    /// true.
+    Off { slot: u8, discard: bool },
 }
 
 /// The command `wear` (#4110), as the original's driver's (#973): an item of a type as
@@ -652,6 +658,7 @@ pub(crate) fn dress_by_command(
         Dress::On {
             item,
             slot: Some(slot @ (LEFT_HAND | RIGHT_HAND)),
+            discard,
         } => {
             let sets = weapon_sets.as_deref_mut().ok_or("no weapon sets")?;
             lines.extend(hold(
@@ -661,27 +668,43 @@ pub(crate) fn dress_by_command(
                 (&wearer, &rules),
                 item,
                 slot,
+                discard,
             )?);
         }
-        Dress::Off(slot @ (LEFT_HAND | RIGHT_HAND)) => {
+        Dress::Off {
+            slot: slot @ (LEFT_HAND | RIGHT_HAND),
+            discard,
+        } => {
             let sets = weapon_sets.as_deref_mut().ok_or("no weapon sets")?;
-            lines.extend(unhold(sets, &mut pack, &tables, slot)?);
+            lines.extend(unhold(sets, &mut pack, &tables, slot, discard)?);
         }
-        Dress::Off(slot) => {
+        Dress::Off { slot, discard } => {
             let (key, old) =
                 worn(&pack, slot).ok_or_else(|| format!("slot {slot} holds nothing"))?;
-            if !pack.unwear(slot, tables.size(old.item)) {
-                return Err(format!(
-                    "no room in the backpack for {key} type {}",
+            if discard {
+                pack.discard_worn(slot);
+                lines.push(format!(
+                    "discarded {key} type {} from slot {slot}",
+                    old.item
+                ));
+            } else {
+                if !pack.unwear(slot, tables.size(old.item)) {
+                    return Err(format!(
+                        "no room in the backpack for {key} type {}",
+                        old.item
+                    ));
+                }
+                lines.push(format!(
+                    "took {key} type {} off slot {slot} into the backpack",
                     old.item
                 ));
             }
-            lines.push(format!(
-                "took {key} type {} off slot {slot} into the backpack",
-                old.item
-            ));
         }
-        Dress::On { item, slot } => {
+        Dress::On {
+            item,
+            slot,
+            discard,
+        } => {
             let dropped = tables
                 .plain(item)
                 .ok_or_else(|| format!("item {item} is not in the items' table"))?;
@@ -698,6 +721,7 @@ pub(crate) fn dress_by_command(
                     (&wearer, &rules),
                     item,
                     hand,
+                    discard,
                 )?);
             } else {
                 let fits = |slot: u8| class.contains(&slot) && takes(slot, asks.category);
@@ -715,16 +739,24 @@ pub(crate) fn dress_by_command(
                     return Err(format!("the hero may not use item {item}: {why:?}"));
                 }
                 if let Some((key, old)) = worn(&pack, slot) {
-                    if !pack.unwear(slot, tables.size(old.item)) {
-                        return Err(format!(
-                            "no room in the backpack for {key} type {}",
+                    if discard {
+                        pack.discard_worn(slot);
+                        lines.push(format!(
+                            "discarded {key} type {} from slot {slot}",
+                            old.item
+                        ));
+                    } else {
+                        if !pack.unwear(slot, tables.size(old.item)) {
+                            return Err(format!(
+                                "no room in the backpack for {key} type {}",
+                                old.item
+                            ));
+                        }
+                        lines.push(format!(
+                            "took {key} type {} off slot {slot} into the backpack",
                             old.item
                         ));
                     }
-                    lines.push(format!(
-                        "took {key} type {} off slot {slot} into the backpack",
-                        old.item
-                    ));
                 }
                 if !pack.wear_picked(dropped, slot) {
                     return Err(format!("slot {slot} takes nothing"));
@@ -814,6 +846,7 @@ fn hold(
     (wearer, rules): (&Wearer, &Rules),
     item: u32,
     slot: u8,
+    discard: bool,
 ) -> Result<Vec<String>, String> {
     let dropped = tables
         .plain(item)
@@ -830,16 +863,20 @@ fn hold(
         )?;
     let mut lines = Vec::new();
     if let Some(replaced) = replaced {
-        if !pack.take(replaced.clone(), tables.size(replaced.item)) {
-            return Err(format!(
-                "no room in the backpack for type {}",
+        if discard {
+            lines.push(format!("discarded type {} from the hands", replaced.item));
+        } else {
+            if !pack.take(replaced.clone(), tables.size(replaced.item)) {
+                return Err(format!(
+                    "no room in the backpack for type {}",
+                    replaced.item
+                ));
+            }
+            lines.push(format!(
+                "took type {} out of the hands into the backpack",
                 replaced.item
             ));
         }
-        lines.push(format!(
-            "took type {} out of the hands into the backpack",
-            replaced.item
-        ));
     }
     sets.halves[selected] = made;
     lines.push(format!(
@@ -849,26 +886,32 @@ fn hold(
     Ok(lines)
 }
 
-/// The command `wear --off`'s hand `slot` emptied into the backpack (#5063): its item taken out
-/// of the selected weapon set ([`crate::sets::taken_out`]).
+/// The command `wear --off`'s hand `slot` emptied into the backpack (#5063), or discarded when
+/// `discard` is true: its item taken out of the selected weapon set ([`crate::sets::taken_out`]).
 fn unhold(
     sets: &mut crate::sets::WeaponSets,
     pack: &mut Pack,
     tables: &Tables,
     slot: u8,
+    discard: bool,
 ) -> Result<Vec<String>, String> {
     let selected = sets.selected;
     let halves = sets.halves.get(selected).ok_or("no weapon set selected")?;
     let (left, taken) = crate::sets::taken_out(tables, halves, usize::from(slot - LEFT_HAND))
         .ok_or_else(|| format!("slot {slot} holds nothing"))?;
-    if !pack.take(taken.clone(), tables.size(taken.item)) {
+    if !discard && !pack.take(taken.clone(), tables.size(taken.item)) {
         return Err(format!("no room in the backpack for type {}", taken.item));
     }
     sets.halves[selected] = left;
-    Ok(vec![format!(
-        "took type {} out of slot {slot} into the backpack",
-        taken.item
-    )])
+    let line = if discard {
+        format!("discarded type {} from slot {slot}", taken.item)
+    } else {
+        format!(
+            "took type {} out of slot {slot} into the backpack",
+            taken.item
+        )
+    };
+    Ok(vec![line])
 }
 
 /// What the hero holds and wears by the original's slots 0 to 18 (docs/re/equipment.md): each
@@ -1315,7 +1358,14 @@ mod tests {
         world.insert_resource(hero);
         let wear = |world: &mut World, item| {
             world
-                .run_system_once_with(dress_by_command, Dress::On { item, slot: None })
+                .run_system_once_with(
+                    dress_by_command,
+                    Dress::On {
+                        item,
+                        slot: None,
+                        discard: false,
+                    },
+                )
                 .unwrap()
         };
         let musket = wear(&mut world, 1853).expect("wear 1853 without --slot succeeds");

@@ -18,7 +18,7 @@
 //! a `Popup`, and one with the creature of an `NPC_TalkTo`), show their `InfoPlayer`s' texts as
 //! lines ([`notices`], #1033) and play their `PlaySound`s outside a window ([`lines()`], #1826).
 //! The module also reads the creatures' portraits ([`Portraits`], #1032) and carries out the
-//! commands `talk` and `answer` ([`talk_to`], [`answer()`]).
+//! commands `talk` and `answer` ([`talk_to`], [`answer_json()`]).
 
 use bevy::picking::Pickable;
 use bevy::picking::events::{PointerClick, PointerOut, PointerOver};
@@ -385,6 +385,22 @@ impl Shown {
         Shown {
             functions: vec![String::from("Button")],
             ..Self::of(creature)
+        }
+    }
+
+    /// A window with explicit `text` and `(label, function)` button pairs, for command tests.
+    pub(crate) fn for_test(text: &str, buttons: &[(&str, &str)]) -> Self {
+        Shown {
+            text: text.to_owned(),
+            labels: buttons
+                .iter()
+                .map(|(label, _)| (*label).to_owned())
+                .collect(),
+            functions: buttons
+                .iter()
+                .map(|(_, function)| (*function).to_owned())
+                .collect(),
+            ..Self::of(Entity::PLACEHOLDER)
         }
     }
 }
@@ -1984,13 +2000,33 @@ fn close_first(world: &mut World) {
     }
 }
 
+/// Output of the command `answer`, in both text lines and structured JSON.
+pub struct AnswerOutcome {
+    /// Human-readable lines printed to the console.
+    pub lines: Vec<String>,
+    /// JSON representation with `text`, `buttons` (`index`, `label`, `function`) and `chosen`.
+    pub json: serde_json::Value,
+}
+
 /// Chooses the shown window's button `button` (from 1), as a click on it does, or tells its
-/// lines without one (the command `answer`).
-pub fn answer(world: &mut World, button: Option<usize>) -> Result<String, String> {
+/// lines without one (the command `answer`), returning both text lines and JSON.
+pub fn answer_json(world: &mut World, button: Option<usize>) -> Result<AnswerOutcome, String> {
     let shown = world
         .get_resource::<Shown>()
         .cloned()
         .ok_or("no dialogue's window shows")?;
+    let buttons: Vec<serde_json::Value> = shown
+        .labels
+        .iter()
+        .enumerate()
+        .map(|(i, label)| {
+            serde_json::json!({
+                "index": i + 1,
+                "label": label,
+                "function": shown.functions.get(i).cloned().unwrap_or_default(),
+            })
+        })
+        .collect();
     let Some(button) = button else {
         let mut lines = vec![shown.text.clone()];
         lines.extend(
@@ -2000,17 +2036,32 @@ pub fn answer(world: &mut World, button: Option<usize>) -> Result<String, String
                 .enumerate()
                 .map(|(i, label)| format!("{}: {label}", i + 1)),
         );
-        return Ok(lines.join("\n"));
+        let json = serde_json::json!({
+            "text": shown.text,
+            "buttons": buttons,
+            "chosen": serde_json::Value::Null,
+        });
+        return Ok(AnswerOutcome { lines, json });
     };
     let index = button
         .checked_sub(1)
         .filter(|&i| i < shown.functions.len())
         .ok_or_else(|| format!("the window has {} buttons", shown.functions.len()))?;
+    let function = shown.functions[index].clone();
     choose(world, index);
-    Ok(format!(
-        "the button {button} runs {}",
-        shown.functions[index]
-    ))
+    let line = format!("the button {button} runs {function}");
+    let json = serde_json::json!({
+        "text": shown.text,
+        "buttons": buttons,
+        "chosen": {
+            "index": button,
+            "function": function,
+        },
+    });
+    Ok(AnswerOutcome {
+        lines: vec![line],
+        json,
+    })
 }
 
 /// Whether no dialogue's window shows, which holds back the hero's clicks on the world.

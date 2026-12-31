@@ -318,6 +318,25 @@ impl Pack {
         }
         ok
     }
+
+    /// Empties the backpack grid, cursor item and transient sparkles while leaving worn equipment,
+    /// gold, books and quest items intact (the command `pack clear`).
+    pub fn clear_grid(&mut self) -> usize {
+        let keys: Vec<u32> = self.pack.items.iter().map(|(key, _)| *key).collect();
+        let count = keys.len();
+        for key in keys {
+            self.pack.take_out(key);
+        }
+        self.pack.held = None;
+        self.used.clear();
+        count
+    }
+
+    /// Removes and returns the worn item in `slot` without placing it in the backpack (`wear
+    /// --discard`).
+    pub fn discard_worn(&mut self, slot: u8) -> Option<(u32, Dropped)> {
+        self.pack.worn.get_mut(usize::from(slot))?.take()
+    }
 }
 
 /// An item that the hero picked up (or received into its backpack via `CreateObj` `0x3F`), its

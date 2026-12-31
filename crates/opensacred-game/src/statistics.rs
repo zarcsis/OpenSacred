@@ -2602,13 +2602,22 @@ impl SkillsListed {
     }
 }
 
+/// A change requested by the console's `skills` command before listing slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SkillsChange {
+    /// Learns `skill` into the first empty slot (or raises it) to at least `base`.
+    Learn(u8, u8),
+    /// Clears all learned skill slots on the hero.
+    Clear,
+}
+
 /// The console's `skills` (#1925), as the original's driver answers it: the hero's skill slots
 /// that hold one, each one's skill, base and the items' bonus, then its skill points and skills
-/// to learn; with `give`, the skill given first at its base whatever the points and the level
-/// (`Base::give_skill`) and the hero's values made anew.
+/// to learn; with `change`, either teaches a skill (`Base::give_skill`) or clears all learned
+/// skills, then recomputes the hero's values.
 pub(crate) fn skills_command(
     world: &mut World,
-    give: Option<(u8, u8)>,
+    change: Option<SkillsChange>,
 ) -> Result<SkillsListed, String> {
     let mut state = bevy::ecs::system::SystemState::<(
         Option<ResMut<Experience>>,
@@ -2636,10 +2645,23 @@ pub(crate) fn skills_command(
     };
     let (mut base, holding, effects, mut combat, mut regenerates, mut health, saddle) =
         heroes.iter_mut().next().ok_or("no hero")?;
-    if let Some((skill, at)) = give {
-        if !base.0.give_skill(skill, at, &mut experience.0) {
-            return Err(format!("no empty skill slot for the skill {skill}"));
+    let mut changed = false;
+    match change {
+        Some(SkillsChange::Learn(skill, at)) => {
+            if !base.0.give_skill(skill, at, &mut experience.0) {
+                return Err(format!("no empty skill slot for the skill {skill}"));
+            }
+            changed = true;
         }
+        Some(SkillsChange::Clear) => {
+            base.0.skills = [0; opensacred_rules::fight::SLOTS];
+            base.0.levels = [0; opensacred_rules::fight::SLOTS];
+            experience.0 = experience.0.holding(&base.0);
+            changed = true;
+        }
+        None => {}
+    }
+    if changed {
         refit(
             experience.level,
             &rules,
