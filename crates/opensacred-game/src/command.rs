@@ -34,6 +34,7 @@ use crate::settings::{Mode, Settings, SettingsFile};
 use crate::terrain::{About, Heights, LANDING_REACH, Landing, NATURES};
 use crate::{ai, atmosphere, crowd, debug, fight, iso, music, npcs, paths};
 
+mod inspect;
 mod sweep;
 
 /// A line: one command.
@@ -613,6 +614,20 @@ enum Command {
     /// In the remote protocol's format `json` (docs/10 §8) either `{"variables": {…}}` or
     /// `{"name": …, "set": …, "value": …}`.
     Vars { name: Option<String> },
+    /// Inspect the formatted tooltip lines for an item, worn slot, combat art, skill or worn item
+    /// sets without hovering the cursor
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) an object of `kind`, `lines` (each of
+    /// `text` and coloured `pieces`) and `plain`.
+    Tooltip {
+        #[command(subcommand)]
+        target: TooltipAction,
+    },
+    /// Inspect the hero's formatted `+` bonuses list directly
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) an object of `raw`, `entries` (each of
+    /// `text` and `colour`) and `plain`.
+    BonusList,
     /// The hero's combat arts, as the original's driver lists them: each one's table, id, level and
     /// bonus, whether it is new to the spells page, its time, its factor and what is still to run,
     /// which runs down as they regenerate
@@ -691,6 +706,42 @@ enum ArtsAction {
         #[arg(long, value_parser = parse_at, value_name = "X,Y", allow_hyphen_values = true, conflicts_with = "on")]
         at: Option<At>,
     },
+}
+
+/// What `tooltip` inspects.
+#[derive(Subcommand, Debug, Clone, Copy, PartialEq, Eq)]
+enum TooltipAction {
+    /// Generate or read an item of type ITEM and print its tooltip lines
+    Item {
+        item: u32,
+        #[arg(long)]
+        level: Option<u32>,
+        #[arg(long, default_value_t = 16)]
+        key: u8,
+        #[arg(long)]
+        plain: bool,
+        /// Format price as bought from a merchant rather than sold
+        #[arg(long)]
+        buying: bool,
+    },
+    /// Print the tooltip lines of the item worn in equipment SLOT (0..=18)
+    Worn { slot: u8 },
+    /// Print the tooltip lines of combat art or combo ART
+    Art {
+        art: u16,
+        /// Include the spells-page next-level block when held
+        #[arg(long)]
+        next: bool,
+    },
+    /// Print the statistics window's description and level effects of SKILL
+    Skill {
+        skill: u8,
+        /// Evaluate the skill at LEVEL instead of the hero's current total level
+        #[arg(long)]
+        level: Option<u32>,
+    },
+    /// Print the worn item-sets tooltip list
+    Sets,
 }
 
 /// Explicit target override for `arts make --on`.
@@ -2839,6 +2890,37 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             in_game(world)?;
             let out = crate::scripts::vars_command(world, name.as_deref())?;
             Ok(Outcome::made(out.lines, out.json))
+        }
+        Command::Tooltip { target } => {
+            in_game(world)?;
+            let query = match target {
+                TooltipAction::Item {
+                    item,
+                    level,
+                    key,
+                    plain,
+                    buying,
+                } => inspect::TooltipQuery::Item {
+                    item,
+                    level,
+                    key,
+                    plain,
+                    buying,
+                },
+                TooltipAction::Worn { slot } => inspect::TooltipQuery::Worn { slot },
+                TooltipAction::Art { art, next } => inspect::TooltipQuery::Art { art, next },
+                TooltipAction::Skill { skill, level } => {
+                    inspect::TooltipQuery::Skill { skill, level }
+                }
+                TooltipAction::Sets => inspect::TooltipQuery::Sets,
+            };
+            let (lines, json) = inspect::tooltip_command(world, query)?;
+            Ok(Outcome::made(lines, json))
+        }
+        Command::BonusList => {
+            in_game(world)?;
+            let (lines, json) = inspect::bonus_list_command(world)?;
+            Ok(Outcome::made(lines, json))
         }
         Command::Arts { action } => {
             in_game(world)?;

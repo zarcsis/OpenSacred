@@ -561,6 +561,50 @@ impl Weighing<'_, '_> {
     }
 }
 
+/// Builds the tooltip lines for `dropped` using the active runtime [`Weighing`] (the `tooltip`
+/// command, #7215).
+pub(crate) fn item_lines_for_world(
+    world: &mut World,
+    dropped: &Dropped,
+    buying: bool,
+) -> Result<Vec<Line>, String> {
+    let mut state = bevy::ecs::system::SystemState::<(Option<Res<Texts>>, Weighing)>::new(world);
+    let (texts, weighing) = state.get(world).map_err(|e| e.to_string())?;
+    let name = texts
+        .as_deref()
+        .and_then(|texts| item_name(texts, weighing.tables.as_deref(), dropped, None))
+        .unwrap_or_default();
+    let ask = Ask {
+        flags: lines::GRID_ASK,
+        view: false,
+    };
+    Ok(weighing.lines(dropped, name, texts.as_deref(), (buying, ask)))
+}
+
+/// Builds the tooltip lines for combat art or combo `art` using the active runtime [`Weighing`]
+/// (the `tooltip art` command, #7215).
+pub(crate) fn art_lines_for_world(
+    world: &mut World,
+    art: u16,
+    next: bool,
+) -> Result<Vec<Line>, String> {
+    let mut state = bevy::ecs::system::SystemState::<(Option<Res<Texts>>, Weighing)>::new(world);
+    let (texts, weighing) = state.get(world).map_err(|e| e.to_string())?;
+    if crate::combos::is_combo(art) {
+        Ok(weighing.combo_lines(art, texts.as_deref()))
+    } else {
+        Ok(weighing.art_lines(art, texts.as_deref(), next))
+    }
+}
+
+/// Builds the worn item-sets tooltip lines using the active runtime [`Weighing`] (the `tooltip
+/// sets` command, #7215).
+pub(crate) fn set_lines_for_world(world: &mut World) -> Result<Vec<Line>, String> {
+    let mut state = bevy::ecs::system::SystemState::<(Option<Res<Texts>>, Weighing)>::new(world);
+    let (texts, weighing) = state.get(world).map_err(|e| e.to_string())?;
+    Ok(weighing.set_lines(texts.as_deref()))
+}
+
 /// White, the lines' default (`0xFFFFFFFF`).
 pub(crate) const WHITE: u32 = 0xFFFF_FFFF;
 

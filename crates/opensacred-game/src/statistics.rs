@@ -2688,6 +2688,112 @@ pub(crate) fn skills_command(
     })
 }
 
+/// Formatted tooltip content of a skill as the statistics window displays it (the `tooltip skill`
+/// command, #7215).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SkillTooltip {
+    /// Skill id (`1..=33`).
+    pub skill: u8,
+    /// Localized skill name (`global.res` key `9399 + skill`).
+    pub name: String,
+    /// Localized skill description (`global.res` key `9499 + skill`).
+    pub description: String,
+    /// Skill level evaluated for [`Self::current`].
+    pub level: u32,
+    /// Effect lines at [`Self::level`].
+    pub current: Vec<String>,
+    /// Effect lines at `level + 1` (empty at cap 255).
+    pub next: Vec<String>,
+    /// Localized heading for the current-level block (`{name} - {1070}: {level}`).
+    pub heading: String,
+    /// Localized heading for the next-level block (`{1072}:`), if `level < 255`.
+    pub next_heading: Option<String>,
+}
+
+/// Builds the statistics window's description and level-effects lines for `skill` at `level` (or
+/// the hero's current total level of `skill`, falling back to `1` when unheld; #7215).
+pub(crate) fn skill_tooltip_for_world(
+    world: &mut World,
+    skill: u8,
+    level: Option<u32>,
+) -> Result<SkillTooltip, String> {
+    let mut state = bevy::ecs::system::SystemState::<(
+        Option<Res<Texts>>,
+        Option<Res<Experience>>,
+        Option<Res<Rules>>,
+        Option<Res<HeroArts>>,
+        Query<Option<&Holding>, With<Body>>,
+    )>::new(world);
+    let (texts, experience, rules, arts, heroes) = state.get(world).map_err(|e| e.to_string())?;
+    let (Some(experience), Some(rules)) = (experience, rules) else {
+        return Err("no game is played".into());
+    };
+    let shield = heroes
+        .iter()
+        .next()
+        .flatten()
+        .is_some_and(|holding| holding.0.shield);
+    let at = level.unwrap_or_else(|| {
+        arts.as_deref()
+            .and_then(|arts| {
+                arts.skills
+                    .iter()
+                    .find(|&&(id, _)| id == skill)
+                    .map(|&(_, lvl)| lvl)
+            })
+            .unwrap_or(1)
+    });
+    let text = |name: &str| {
+        texts
+            .as_deref()
+            .and_then(|texts| texts.named(name))
+            .or_else(|| crate::own_texts::get(name))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let shown = |name: &str| {
+        texts
+            .as_deref()
+            .and_then(|texts| texts.named(name))
+            .map_or_else(String::new, crate::talk::shown_text)
+    };
+    let id = u32::from(skill);
+    let name = shown(&(9399 + id).to_string());
+    let description = shown(&(9499 + id).to_string());
+    let format_effect = |effect: EffectLine| match effect {
+        EffectLine::Text(name) => text(&name),
+        EffectLine::Value(names, value) => {
+            let mut parts: Vec<String> = names.iter().map(|name| text(name)).collect();
+            parts.push(value);
+            parts.join(" ")
+        }
+        EffectLine::Colon(name, value) => format!("{}: {value}", text(&name)),
+    };
+    let lines_at = |lvl: u32| {
+        opensacred_rules::fight::skill_effects(skill, lvl, experience.level, shield, &rules.0)
+            .into_iter()
+            .map(format_effect)
+            .collect::<Vec<_>>()
+    };
+    let heading = format!("{name} - {}: {at}", text("1070"));
+    let current = lines_at(at);
+    let (next_heading, next) = if at < 255 {
+        (Some(format!("{}:", text("1072"))), lines_at(at + 1))
+    } else {
+        (None, Vec::new())
+    };
+    Ok(SkillTooltip {
+        skill,
+        name,
+        description,
+        level: at,
+        current,
+        next,
+        heading,
+        next_heading,
+    })
+}
+
 /// The learning mode left as the window shows (`0x6A5FA0`), and the lists back at their first
 /// rows ([`Scroll`]).
 fn leave_learning(

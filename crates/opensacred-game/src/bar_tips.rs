@@ -314,77 +314,24 @@ fn tips(
             ))
         }
         Control::Bonuses => {
-            let items = holding
-                .iter()
-                .next()
-                .map_or(&[][..], |holding| &holding.0.items[..]);
-            let holder = arts.as_deref().map_or(1, |arts| arts.kind);
             let hero_stats = heroes.iter().next();
-            let combat = hero_stats
-                .and_then(|(_, _, combat)| combat)
-                .map_or([0.0; 6], |combat| combat.attributes);
-            let grown = hero_stats
-                .and_then(|(_, base, _)| base)
-                .map_or(combat, |base| {
-                    opensacred_rules::fight::grown_attributes(base, experience.level)
-                });
-            let list = opensacred_rules::fight::listed_bonuses(items, holder, grown, combat);
-            let clock_rates = opensacred_rules::fight::clock_rates(items, holder, grown);
-            let marked = opensacred_rules::fight::is_marked(items, holder);
-            let torch_light = crate::daynight::holds_torch(sets.as_deref());
-            let marks_undead = opensacred_rules::fight::marks_undead(items, holder);
-            let text = |name: &str| texts.and_then(|texts| texts.named(name)).map(str::to_owned);
-            let art = |id: u32| {
-                let arts = arts.as_deref()?;
-                let id = u16::try_from(id).ok()?;
-                let name = arts
-                    .tables
-                    .spells
+            let list = format_bonus_list(
+                holding
                     .iter()
-                    .find(|spell| spell.id == id)
-                    .map(|spell| spell.name)
-                    .or_else(|| {
-                        arts.tables
-                            .weapon_arts
-                            .iter()
-                            .find(|art| art.id == id)
-                            .map(|art| art.name)
-                    })?;
-                texts?.id(name).map(str::to_owned)
-            };
-            // The terror's line by the hero's level and the difficulty (#3100).
-            let level = experience.level;
-            let terror = |value: f32| {
-                rules.as_deref().map_or((0, 0), |rules| {
-                    (
-                        rules.0.terror_base(),
-                        rules.0.terror_threshold(value, level),
-                    )
-                })
-            };
-            let words = crate::bonus_list::Words {
-                text: &text,
-                art: &art,
-                terror: &terror,
-            };
-            let balance = data
-                .as_deref()
-                .and_then(|data| data.0.tables.balance().ok());
-            let chances = balance.map_or(&[][..], |balance| &balance.effect_chances[..]);
-            let difficulty = difficulty.as_deref().map(|d| d.0).unwrap_or_default();
-            let ctx = crate::bonus_list::Context {
-                holder,
-                difficulty,
-                marked: Some(marked),
-                clock_rates,
-                skills: arts.as_deref().map(|arts| &arts.skills[..]),
-                arts: arts.as_deref().map(|arts| arts.tables.as_ref()),
-                rules: rules.as_deref().map(|r| &r.0),
-                chances,
-                torch_light,
-                marks_undead,
-            };
-            let list = crate::bonus_list::text(&list, &ctx, &words);
+                    .next()
+                    .map_or(&[][..], |holding| &holding.0.items[..]),
+                hero_stats.and_then(|(_, base, _)| base),
+                hero_stats.and_then(|(_, _, combat)| combat),
+                experience.level,
+                (
+                    arts.as_deref(),
+                    data.as_deref(),
+                    rules.as_deref(),
+                    difficulty.as_deref(),
+                    sets.as_deref(),
+                    texts,
+                ),
+            );
             (!list.is_empty()).then_some((ShownContent::Text(list), BONUSES_AT, Frame::Screen))
         }
     };
@@ -444,6 +391,128 @@ fn tips(
         tip,
         content,
     });
+}
+
+/// Formats the hero's `+` bonuses list text from its active items, base/combat stats, level,
+/// arts, balance chances, difficulty, weapon sets and localized texts.
+#[expect(
+    clippy::type_complexity,
+    reason = "shares the exact runtime inputs of the bar tooltip and the bonus-list command"
+)]
+fn format_bonus_list(
+    items: &[opensacred_rules::fight::ItemValues],
+    base: Option<&crate::fight::Base>,
+    combat: Option<&crate::fight::Combat>,
+    level: u32,
+    (arts, data, rules, difficulty, sets, texts): (
+        Option<&crate::arts::HeroArts>,
+        Option<&crate::game::Data>,
+        Option<&crate::fight::Rules>,
+        Option<&crate::game::Difficulty>,
+        Option<&crate::sets::WeaponSets>,
+        Option<&Texts>,
+    ),
+) -> String {
+    let holder = arts.map_or(1, |arts| arts.kind);
+    let combat_attrs = combat.map_or([0.0; 6], |combat| combat.attributes);
+    let grown = base.map_or(combat_attrs, |base| {
+        opensacred_rules::fight::grown_attributes(base, level)
+    });
+    let list = opensacred_rules::fight::listed_bonuses(items, holder, grown, combat_attrs);
+    let clock_rates = opensacred_rules::fight::clock_rates(items, holder, grown);
+    let marked = opensacred_rules::fight::is_marked(items, holder);
+    let torch_light = crate::daynight::holds_torch(sets);
+    let marks_undead = opensacred_rules::fight::marks_undead(items, holder);
+    let text = |name: &str| texts.and_then(|texts| texts.named(name)).map(str::to_owned);
+    let art = |id: u32| {
+        let arts = arts?;
+        let id = u16::try_from(id).ok()?;
+        let name = arts
+            .tables
+            .spells
+            .iter()
+            .find(|spell| spell.id == id)
+            .map(|spell| spell.name)
+            .or_else(|| {
+                arts.tables
+                    .weapon_arts
+                    .iter()
+                    .find(|art| art.id == id)
+                    .map(|art| art.name)
+            })?;
+        texts?.id(name).map(str::to_owned)
+    };
+    let terror = |value: f32| {
+        rules.map_or((0, 0), |rules| {
+            (
+                rules.0.terror_base(),
+                rules.0.terror_threshold(value, level),
+            )
+        })
+    };
+    let words = crate::bonus_list::Words {
+        text: &text,
+        art: &art,
+        terror: &terror,
+    };
+    let balance = data.and_then(|data| data.0.tables.balance().ok());
+    let chances = balance.map_or(&[][..], |balance| &balance.effect_chances[..]);
+    let difficulty = difficulty.map(|d| d.0).unwrap_or_default();
+    let ctx = crate::bonus_list::Context {
+        holder,
+        difficulty,
+        marked: Some(marked),
+        clock_rates,
+        skills: arts.map(|arts| &arts.skills[..]),
+        arts: arts.map(|arts| arts.tables.as_ref()),
+        rules: rules.map(|r| &r.0),
+        chances,
+        torch_light,
+        marks_undead,
+    };
+    crate::bonus_list::text(&list, &ctx, &words)
+}
+
+/// Builds the hero's `+` bonuses list text from `world` (the `bonus-list` command, #7215).
+pub(crate) fn hero_bonus_list(world: &mut World) -> Result<String, String> {
+    let mut state = bevy::ecs::system::SystemState::<(
+        Option<Res<Experience>>,
+        Query<
+            (
+                Option<&crate::fight::Base>,
+                Option<&crate::fight::Combat>,
+                Option<&crate::fight::Holding>,
+            ),
+            With<Body>,
+        >,
+        Option<Res<crate::arts::HeroArts>>,
+        Option<Res<crate::game::Data>>,
+        Option<Res<crate::fight::Rules>>,
+        Option<Res<crate::game::Difficulty>>,
+        Option<Res<crate::sets::WeaponSets>>,
+        Option<Res<Texts>>,
+    )>::new(world);
+    let (experience, heroes, arts, data, rules, difficulty, sets, texts) =
+        state.get(world).map_err(|e| e.to_string())?;
+    let Some(experience) = experience else {
+        return Err("no game is played".into());
+    };
+    let (base, combat, holding) = heroes.iter().next().ok_or("no hero")?;
+    let items = holding.map_or(&[][..], |holding| &holding.0.items[..]);
+    Ok(format_bonus_list(
+        items,
+        base,
+        combat,
+        experience.level,
+        (
+            arts.as_deref(),
+            data.as_deref(),
+            rules.as_deref(),
+            difficulty.as_deref(),
+            sets.as_deref(),
+            texts.as_deref(),
+        ),
+    ))
 }
 
 /// The tooltips of the bar and the portraits' column.

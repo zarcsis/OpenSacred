@@ -220,7 +220,7 @@ The command line's options, the commands' among them: §1 there.
 
 * `opensacred/exec` with the format `json` (#5743) answers a command's output as one JSON value, whose fields the command's help names (docs/12 §2), made from the structure its lines are made from, so that the two cannot part.
   A command without a JSON output of its own answers its lines there, as an array of strings, so that no call fails for the format alone; a format other than `text` and `json` is refused.
-  `creatures`, `stats`, `arts`, `skills`, `combos`, `wear`, `pack`, `socket`, `use`, `cell-info`, `saves`, `doings`, `unsaved`, `stashes`, `answer`, `script`, `quest`, `quests` and `vars` have their JSON (#5744 to #5746, #7214); `tools/game/compare.py`, `conformance.py` and `arts.py` read the game's side of `creatures` and `stats` from it.
+  `creatures`, `stats`, `arts`, `skills`, `combos`, `wear`, `pack`, `socket`, `use`, `cell-info`, `saves`, `doings`, `unsaved`, `stashes`, `answer`, `script`, `quest`, `quests`, `vars`, `tooltip` and `bonus-list` have their JSON (#5744 to #5746, #7214, #7215); `tools/game/compare.py`, `conformance.py` and `arts.py` read the game's side of `creatures` and `stats` from it.
 * `opensacred/events` reads the channel of the game's events (`events`, #5321): the last 10,000, each numbered from 1, at the game's time in seconds, of a kind and a name with its fields.
   Its kinds, and the names of their events; each system's doc in `events` gives its fields, `stage::missing` the stand's:
   - `fight`: `hit`, `strike`, `death`, `experience`, named as the original's driver's traces of its group `fight` (docs/03 §3.8);
@@ -228,13 +228,14 @@ The command line's options, the commands' among them: §1 there.
   - `clip`: `begun`, with the type of the creature that plays it, none for the hero and the objects (#5760), `ended`, and the stand's `missing`, a clip that `stage TYPE --clip` or `stage hero` asked and the model has not (#5764, #5751);
   - `streaming`: `spawned`, `dropped`;
   - `command`: `ran`, `failed`;
-  - `art`: `made`; `effect`: `given`; `item`: `picked`, `worn`, `used` (#5758);
+  - `art`: `made`; `effect`: `given`; `item`: `picked`, `worn`, `used`, `set` (#5758, #7215);
+  - `skill`: `held`, each hero skill held or raised (#7215);
   - `window`: `shown`, `hidden`, a window by its name in `ui` (#5759);
   - `script`: `loaded`, the functions that the load ran, in one record, and `ran`, each function of the play by its name as it begins (#5759);
   - `sound`: `played`, a sample by its file under the assets (`sound/samples/…`, `sound/music/…`), whichever channel plays it, each play noted as it is made (`events::Played`, #5820).
   A `command` event is a line that a script or remote control's `exec` ran (`command::record`): `ran` with its `line` and its `output`, the command's JSON where it makes one, else its lines; or `failed` with its `line` and its `error`.
   Remote control takes `fight`, `quest` and `streaming` as it starts, the others on the command `events on` alone; a kind tells of what changes after it is turned on, and nothing of it runs while it is off.
-* The command `coverage` (`coverage`, #5756) counts the content run: `coverage on` takes the channel's kinds `fight`, `streaming`, `art`, `effect`, `item`, `window`, `script`, `clip`, `quest` and `sound` and from then on reads its events, and `coverage` reports each category's ids run of all that the assets' tables name and the ids not run.
+* The command `coverage` (`coverage`, #5756) counts the content run: `coverage on` takes the channel's kinds `fight`, `streaming`, `art`, `effect`, `item`, `window`, `script`, `clip`, `quest`, `sound` and `skill` and from then on reads its events, and `coverage` reports each category's ids run of all that the assets' tables name and the ids not run.
   Its categories, and what each counts of what:
   - `creatures`: the creature types killed, of `tables/creatures.ron`;
   - `sectors`: the sectors spawned, of the world's index;
@@ -246,7 +247,10 @@ The command line's options, the commands' among them: §1 there.
   - `functions`: the scripts' functions run, of the tree played, but those the runner refuses (#5759);
   - `clips`: the clips that each creature type began, `TYPE,CLIP`, of its model's, as `stage list TYPE` lists them, read at the first report (#5760);
   - `quests`: the quests' stages reached, `QUEST,STAGE`, of the tree played: each quest whose file `quests/<n>.luau` holds its trigger set up, triggered and won, and lost where it has its `OnLose` (#5761);
-  - `sounds`: the sounds' files played, of the sound index's samples and music (`sound/sound.ron`) that the assets hold, the dead ones left out by `build` (#2649, #5820).
+  - `sounds`: the sounds' files played, of the sound index's samples and music (`sound/sound.ron`) that the assets hold, the dead ones left out by `build` (#2649, #5820);
+  - `skills`: the hero skills held or raised, of the hero classes' records in `tables/creatures.ron` (#7215);
+  - `sets`: the item sets activated with at least two worn pieces, of `tables/item_sets.ron` (#7215);
+  - `items`: the specific item types picked up, worn or used, of `tables/weapons.ron` and `tables/runes.ron` (#7215).
 
   A content that cannot be reached is excluded with its reason in `crates/opensacred-game/coverage-exclusions.ron`, which the report counts apart, as `.cargo/mutants.toml` excludes a mutant.
   `--coverage FILE` (`coverage::Kept`, #5757) keeps the counts across runs: the counting is on from the start, `coverage` reports the ids that FILE held with the run's, and the run's are merged into FILE as the game ends, a union by category, the categories this game does not know kept as they are.

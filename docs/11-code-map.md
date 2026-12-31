@@ -189,6 +189,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/combos.rs`: The hero's combos
 - `crates/opensacred-game/src/combos_page.rs`: The inventory's combos page
 - `crates/opensacred-game/src/command.rs`: The game's commands
+- `crates/opensacred-game/src/command/inspect.rs`: Programmatic tooltip and bonus-list inspection commands (`tooltip`, `bonus-list`) and their JSON outputs for [`super::Command`]
 - `crates/opensacred-game/src/command/sweep.rs`: Sweep and inventory helper commands (`pack`, `socket`, `use`) and their JSON outputs for [`super::Command`]
 - `crates/opensacred-game/src/compass.rs`: The bar's compass
 - `crates/opensacred-game/src/console.rs`: The console
