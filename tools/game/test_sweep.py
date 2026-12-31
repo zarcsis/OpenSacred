@@ -23,10 +23,17 @@ SYNTHETIC_WEAPONS = """[(
     id: 925,
     parent: 0,
     name: "",
+    words_84: [0, 0, 0, 0, 515, 0, 0, 0, 0, 0, 0, 2564],
 ), (
     id: 4053,
+    parent: 925,
+    name: "",
+    words_84: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+), (
+    id: 2163,
     parent: 0,
     name: "",
+    words_84: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
 )]
 """
 
@@ -51,7 +58,18 @@ SYNTHETIC_ITEMS = """[(
     sprite: 0,
     byte_03: 0,
     words_08: (0, 0),
-    words_14: (0, 0, 0, 0, 0, 0, 655360, 0),
+    words_14: (0, 0, 0, 0, 0, 0, 524288, 0),
+), (
+    slot: 925,
+    kind: 2,
+    class: 5,
+    subclass: 0,
+    name: "SWORD.GRN",
+    texture: 0,
+    sprite: 0,
+    byte_03: 0,
+    words_08: (0, 0),
+    words_14: (0, 0, 0, 0, 0, 0, 327680, 0),
 )]
 """
 
@@ -324,10 +342,19 @@ class ParserAndHelperTests(unittest.TestCase):
             (tdir / 'arts.ron').write_text(SYNTHETIC_ARTS, encoding='utf-8')
             (wdir / 'world.ron').write_text(SYNTHETIC_WORLD, encoding='utf-8')
 
-            self.assertEqual(sweep.parse_weapons(tmp), [925, 4053])
+            self.assertEqual(sweep.parse_weapons(tmp), [925, 4053, 2163])
+            wrecs = sweep.parse_weapon_records(tmp)
+            self.assertTrue(wrecs[0]['sockets'])
+            self.assertEqual(wrecs[0]['skill_req'], (4, 10))
+            self.assertFalse(wrecs[1]['sockets'])
+            self.assertIsNone(wrecs[1]['skill_req'])
             items = sweep.parse_items(tmp)
             self.assertEqual(items[100]['category'], sweep.CAT_POTION)
             self.assertEqual(items[200]['category'], sweep.CAT_RING)
+            resolved = sweep.resolve_weapon_items(wrecs, items)
+            self.assertIn(925, resolved)
+            self.assertIn(4053, resolved)
+            self.assertNotIn(2163, resolved)
             self.assertEqual(sweep.parse_runes(tmp), [5375, 5376])
             sets = sweep.parse_item_sets(tmp)
             self.assertEqual([s['slot'] for s in sets], [1, 23])
@@ -346,9 +373,18 @@ class ParserAndHelperTests(unittest.TestCase):
             self.assertIn((45, 0), cover)
 
     def test_assertions_catch_bad_tooltips_nan_and_stats_drift(self):
-        self.assertEqual(sweep.check_tooltip_lines(['Damage +15%']), [])
+        self.assertEqual(sweep.check_tooltip_lines([
+            'Damage +15%',
+            'Weapon Damage Physical: +40% Strength',
+            '33% Deflect root',
+            'Countenance of Light',
+            'Infinite Flame',
+        ]), [])
         self.assertTrue(sweep.check_tooltip_lines(['Broken %d format']))
+        self.assertTrue(sweep.check_tooltip_lines(['Missing %.1f value']))
+        self.assertTrue(sweep.check_tooltip_lines(['Placeholder {0}']))
         self.assertTrue(sweep.check_tooltip_lines(['Value NaN']))
+        self.assertTrue(sweep.check_tooltip_lines(['Rate -inf']))
         self.assertTrue(sweep.is_finite_tree({'a': [1.0, 2]}))
         self.assertFalse(sweep.is_finite_tree({'a': [float('nan')]}))
         ok, _ = sweep.stats_equal(base_stats(), base_stats())
@@ -440,6 +476,58 @@ class SweepRunnerTests(unittest.TestCase):
             self.assertEqual(sweep.finalize_run(str(sub_dir), cases), 1)
             (sub_dir / 'game.log').write_text('  1.000 INFO  opensacred_game::fight: ok\n', encoding='utf-8')
             self.assertEqual(sweep.finalize_run(str(sub_dir), cases), 0)
+
+    def test_items_filters_non_items_and_picks_socketed_probe(self):
+        sess = FakeSession()
+        items_table = {200: {'category': sweep.CAT_RING}, 925: {'category': 5}}
+        wrecs = [
+            {'id': 2163, 'parent': 0, 'sockets': False, 'skill_req': None},
+            {'id': 925, 'parent': 0, 'sockets': True, 'skill_req': (4, 10)},
+        ]
+        cases = sweep.run_items_sweep(
+            sess, [2163, 925], items_table, [], ['seraphim'], [1], [16],
+            usable_limit=0, grip_check=False, weapon_records=wrecs,
+        )
+        ids = {c['id'] for c in cases}
+        self.assertNotIn('seraphim:item:2163', ids)
+        self.assertIn('seraphim:item:925', ids)
+        self.assertIn('socket:925:200', ids)
+        self.assertIn('skills learn 4 10', sess.ran)
+
+    def test_sets_learns_required_skills_and_waits_for_clear_settle(self):
+        class DelayedClearSession(FakeSession):
+            def __init__(self):
+                super().__init__()
+                self.clears_left = 0
+                self.polls = 0
+
+            def _run_one(self, line):
+                if line.startswith('wear 7688') and self.skills.get(4, 0) < 10:
+                    return {'ok': False, 'error': 'requires skill 4 level 10'}
+                if line.startswith('wear --off'):
+                    self.clears_left = 2
+                if line == 'stats' and self.clears_left > 0:
+                    self.clears_left -= 1
+                    self.polls += 1
+                    return {'ok': True, 'output': base_stats(level=self.level, attack=25.0)}
+                return super()._run_one(line)
+
+        sess = DelayedClearSession()
+        wrecs = [
+            {'id': 7688, 'parent': 0, 'sockets': True, 'skill_req': (4, 10)},
+            {'id': 7689, 'parent': 0, 'sockets': False, 'skill_req': (4, 10)},
+            {'id': 7690, 'parent': 0, 'sockets': False, 'skill_req': (4, 10)},
+            {'id': 7691, 'parent': 0, 'sockets': False, 'skill_req': (4, 10)},
+        ]
+        cases = sweep.run_sets_sweep(
+            sess, [{'slot': 60, 'items': [7688, 7689, 7690, 7691]}], ['seraphim'],
+            weapon_records=wrecs,
+        )
+        self.assertEqual(cases[0]['status'], sweep.PASS, cases[0]['detail'])
+        self.assertGreaterEqual(sess.polls, 2)
+        self.assertIn('skills learn 4 10', sess.ran)
+        self.assertTrue(any(c.startswith('socket ') and '7689' in c for c in sess.ran))
+        self.assertFalse(any(c.startswith('socket ') and '7688' in c for c in sess.ran))
 
     def test_game_session_save_and_wait_polls_logs(self):
         polls = iter([
