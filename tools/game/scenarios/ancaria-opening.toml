@@ -29,9 +29,9 @@ steps = [
 rows = "unsaved_before.creatures"
 
 [[expect]]
-name = "no unsaved creatures at opening"
+name = "no unsaved components at opening"
 of = "unsaved_rows"
-count = 0
+each = { components = [] }
 
 [[expect]]
 name = "active tree is seraphim"

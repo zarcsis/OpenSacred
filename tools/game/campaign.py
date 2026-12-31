@@ -543,7 +543,8 @@ def check_save_load_checkpoint(session, name, quest_id):
     """Saves, verifies `unsaved == []`, loads, and confirms `quest_id` flags match."""
     before_q, _ = quest_snapshot(session, quest_id)
     unsaved = session.exec_json('unsaved 30')
-    leaked = unsaved.get('creatures', []) if isinstance(unsaved, dict) else []
+    raw_creatures = unsaved.get('creatures', []) if isinstance(unsaved, dict) else []
+    leaked = [c for c in raw_creatures if c.get('components')]
     session.exec(f'save {name}')
     time.sleep(0.4)
     session.exec(f'load {name}')

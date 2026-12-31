@@ -204,6 +204,15 @@ class SolverTests(unittest.TestCase):
         self.assertTrue(any(c.startswith('load q-151-mid') for c in sess.ran))
 
     def test_drive_quest_fails_on_unsaved_creature_leak_at_checkpoint(self):
+        # Creatures with empty `components` must NOT fail the checkpoint.
+        seq_ok = [
+            {'quests': [{'quest': 151, 'flags': 5, 'set_up': True, 'active': True, 'done': False, 'won': False, 'lost': False}], 'timers': []},
+            {'quests': [{'quest': 151, 'flags': 7, 'set_up': True, 'active': False, 'done': True, 'won': True, 'lost': False}], 'timers': []},
+        ]
+        sess_ok = FakeSession(seq_ok, unsaved=[{'id': '10v0', 'components': []}], creatures=[{'id': '10v0', 'dialogue': True, 'hostile': False}])
+        res_ok = campaign.drive_quest(sess_ok, self.meta_151(), max_steps=4, save_load=True)
+        self.assertEqual(res_ok['status'], campaign.PASS)
+
         seq = [
             {'quests': [{'quest': 151, 'flags': 5, 'set_up': True, 'active': True, 'done': False, 'won': False, 'lost': False}], 'timers': []},
         ]

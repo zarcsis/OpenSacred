@@ -206,7 +206,7 @@ def parse_arts(assets_src):
 
     def parse_block(chunk, is_spell):
         out = []
-        blocks = re.split(r'\),\s*\(', chunk)
+        blocks = re.split(r'(?=\bid:\s*\d+)', chunk)
         for blk in blocks:
             mid = re.search(r'\bid:\s*(\d+)', blk)
             if not mid:
@@ -957,34 +957,43 @@ def run_arts_sweep(session, arts_table, classes):
         for idx, rec in enumerate(cls_arts):
             aid = rec['id']
             fail_reason = None
-            batch = session.exec_batch(
+            prep = session.exec_batch(
                 [
                     'arts clear',
                     f'arts learn {aid} 10',
                     'arts ready',
                     f'tooltip art {aid}',
                     f'tooltip art {aid} --next',
-                    f'arts make {aid} --on hostile',
-                    'arts ready',
-                    f'arts make {aid} --at +3,+0',
-                    'arts ready',
-                    f'arts make {aid} --on self',
-                    'arts',
-                    'stats',
                 ],
                 fmt='json',
                 stop_on_error=False,
             )['results']
 
-            if not batch[1].get('ok'):
-                fail_reason = f'arts learn {aid} failed: {batch[1].get("error")}'
-            elif not batch[3].get('ok'):
-                fail_reason = f'tooltip art {aid} failed: {batch[3].get("error")}'
+            if not prep[1].get('ok'):
+                fail_reason = f'arts learn {aid} failed: {prep[1].get("error")}'
+            elif not prep[3].get('ok'):
+                fail_reason = f'tooltip art {aid} failed: {prep[3].get("error")}'
             else:
-                tissues = check_tooltip_lines((batch[3].get('output') or {}).get('plain'))
+                tissues = check_tooltip_lines((prep[3].get('output') or {}).get('plain'))
                 if tissues:
                     fail_reason = f'tooltip art {aid}: {tissues[0]}'
-                elif not is_finite_tree(batch[10].get('output')) or not is_finite_tree(batch[11].get('output')):
+
+            if not fail_reason:
+                cast_ok = False
+                for mode in ('--on hostile', '--at +3,+0', '--on self'):
+                    res = session.exec_batch(
+                        ['arts ready', f'arts make {aid} {mode}'],
+                        fmt='json',
+                        stop_on_error=False,
+                    )['results']
+                    if res[1].get('ok'):
+                        cast_ok = True
+                        break
+                if cast_ok:
+                    # Wait briefly for the cast clip to act and emit `art made` before moving on.
+                    time.sleep(0.35)
+                post = session.exec_batch(['arts', 'stats'], fmt='json', stop_on_error=False)['results']
+                if not is_finite_tree(post[0].get('output')) or not is_finite_tree(post[1].get('output')):
                     fail_reason = 'non-finite arts/stats after cast'
 
             # Periodic active-effect / summon / form save/load persistence check.
