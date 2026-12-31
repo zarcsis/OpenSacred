@@ -107,6 +107,7 @@ ON_A_FRIEND, ON_THE_DEAD, ON_ITSELF = 2, 4, 5
 CREATURE = re.compile(r'^(\S+) type (\d+) cell (-?\d+),(-?\d+)(?: floor (\d+))?.*? health (\d+)/(\d+) level (\d+)'
                       r'(?: (hostile|peaceful))?')
 ART = re.compile(r'^(?:spell|art) (\d+) level (\d+)(?: learnt)? time ([\d.]+) s, factor ([\d.]+), to run ([\d.]+) s')
+SKILL = re.compile(r'^slot \d+:\s*skill (\d+)\s+base (\d+)')
 
 
 class Endpoint:
@@ -219,6 +220,16 @@ def arts_of(lines):
         m = ART.match(line)
         if m:
             out[int(m[1])] = {'level': int(m[2]), 'time': float(m[3]), 'factor': float(m[4]), 'run': float(m[5])}
+    return out
+
+
+def skills_of(lines):
+    """Held `(skill, base)` pairs parsed from a `skills` listing, in slot order."""
+    out = []
+    for line in lines or []:
+        m = SKILL.match(line.strip())
+        if m:
+            out.append((int(m[1]), int(m[2])))
     return out
 
 
@@ -603,7 +614,7 @@ def command_levels(args):
                 result[f'make level {level}'] = ep.try_exec(f'level {level}')
                 time.sleep(2.0)
                 result[f'level {level}'] = snapshot(ep)
-            arts = list(arts_of(result['level 1']['arts']))
+            arts = sorted(arts_of(result['level 1']['arts']))
             raises = {}
             for by in RAISES:
                 fresh(ep, save, args.clock, args.raise_level)
@@ -638,7 +649,12 @@ def command_saves(args):
     for cls in args.classes.split(','):
         load(original, args.from_prefix + cls)
         wanted = {art: a['level'] for art, a in arts_of(original.exec('arts')).items()}
+        wanted_skills = skills_of(original.exec('skills'))
         new_game(game, cls)
+        held_skills = dict(skills_of(game.exec('skills')))
+        for skill, base in wanted_skills:
+            if held_skills.get(skill) != base:
+                game.try_exec(f'skills learn {skill} {base}')
         for art, level in sorted(wanted.items()):
             # One art at a time, each read again: a pair's other art (the Daemon's forms) comes with the first.
             if art not in arts_of(game.exec('arts')):

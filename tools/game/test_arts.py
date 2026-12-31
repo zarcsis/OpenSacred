@@ -7,7 +7,7 @@ Example
 
 Dependencies: the standard library.
 """
-import copy, os, sys, tempfile, time, unittest
+import argparse, copy, os, sys, tempfile, time, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -90,6 +90,16 @@ class Readings(unittest.TestCase):
                                'selected 1097', 'ERROR no hero'])
         self.assertEqual(listed, {1092: {'level': 10, 'time': 48.0, 'factor': 1.0, 'run': 0.0},
                                   67: {'level': 1, 'time': 20.0, 'factor': 1.0, 'run': 3.5}})
+
+    def test_skills_of_parses_held_slots_in_order(self):
+        self.assertEqual(
+            arts.skills_of([
+                'slot 0: skill 2 base 1',
+                'slot 1: skill 25 base 4+2',
+                'skill points 0, skills to learn 0',
+            ]),
+            [(2, 1), (25, 4)],
+        )
 
     def test_the_creatures_about_count_the_living_but_the_stables(self):
         counted = arts.about(['1 type 594 cell 4132,2659 health 948/948 level 37 peaceful',
@@ -281,6 +291,99 @@ class LogAndCoverage(unittest.TestCase):
                 self.assertTrue(arts.finish_game_run(FakeEp([{'level': 'INFO', 'target': 't', 'message': 'ok'}]), 0, cov))
                 self.assertEqual(arts.remote.read_coverage_ron(cov), {'arts': {'18'}})
                 self.assertFalse(arts.finish_game_run(FakeEp([{'level': 'ERROR', 'target': 't', 'message': 'boom'}]), 0, None))
+
+
+class SavesAndLevelsOrder(unittest.TestCase):
+    def test_command_saves_mirrors_original_skills_before_arts(self):
+        commands = []
+
+        class FakeEp:
+            def __init__(self, orig):
+                self.original = orig
+                self.learnt = {}
+
+            def exec(self, line):
+                commands.append((self.original, line))
+                if self.original and line == 'arts':
+                    return ['art 1003 level 1 time 15.0 s, factor 1, to run 0.0 s']
+                if self.original and line == 'skills':
+                    return ['slot 0: skill 2 base 1', 'slot 1: skill 25 base 1', 'skill points 0, skills to learn 0']
+                if not self.original and line == 'skills':
+                    return ['skill points 0, skills to learn 2']
+                if not self.original and line == 'arts':
+                    return [f'art {a} level {lvl} time 15.0 s, factor 1, to run 0.0 s' for a, lvl in self.learnt.items()]
+                if line.startswith('save '):
+                    return ['saved']
+                return []
+
+            def try_exec(self, line):
+                commands.append((self.original, line))
+                if line.startswith('arts learn '):
+                    _, _, art, lvl = line.split()
+                    self.learnt[int(art)] = int(lvl)
+                return []
+
+        game_ep, orig_ep = FakeEp(False), FakeEp(True)
+        args = argparse.Namespace(port=15702, worktree=None, original_port=15703, classes='gladiator',
+                                  from_prefix='all-arts-', prefix='all-arts-')
+        with mock.patch.object(arts, 'Endpoint', side_effect=[game_ep, orig_ep]), \
+             mock.patch.object(arts.compare, 'game_port', return_value=15702), \
+             mock.patch.object(arts, 'load'), \
+             mock.patch.object(arts, 'new_game'):
+            arts.command_saves(args)
+
+        game_cmds = [line for orig, line in commands if not orig]
+        self.assertIn('skills learn 2 1', game_cmds)
+        self.assertIn('skills learn 25 1', game_cmds)
+        self.assertLess(game_cmds.index('skills learn 2 1'), game_cmds.index('arts learn 1003 1'))
+
+    def test_command_levels_raises_arts_in_sorted_id_order(self):
+        raise_order = []
+
+        class FakeEp:
+            original = False
+            name = 'game'
+            port = 15702
+
+            def last_log(self):
+                return 0
+
+            def logs(self, after):
+                return []
+
+            def records(self, after):
+                return []
+
+            def try_exec(self, line):
+                if line.startswith('arts learn '):
+                    raise_order.append(int(line.split()[2]))
+                return []
+
+        snap = {
+            'stats': {},
+            'skills': [],
+            'arts': [
+                'art 1094 level 1 time 10.0 s, factor 1, to run 0.0 s',
+                'art 1091 level 1 time 10.0 s, factor 1, to run 0.0 s',
+                'art 1097 level 1 time 10.0 s, factor 1, to run 0.0 s',
+            ],
+            'state': {},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            args = argparse.Namespace(original=False, port=15702, worktree=None, root=tmp, classes='daemon',
+                                      save_prefix='all-arts-', clock='08:00', raise_level=30, coverage=None)
+            with mock.patch.object(arts, 'endpoint', return_value=FakeEp()), \
+                 mock.patch.object(arts, 'fresh'), \
+                 mock.patch.object(arts, 'snapshot', return_value=snap), \
+                 mock.patch.object(arts, 'timed', return_value=([], 0.0)), \
+                 mock.patch.object(arts, 'shoot_paused', return_value=[]), \
+                 mock.patch.object(arts, 'LEVELS', ()), \
+                 mock.patch.object(arts, 'RAISES', (1,)), \
+                 mock.patch.object(arts, 'finish_game_run', return_value=True), \
+                 mock.patch.object(arts.remote, 'start_live_coverage'):
+                arts.command_levels(args)
+
+        self.assertEqual(raise_order, [1091, 1094, 1097])
 
 
 if __name__ == '__main__':
