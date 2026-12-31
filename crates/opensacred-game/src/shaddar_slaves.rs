@@ -473,7 +473,7 @@ struct Mark {
 
 /// The entity of a bearer's emblem.
 #[derive(Component)]
-struct Wears(Entity);
+pub(crate) struct Wears(Entity);
 
 /// Gives each creature that comes to hold the effect 32 its emblem, and takes it from one that
 /// no longer does (`cCreature_render` at `0x599FCE`).

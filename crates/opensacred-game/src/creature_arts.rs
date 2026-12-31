@@ -465,7 +465,7 @@ fn at_range(
 
 /// A creature that fights at range by the Seraphim's effect 16 or 17 ([`at_range`]).
 #[derive(Component, Debug)]
-struct Bolted;
+pub(crate) struct Bolted;
 
 /// The facing of a maker at `here` turned to its target at `there`, the line turned by `angle`
 /// in radians, a positive one clockwise on the screen (`opensacred_rules::casts::art_turn`); none
