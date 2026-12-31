@@ -12,8 +12,8 @@
 //! (`0x6C0D96`); the button's right click takes it back into the backpack where it fits
 //! (`0x6D6EDB`); the ridden horse's counts among its rider's items (`0x552660`,
 //! `equipment::refit`); and a horse let go as the hero takes another throws it down ([`own`],
-//! #2910). A stable's horse holds its gear in its slot 1
-//! (`EquipNPC`, `0x54ACC0`), which neither reads.
+//! #2910). A stable's horse carries no bridle: `sdk_EQUIP` (`0x555E00`) refuses slot `1` on
+//! class-4 horses.
 //!
 //! Beside them: the horse's description ([`description`], `0x55C9F0`, #2301, #2401), which the
 //! mount's bar shows (`bar_tips`), and from the saddle the slot of an art that may not be made on

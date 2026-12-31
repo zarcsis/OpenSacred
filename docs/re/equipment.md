@@ -2,7 +2,7 @@
 
 The item categories and the weapon kinds are in [docs/02 §6.1](../02-data-formats.md#61-itemspak-itm-v5-the-object-template-database) and [§6.2](../02-data-formats.md#62-creaturepak-cif-and-weaponpak-wpn); the `CreateNPC` record is in [§7.3](../02-data-formats.md#73-the-opcode-space-141-and-113).
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-convert` (`tables`), `opensacred-data` (`heroes`, `tables`), `opensacred-game` (`choice`, `equipment`, `game`, `npcs`, `npcs/equipping`, `npcs/holding`), `opensacred-oracle` (`items`) and `opensacred-rules` (`equipment`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`tables`), `opensacred-data` (`heroes`, `tables`), `opensacred-game` (`choice`, `equipment`, `game`, `npcs`, `npcs/equipping`, `npcs/holding`, `npcs/makers`), `opensacred-oracle` (`items`) and `opensacred-rules` (`equipment`) (generated from the code's citations of this note).
 
 ## The slots
 
@@ -23,6 +23,9 @@ Slot 12 is the left hand, slot 13 the right; by the bones below, slots 8–11 ar
 When the slot is the right hand and it is taken, a weapon goes in the left hand if that is empty (a second blade).
 Otherwise the item is not equipped: a left-hand item whose hand is taken does not move to the right.
 Thus an NPC equipped by `0x54B130` holds a great axe or a hammer of kind 3 in its right hand.
+
+`sdk_EQUIP` (`0x555E00`) permits only slots `0` and `18` (`0x12`, mount/rider) on a class-4 horse (`0x4266F0`, tested at `0x555F95`–`0x555FE1`): any other slot logs `cCreature::equipment_equip` (`0x9567CC`) and returns `0` without writing the slot, removing the item from the world or recomputing stats (**seen**: docs/re/evidence/horses.md, "Stable horses' EquipNPC bridles refused by sdk_EQUIP").
+Because `0x54ACC0` (`0x54B058`) maps bridles (category `29`, `0x426740`) to slot `1`, `0x54B130` cannot equip a bridle onto a horse.
 
 **A hero's weapon sets** put their items in the hands by their halves, not by `0x54ACC0`:
 

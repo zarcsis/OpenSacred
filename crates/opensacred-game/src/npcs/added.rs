@@ -769,7 +769,7 @@ impl Npcs {
                 let (_, held) = after
                     .entry(index)
                     .or_insert_with(|| (placement.items.clone(), placement.items.clone()));
-                *held = self.makers.equipped(held, &items);
+                *held = self.makers.equipped(placement.creature.0, held, &items);
             }
         }
         for (&index, (_, items)) in &after {

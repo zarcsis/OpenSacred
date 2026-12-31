@@ -641,7 +641,7 @@ impl Makers {
             let Some(placement) = placements.get_mut(index) else {
                 continue;
             };
-            let held = self.equipped(&placement.items, &items);
+            let held = self.equipped(placement.creature.0, &placement.items, &items);
             if let Some(equipped) =
                 self.remade(placement, placement.creature.0, &held, model_slots)?
             {
@@ -649,6 +649,34 @@ impl Makers {
             }
         }
         Ok(())
+    }
+
+    /// Whether `creature` is a class-4 horse (`0x4266F0`; docs/re/horses.md, "The types and the
+    /// links").
+    fn is_horse(&self, creature: u32) -> bool {
+        self.classes
+            .get(&creature)
+            .copied()
+            .unwrap_or_else(|| opensacred_rules::fight::recordless_class(creature))
+            == HORSES_CLASS
+    }
+
+    /// Whether `sdk_EQUIP` (`0x555E00` at `0x555F95`–`0x555FE1`) permits `0x54B130` to equip
+    /// `item` onto `creature`: on a class-4 horse (`0x4266F0`), every slot other than `0`
+    /// (helmet) and `18` (mount/rider) is refused — in particular category-29 bridles, which
+    /// `0x54ACC0` (`0x54B058`) routes to slot `1` (docs/re/equipment.md, "The hand an item goes
+    /// in"; docs/re/horses.md, "The horse's button, the call and the horse left alone").
+    fn permits_equip(&self, creature: u32, item: u32) -> bool {
+        if !self.is_horse(creature) {
+            return true;
+        }
+        let Some(record) = self.record(item) else {
+            return false;
+        };
+        let cat = category(record);
+        !matches!(item, 0x1600 | 0x1601)
+            && !matches!(cat, WEAPON | SHIELD | crate::riding::BRIDLES)
+            && opensacred_rules::equipment::slot_for(cat, |_| false) == Some(0)
     }
 
     /// Whether `0x54B0E0` (`0x54ACC0 != 0x13`) admits `item` onto a non-hero creature currently
@@ -684,21 +712,21 @@ impl Makers {
         }
     }
 
-    /// The items that a creature holding `held` holds after an `EquipNPC` of `items` (`0x481D80`,
-    /// #2756; docs/decisions/netscript.md, "EquipNPC omits merchant stock and tags 0x7B and
-    /// 0x9E"): an empty `items` strips every equipped item (`0x54CCC0(1)`); otherwise each item
-    /// that [`Self::admits_equip`] (`0x54B0E0`, `0x54ACC0`) admits first takes out of the hands
-    /// ([`hands`]) any weapon of the kinds 2, 3, 4, 7, 12 or 14 (muskets;
-    /// docs/decisions/items.md, "Muskets held in both hands"), or of the fist types 4067 to 4072 by
-    /// its parent or its own type (`0x5CECD0`, `0x556F10`), and goes after the others
-    /// (`0x54B130`).
-    pub(super) fn equipped(&self, held: &[u32], items: &[u32]) -> Vec<u32> {
+    /// The items that a creature of type `creature` holding `held` holds after an `EquipNPC` of
+    /// `items` (`0x481D80`, #2756; docs/decisions/netscript.md, "EquipNPC omits merchant stock and
+    /// tags 0x7B and 0x9E"): an empty `items` strips every equipped item (`0x54CCC0(1)`); otherwise
+    /// each item that [`Self::admits_equip`] (`0x54B0E0`, `0x54ACC0`) admits and
+    /// [`Self::permits_equip`] (`0x555E00`) allows first takes out of the hands ([`hands`]) any
+    /// weapon of the kinds 2, 3, 4, 7, 12 or 14 (muskets; docs/decisions/items.md, "Muskets held in
+    /// both hands"), or of the fist types 4067 to 4072 by its parent or its own type (`0x5CECD0`,
+    /// `0x556F10`), and goes after the others (`0x54B130`).
+    pub(super) fn equipped(&self, creature: u32, held: &[u32], items: &[u32]) -> Vec<u32> {
         if items.is_empty() {
             return Vec::new();
         }
         let mut equipped = held.to_vec();
         for &item in items {
-            if !self.admits_equip(&equipped, item) {
+            if !self.admits_equip(&equipped, item) || !self.permits_equip(creature, item) {
                 continue;
             }
             let held_items: Vec<(u32, u8, Option<u8>)> = equipped
@@ -801,13 +829,16 @@ impl Makers {
         Ok(Some(remade))
     }
 
-    /// What an NPC holding the items `items` holds (`0x54ACC0`, `0x54B130`; [`hands`]): their
-    /// models in its hands, the items in its hands, whose values it fights with, the class of
-    /// what it holds, and whether that is a ranged weapon.
+    /// What an NPC of type `creature` holding the items `items` holds (`0x54ACC0`, `0x54B130`,
+    /// `0x555E00`; [`hands`]): their models in its hands, the items in its hands, whose values it
+    /// fights with, the class of what it holds, and whether that is a ranged weapon. Items refused
+    /// by [`Self::permits_equip`] (such as non-slot-0 items on class-4 horses) are omitted.
     pub(super) fn arming(&self, items: &[u32], creature: u32) -> Arming {
         let equipped: Vec<(u32, &Item)> = items
             .iter()
-            .filter_map(|&item| Some((item, self.record(item)?)))
+            .copied()
+            .filter(|&item| self.permits_equip(creature, item))
+            .filter_map(|item| Some((item, self.record(item)?)))
             .collect();
         let held_items: Vec<(u32, u8, Option<u8>)> = equipped
             .iter()
@@ -869,12 +900,6 @@ impl Makers {
                 continue;
             };
             worn.push((item, category));
-            // A horse's bridle goes into its slot 1, which no draw reads (`0x54ACC0`; a stable's
-            // horses stand bare, docs/re/horses.md, "The horse's button, the call and the horse
-            // left alone"); its values count.
-            if category == crate::riding::BRIDLES {
-                continue;
-            }
             if let Some(held) = self.worn_model(item, record) {
                 equipment.push(held);
             }
