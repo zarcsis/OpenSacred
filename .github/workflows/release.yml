@@ -173,14 +173,23 @@ jobs:
           fetch-depth: 0 # git describe, the executables' versions
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - id: rust-cache
+        uses: Swatinem/rust-cache@v2
         with:
           key: dist
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about
       - name: Build
+        env:
+          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo build --profile dist -p opensacred-game --features opensacred-game/packaged -p opensacred-convert
+      - if: steps.rust-cache.outputs.cache-hit != 'true'
+        uses: astral-sh/setup-uv@v10.3.3
+      - name: Prune stale build-dir hashes before cache save
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        run: |
+          uv run --no-project python -I tools/ci/prune_cache.py --profile dist --cmd "cargo build --profile dist -p opensacred-game --features opensacred-game/packaged -p opensacred-convert"
       - uses: actions/download-artifact@v7
         with:
           name: ffmpeg-windows-x64

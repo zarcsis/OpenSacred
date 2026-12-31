@@ -187,13 +187,13 @@ opt-level = 3
 [profile.release]
 incremental = true
 
-# The build that the releases ship (#1500): the release profile with link-time optimization across
-# the crates, one code generation unit and the symbols stripped, for a smaller and faster
-# executable at the price of a longer build; a fresh build, without the release profile's
-# incremental cache (#2438).
+# The build that the releases ship (#1500): the release profile with thin link-time optimization
+# across the crates and the symbols stripped, for a smaller and faster executable; a fresh build,
+# without the release profile's incremental cache (#2438). Uses Cargo's default 16 codegen units
+# rather than 1 so LLVM optimizes `opensacred-game` in parallel across runner cores while ThinLTO
+# still optimizes across units (#7589).
 [profile.dist]
 inherits = "release"
 incremental = false
 lto = "thin"
-codegen-units = 1
 strip = true
