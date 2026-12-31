@@ -60,10 +60,12 @@ pub struct Stabled {
 struct FromSale;
 
 /// A stall belonging to a trader's stock, which its trader fills again (the stock's record,
-/// `0xAACF80 + 0x79E8`): its trader's name, its horse's creature type, class and place, the type
-/// of the gear in its slot 1 (its bridle), the horse currently occupying or bought from it, that
-/// horse's cross-reload [`crate::names::Id`], its last known sector, and whether the stall has
-/// been vacated (bought, stolen, killed, or removed while loaded) rather than unloaded alive.
+/// `0xAACF80 + 0x79E8`): its trader's name, its horse's creature type, class and place, its slot 1
+/// gear type (always `None` because `sdk_EQUIP` at `0x555F95`–`0x555FE1` refuses slot `1` on
+/// class-4 horses, kept for [`SavedStall`] compatibility), the horse currently occupying or bought
+/// from it, that horse's cross-reload [`crate::names::Id`], its last known sector, and whether the
+/// stall has been vacated (bought, stolen, killed, or removed while loaded) rather than unloaded
+/// alive.
 #[derive(Clone, Debug, PartialEq)]
 struct Stall {
     trader: String,
@@ -935,9 +937,7 @@ fn buy(world: &mut World, opened: &Opened) {
                 kind: entity.get::<Mind>()?.creature,
                 class: entity.get::<Horse>()?.class,
                 place,
-                gear: entity
-                    .get::<crate::npcs::Arms>()
-                    .and_then(|arms| arms.wears(crate::riding::BRIDLES)),
+                gear: None,
                 horse,
                 id: entity.get::<crate::names::Named>().map(|n| n.0),
                 horse_sector: sector_of_place(place),
@@ -1124,19 +1124,17 @@ fn register_stalls(world: &mut World) {
         &Horse,
         &Mind,
         &Transform,
-        Option<&crate::npcs::Arms>,
         Option<&crate::names::Named>,
     ), (Added<Stabled>, Without<FromSale>, Without<Dies>)>();
     let added: Vec<_> = added_query
         .iter(world)
-        .map(|(horse, stabled, kind, mind, at, arms, named)| {
+        .map(|(horse, stabled, kind, mind, at, named)| {
             (
                 horse,
                 stabled.trader.clone(),
                 mind.creature,
                 kind.class,
                 at.translation,
-                arms.and_then(|arms| arms.wears(crate::riding::BRIDLES)),
                 named.map(|n| n.0),
             )
         })
@@ -1147,7 +1145,7 @@ fn register_stalls(world: &mut World) {
     else {
         return;
     };
-    for (horse, trader, kind, class, place, gear, id) in added {
+    for (horse, trader, kind, class, place, id) in added {
         if let Some(existing) = stalls.iter_mut().find(|stall| stall.horse == horse) {
             existing.id = id.or(existing.id);
             existing.horse_sector = sector_of_place(place);
@@ -1177,7 +1175,7 @@ fn register_stalls(world: &mut World) {
             kind,
             class,
             place,
-            gear,
+            gear: None,
             horse,
             id,
             horse_sector: sector_of_place(place),
@@ -1211,11 +1209,12 @@ fn register_stalls(world: &mut World) {
 /// restock keeps every horse assigned to a trader"), at a tick of the world, once the stall's own
 /// sector is loaded and populated and its trader is active (`Without<OffTimer>`), alive
 /// (`Without<Dies>`), carries `quests::TRADER`, and matches the stall's trader name
-/// case-insensitively: spawns a new horse of its type at its place, of its class, its level the
-/// hero's held within the sector's (`Npcs::restock_level`, `0x537270`), its trader's stock, with
-/// a new item of the stall's gear put on (its slot 1's, a bridle, #2907), and updates the stall's
-/// horse pointer in place so subsequent deaths or purchases restock again. A horse sold back joins
-/// no stall, as the original's joins no record. The stalls are saved ([`SavedStall`]).
+/// case-insensitively: spawns a new bare horse of its type at its place (matching the original's
+/// `0x538435` and `0x54B130` where the stored gear type is always `0` and `sdk_EQUIP` refuses
+/// slot 1 on class-4 horses), of its class, its level the hero's held within the sector's
+/// (`Npcs::restock_level`, `0x537270`), its trader's stock, and updates the stall's horse pointer
+/// in place so subsequent deaths or purchases restock again. A horse sold back joins no stall, as
+/// the original's joins no record. The stalls are saved ([`SavedStall`]).
 fn restock(world: &mut World) {
     if world
         .get_resource::<crate::frame::WorldTick>()
@@ -1306,9 +1305,6 @@ fn restock(world: &mut World) {
                     ));
                     if let Some(mut placed) = entity.get_mut::<crate::npcs::Placed>() {
                         placed.set_stabled(stall.class, &stall.trader);
-                    }
-                    if let Some(gear) = stall.gear {
-                        entity.insert(crate::npcs::Rearms::wearing(gear, crate::riding::BRIDLES));
                     }
                     info!(
                         "stables: {} fills its stall with {horse} of level {level}",

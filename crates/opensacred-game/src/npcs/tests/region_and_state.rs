@@ -77,16 +77,20 @@ fn equip_npc_empty_strips_items_and_0x54b0e0_filters_non_equippable_and_jeweller
             makers.kinds.insert(slot, kind);
         }
     }
+    makers.classes.insert(554, HORSES_CLASS);
     // Empty `EquipNPC` strips all items (`0x54CCC0(1)`).
-    assert!(makers.equipped(&[1729, 1200], &[]).is_empty());
+    assert!(makers.equipped(279, &[1729, 1200], &[]).is_empty());
     // Non-equippable item (potion cat 1) or unknown id is rejected without stripping hands.
-    assert_eq!(makers.equipped(&[1726], &[5138, 9999]), [1726]);
-    // Torches `0x1600`/`0x1601` and bridles are admitted (`0x54ACC0`).
-    assert_eq!(makers.equipped(&[], &[0x1600, 3200]), [0x1600, 3200]);
+    assert_eq!(makers.equipped(279, &[1726], &[5138, 9999]), [1726]);
+    // Torches `0x1600`/`0x1601` and bridles are admitted on non-horses (`0x54ACC0`), while
+    // `sdk_EQUIP` (`0x555F95`–`0x555FE1`) refuses non-slot-0 items (including bridles) on class-4
+    // horses.
+    assert_eq!(makers.equipped(279, &[], &[0x1600, 3200]), [0x1600, 3200]);
+    assert!(makers.equipped(554, &[], &[0x1600, 3200]).is_empty());
     // Amulet (max 2) and ring (max 4) slot capacity enforced (`0x54ACC0`).
-    assert_eq!(makers.equipped(&[], &[3001, 3002, 3003]), [3001, 3002]);
+    assert_eq!(makers.equipped(279, &[], &[3001, 3002, 3003]), [3001, 3002]);
     assert_eq!(
-        makers.equipped(&[], &[3101, 3102, 3103, 3104, 3105]),
+        makers.equipped(279, &[], &[3101, 3102, 3103, 3104, 3105]),
         [3101, 3102, 3103, 3104]
     );
 }

@@ -66,7 +66,7 @@ The claims it bears: docs/re/netscript.md, "`SetCV`".
 
 ## EquipNPC on captive Seraphim and stable horse
 
-**Seen** 2026-11-16: the Daemon's quest 209's captive Seraphim (`res:17436`, type 132), whom the start makes and then equips with 4015, 4011, 4013, 4014 and 4012 (`SeraShoulder02`, `SeraArmor02`, `SeraBoots02`, `SeraGloves02`, `SeraBelt02`), wears that armour; a stable's horse, which the start equips with its bridle, stands bare, the bridle in its slot 1 that no draw reads (docs/re/horses.md, "The bridle").
+**Seen** 2026-11-16: the Daemon's quest 209's captive Seraphim (`res:17436`, type 132), whom the start makes and then equips with 4015, 4011, 4013, 4014 and 4012 (`SeraShoulder02`, `SeraArmor02`, `SeraBoots02`, `SeraGloves02`, `SeraBelt02`), wears that armour; a stable's horse, which the start equips with its bridle, stands bare because `sdk_EQUIP` refuses slot 1 on class-4 horses (docs/re/evidence/horses.md, "Stable horses' EquipNPC bridles refused by sdk_EQUIP").
 
 The claims it bears: docs/re/netscript.md, "`EquipNPC`".
 

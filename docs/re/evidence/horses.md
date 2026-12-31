@@ -141,3 +141,18 @@ The claims it bears: docs/re/horses.md, "Fighting from horseback".
 - a rider of the level 31 had 7,206 health and its horse 1,579.
 
 The claims it bears: docs/re/horses.md, "The pair's making".
+
+## Stable horses' EquipNPC bridles refused by sdk_EQUIP
+
+**Seen** 2026-12-31 for #7224 under the driver (docs/03 §3.8), in a Seraphim's new game of the Ancaria campaign on bronze (`god on`).
+
+- During `StartCode.bin`, the game's own log emitted `66` lines of `cCreature::equipment_equip(slot=1,ref=...,nn=0) horse ref=... type=...`, one for every stable horse's `EquipNPC` bridle, including all six horses of sector `64,41`: horse `148` (`551`, bridle ref `151`), `149` (`550`, ref `152`), `150` (`558`, ref `153`), `154` (`552`, ref `155`), `156` (`555`, ref `157`) and `158` (`554`, ref `159`).
+- Teleported to `4120,2645`, `stats` on all six horses matched bare class-4 horses with their `HorseData` paces and zero bridle bonuses:
+  - `148` (`551`, level 13): `270/270`, `A 32.5`, `D 35.2`, pace `220` (no `+15` pace or resistances from `3248`);
+  - `149` (`550`, level 16): `350/350`, `A 37.5`, `D 42`, pace `180` (no `−5` pace or resistances from `3254`);
+  - `150` (`558`, level 19): `370/370`, `A 39`, `D 45.6`, damage `23.15..25.40` (multipliers `+0.2071, +0.2900, +0, +0.1553`), resistances `16.64, 8.54, 0, 1.68` (times `1.1627, 1.1627, 1.1424, 1.1752`), pace `180` (no `3253` Strength bonus or resistances);
+  - `154` (`552`, level 25): `681/681`, `A 50.5`, `D 56.8`, pace `175` (no `+25` pace or resistances from `3259`);
+  - `156` (`555`, level 10): `209/209`, `A 27`, `D 31.2`, pace `145` (no `+10` pace or resistances from `3257`);
+  - `158` (`554`, level 22): `627/627`, `A 47.5`, `D 52`, damage `27.625..31.25` (multipliers `+0.2847, +0.3394, +0, +0.1533`), resistances `16.55, 8.64, 0, 1.68` (times `1.1549, 1.1549, 1.1355, 1.1668`), pace `160` (no `3258` Strength bonus or resistances).
+
+The claims it bears: docs/re/horses.md, "The stables and the horse traders" and "The horse's button, the call and the horse left alone"; docs/re/equipment.md, "The hand an item goes in"; docs/re/netscript.md, "`EquipNPC`".
