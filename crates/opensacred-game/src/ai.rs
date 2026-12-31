@@ -65,9 +65,10 @@ use partners::*;
 use pursuit::*;
 use struck::turn_on_attackers;
 
-/// The sparks of a flyer's swoop and a rider's pass at their target: the object 842 made there
-/// with the art 1002, whose start bursts its plain 600 green sparks at the target's neck and
-/// lights the night at it (`0x4E28A4`, `0x4E2FE6`; docs/re/effects.md, "The hit sparks"), as
+/// The sparks of a flyer's swoop, a rider's pass, and a mark-9 dash at their target: the object
+/// 842 made there with the art 1002, whose start bursts its plain 600 green sparks at the
+/// target's neck and lights the night at it (`0x4E28A4`, `0x4E2FE6`, `0x4E166B`;
+/// docs/re/effects.md, "The hit sparks"), as
 /// `hit_sparks` bursts the Gladiator's awe's (the trample's); not 1002, whose strikes `hit_sparks`
 /// bursts as the Wood Elf's.
 const PASS_SPARKS: u16 = crate::trample::TRAMPLE_SPARKS;

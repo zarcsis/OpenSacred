@@ -160,8 +160,8 @@ fn ball() -> Quads {
     quads
 }
 
-/// Keeps each light's ball at its bearer's head (`0x5AA480`), its object at the bearer's place,
-/// and lays the ball at its bearer's place in the order, each quad at its own depth from the root,
+/// Keeps each light's ball at its bearer's head (`0x5A9C50`), its object at the bearer's place
+/// (`0x5AA480`), and lays the ball at its bearer's place in the order, each quad at its own depth
 /// as its system follows the bearer (the flag `0x200`), or at its object's place without one
 /// (#2220, #3458).
 #[expect(

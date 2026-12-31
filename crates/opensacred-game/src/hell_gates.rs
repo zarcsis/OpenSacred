@@ -308,7 +308,8 @@ fn run(
                 vec![glows, pools]
             }
             Run::Down(down) => {
-                // A load's first frame runs it on first (#3805).
+                // A load's first frame runs it on first (#3805; docs/decisions/drawing.md,
+                // "The sectors' fixed systems come back burning, not particle for particle").
                 for (dt, _) in preroll.steps(dt) {
                     down.update(dt, &mut dice.0);
                 }
@@ -347,7 +348,8 @@ fn run(
         };
         // The head's eyes and smoke stand far behind its point, within the great head that the
         // statics draw before it: at its place's one depth, over the head, as the original's
-        // show; the gates' parts at their own depths no nearer than their place.
+        // show; the gates' parts at their own depths no nearer than their place
+        // (docs/decisions/drawing.md, "Effects at their bearers' places").
         let head = matches!(shown.run, Run::Head(_));
         let order = orders.at(origin);
         for (mut quads, mesh) in parts.into_iter().zip(&shown.meshes) {

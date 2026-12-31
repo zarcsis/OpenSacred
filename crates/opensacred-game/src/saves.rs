@@ -724,6 +724,7 @@ impl MapEntities for Things {
 
 /// The things in flight of `world`, their references kept by their names in `refs`.
 fn things_of(world: &mut bevy::prelude::World, refs: &mut Refs) -> Things {
+    // Not followed (#7385): fx::StepFire, fx::DeathFire, and dark_sights are not persisted in saves::Things.
     let (arrows, stuck) = crate::arrows::saved(world);
     let bolts = crate::bolts::saved(world);
     let blasts = crate::blast::saved(world);

@@ -132,8 +132,7 @@ fn run(
     let (across, down) = iso::fx_axes();
     let lift = Vec3::Y * crate::iso::GROUND_LIFT;
     for (entity, mut plant, place) in &mut plants {
-        // At the plant's place, each quad at its own depth from its root, as the original draws
-        // the system after the creature it follows (#3458).
+        // At the plant's place in the drawing order (#3458).
         let (order, origin) = (orders.borne_by(entity), place.translation());
         let Plant { plant, dots, glow } = &mut *plant;
         plant.update(dt);

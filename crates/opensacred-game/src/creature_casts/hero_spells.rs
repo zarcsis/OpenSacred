@@ -151,7 +151,7 @@ pub(super) fn heal(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     } = acts;
     let Caster { entity, cast, .. } = *caster;
     let Spelled { record, level, .. } = *spelled;
-    // Its friend's health by the record's value 0 at its level (`0x5229EF`; no magic
+    // Its friend's health by the record's value 0 at its level (`0x523A36`, `0x5B53A3`; no magic
     // lore for a creature, **hypothesis**).
     let health = spells::healing(record, level, 0.0);
     if let Ok(mut friend) = healths.get_mut(cast.target) {

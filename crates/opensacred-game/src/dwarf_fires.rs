@@ -23,7 +23,8 @@ use crate::game::{AppState, Data};
 use crate::iso;
 use crate::spawning::Rng;
 
-/// The Dwarf's cannon's muzzle (46), else his right hand.
+/// The Dwarf's cannon's muzzle (46), else his right hand
+/// (docs/decisions/drawing.md, "Sights fall back to the neck and the hands").
 const MUZZLE: [&str; 2] = ["canon_fx01", "Bip01 R Hand"];
 
 /// A sight that fires: its shooter, its look, its muzzle's point and axis in the models' frame

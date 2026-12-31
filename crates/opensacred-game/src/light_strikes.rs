@@ -259,6 +259,9 @@ fn run(
             commands.entity(entity).despawn();
             continue;
         }
+        // Follows bearer across sectors and falls back to bearer's root (docs/decisions/
+        // spawning.md, "Following effects go with their bearers"; docs/decisions/drawing.md,
+        // "Effects at their bearers' places", "Sights fall back to the neck and the hands").
         let origin = crate::making::bone(shown.bearer, &NECK, &children, (&bones, &worn))
             .or(place.ok())
             .unwrap_or(transform.translation);

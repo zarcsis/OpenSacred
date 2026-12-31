@@ -272,7 +272,7 @@ fn run(
                 material.base.base_color_texture = frame.clone();
             }
         }
-        // The inner sphere writes the depth, which hides the rays' feet within it.
+        // Clip each ray's foot geometrically against the inner sphere radius.
         let [(inner, _), _] = shown.fire.spheres();
         let ball = particles::SPHERE_RADIUS * inner * s;
         let mut quads = Quads::default();

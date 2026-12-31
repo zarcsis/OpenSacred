@@ -397,6 +397,8 @@ fn fly(
         }
         if let Some(mut transform) = rock.and_then(|rock| rocks.get_mut(rock).ok()) {
             let [a, b] = burst.turns;
+            // Tumbles about world axes (docs/decisions/drawing.md,
+            // "Body parts tumble about the world's axes").
             *transform = Transform::from_translation(origin + head)
                 .with_rotation(Quat::from_rotation_z(b) * Quat::from_rotation_x(a))
                 .with_scale(Vec3::splat(if burst.flies() { *scale * s } else { 0.0 }));

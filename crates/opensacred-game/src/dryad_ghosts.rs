@@ -216,7 +216,7 @@ fn flight(heading: Vec3, to: Vec3, speed: f32, dt: f32) -> (Vec3, Vec3) {
 
 /// Flies each ghost a frame on and strikes about it (`0x5A6680` under the flag `0x10000`,
 /// `0x5AB490`, `0x5ABD80`), and puts its dummy at its place (`0x5A9AE0`); a ghost whose dummy or
-/// target is destroyed, or whose dummy dies, ends at once, its dots fading after it.
+/// target is destroyed, or whose dummy dies, ends at once.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"

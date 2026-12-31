@@ -169,7 +169,7 @@ pub fn walloffire_line() -> Fire {
             grey(0.0),
             &[(grey(199.0), 10), (grey(199.0), 200), (grey(0.0), 46)],
         )],
-        // Unread: `breath` draws the wall's fires added whole by a material of its own.
+        // `breath` reads `wall.blends.first()` to draw the wall's fires added whole.
         blends: vec![Blend::Whole],
         grid: 4,
         count: WALLOFFIRE_COUNT,

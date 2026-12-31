@@ -110,9 +110,9 @@ pub(crate) fn fall(commands: &mut Commands, at: Vec3, level: Level, wait: f32, c
     ));
 }
 
-/// A meteor's look: its system, its dice, its rock while it falls, its parts' meshes, the
-/// fire's, the smoke's, the glow's and the crater's, its caster, and whether it heeds its caster
-/// in this frame, the one after its landing's.
+/// A meteor's look: its system, its dice, its rock while it falls, its three part meshes (the
+/// trail's, the glow's and the crater's), its caster, and whether it heeds its caster in this
+/// frame, the one after its landing's.
 #[derive(Component)]
 struct Shown {
     meteor: Meteor,
@@ -342,6 +342,8 @@ fn run(
         let falling = look.meteor.falling_now();
         if let Some(mut rock) = look.rock.and_then(|rock| rocks.get_mut(rock).ok()) {
             let [a, b] = look.meteor.turns;
+            // Tumbles about world axes (docs/decisions/drawing.md,
+            // "Body parts tumble about the world's axes").
             *rock = Transform::from_translation(place + head)
                 .with_rotation(Quat::from_rotation_z(b) * Quat::from_rotation_x(a))
                 .with_scale(Vec3::splat(if falling {

@@ -110,6 +110,7 @@ impl LaserSegment {
         }
     }
 
+    // Not followed (#7383): FX_LASERBEAM (901) variant 3 is not handled in LaserSegment.
     /// Its variant's hold in seconds and the fall of its fade a second (`+0x20F4`, `+0x20F8`).
     fn hold_rate(&self) -> (f32, f32) {
         match self.variant {

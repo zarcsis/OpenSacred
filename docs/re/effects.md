@@ -41,7 +41,7 @@ Implemented in `opensacred-convert` (`gltf`), `opensacred-game` (`ai`, `arrow_el
   An effect off the timer runs its time on: its first update at the sector's return takes the whole time since its last run ("Each frame" below), so that one whose seconds ran out meanwhile ends there, while its bearer's effects' seconds stand (docs/re/movement.md, "The active sectors").
   That first update moves it to its bearer and gathers and hits before its system's run, which ends it where its seconds ran out (`0x5A8547`, `0x5A85A8`, `0x5A9A0B`), so that it strikes once more about its bearer where its cooldown `+0x11C` had run out as its sector left (docs/re/arts.md, "The objects' hits").
   Where the exit destroyed its bearer (docs/re/spawning.md, "The sectors' functions"), that first update ends it (`0x5AA480`: the bearer's id no longer names it, or names nothing).
-  **Seen** (docs/re/evidence/spawning.md, "Effects at their sectors' exits"): the Seraphim's holy light (804) ended as the sector it stood in left; her blades of light (814), cast on her, were taken off the timer as the driver's leap put her three sectors off, showed nothing about her there, and showed about her again once she was back by their place.
+  **Seen** (docs/re/evidence/spawning.md, "Effects at their sectors' exits"): the Seraphim's holy light (804) ended as the sector it stood in left; her blades of light (814), cast on her, were taken off the timer as a teleport put her three sectors off, showed nothing about her there, and showed about her again once she was back by their place.
   **Seen** (docs/re/evidence/spawning.md, "Effects at their sectors' exits"): those blades ended 45.0 s after their FX event, 20.2 s of it off the timer, as blades that never left ended 45.0 s after theirs.
   **Seen** (docs/re/evidence/spawning.md, "The blades of light walked across two sectors' borders"): as she walked, her blades went into each sector she entered in the frame she did, no leave took them off the timer, and they stood about her two sectors from where she cast them.
   The tick's own test of the sector's bit `0x800` (the sector's record by `0x634840`) takes an FX object that ticks while its sector is idle: one made or put on the timer there after the leave (the scripts' start's, `0x48907C`; any `sdk_CREATE` in an idle sector), or one whose place moved into an idle sector without a leave taking it off.
@@ -156,7 +156,9 @@ So nothing of such a system shows, while its object's light shows at the object'
 - In the Seraphim's tree of the scripts (**confirmed** by the data) the sectors' and quests' functions make 1,453 objects 886, 375 of 885 and 42 of 884 (the fires, 1,870), 750 of 812, 183 of 813 and 66 of 876 (the fire smokes), 248 of 882 and 167 of 881 (the lava smokes), 292 geysers 879, 185 of 832 and 715 of 833 (`FX_DWARFMAGIC`), 35 magic fires 904, 26, 4 and 12 chimney smokes (811, 810, 771), 65 gates 802, and a few dozen of the rest.
   The start's sector 50,39 has four fires 886 about the cell (3239, 2532), 50,40 two and 50,38 one; 54,42 one.
 - **The spells and the arts**: the executors make their objects with `sdk_CREATE` and send them the kinds that docs/re/arts.md lists (`0x5B`, `0x63`, `0x21`, …).
-- **The weapons and the torches**: `cWeapon3D`'s switch of its effects (`0x5CDB60`, with an argument on or off) makes, when on, an `FX_TORCHSMOKE` (787) for the types `0x1600` and `0x1601` (`TORCH_SMALL_ON`, `TORCH_LARGE_ON`, `0x428150`) with the kind `0x13` (the handler follows the torch object, bone 15 `weapon_fx01`), and the weapons' own effects by their bonuses and records: the kind `0xB` by a bonus's kind (`0x5CEA50`, a style 1 to 5), `0x52` for the record `0x6EB`, `0x33` for `0xC01`, `0x3C` for `0xFAA` and `0xFFC`, and `0x1C` or `0x1D` by the weapon's shares of its damage kinds (`+0x13C` to `+0x142`) on the bones 15 and 16; off, it sends the same kinds to end them (not traced further).
+- **The weapons and the torches**: `cWeapon3D`'s switch of its effects (`0x5CDB60`, with an argument on or off) makes, when on, an `FX_TORCHSMOKE` (787) for the types `0x1600` and `0x1601` (`TORCH_SMALL_ON`, `TORCH_LARGE_ON`, `0x428150`) with the kind `0x13` (following the torch at bone 15 `weapon_fx01`).
+  It also makes the weapons' own effects by their bonuses and records: the kind `0xB` by a bonus's kind (`0x5CEA50`, styles 1 to 5), `0x52` for the record `0x6EB`, `0x33` for `0xC01`, `0x3C` for `0xFAA` and `0xFFC`, and `0x1C` or `0x1D` by the weapon's damage-kind shares (`+0x13C` to `+0x142`) on bones 15 and 16.
+  With its argument off, it sends the same kinds with `+0x38` 0, turning each off and ending it (`0x7CBA90`, signal 1; "The unique weapons' effects").
 - **The weather**: the event of kind 10 makes ten butterflies per entry of type 5 (docs/re/weather.md), each sent the kind `0x61` from `0x419A70`.
 
 ### Each frame
@@ -168,8 +170,10 @@ So nothing of such a system shows, while its object's light shows at the object'
   The word `+0x74` is written whole (`0x7CBA10`); the tick's test of life (`0x7CB9C0`) reads its bit `0x1`, the hard end, which `0x5AA480`, the stamp's check (`0x5A9CCA`), the caster's stamp's check of the gathering (`0x5AB508`, docs/re/arts.md, "The objects' systems") and the arc's end (`0x5A7174`) write.
   Its bit `0x2` is a class's own end, which a class's run reads where it does (`0x775A70`, `0x7762D0`, `0x79CEB0`) and another ignores; the flights' cell tests write it (`0x5A6AE5`, `0x5A6B14`).
   Its bit `0x8` is a signal that some classes' runs read, written by the FX event's handler at the scripts' signal (`0x5A4E17`) and by the shields' flash (`0x5B6620` of 8).
-- **The update** (`0x5A6680`): runs the system (`0x7CC080`, virtual `+0x08` with its time, below), counts the hits' cooldown down, sets the system's tint `+0xA0` to the light's colour at the object's place (`0x41B4A0`, which `0x41B510` computes, docs/re/daynight.md) and `+0xA4` to a height above the ground (`0x7CBBE0`, `0x7CBC20`), runs the action the system asks for (`0x7CBD90`, `0x5B2600`), and the flagged behaviours of the system's flags (`+0x7C`): the targets and the hits (`0x400`, docs/re/arts.md), the wandering (`0x8000`, "The butterflies" below), the hop (`0x800`, "The body parts" below), and others that the sections of the classes that set them read: `0x8` the arc ("The lava bursts"), `0x10` the flight ("Their flight"), `0x20` the way to a target ("The purgatory"), `0x4000` and `0x10000` the homing ("The souls", "The dryad ghost") and `0x40000` the hits in flight ("The creatures' spit"); `0x20000` a step of the object from cell to cell along one of four directions by its `+0xA4` (`0x5A8C45`–`0x5A9152`, its classes not read); `0x80000` and `0x200000` are not read.
-  Its time is the clock it is given less the clock of its last run (`+0x88`, `0x5A6727`); its second argument, 0 from the tick and 1 from the draw, is read nowhere (a scan of its bytes).
+- **The update** (`0x5A6680`): runs the system (`0x7CC080`, virtual `+0x08` with its time, below), counts the hits' cooldown down, sets the system's tint `+0xA0` to the light's colour at the object's place (`0x41B4A0`, computed by `0x41B510`, docs/re/daynight.md) and `+0xA4` to the system's height above the ground (`0x7CBBE0`, `0x7CBC20`), and runs the action the system asks for (`0x7CBD90`, `0x5B2600`).
+  It runs the behaviours flagged in `+0x7C`: targets and hits (`0x400`, docs/re/arts.md), wandering (`0x8000`, "The butterflies" below), hop (`0x800`, "The body parts" below), arc (`0x8`, "The lava bursts"), flight (`0x10`, "Their flight"), way to a target (`0x20`, "The purgatory"), homing (`0x4000` and `0x10000`, "The souls", "The dryad ghost") and hits in flight (`0x40000`, "The creatures' spit").
+  It also runs cell-to-cell stepping by `+0xA4` (`0x20000`, `0x5A8C45`–`0x5A914E`, `trap02_ghost` 893, "The scripts' traps"), the fire spiral's growth about the caster (`0x200000`, `0x5A6B1E`, `fireCircle` 790, "The fire spiral"), and the Pong ball's flight (`0x800000`, `0x5A9152`, `pong_ball` 1157, "The scripts' Pong"); `0x80000` is not read.
+  Its time is the clock it is given less the clock of its last run (`+0x88`, `0x5A6727`); its second argument, 0 from the tick and 1 from the draw, is read nowhere.
   It reads the system's flags once, as it starts (`0x5A674C`), runs their behaviours, and only then the system (`0x5A9A0B`), which it skips where its time is not above 0 (`0x5A99EE`): a flag that the system's run sets takes effect at the next update, and the update in which the run clears a flag still runs that flag's behaviour.
   So an object drawn at every frame runs its system in the draw's update, at each frame's new clock; the tick's update, at the clock of the last draw, has the time 0 and runs the flags' behaviours alone.
   An object not drawn runs its system at the ticks alone, on their 0.1 s.
@@ -177,7 +181,7 @@ So nothing of such a system shows, while its object's light shows at the object'
 - **The draw** (`0x5A9C50`, virtual `+0x14`): the object is an entry of the draw lists (below) and draws itself in its place.
   By the system's flags it first places the system: `0x40` once at the followed object's bone (`+0x70`) with the bone's orientation (`0x7CBB50`), `0x100` once keeps the bone's point at the object's `+0xB8` (the followed creature's place where the bone is not found), `0x200` at each frame at the bone plus an offset (`+0x90` … `+0x98`; for 788 `FX_BURNING_BONE` from Granny's bone state), `0x400000` and `0x1000` three bones' points into the system's points (`+0x72` … `+0x76` into `0x7CBB90`), `4` the system's origin at the object's world place on the ground (its `+0x1C`, `+0x20` in the models' frame at the height 0, `0x7CBC60`) and its position and three points made relative to it (`0x5AA134`), so that its particles ride with the object, `2` the origin `+0x5C` at the position.
   A followed object whose id no longer names the object it was (its stamp `+0x6C` against the object's `+0x38`, `0x5A9CCA`) ends the system at once (its word `+0x74` 1), so does one gone.
-  Then it runs `0x5A6680` with the game's clock and 1, adds the light ("Lights"), and has the manager draw the system (`0x7CB770`, the system's virtual `+0x04` with the device and the display's matrix at `sdk_DXDISPLAY + 0x250`, which turns the quads to the camera, **hypothesis** on what the matrix is).
+  Then it runs `0x5A6680` with the game's clock and 1, adds the light ("Lights"), and has the manager draw the system (`0x7CB770`, the system's virtual `+0x04` with the device and the display's matrix at `sdk_DXDISPLAY + 0x250`, which holds the view's rotation in its first three rows and turns the quads to the camera; **seen**: docs/re/evidence/effects.md, "The camera's matrix read at the billboards").
   The manager draws a system only while it lives (`0x7CB770`: the bit `0x1` of its word `+0x74` clear and its virtual `+0x0C`), so that a system ended in the draw's own update draws nothing in that frame; the system's run (`0x7CC080`) asks nothing of it, so that an update that ends its system still runs it.
   A system no longer alive as the draw begins (`0x5A9C95`) is destroyed there with its object (`0x5AA2A4`), as the tick destroys it.
 - **Through a save** (**seen**: docs/re/evidence/effects.md, "The gold arrows through a save" and "The scripts' traps through a save"; docs/re/saves.md, "What a load gives back of the doings"): the object's record (`0x5B6A50`) keeps its fields from `+0x44`, its system's index `+0x6E` among them, and its stamp of the game's clock `+0xA4`, which the load sets to the load's clock; the particles' part makes each system anew in its slot and reads its record, its start not run, so that its particles, its place and its timers come back and its loop, which only a class's start begins, does not sound again; no FX event is sent, so no start's sound plays.
@@ -205,7 +209,7 @@ So nothing of such a system shows, while its object's light shows at the object'
 | `+0x98` | a value: a speed, a radius by the class (`0x7CBEA0`) |
 | `+0x9C` | the light's radius (`0x7CBE70`), 0 none |
 | `+0xA0` | the tint, the light's colour at the object (`0x7CBBE0`) |
-| `+0xA4` | a height above the ground (`0x7CBC20`; **hypothesis**: the object's height less the ground's, `0x4EB6F0` less `0x636310`) |
+| `+0xA4` | the system's height (`+0x10`, `0x4EB6F0`) less the ground's under the object (`0x636310` of `+0x18`; `0x7CBC20`, `0x5A9A6D`–`0x5A9A9B`) |
 | `+0xA8` | the count of emitter layers last emitted with |
 | `+0xB0` | a looping sound's handle, stopped by the destructor (`0x761A20`) |
 | `+0xBC` | a vertex buffer, `count · 0xC0` bytes: six vertices of 32 bytes a particle |
@@ -286,7 +290,7 @@ A spread `s` adds a uniform `[−s, s]`.
   Where that block is not the first, the next call's way so runs from that block's offset to the first block's.
   A first call at the clock 0 leaves the moment 0, and the next call emits at once again (**confirmed** by code; no system seen to do so).
 - With the system flag `2` the present point is the origin at every call, so that the way stays put whatever the system does: its moves spread none of its particles.
-- The emitters alone store the last points, and the moment only they, the constructor's 0 (`0x7616F0` at `0x7619C1`) and the flamethrower's run (`0x7B378A`, "The Dwarf's guns' fires"): a scan of the code for their offsets finds no other store into a particle system.
+- The emitters alone store the last points, and the moment only they, the constructor's 0 (`0x7616F0` at `0x7619C1`) and the flamethrower's run (`0x7B378A`, "The Dwarf's guns' fires"), and no other particle system stores into them.
   So nothing resets them when a system is set at a new place: the next call lays its particles along the straight way from the last point to the new place.
 - Each particle takes the block of a layer that `0x7687F0` picks: with `n` 1 the first; with 2 the first four times in five, the second once; with 3 or 4 by the blocks' rates of emission (the inverse of their intervals), by one roll of `rand() / 32767`.
 - A particle of the intervals or the very first takes a colour word (`+0x34`) only where its block's colour spread `+0x54` is not 0, rolled about the first block's colour and spread (`+0x50`, `+0x54`, at the head of `0x764760`); else it keeps the word its slot held.
@@ -360,7 +364,8 @@ The common draw of particles, called with the device, the matrix, a flags word, 
 
 - States first (`0x643430`, docs/re/drawing.md): the depth test on (`1`), the depth write off (`0x100` called with 0; with 1 it is on, "The stargates"), the lighting off (`0x20`), the blending on (`4`), the linear filter (`0x800`: the texture stages 0 and 1's magnifying and minifying filters linear and no mip filter set, `0x643470`), the source factor `ONE` with the flag `0x10` else `SRCALPHA` (`8`), the destination `ONE` with the flag `0x01` else `INVSRCALPHA` (`0x10`).
 - Each living particle becomes a quad of its size times the factor about its position plus the origin, in the plane of the matrix (camera-facing), as two triangles of pre-lit vertices (FVF `0x1E2`, `D3DFVF_LVERTEX`: a position, a diffuse and a specular colour, one pair of coordinates) transformed on the CPU (`0x6545E0`), the world transform the identity, batched into the buffer `+0xBC` and drawn as a triangle list (`DrawPrimitive`, the device's `+0x64`).
-  The quad's corners are `(±s, ±s, 0)` for the half side `s`; with the flag `0x04` they turn about `z` by the particle's angle (`0x653790`, a rotation about `z`, times the matrix, `0x653B30`); the matrix's first three rows then take them into the frame and the particle's place plus the origin moves them (`0x6545E0`, a row vector times the matrix).
+  The quad's corners are `(±s, ±s, 0)` for the half side `s = size · factor`, except with the flag `0x80` (footed), where `factor` scales the horizontal half-width alone (`±(size · factor)`) while the vertical span runs from `0` to `2 · size` unscaled (so ray/footed draws with factor `0.125` are `0.25 · size` wide by `2 · size` tall).
+  With the flag `0x04` they turn about `z` by the particle's angle (`0x653790`, a rotation about `z`, times the matrix, `0x653B30`); the matrix's first three rows then take them into the frame and the particle's place plus the origin moves them (`0x6545E0`, a row vector times the matrix).
   So the matrix that a draw is given faces the quads to the camera, and the identity (`0x653710`, which the blood splashes' draw passes instead) lays them in the frame's horizontal plane, flat on the ground.
   The camera's matrix (`sdk_DXDISPLAY + 0x250`), which the billboards take whole on the stack after the device, is the view's rotation in its first three rows: (1, 0, 0), (0, −0.447, 0.894) and (0, −0.894, −0.447), unit rows, the screen's right, its up and the line of sight away from the viewer (**seen**, at the zoom 1: docs/re/evidence/effects.md, "The camera's matrix read at the billboards").
   Its fourth row is the hero's place in the frame moved 1,200 along the frame's `y` and 600 up, following him cell by cell (**seen**, the same entry; **hypothesis**: the eye, which stands so from the point it looks at, docs/re/drawing.md, "The models' shadows").
@@ -387,7 +392,7 @@ The common draw of particles, called with the device, the matrix, a flags word, 
   - `0x40` the corners' colours (`0x02`, or none of the three) and the ramp's (`0x08`) multiplied by the tint `+0xA0` (the light at the object, so the effect darkens by night), unless the tint is white;
     never the particle's own colour of `0x20`, which `0x76232A`–`0x76234C` write into the quad's four vertices as it is, the tint not read on that path (**seen** too, below): the flags `0x64` and `0x164` are drawn untinted whatever their `0x40`;
     the corners' words that the tint multiplies (`0x761D78`–`0x761EB5`) keep no alpha byte, so that under `0x02` with a tint other than white the life alone is their alpha (**confirmed** by code; no class of `0x02` with `0x40` read below has a corners' alpha other than 0, so it changes nothing that is drawn);
-  - `0x80` the quad standing on its foot, from 0 to twice the size up, instead of centred;
+  - `0x80` the quad standing on its foot, `±(size · factor)` across and from `0` to `2 · size` up (unscaled by `factor`), instead of centred;
   - `0x100` the atlas's frame from the particle's byte `+0x3C`, else from its age, `⌊(255 − life) · G²/256⌋`, so that a particle plays the atlas's `G × G` frames once over its life.
 - With `G` above 1 the texture is a grid of `G × G` frames and each quad takes its frame's square.
 - When the system last emitted with two layers (`+0xA8` 2, or the byte `c`), the batch is drawn and the destination factor switched at each change of layer: the layer 0 additive (`ONE`) where the byte `b` is 0, the others by the alpha (`INVSRCALPHA`); where `b` is 1 the other way about, the layer 0 by the alpha and the others added (`0x761FD9`…`0x762005`, the Dwarf's guns' fires).
@@ -395,7 +400,7 @@ The common draw of particles, called with the device, the matrix, a flags word, 
   The last layer drawn (`0x761F87`–`0x76200C`) starts at −1, so that the first living particle sets its layer's factor too, nothing being batched yet; at each living particle whose layer differs from the one before it the vertices batched so far are drawn (`DrawPrimitive`, the device's `+0x64`) and the factor set anew, and the rest is drawn after the last particle.
   So the two layers are never drawn one after the other: each run of consecutive slots of one layer is a draw of its own blend, in the array's order, and a system of `n` particles whose layers fall at random makes about `2·p·(1 − p)·n` draws, `p` the share of one layer.
 - The particles are drawn in their slots' order, not sorted; the depth test against the models and the depth buffer's other contents is their only order inside the system.
-- A trail's layer, when given (the fourth argument, tested at `0x7623D8`), draws each particle again as shrinking copies back along its velocity (0 in the classes read here).
+- A trail's layer, when given (the sixth argument, fourth after the device and the matrix, tested at `0x7623D8`), draws each particle again as shrinking copies back along its velocity (non-zero in eye laser impact 909, the Vampiress's bats, and force of hell 1173).
 
 **The classes' alphas** (**confirmed** by code: each class's start, the words it gives its corners or its emission block, and its flags to `0x761B00`; **seen** where marked).
 The block's colour (`+0x50`) and its spread (`+0x54`) are rolled byte by byte, the alpha too, and ORed back unclamped ("The emission"), so that a block's alpha of `0xFF` with a spread's alpha of 0 stays `0xFF` in every particle.
@@ -644,10 +649,11 @@ Its layer is at `+0x24A8` and its one emission block at `+0x24C8`, the ramp at `
 
 - Five types alone, no others: 842 `FX_GLAD_SM_HIT`, 843 `FX_SERA_SM_HIT`, 860 `FX_ELVE_SM_HIT`, 862 `FX_VAMP_SM_HIT`, 864 `FX_DARK_SM_HIT`, of the FX events' kinds `0x42`, `0x44`, `0x55`, `0x57` and `0x59`.
   Their handler's cases (`0x5A522D`, `0x5A527D`, `0x5A52A3`) follow the event's `+0x08`, the struck creature, at the bone of its `+0x38`, and the system flag `0x40` places the system there once, at its first draw.
-- The heroes' executors make one right after each strike they send (`0x4EA3F0`), with no test of whether it lands, so a miss sparks too; the event's `+0x3C` is the art's id.
+- The heroes' executors make one for each strike they send (`0x4EA3F0`), with no test of whether it lands, so a miss sparks too: right after the strike for weapon arts, before the strike for kicks (even on dead targets; docs/re/arts.md, "The kicks"), and with no strike for roar 1014 (docs/re/arts.md, "The Gladiator's"); the event's `+0x3C` is the art's id.
   The bone is 3 (`Bip01 Neck`), or 0 (`__Root`) where the struck model has no neck (`0x44CB80`); the kicks' sparks burst at the kicker's own foot (36 `Bip01 R Foot` for the Gladiator's 1060 and the Vampiress's 1041 and 1076, 37 `Bip01 L Foot` for the Seraphim's 1072), the Dark Elf's kick's at its target's neck, its object made at the target's place, so that its light lies there (`0x507C53` to `0x507D09`, **confirmed** by code; docs/re/arts.md, "The kicks").
   Where the model lacks a bone pushed whole (the Dark Elf's kick's neck or the hurled weapon's, at a model with none), no spark shows and the light shows at the object's place (`0x5A9CF2`; "The bones").
-- By the art: 842 for the Gladiator's `Attacke`, `Hardhit`, `Rundum`, 1012 and his roar 1014 at each creature roared at, the Dwarf's `Attacke`, `Hardhit`, `Rundum` and 1084, the Daemon's `Attacke` and her charge's landing 1091, and the Vampiress's kick; 843 for the Seraphim's `Attacke`, `Hardhit`, `Rundum`, 1020, 1054 and her jump 1017 (at the struck's root), and the Mage's `Hardhit` and `Rundum` (1001, 1000); 860 for the Wood Elf's `Attacke`, `Hardhit` and `Rundum` and the Mage's `Attacke` (1002); 862 for the Vampiress's, by day and by night; 864 for the Dark Elf's and his kick.
+- By the art: 842 for the Gladiator's `Attacke`, `Hardhit`, `Rundum`, 1012, his roar 1014 at each creature roared at, and his kick 1060, the Dwarf's `Attacke`, `Hardhit`, `Rundum` and 1084, the Daemon's `Attacke` and her charge's landing 1091, and the Vampiress's kick (1041, 1076).
+  843 for the Seraphim's `Attacke`, `Hardhit`, `Rundum`, 1020, 1054, her jump 1017 (at the struck's root) and her kick 1072, and the Mage's `Hardhit` and `Rundum` (1001, 1000); 860 for the Wood Elf's `Attacke`, `Hardhit`, `Rundum`, explosive arrow 1004 (`+0x3C` 1063 on surviving targets) and club arrow 1007 (`+0x3C` 1007, "The Wood Elf's arrows' sights"), and the Mage's `Attacke` (1002); 862 for the Vampiress's, by day and by night; 864 for the Dark Elf's, his kick, and hurled weapon 1013 (`0x44E56A`, `+0x3C` 1066).
   864 of the `+0x3C` 1066 bursts too at a hero's flight that a cell stops, at the flier's own neck, whatever his class (`0x44E662`; docs/re/arts.md, "The Seraphim's").
   The Dwarf's `Attacke`, `Hardhit` and `Rundum` with a gun make none, but the gun's 1172 and 1151 (`0x514DC4` to `0x515011`, `0x515C21`; docs/re/arts.md, "The Dwarf's"); the other arts make none.
 - **The creatures' specials** (**confirmed** by code): the melee state (`0x4E0300`) makes an 842 right after the strike of three of its sub-states, each with no clip (`0x4EA3F0`): the swoop's pass, 7 (`0x4E28A4`–`0x4E2948`, docs/re/ai.md, "The flyers"), the black rider's charge, 11 (`0x4E2FE6`–`0x4E308D`, docs/re/horses.md, "The black riders"), and the dash of the mark 9, the type 56, 13 (`0x4E166B`–`0x4E1716`, docs/re/ai.md, "The other marks"); no other code pushes the type's number to make an 842 but the heroes' executors, a horse's trample (`0x596ECF`, `0x5975E2`, `0x597857`) and the floops' effect (`0x584687`).
@@ -655,7 +661,7 @@ Its layer is at `+0x24A8` and its one emission block at `+0x24C8`, the ramp at `
   Each object is made at the target's place (its `+0x18`), and its FX event `0x42` carries the target at `+0x08`, 0 at `+0x0C`, the bone of `0x44CB80` at `+0x38`, 3 (`Bip01 Neck`) where the target's model has it, else 0, and 1002 at `+0x3C`, which the start does not name and so takes into its default: the hits' burst of 600 green sparks below, at the target's neck, with its light 200 at the target's place.
   In a network game the client that runs the creature then tells the others (`0x4E1719` on, `0x4E294B` on, `0x4E3090` on; not read further).
 - The heroes' strikes' object is made at the striker's place, which it keeps: its light, 200, lies there while the sparks fly at the struck creature.
-- Three are made at the struck creature's place instead, so that their light lies under it: the Dark Elf's kick's (`0x507CD7`), the hurled weapon's 864 (`0x44E56A`, its `+0x3C` 1066, the bone 3 whole) and the trample's 842 at the creature it knocks down (`0x5975E2`; docs/re/horses.md, "Fighting from horseback").
+- Others are made at the struck creature's place instead, so that their light lies under it: the Dark Elf's kick's (`0x507CD7`), the hurled weapon's 864 (`0x44E56A`, its `+0x3C` 1066, the bone 3 whole), the trample's 842 at the creature it knocks down (`0x5975E2`; docs/re/horses.md, "Fighting from horseback"), the three creature specials' 842 (above), the Wood Elf's arrows 1004 and 1007 (`0x5BC958`, `0x5BC653`; "The Wood Elf's arrows' sights"), and the Vampiress's guarding bat's 862 (`0x54E350`, below).
 - Its burst, the same in the five classes' starts' default (`0x78F180`, `0x790340`, `0x791410`, `0x7938D0`, `0x794CE0`): every particle at once at its first update, a buoyancy of 180 ± 40 (they fall), a size of 6 ± 1 shrinking by 4 a second, the velocity (0, 0, 60) ± 40 and the place ± 10 on each axis, living 1.275 s (the life's rate −200); drawn as billboards with the flags `0x19`, `ONE`, `ONE` (`0x761BA2`: the bit 1 makes the destination `ONE`, the bit `0x10` the source, `0x643430`), not turned, not tinted, in a ramp from its colour at the birth to black, so that the ramp's alpha of 0 adds nothing.
   The counts and the colours: 842 600 green (127, 255, 127), 843 151 blue (127, 127, 255), 860 152 green, 862 250 red (255, 127, 127) of `PARTICLE_GLOW07` rather than `SPARK06`, 864 153 yellow (255, 255, 127).
 - The other values of `+0x3C` are no hits: 842's 1015 and 1016, the Gladiator's rings under him, and 1077, a horse's floops; 843's 1003, a burst of its own that no hero reaches (below); 860's 1007, a ring at the club arrow's hit ("The Wood Elf's arrows' sights" below); 862's 1030, 1031 and 1033, the Vampiress's bites and her skull's curse; 864's 1042, 1046 to 1048 and 16, the Dark Elf's symbols and his hands' sparks.
@@ -724,11 +730,11 @@ Its layer is at `+0x24A8` and its one emission block at `+0x24C8`, the ramp at `
   Where the target's model has no `Bip01 Head`, the draw's branch of the flag `0x1000` leaves the first point as it was (`0x5AA103`), and nothing before it writes it (the constructor `0x792890`, its base `0x7616F0`, the start `0x7938D0`) on memory that `operator new` (`0x849842`) does not clear.
   So the ghosts stand at the root's `x` and `y` at a height of whatever that memory held (**hypothesis**: 0 in a fresh block).
   **Seen**: docs/re/evidence/effects.md, "The master's bite's ghosts on a soldier and a goblin".
-  A fourth maker of 862 is no art's sight: `0x54E350`, which the strike's handler calls for the struck creature (`0x532727`; **hypothesis**: with the damage done), makes one with `+0x3C` 1074 and the bone 0, the hits' plain burst, at each creature of the struck one's list (`+0x39C`) that has `+0x1F4` bit `0x100` and `+0x260` bit 2, as it moves that creature's health to the struck one's (**confirmed** by code): it is called on the struck creature's own client with the damage that the strike's resolution answered, the list is the struck one's own, and its creatures are the Vampiress's guarding bats 596, which take her damage on themselves (docs/re/arts.md, "The Vampiress's", the bats' guard).
+  A fourth maker of 862 is no art's sight: `0x54E350`, which the strike's handler calls for the struck creature with the damage done (`0x532727`), makes one with `+0x3C` 1074 and the bone 0, the hits' plain burst, at each creature of the struck one's list (`+0x39C`) that has `+0x1F4` bit `0x100` and `+0x260` bit 2, as it moves that creature's health to the struck one's (**confirmed** by code): it is called on the struck creature's own client with the damage that the strike's resolution answered, the list is the struck one's own, and its creatures are the Vampiress's guarding bats 596, which take her damage on themselves (docs/re/arts.md, "The Vampiress's", the bats' guard).
 - **Seen**: docs/re/evidence/effects.md, "The Seraphim's Attacke at her start".
 
 **The Gladiator's 842 measured** (**seen**: docs/re/evidence/effects.md, "The Gladiator's 842 measured beside the game's"):
-- At 0.3 s the white core lies over the goblin's head and chest, and at 0.7 s the green sparks lie over its figure as well as about it: the sparks are depth tested at their own depths, as the 856's of 1019 ("The bursts over her figure, measured") and the level-up's (**confirmed** by code).
+- At 0.3 s the white core lies over the goblin's head and chest, and at 0.7 s the green sparks lie over its figure as well as about it: the sparks are depth tested at their own depths, as the 856's of 1019 ("The bolts' bursts over her figure") and the level-up's (**confirmed** by code).
 - The object stands at the striker's place (above): whether a struck creature drawn after the striker in the order may hide its sparks whole is not seen (**hypothesis**).
 - A plain strike makes no 842: a left click struck the immortal goblin for 35 with no start at `0x78F180`, the executors alone making it (above).
 
@@ -745,8 +751,8 @@ The lamps' glows are the miniatures' (docs/re/daynight.md), not FX objects.
 ## The catalogue
 
 Each class by the constructor `0x5A0C50` calls, its particle count, the FX types of `0x5A3570`'s table, the textures its constructor loads, the billboards its draw makes (the texture last bound and the flags word and grid pushed to `0x761B00`; `ebp` or `g?` where they come from a register), its other primitives, the light radii its start stores at `+0x9C` as constants, and the words it stores at `+0x7C`.
-An **estimate**, read by a linear scan of the code, which misses values computed at run time and may take a store of another field for `+0x7C` (`0x3E800000` for `glad_sm_hit`); the classes above were read by hand.
-A row whose flags read `0`, **confirmed**, was read whole for them: none of its class's functions stores another ("The set-up: one system per type").
+An **estimate** for classes without dedicated sections, which may miss values computed at run time or misread float constants as `+0x9C` light radii or `+0x7C` flags; rows whose classes have sections above or below match those **confirmed** readings.
+A row whose flags read `0`, **confirmed**, has no class function storing another ("The set-up: one system per type").
 
 | System | Particles | FX types | Textures | Billboards (texture `flags/grid`) | Other draws | Light | System flags |
 |---|---|---|---|---|---|---|---|
@@ -759,10 +765,10 @@ A row whose flags read `0`, **confirmed**, was read whole for them: none of its 
 | battlefog | 100 | 868 | PARTICLE_SMOKE03 | PARTICLE_SMOKE03 `0x14c/g2` |  |  | `0`, **confirmed** |
 | beherrschung | 200 | 857 | FX_TRIBALS_VAMP, FX_TRIBALS_VAMP_G, PARTICLE_GLOW03 |  | chain, glow, own geometry |  | 0x204 |
 | bfg | 1 | 875 | FX_BFG_1, FX_BFG_2, FX_BFG_3, PARTICLE_GLOW03 |  | flat quad, glow | 120 | 0x50 |
-| big_demon_illusion | 1 | 917 | BIG_DEMON_TEX_FX |  | model | 200 |  |
+| big_demon_illusion | 1 | 917 | BIG_DEMON_TEX_FX |  | model | 200 | `0`, **confirmed** |
 | bigdemondeath | 1 | 919 | FX_GHOST2 |  | glow, own geometry |  | 0x40 |
 | bigdemonsummon | 400 | 918 | PARTICLE_GLOW03 | PARTICLE_GLOW03 `0x19/g1` |  | 600 | `0`, **confirmed** |
-| bigsummon | 20 | 777 | FX_TRIBALS3_ELVE, FX_TRIBALS3_ELVE_G, FX_TRIBALS3_VAMP, FX_TRIBALS3_VAMP_G |  | flat quad, glow, own geometry |  | `0`, **confirmed** |
+| bigsummon | 20 | 777 | FX_TRIBALS3_ELVE, FX_TRIBALS3_ELVE_G, FX_TRIBALS3_VAMP, FX_TRIBALS3_VAMP_G |  | flat quad, glow, own geometry | `⌊100(1−cos φ)⌋` | `0`, **confirmed** |
 | bleed | 50 | 772 | PARTICLE_DOTS03 | PARTICLE_DOTS03 `6/g1` |  |  | 0x200 |
 | bloodfontain | 400 | 908 | particle_dots03 | particle_dots03 `0x4c/g1` |  |  | 0x200 |
 | bloodpuddle | 100 | 903 | FX_BLOB_ALL | FX_BLOB_ALL `ebp/g?` |  |  |  |
@@ -784,7 +790,7 @@ A row whose flags read `0`, **confirmed**, was read whole for them: none of its 
 | confusion | 1 | 871 | FX_HELIX01, FX_MAGICCIRCLE01, FX_MAGICCIRCLE02 |  | flat quad, helix |  | 0x400 |
 | crusaderstrength | 200 | 818 | FX_LIGHTSTRIKE01, FX_LIGHTSTRIKE02, FX_LIGHTSTRIKE03, FX_LIGHTSTRIKE04 |  | glow, own geometry | 200 | 0x1200 |
 | daemonenfuerst | 1 | 1166 | Andukar_demon_512, andukar_demon_glow2 |  | model |  |  |
-| daemonfire | 300 | 910 | PARTICLE_FIRE03 | PARTICLE_FIRE03 `0xd/g1` |  | 250 | 0x204,0x3f0c0000 |
+| daemonfire | 300 | 910 | PARTICLE_FIRE03 | PARTICLE_FIRE03 `0xd/g1` |  | 250 | 0x204, 0x10001 |
 | dark_sm_cast | 200 | 865 | FX_HELIX01, FX_MAGICCIRCLE05, PARTICLE_SPARK06, PARTICLE_SPARK07 | PARTICLE_SPARK07 `0x19/g1` | flat quad, helix |  | 0x200,0x40 |
 | dark_sm_hit | 153 | 864 | FXGROUND_FEAR, FXGROUND_FEUER, FXGROUND_GIFT, FXGROUND_MAGISCH, FXGROUND_PHYSISCH, FX_MAGICCIRCLE04, PARTICLE_LIGHTNING01, PARTICLE_SPARK06 | PARTICLE_SPARK06 `0x19/g1`; PARTICLE_LIGHTNING01 `0x8d/g2`; PARTICLE_LIGHTNING01 `0x8d/g2` | flat quad, glow | 200 | 0x200,0x204,0x40 |
 | dayofthetentacle | 150 | 1013 | fx_tentacle_rune%d, particle_glow01 |  | custom, own geometry |  | 0x200,0x400 |
@@ -793,39 +799,39 @@ A row whose flags read `0`, **confirmed**, was read whole for them: none of its 
 | doorspikes | 1 | 1174 | door_spike |  | model |  |  |
 | dragon_groundfire | 100 | 923 | PARTICLE_FIRE02, PARTICLE_FIRE05, PARTICLE_FIRE08 | PARTICLE_FIRE02 `0x99/g4` |  | 200 | 0x400 |
 | dragonfire | 500 | 852 | PARTICLE_FIRE01, PARTICLE_FIRE06, PARTICLE_FIRE07 | PARTICLE_FIRE01 `0x15/g4` |  | 400 | 0x200 |
-| dryad_ghost | 200 | 1162 | PARTICLE_DOTS01 | PARTICLE_DOTS01 `0xd/g1` | chain, glow |  | 0x10000 |
+| dryad_ghost | 200 | 1162 | PARTICLE_DOTS01 | PARTICLE_DOTS01 `0xd/g1` | glow |  | 0x10000 |
 | dustcloud | 100 | 1171 | particle_smoke04 | particle_smoke04 `0x4c/g1` |  |  |  |
-| dwarf_flamethrower | 999 | 1016 | particle_flamethrower, particle_smoke04 | particle_smoke04 `0xc/g1`; particle_flamethrower `0x10d/g2` |  |  | 0x1e,0x200,0x27 |
+| dwarf_flamethrower | 999 | 1016 | particle_flamethrower, particle_smoke04 | particle_smoke04 `0xc/g1`; particle_flamethrower `0x10d/g2` |  |  | 0x200 |
 | dwarf_gier | 100 | 1155 | particle_spark07 | particle_spark07 `0x19/g1`; particle_spark07 `0x19/g1` |  |  | 0x202 |
-| dwarf_grenade | 500 | 1018 | particle_shoot | particle_shoot `0x10d/g2` |  | 1046216704 | 0x2e |
+| dwarf_grenade | 500 | 1018 | particle_shoot | particle_shoot `0x10d/g2` |  |  | 0x40 |
 | dwarf_mine | 100 | 1153 | dwarf_mine, dwarf_mine2, particle_smoke04 | particle_smoke04 `0x4c/g1` | model |  | 0x400 |
-| dwarf_mine_sign | 500 | 1154 | PARTICLE_FLOOP01 | PARTICLE_FLOOP01 `ebp/g?` |  |  | 0x2202 |
-| dwarf_shield | 1 | 1152 | Fx_dwarf_shield, Fx_dwarf_shield2, particle_glow03 |  | flat quad |  | 0x200 |
-| dwarf_shoot | 500 | 1017 | particle_shoot | particle_shoot `0x10d/g2` |  | 1048969216 | 0x3f7f0000 |
+| dwarf_mine_sign | 500 | 1154 | PARTICLE_FLOOP01 | PARTICLE_FLOOP01 `0x8d/g1` |  |  | 0x2202 |
+| dwarf_shield | 1 | 1152 | Fx_dwarf_shield, Fx_dwarf_shield2, particle_glow03 |  | flat quad, model |  | 0x200 |
+| dwarf_shoot | 500 | 1017 | particle_shoot | particle_shoot `0x10d/g2` |  |  | 0x40 |
 | dwarfmagic | 100 | 832, 833 | PARTICLE_SPARK04 | PARTICLE_SPARK04 `0x1d/g1` |  | 350, 400 |  |
 | eiterblume | 500 | 1170 | particle_blob01 | particle_blob01 `0x164/g2` |  |  | 0x40108 |
 | elementstone | 1 | 768, 827, 828, 829, 830, 841, 939 | FX_LIGHTSTRIKE05 |  | model, glow, own geometry |  |  |
 | elve_sm_cast | 200 | 861 | PARTICLE_SPARK06, PARTICLE_SPARK07 | PARTICLE_SPARK06 `0x19/g1` | glow |  | 0x200 |
 | elve_sm_hit | 152 | 860 | PARTICLE_SPARK06, RUNESHIELD_GRADIENT | PARTICLE_SPARK06 `0x19/g1` | ring | 200 | 0x40 |
 | emperor | 400 | 1159 | PARTICLE_LIGHTNING01, particle_glow03 | PARTICLE_LIGHTNING01 `0x18d/g2` | glow |  | 0x53 |
-| explosion | 100 | 794 | FX_STREAKS02, Fx_ExplosionCircle01, PARTICLE_FIRE01, PARTICLE_FIRE04 | PARTICLE_FIRE04 `7/g4` | flat quad, ring |  | 0x400 |
-| fernumleitung | 1 | 883 | MAGICSHIELD2 |  | chain | 300 | 0x200 |
+| explosion | 100 | 794 | FX_STREAKS01, FX_STREAKS02, Fx_ExplosionCircle01, PARTICLE_FIRE01, PARTICLE_FIRE04 | PARTICLE_FIRE01 `7/g4`; PARTICLE_FIRE04 `7/g4` | flat quad, ring |  | 0x400 |
+| fernumleitung | 1 | 883 | MAGICSHIELD2 |  | model | 300 | 0x200 |
 | fireCircle | 100 | 790 | PARTICLE_FIRE02, PARTICLE_FIRE09, PARTICLE_GLOW03 | PARTICLE_FIRE09 `0x89/g4` |  | 300 | 0x200000 |
 | fireball | 300 | 776 | PARTICLE_GLOW01 | PARTICLE_GLOW01 `9/g1` | glow | 250 | 0x1200 |
 | fireskin | 100 | 821 | PARTICLE_FIRE02, PARTICLE_FIRE09, PARTICLE_GLOW03 | PARTICLE_FIRE09 `0x89/g4` | flat quad | 200 | 0x600 |
 | firestrike | 50 | 778 | PARTICLE_FIRE01, PARTICLE_FIRE04 | PARTICLE_FIRE01 `0x15/g4` |  | 200 | 0x51 |
 | flash | 1 | 838 | FX_FLASH04, FX_FLASH_TOP |  | own geometry |  | 0x400 |
-| flyingskull | 200 | 905 | PARTICLE_GLOW03 | PARTICLE_GLOW03 `0x19/g1` |  |  | 0x10000 |
+| flyingskull | 200 | 905 | PARTICLE_GLOW03 | PARTICLE_GLOW03 `0x19/g1` | model |  | 0x10000 |
 | forceofhell | 500 | 1173 | PARTICLE_GLOW01 | PARTICLE_GLOW01 `3/g1` |  |  | 0x400004 |
 | forgebeam | 50 | 916 | FX_HORIZON, LASERBEAMPART2, PARTICLE_GLOW05, PARTICLE_RING01 | PARTICLE_RING01 `0x13/g1` | glow, own geometry |  |  |
 | forgeelem | 1 | 911, 912, 913, 914, 915 | FX_FORGE01, FX_FORGE02, FX_FORGE03, HQ_AIRELEMENT, HQ_EARTHELEMENT, HQ_FIREELEMENT, HQ_LOSTELEMENT, HQ_WATERELEMENT |  | flat quad, model, own geometry |  |  |
-| freeze | 1 | 799 | FX_LIGHTNING01 |  | glow, own geometry |  | `0`, **confirmed** |
+| freeze | 1 | 799 | FX_LIGHTNING01 |  | glow, own geometry | 150, 100 | `0`, **confirmed** |
 | freeze_impact | 15 | 872 | PARTICLE_SPARK06 | PARTICLE_SPARK06 `0x19/g1` | glow | 200 | `0`, **confirmed** |
-| generic | 500 | 856 | ARROW2_GOLD, FX_HELIX01, FX_STREAKS02, PARTICLE_CLOUD01, PARTICLE_GLOW03, PARTICLE_SMOKE04, PARTICLE_SPARK02, PARTICLE_SPARK06 | PARTICLE_SPARK02 `5/g1`; PARTICLE_SPARK06 `0x11/g1`; PARTICLE_GLOW03 `0x19/g1`; PARTICLE_CLOUD01 `0xd/g1`; PARTICLE_CLOUD01 `0xd/g1`; PARTICLE_CLOUD01 `0xc/g1`; PARTICLE_SMOKE04 `0x4c/g1` | flat quad, helix, model | 100, 150 | 0x40 |
-| glad_sm_cast | 100 | 803 | FX_AURA, PARTICLE_SPARK06 | PARTICLE_SPARK06 `0x19/g1`; PARTICLE_SPARK06 `0x19/g1`; PARTICLE_SPARK06 `0x19/g1` | flat quad, glow |  | 0x200 |
-| glad_sm_hit | 600 | 842 | FX_GRADIENT3, FX_RINGX1, FX_RINGX2, FX_RINGX3, FX_RINGX4, FX_RINGX5, FX_RINGXGLOW, PARTICLE_FLOOP01, PARTICLE_GLOW03, PARTICLE_SPARK06 | PARTICLE_SPARK06 `0x19/g1`; PARTICLE_FLOOP01 `ebp/g?` | flat quad, ring | 200 | 0x200,0x202,0x40 |
-| goblinimpact | 200 | 786 | PARTICLE_GLOW03, PARTICLE_LIGHTNING01, PARTICLE_LINE01 | PARTICLE_LINE01 `ebp/g?`; PARTICLE_LIGHTNING01 `ebp/g?` | flat quad | 200 |  |
-| grenadeimpact | 300 | 1020 | fx_dwarf_explosion1, fx_dwarf_explosion2, fx_dwarf_explosion3, fx_dwarf_explosion4, fx_krater04 | fx_dwarf_explosion3 `0x10d/g2` | flat quad, own geometry | 1048969216 | 0x3f7f0000,0x400 |
+| generic | 500 | 856 | ARROW2_GOLD, FX_HELIX01, FX_STREAKS01, FX_STREAKS02, PARTICLE_CLOUD01, PARTICLE_GLOW03, PARTICLE_SMOKE04, PARTICLE_SPARK02, PARTICLE_SPARK06 | PARTICLE_SPARK02 `5/g1`; PARTICLE_SPARK06 `0x11/g1`; PARTICLE_GLOW03 `0x19/g1`; PARTICLE_CLOUD01 `0xd/g1`; PARTICLE_CLOUD01 `0xd/g1`; PARTICLE_CLOUD01 `0xc/g1`; PARTICLE_SMOKE04 `0x4c/g1` | flat quad, helix, model | 100, 150 | 0x40 |
+| glad_sm_cast | 100 | 803 | FX_AURA, PARTICLE_GLOW04, PARTICLE_SPARK06, PARTICLE_SPARK07 | PARTICLE_SPARK06 `0x19/g1`; PARTICLE_SPARK06 `0x19/g1`; PARTICLE_SPARK06 `0x19/g1` | flat quad, glow |  | 0x200 |
+| glad_sm_hit | 600 | 842 | FX_GRADIENT3, FX_RINGX1, FX_RINGX2, FX_RINGX3, FX_RINGX4, FX_RINGX5, FX_RINGXGLOW, PARTICLE_FLOOP01, PARTICLE_GLOW03, PARTICLE_SPARK06 | PARTICLE_SPARK06 `0x19/g1`; PARTICLE_FLOOP01 `0x8d/g1` | flat quad, ring | 200 | 0x200,0x202,0x40 |
+| goblinimpact | 200 | 786 | PARTICLE_GLOW03, PARTICLE_LIGHTNING01, PARTICLE_LINE01 | PARTICLE_LINE01 `0x89/g1`; PARTICLE_LIGHTNING01 `0x18c/g2` | flat quad | 200 |  |
+| grenadeimpact | 300 | 1020 | fx_dwarf_explosion1, fx_dwarf_explosion2, fx_dwarf_explosion3, fx_dwarf_explosion4, fx_krater03, fx_krater04 | fx_dwarf_explosion3 `0x10d/g2` | flat quad, own geometry |  | 0x400 |
 | groundPoison | 200 | 792 | FX_GROUNDPOISON, FX_MAGICCIRCLE03, PARTICLE_SMOKE03 | PARTICLE_SMOKE03 `0x109/g2` | flat quad | 280 | 0x400 |
 | groundsymbol | 50 | 805 | particle_glow03, runeshield_gradient | particle_glow03 `0x13/g1` | own geometry | 50 | `0`, **confirmed** |
 | gunfire | 1 | 1172 | particle_gunfire01, particle_gunfire02, particle_gunfire03, particle_gunfire04 |  | own geometry | 300 |  |
@@ -836,8 +842,8 @@ A row whose flags read `0`, **confirmed**, was read whole for them: none of its 
 | hellgate_down | 999 | 1161 | particle_multi03 | particle_multi03 `0x10d/g2`, flat |  |  |  |
 | hellgate_head | 250 | 1181 | PARTICLE_SMOKE03 | PARTICLE_SMOKE03 `0x14c/g2` | glow |  |  |
 | hellgate_up | 999 | 1160 | particle_glow03, particle_glow08 |  | flat quad, glow |  |  |
-| hellscream | 150 | 1012 | PARTICLE_GLOW01, PARTICLE_GLOW03, laserbeampart |  | flat quad, own geometry, ring | 350 | 0x400 |
-| highspeed | 250 | 846 | PARTICLE_DOTS02, PARTICLE_TWIRL02 | PARTICLE_TWIRL02 `ebp/g?` |  | 1064108032 | 0x202,0x3f1b0000 |
+| hellscream | 150 (unused) | 1012 | PARTICLE_GLOW01, PARTICLE_GLOW03, laserbeampart |  | flat quad, own geometry, ring | 350 | 0x400 |
+| highspeed | 250 | 846 | PARTICLE_DOTS02, PARTICLE_TWIRL02 | PARTICLE_DOTS02 `0x1d/g1`; PARTICLE_TWIRL02 `0x1d/g1` |  |  | 0x202 |
 | holyconvert | 40 | 806 | PARTICLE_GLOW01, PARTICLE_GLOW03 |  | own geometry |  | 0x200 |
 | holylight | 50 | 804 | FX_GROUNDSYMBOL01, FX_HELIX01, PARTICLE_GLOW03 | PARTICLE_GLOW03 `0x31/g1` | flat quad, own geometry | 200 | 0x400 |
 | holyshield | 200 | 819 | FX_SHIELD, FX_SHIELDGROUND |  | flat quad, own geometry | 300 | 0x600 |
@@ -848,15 +854,15 @@ A row whose flags read `0`, **confirmed**, was read whole for them: none of its 
 | killerplants | 1 | 848 | PARTICLE_GLOW01, PARTICLE_GLOW03 |  | flat quad, own geometry |  | 0x400 |
 | knockout | 5 | 874 | PARTICLE_BUTTERFLY01 | PARTICLE_BUTTERFLY01 `0x40/g8` |  |  | 0x200 |
 | kriegsrausch | 1 | 1019 | fx_kriegsrausch |  | own geometry | 150 | 0x3200 |
-| kriegsschrei | 700 | 1023 | fx_dwarf_ghost, particle_glow03, particle_spark07 | particle_spark07 `0x19/g1` | flat quad |  | 0x200 |
+| kriegsschrei | 700 | 1023 | fx_dwarf_ghost, particle_glow03, particle_spark07 | particle_spark07 `0x19/g1` | flat quad, model |  | 0x200 |
 | kriegsschrei_sign | 1 | 1150 | particle_glow03, particle_line02 |  | flat quad, own geometry |  | 0x200 |
 | kugelblitz | 500 | 785 |  |  |  |  |  |
 | laserbeam | 1 | 901 | FX_LIGHTSTRIKE05, FX_VAMPBLOODLINE, LASERBEAMPART, LASERBEAMPART3, LASERBEAMPART4 |  | own geometry | 80 |  |
 | laserbeam_impact | 50 | 909 | PARTICLE_SPARK06 | PARTICLE_SPARK06 `0x19/g1` |  | 200 | 0x40 |
-| lavaburst | 100 | 877 | C_LAVA00, PARTICLE_GLOW03 | PARTICLE_GLOW03 `9/g1` | glow, model |  |  |
+| lavaburst | 100 | 877 | C_LAVA00, PARTICLE_GLOW03 | PARTICLE_GLOW03 `9/g1` | glow, model |  | 0x8 |
 | lightningStrike | 150 | 798 | FX_LIGHTSTRIKE05, FX_LIGHTSTRIKE06, PARTICLE_SPARK06 | PARTICLE_SPARK06 `0x13/g1` | glow, own geometry | 200 | 0x1200 |
 | liveundead | 100 | 866 | FX_PENTA, FX_PENTA_G, FX_TRIBALS3_VAMP, FX_TRIBALS3_VAMP_G |  | flat quad |  | 0x200 |
-| lostsouls | 200 | 850 | PARTICLE_DOTS01 | PARTICLE_DOTS01 `0xd/g1` | chain, glow |  | 0x10000 |
+| lostsouls | 200 | 850 | PARTICLE_DOTS01 | PARTICLE_DOTS01 `0xd/g1` | glow |  | 0x10000 |
 | magicfade | 500 | 797 | FADESTREAK, PARTICLE_POINT01 |  | streak |  | 0x1200 |
 | magicfire | 500 | 796 | PARTICLE_GLOW01 | PARTICLE_GLOW01 `3/g1` |  |  | 0x1204 |
 | magicgift | 500 | 808 | PARTICLE_GLOW01 | PARTICLE_GLOW01 `3/g1` |  |  | 0x1204 |
@@ -866,25 +872,25 @@ A row whose flags read `0`, **confirmed**, was read whole for them: none of its 
 | magicstreak | 50 | 837 | PARTICLE_GLOW01 |  | own geometry |  | 0x200 |
 | magicwhip | 50 | 824 | PARTICLE_GLOW01 |  | own geometry |  | 0x200 |
 | magicworms | 100 | 858 | PARTICLE_GLOW01 | PARTICLE_GLOW01 `3/g1` |  |  | 0x1204 |
-| magieumleitung | 1 | 870 | MAGICSHIELD |  | chain | 300 | 0x200 |
+| magieumleitung | 1 | 870 | MAGICSHIELD |  | model | 300 | 0x200 |
 | maglite | 1 | 817 | PARTICLE_GLOW03 |  | flat quad |  | 0x600 |
 | manaregen | 1 | 835 | FX_MANAREGEN, PARTICLE_GLOW03 |  | flat quad |  | 0x200 |
-| meteor | 700 | 823 | C_LAVA00, FX_KRATER02, PARTICLE_SMOKE04 | PARTICLE_SMOKE04 `0xc/g1` | flat quad, glow, model |  |  |
+| meteor | 700 | 823 | C_LAVA00, FX_KRATER01, FX_KRATER02, PARTICLE_SMOKE04 | PARTICLE_SMOKE04 `0xc/g1` | flat quad, glow, model |  | 0x400 |
 | naturehealing | 200 | 851 | PARTICLE_BUTTERFLY01, PARTICLE_GLOW03 | PARTICLE_BUTTERFLY01 `0x20/g8`; PARTICLE_GLOW03 `0x11/g1` |  |  | 0x240 |
 | netgate | 500 | 815 | PARTICLE_SPARK02 | PARTICLE_SPARK02 `5/g1` |  | 300 | 0x200 |
 | panzer | 100 | 1021 | fx_dwarf_panzer |  | flat quad |  | 0x200 |
 | parade | 50 | 773 |  |  | own geometry |  | 0x200 |
 | pentagrammKiller | 300 | 782 | PARTICLE_CLOUD01, PARTICLE_GLOW03, PARTICLE_SPARK02 | PARTICLE_CLOUD01 `0xd/g1` | flat quad, own geometry |  |  |
 | plantcage | 1 | 849 | PARTICLE_GLOW01, PARTICLE_GLOW03 |  | flat quad, own geometry |  | 0x200 |
-| plong | 40 | 793 |  | None `7/g1` |  |  |  |
-| pong_ball | 1 | 1157 | fx_twirl_rays, particle_glow03 |  | flat quad, glow |  |  |
+| plong | 40 | 793 | PARTICLE_SPARK02 | PARTICLE_SPARK02 `7/g1` |  |  |  |
+| pong_ball | 1 | 1157 | fx_twirl_rays, particle_glow03 |  | flat quad, glow |  | 0x802000 |
 | pong_batter | 1 | 1156, 1158 | Fx_dwarf_shield |  | own geometry |  | 0x2000 |
 | puzzleSolved | 500 | 780 | PARTICLE_FACE01, PARTICLE_SPARK06 | PARTICLE_SPARK06 `0x13/g1` |  |  |  |
 | puzzleSolved_v | 500 | 781 | PARTICLE_GLOW03, PARTICLE_SMOKE03, PARTICLE_SPARK06 | PARTICLE_SMOKE03 `0x106/g2`; PARTICLE_GLOW03 `0x19/g1`; PARTICLE_SMOKE03 `0x10c/g2` |  |  | 0x202,0x204 |
 | railgun | 15 | 801 | FX_PLASMA_CENTER |  | own geometry | 100 | 0x50 |
 | reanimate | 500 | 924 | PARTICLE_LINE01 | PARTICLE_LINE01 `0x89/g1` |  | 200 |  |
 | ringofpoison | 150 | 1008 | Fx_twirl_rays, PARTICLE_SPARK06, fx_ringofpoison01 | PARTICLE_SPARK06 `0x19/g1` | flat quad, ring | 200 | 0x400 |
-| sera_sm_cast | 200 | 844 | PARTICLE_SPARK06, PARTICLE_SPARK07 | PARTICLE_SPARK07 `0x19/g1`; PARTICLE_SPARK07 `0x19/g1` | glow |  | 0x200 |
+| sera_sm_cast | 200 | 844 | PARTICLE_SPARK06, PARTICLE_SPARK07 | PARTICLE_SPARK07 `0x19/g1`; PARTICLE_SPARK06 `0x19/g1` | glow |  | 0x200 |
 | sera_sm_hit | 151 | 843 | PARTICLE_SPARK06 | PARTICLE_SPARK06 `0x19/g1` |  | 200 | 0x40 |
 | shaddar_magic | 200 | 922 | PARTICLE_SMOKE03 | PARTICLE_SMOKE03 `0x10d/g2` |  | 200 | 0x53 |
 | shaddar_penta | 400 | 920 | PARTICLE_GLOW03 |  |  |  |  |
@@ -897,7 +903,7 @@ A row whose flags read `0`, **confirmed**, was read whole for them: none of its 
 | soulcatcher | 100 | 869 | PARTICLE_TWIRL01 | PARTICLE_TWIRL01 `0xc/g1` | glow |  | 0x204 |
 | sparks | 80 | 1009 | PARTICLE_SPARK06 | PARTICLE_SPARK06 `0x19/g1` |  | 200 |  |
 | speedup | 1 | 825 | FX_LIGHTSTRIKE01, FX_LIGHTSTRIKE02, FX_LIGHTSTRIKE03, FX_LIGHTSTRIKE04, FX_SPEEDUP |  | glow, own geometry | 200 | 0x1200 |
-| spiderpuke | 500 | 880 | particle_blob01 | particle_blob01 `0x164/g2` | model |  | 0x40108 |
+| spiderpuke | 500 | 880 | FX_BLOB_ALL, particle_blob01 | particle_blob01 `0x164/g2` | model |  | 0x40108 |
 | stahl | 1 | 1022 | fx_dwarf_stahl |  | flat quad |  | 0x200 |
 | stargate | 1 | 802 | FX_WHIRL01, FX_WHIRL02, MINIMAP034035, MINIMAP044041, MINIMAP044042, MINIMAP044043, MINIMAP044044, MINIMAP045044, MINIMAP049032, MINIMAP050035, MINIMAP050036, MINIMAP050037, MINIMAP051034, MINIMAP051035, MINIMAP051036, MINIMAP058028, MINIMAP061032, MINIMAP063031 |  | own geometry | 200 |  |
 | stargate_uw | 1 | 1180 | FX_WHIRL03, FX_WHIRL04, MINIMAP005005, MINIMAP005026, MINIMAP009015, MINIMAP024018, MINIMAP027022, MINIMAP033009, MINIMAP050070 |  | own geometry | 200 |  |
@@ -940,8 +946,8 @@ A row whose flags read `0`, **confirmed**, was read whole for them: none of its 
 The fireball is 778 (`sdk_CREATE(0x30A)` at `0x523834`): 776, the catalogue's `fireball`, is a weapon's glow that `cWeapon3D` makes (`0x5CDDAD`, below), not the spell's.
 The Daemon's 1103 makes 1159 by the FX event `0x91` (`0x51B0EF`).
 801 at `0x4E369E` is the medium spider's shot.
-778 at `0x4E3A84` is the fire ghoul's (73) fireball; 801 at `0x4D3FA8` and 778 at `0x4D4315` are the medium spider's and the fire ghoul's again, in a creature's handler of its event 9 (`0x4D3CD0`); 778 at `0x5354AA` and 1159 at `0x5357B6` are sets 61's and 64's, in the struck creature's handler of a blow, their caster the bearer (docs/re/sets.md, "The blows' fireball and bolts").
-`0x57865F` makes nothing: it hands the type 778 to `0x672C90` (not read).
+778 at `0x4E3A84` is the fire ghoul's (73) fireball; 801 at `0x4D3FA8` and 778 at `0x4D4315` are the medium spider's and the fire ghoul's again, in the ranged state (AI state 8, `0x4D3CD0`; docs/re/ai.md, "The creatures' spells"); 778 at `0x5354AA` and 1159 at `0x5357B6` are sets 61's and 64's, in the struck creature's handler of a blow, their caster the bearer (docs/re/sets.md, "The blows' fireball and bolts").
+`0x57865F` makes nothing: it hands the string id 778 to the text manager's lookup `0x672C90` (docs/re/fight.md, "The archers"; docs/re/arts.md).
 Other makers, not read: 1159 at `0x57529B` and `0x6AAEB6`.
 
 ### Their flight
@@ -957,7 +963,7 @@ Other makers, not read: 1159 at `0x57529B` and `0x6AAEB6`.
   What the run then writes, its flags 0 or its life ended, takes effect at the next update, which flies it no more, or destroys it at its test of life (`0x5A671A`) before any flight.
   A class whose run at its time's end clears neither flies on and gathers until it does: the whirlwind (831) and the emperor (1159) until their last particles die, the ice splinters (839) one update more, the bubble (847) as it shrinks ("The whirlwind and the fire bolt", "The emperor (1159)", "The ice splinters", "The bubble").
   **Seen** for the first three: docs/re/evidence/effects.md, "The whirlwind past its 2 s probed", "The emperor past its 1.14 s probed" and "The ice splinters' update past their 3 s probed".
-- The system flies in a frame of its own whose axes lie along the screen's horizontal and vertical on the ground, and the object follows it to the ground through the view (`0x5AA330` by `0x623AD0`, its globals `0xAD7788` to `0xAD77A4` not read): the frame's first axis goes to the world's (1, −1) direction scaled by 1.516 (`MODEL_SCALE`), its second to (1, 1) scaled by `2/√5` of that, 1.356, the camera's tilt.
+- The system flies in a frame of its own whose axes lie along the screen's horizontal and vertical on the ground, and the object follows it to the ground through the view (`0x5AA330` by `0x623AD0`, its globals `0xAD7788` to `0xAD77A4` not read): the frame's first axis goes to the world's (1, −1) direction scaled by 1.516, its second to (1, 1) scaled by `2/√5` of that, 1.356, the camera's tilt.
   So a flight of the speed `v` along the world's unit heading `w` goes `v / √((a / 1.516)² + (b / 1.356)²)` world units a second, `a` and `b` the shares of `w` along the screen's horizontal and vertical: 1.43 `v` along a world axis.
   **Seen**: docs/re/evidence/effects.md, "The railgun's flight probed".
 - The flag `0x01` ends a flyer under the ground (`0x5AA3CE`, the ground `0x636310` above it: `+0x74` 1 at `0x5AA411`), the object placed there still; 778 (flags `0x51`) and 1159 (`0x53`) have it, 801 and 875 (`0x50`) not.
@@ -1019,10 +1025,11 @@ Every moving object takes its system's place through `0x5AA330`, which the objec
 | The Daemon's breath (1102), its wall | its lines at ± its spread across its way, the spread growing at 200 a second | the models' (`0x5B3DC4` to `0x5B3E39`; **seen**, docs/re/evidence/effects.md, "The offsets' frames probed") |
 | The Daemon's 1103 | its fan: `d` the line's length in the frame, the height's part too, held to 50 to 300, `(2n + 1)·25/d` radians about the line | the models' (`0x51AF2B` to `0x51B0BC`; the line **seen**, docs/re/evidence/effects.md, "The offsets' frames probed") |
 | A creature's spit | `300 + 100·U` along its facing turned into the frame | the models' (**seen**, docs/re/effects.md, "The creatures' spit") |
-| The arrows (3070, and the bows' arts' 3069, 3074, 3075, 3077, 3078 and 3079), their flight and their fans | 600 a second in three dimensions for 1.5 s from the left hand toward the target's neck; the `i`-th after the first turned about the vertical by `⌈i/2⌉` times 0.05, 0.15 or 0.01 radians, or round the circle; the `Hardhit`'s ray's points 40 apart | the models' (`0x4DCB80`, `0x5BD2D0`, `0x5BB010`, `0x5BAA60`; **seen**, docs/re/fight.md, "The archers") |
+| The arrows (3070, and the bows' arts' 3068, 3069, 3074, 3075, 3078 and 3079), their flight and their fans | 600 a second in three dimensions for 1.5 s from the left hand toward the target's neck; the `i`-th after the first turned about the vertical by `⌈i/2⌉` times 0.05, 0.15 or 0.01 radians, or round the circle; the `Hardhit`'s ray 3068's points 40 apart | the models' (`0x4DCB80`, `0x5BD2D0`, `0x5BB010`, `0x5BAA60`; **seen**, docs/re/fight.md, "The archers") |
+| The homing blades (3077, art 1008) | 400 a second in three dimensions for the art's seconds (docs/re/arts.md, "The Wood Elf's") | the models' (`0x5BD2D0`, `0x5BB010`, `0x5BAA60`) |
 
 The whirlwind's and the splinters' casts by creatures take the same fan.
-The creatures' homing fire 1164 flies as the hell disk does (**seen**, docs/re/effects.md, "The homing fires"); 910 never flies ("Why 910 never flies").
+The creatures' homing fire 1164 flies by the default homing rules (speed 250, flag `0x10000`, 3 rad/s turn, 0.001 slack, ending on a blocking cell; **seen**, docs/re/effects.md, "The homing fires"); 910 never flies ("Why 910 never flies").
 The arrows (`0x5BB010`) are no particle systems, but they fly in the models' frame all the same: their point, their direction and their speed are the frame's, and each step's point goes to the ground through `0x623AD0` (`0x5BAA60`; **seen**, docs/re/fight.md, "The archers").
 **Seen**: every flight above goes its speed in the frame in three dimensions, its world place following by 1.516 world units a frame unit across the screen and 1.356 up or down it (docs/re/evidence/effects.md, "The flights' speeds in the frame probed").
 
@@ -1060,7 +1067,7 @@ The arrows (`0x5BB010`) are no particle systems, but they fly in the models' fra
   A camera-facing billboard turns its corners' `x` from the screen's right toward its foot as the angle grows ("The quad's turn" above), so that a particle whose angle grows (its block's spin or its layer's turn, as the generic system's smoke and dusts and the rings of sparks of 856 turning by 1 or 3 radians a second) spins clockwise on the screen.
   The auras of `0x40A690`, their world matrix a turn about the models' upright times the camera's facing matrix ("The effect 33's auras" below), turn the same way (**confirmed** by code: "The effect 33's auras").
   A model turned by `0x653790` of a growing angle turns anticlockwise as seen from above, its near side from the screen's left to its right: the demon fire's spheres, the forge's element and the gold arrow; one of a falling angle, as the arrowproof's and the spellproof's, turns clockwise.
-  **Seen**: the gold arrow, its turn probed as it grew, turns so, its outline the model's turned by `0x653790` of the probed turn and taken through the camera's rows, not that of the turn's negative (docs/re/evidence/effects.md, "The gold arrow's turn probed").
+  **Seen**: the gold arrow turns so as it grows, its outline matching the model turned by `0x653790` of its turn and taken through the camera's rows, not that of the turn's negative (docs/re/evidence/effects.md, "The gold arrow's turn probed").
 - **Two more turns** (**confirmed** by code):
   - The forge's element's square of `FX_FORGE02`: `0x7631E0` turns it by `0x653790` of `2πp + π − 0.1`, `p` its sweep's share falling by 0.5 a second ("The forge's elements").
     Its column's points lie at `(r·sin a, r·cos a)` (`0x7A72E0`).
@@ -1079,17 +1086,17 @@ The arrows (`0x5BB010`) are no particle systems, but they fly in the models' fra
 - Its run (`0x77EB70`), at each update of a time above 0 ("Each frame"), adds the time to its clock; at 2 s or more it ends its life, and else, where its word `+0x74` holds the bit 2 (its hit, or a cell that stops it, "Their flight"), it writes its flags 0, clears the bit and ends its life.
   So its 2 s are its updates' time, to which the ticks' add nothing, and it ends in the update of its hit where that update has a time, else in the next that has one; the update after destroys it (its hits: docs/re/arts.md, "The Seraphim's bolts").
   **Seen**: 546 runs of 146 bolts, each of a time of 14 to 34 ms, none of 0 (docs/re/evidence/arts.md, "The railgun's strikes counted").
-- **Seen**: a cyan streak, its head forward, in a pale lavender haze about three times its width, leaving her right hand; a shot's two bolts close together; nothing stays at the hit.
+- **Seen**: a cyan streak, its head forward, in a pale lavender haze about three times its width leaving her right hand, two bolts close together per shot, nothing staying at the hit (docs/re/evidence/effects.md, "The railgun's look").
 
 ### The BFG (875)
 
 - Three glows (`0x762E10`) at its place of `FX_BFG_1`, `2` and `3` (256 × 256 opaque starbursts), each of a half side of 35, added (`ONE`, `ONE`), the depth tested, in greys that pulse by its clock `t` (`0x77F1C0`, `a = 4.21 t`, `0x897E5C`): `⌊127 (sin a + 1)⌋`, 255 less that, and `⌊127 (cos a + 1)⌋`, a period of about 1.49 s.
-- A flat quad (`0x7631E0`) of `PARTICLE_GLOW03` under it, of a half side of 60 and the colour (72, 185, 255), added, at its place less `+0xA4` (**hypothesis**: its height over the ground).
+- A flat quad (`0x7631E0`) of `PARTICLE_GLOW03` under it, of a half side of 60 and the colour (72, 185, 255), added, at its place less `+0xA4` (the system's height over the ground under the object).
 - It flies at 200 for 3 s at most, through what it hits (its hit, `0x5AC485`, writes nothing to `+0x74` and strikes once a second, docs/re/arts.md, "The Seraphim's bolts"), and ends at 3 s or at a cell that stops it; its light 120; its start plays `SERA_PLASMASHOT_BIG` (2073) once at its own object, which it follows as it flies (`0x77F520`, its `+0xAC` the FX object's id).
   **Seen**: a goblin met 1.12 s after its first strike struck at once, one met under its cooldown struck as the cooldown ran out, one that left its reach before then never, and a spider within its reach for 1.25 s struck at its entry and again 1.02 s later (docs/re/evidence/effects.md, "The BFG's strikes once a second probed").
 - Its run (`0x77F1C0`) adds its time to its clock `+0x20A4`: at 3 s or more it ends its life (`+0x20A0` 0), and before, where its word holds the bit 2 (a cell that stops it), it writes its flags 0, clears the bit and ends its life.
   The update of either has gathered and struck at its new place first ("Their flight").
-- **Seen**: a white starburst leaving the staff's tip, breathing in its size and whiteness, a cyan glow on the ground below it; it passed through the goblin and flew on; by night as by day.
+- **Seen**: a breathing white starburst leaving the staff's tip over a cyan ground glow, passing through the goblin by night as by day (docs/re/evidence/effects.md, "The BFG's look").
   **Seen**: by day at the zoom 1 its starburst's bright core is some 0.54 of the hero's height wide and its ground glow 1.2 (docs/re/evidence/effects.md, "The BFG and the braziers beside the game's by day").
 
 ### The fireball (778)
@@ -1103,7 +1110,7 @@ The arrows (`0x5BB010`) are no particle systems, but they fly in the models' fra
   Under the ground (its flag `0x01`) it still gathers and strikes in that update: a creature struck there, or a cell that stops it, writes the word 2 over the ground's 1, so that it bursts as at a hit, and else it goes at the next update with no burst and no sound.
 - Its light is 200, and a Direct3D point light (`0x642B90`) of (1, 0.8, 0.4), a range of 200 and the attenuation (1, 0, 0.000125) follows it.
 - `PARTICLE_FIRE04` (a cyan green) takes the place of `FIRE01` where `+0xA9` is 1, its caster's id finding no object, and its variant not 1; no creature's fireball of a game of one player is so ("Their flight").
-- **Seen**: a white and yellow head with a broad orange plume back to the Mage's hand; at the goblin it stops and blooms into an orange ball with dark red edges, gone within about a second.
+- **Seen**: a white and yellow head trailing a broad orange plume from the Mage's hand, blooming into a dark-red-edged orange ball on impact and gone within a second (docs/re/evidence/effects.md, "The fireball's look").
 
 ### The emperor (1159)
 
@@ -1115,7 +1122,7 @@ The arrows (`0x5BB010`) are no particle systems, but they fly in the models' fra
   At its word's bit 2 it writes its flags `0x202` where its hit wrote `+0x78` 1 (`0x7CBA50` at `0x5B0987`), else 2, the flight's `0x10` gone either way.
   Until then its flags stay `0x53`, but for the `0x40` that clears itself at its first draw ("Their flight"), so that a bolt that strikes nothing flies on, slowing, past its 1.14 s and gathers until its last ray dies, some 0.21 s more, and may strike its first creature then.
   **Seen**: one that struck nothing flew on 54 world units past its 1.14 s to its clock 1.367 s, and one struck a skeleton warrior at its 1.250 s and flared, its flags `0x202` and its rays' time 3.267 (docs/re/evidence/effects.md, "The emperor past its 1.14 s probed").
-- **Seen**: the bolts leave about 2 s after the click, each a small white ball with violet and white rays; two hit the goblin and stayed on its chest as a large crackling ball for about 2 s, the third flew on.
+- **Seen**: small white balls with violet and white rays leaving about 2 s after the click, two staying on the goblin's chest as a crackling ball for about 2 s while the third flew on (docs/re/evidence/effects.md, "The emperor's bolts' look").
 - **Seen**: docs/re/evidence/effects.md, "The emperor's flare's time probed".
   So its clock runs at the real time, and a struck bolt's lightning lasts 2 s and the rays' 0.21 s after its hit, a bolt that strikes nothing 1.14 s and the same; the hits came 1.9 to 2.05 s after the order.
 - **Seen**: the flare's rays near white with a faint blue, green or lilac cast over the grass, the near-white pixels about the struck goblin of the mean (239, 243, 231) and the paler ones (166, 177, 145), whole to 4.0 s after the order and gone by 4.3 s (docs/re/evidence/effects.md, "The emperor's flare beside the game's").
@@ -1164,7 +1171,7 @@ Each style is the element of the spell of the effect's number in the spells' tab
   The staff's model has `weapon_gl01` at its head, about 71 units from its grip's bone, and no `stdfx_bone01`; its type has no second renderer's flag (`items.pak` flags `0x00080502`, docs/re/drawing.md, "The models' effects"), and no FX object, light or cast of his draws the sphere.
   `CreateNPC` makes the staff anew by the item maker (docs/re/items.md, "A creature's items"): the template of 1715 gives its first slot a spell of the magic bonus's list 25 where its first entry's roll passes (the chance 33), else the effect 807 or 806, of no style, and the quality pass of the key `rand() % 4` may add slots; the record of `Weapon.pak` (the effects 813, 807, 34, 33 and 860) never reaches the weapon.
   So whether a priest's staff glows, and in which colour, is rolled as he is made (**confirmed** by code; the share not counted).
-  **Seen**, the priest fighting the Daemon: at the staff's head a lilac disc of a sphere's look with a white core, the flare, and a whitish arc behind it.
+  **Seen**: the priest's glowing staff fighting the Daemon shows a lilac disc with a white core at its head and a whitish arc behind it (docs/re/evidence/effects.md, "The priest's glowing staff fighting the Daemon").
   **Seen**: docs/re/evidence/effects.md, "The priest's staff in two new games".
 - **Which weapons.** Of the weapons' models (the `items.pak` types of the categories 5 and 33), 123 have `weapon_gl01` and 3 `stdfx_bone01` (`SeraLanze01`, `Seraphim_LongSword` and `Sword_long01`, the last two with both); 134 `Weapon.pak` records hold an effect of a style in their own slots on a model with `weapon_gl01`, the fixed items among them.
   Any weapon in hand with that bone and a slot of a style glows, a creature's whose made slot holds a spell as a hero's: the Seraphim's tree alone arms creatures of 20 types through `CreateNPC` with the staffs 1715, 1874, 2170 and 2765, the swords 1714, 1718 and 1750 and the fighting staff 1852 (**estimate**), and the fills' pools more.
@@ -1203,7 +1210,7 @@ Each style is the element of the spell of the effect's number in the spells' tab
 - Its run: its particles aged and, in the state 0, emitted; in the state 1, gone with its last.
 - Its draw: its particles as billboards of `PARTICLE_GLOW01` (the flags 3: the ramp's first words, its corners, at the alpha of its life, their own alpha 0, added by it); then a line of glows (`0x40DA80`, "The arrows' elements") from its point 0 to its point 1, both offset by its origin `+0x5C` (`0x77C67D`, `0x77C68A`), of the density 0.5, each glow's half side from 3 to 4 at random (`rand()`, its last argument 4), in (255, 64, 64).
 - So red sparks flicker about the sword, short-lived, within 40 of its root each way, along a line of red glows down its blade from its bone `weapon_fx01` to `weapon_fx02` (on its model `sword_vampire` 52 and 4.8 units from its root: its tip and its foot).
-- **Seen**: the Seraphim's whip a violet glowing band hanging from her hand; her wings eight blue-white streaks spread out from her back, each as long as she is tall.
+- **Seen**: the Seraphim's whip a violet glowing band hanging from her hand, and her wings eight blue-white streaks spread from her back, each as long as she is tall (docs/re/evidence/effects.md, "The Seraphim's whip and wings").
 
 The wings worn make no glow 776 (**confirmed** by code and **seen**): an item worn in the slot 17 is a `cArmor3D`, whose switch (`0x5B9E10`, its argument on) makes the streaks (`0x3C`) of a type that `0x4282F0` admits and nothing else; `cWeapon3D`'s switch, which alone asks the bonus's style (`0x5CEA50`, called at `0x5CDD64` only), serves the weapons in hand.
 **Seen**: docs/re/evidence/effects.md, "The wings worn without a glow".
@@ -1226,7 +1233,7 @@ The wings worn make no glow 776 (**confirmed** by code and **seen**): an item wo
   - 0, flying: the layers' wind from the renderer's vector, as the smoke class takes it; its particles aged, and new ones emitted along its way; farther than its reach from its start it clears its flags (no more hits) and goes to 1.
   - 1, stopped: its particles aged, none emitted; `+0x20AC` grows by 200 a second to 200, and every 0.15 s (`+0x20B0`) it asks for the action 1 of the type 1007 (`+0x84`), its data the spread `⌊+0x20AC⌋` (`+0x88`) and its direction its way turned a quarter (`+0x8C` … `+0x94`), which makes the wall's pair of fires (`0x5B2600` at `0x5B3E39`: at ± the spread along that direction, each on ground that `0x636890` admits, at the ground's height `0x636310`, its FX event a copy of the breath's); at 200 it lives while a particle does.
 - Its draw (`0x7AE4F0`): its particles as billboards of the flags `0x0C` (the ramp's colour, turned; neither `0x01` nor `0x10`, so with its two layers the flame added by its alpha and the smoke laid over, "The billboards"), untinted; then a glow (`0x762E10`) at its place, of a half side of 20, the style 5 (`PARTICLE_GLOW03`, `ONE`, `ONE`), white, its depth tested; both while it lives, so that the glow stays where it stopped until its last flame dies.
-- **Its hop and the fires it leaves** (**confirmed** by code; not seen).
+- **Its hop and the fires it leaves** (**confirmed** by code; **seen** in "Its hop's height" below, docs/re/evidence/effects.md, "The breath's hop on a hill probed").
   The handler's case `0x87` (`0x5A5631`) puts the system at the event's point, keeps the event's direction (`+0x78` … `+0x80`), the hop's height `H` the event's `z` plus 80 (`+0xAC`, `0x89078C`), its time `T` 10 s (`+0x84`, `0x5A566F`), the ground's height under it (`+0xB4`, `0x636520`) and its rate `ω` 3 radians a second (`+0xB0`, `0x5A5689`), whatever the caster or the level.
   So the hop of the system flag `0x800` ("The body parts") carries it at `150·(1 − t/10)` along its way, at `(1 − t/10)·H·|cos 3t|` over the ground, and at each crossing of `cos 3t` through 0 (`0x5A6F46`–`0x5A6FA2`: its sign changes between the frame's start and its end) calls `0x5AA560` with its place: at `t = π/6 + kπ/3`, 0.52, 1.57, 2.62, 3.67, 4.71 and 5.76 s after its start, one every 1.05 s, where it touches the ground, about 77, 217, 341, 449, 540 and 615 units along its way (**estimate**: the way's length by that speed, straight).
   Its run clears its system's flags as it passes its reach (`0x7AE290`, the state 1), which ends the hop with them: none falls after it stops, so a breath of a reach under 77 leaves none and one of the whole 650 six.
@@ -1470,7 +1477,7 @@ The variant is the FX event's 16th argument (`cEventFX`'s maker `0x41E1D0` keeps
 - Its run (`0x775A70`): its particles aged and emitted at its place; its value `+0x98` the least of `⌊150 t⌋` and 175, `t` its clock, which the object's run takes for the spiral's growth (`0x5A6B1E`, docs/re/arts.md, the fire spiral); past its seconds, or at its object's end (`+0x74`'s bit `0x2`, its flags cleared), it emits no more and ends with its last particle.
 - Its draw (`0x775BC0`): its particles as billboards of the flags `0x89` (the ramp's colour, standing on their feet, added by their alpha), its 4 × 4 frames by their age, of `PARTICLE_FIRE02` (a creature's `09`).
 - The object's run (`0x5A6B1E`) moves it about the caster's place at the height of that place (`+0xC0`), along the ground's two axes alone.
-  It puts the system in the models' frame, at `r` along the frame's axes from the caster's position there, and the object follows it to the ground as a flight does ("Their flight" below), so that the flames stand 1.36 to 1.52 times `r` world units from the caster (docs/re/arts.md, "The Mage's other spells", the fire spiral).
+  It puts the system in the models' frame, at `r` along the frame's axes from the caster's position there, and the object follows it to the ground as a flight does ("Their flight" above), so that the flames stand 1.36 to 1.52 times `r` world units from the caster (docs/re/arts.md, "The Mage's other spells", the fire spiral).
   **Seen**: at 1.2 and 1.5 s after the order the fire spreads to a goblin held two cells off on her left, which it strikes at 1.06 s (docs/re/evidence/effects.md, "The fire spiral reaching a goblin").
 
 **Seen**: the five flames' fires merged into a white-hot blob about her at first, then a ring of fire about her as they spread (docs/re/evidence/effects.md, "The fire spiral beside the game's").
@@ -1529,7 +1536,7 @@ The variant is the FX event's 16th argument (`cEventFX`'s maker `0x41E1D0` keeps
 **Seen**: a system's fire and smoke go to the device mixed, in its particles' slots' order, its draws alternating between the two blends a run at a time (docs/re/evidence/effects.md, "The hail of meteors' smoke probed").
 **Seen**: as each meteor falls some 400 fire and 100 smoke particles live; its landing's burst adds fire of half sides up to about 19; its smoke lives some 1.7 s after the landing, its half sides growing from about 10 to 19 (docs/re/evidence/effects.md, "The hail of meteors' smoke probed").
 **Seen**: the rock's red head at the foot of the fire's streak as a meteor falls, at 1.90 to 2.20 s after the order, the meteors' waits of up to 0.8 s rolled (docs/re/evidence/effects.md, "The meteors' heads timed beside the game's").
-**Seen**: the falling streaks show in the driver's frames as strings of separate puffs (docs/re/evidence/effects.md, "The meteors' heads timed beside the game's"; **hypothesis**: the screenshots stall the frames, as for the fire spiral's columns above, since the emitter spreads a frame's particles along its line too, "The emission" above).
+**Seen**: the falling streaks can show as strings of separate puffs when frame capture stalls the frame rate (docs/re/evidence/effects.md, "The meteors' heads timed beside the game's"; **hypothesis**: stalled frames widen emission gaps, as for the fire spiral's columns above, since the emitter spreads a frame's particles along its line too, "The emission" above).
 
 **Its landing's frames** (**confirmed** by code, **seen** where marked; "Each frame" above, docs/re/arts.md, "The objects' systems"):
 - Its FX event, of the kind `0x32` (the executor at `0x524C44`), puts the system at the event's point and starts it, and gives it nothing to follow (`0x5A3BE8`).
@@ -1836,9 +1843,10 @@ The variant is the FX event's 16th argument (`cEventFX`'s maker `0x41E1D0` keeps
 - **The bit 1 of `+0x2B8`** is the stats' `+0x2B7` bit `0x100` (**confirmed** by code and **seen**, docs/re/fight.md, "The strikes' kinds").
   Two writers set it: a player's second knock-down (`0x56E861`; docs/re/fight.md, "A knock-down"), and the strike's handler at a death by a strike whose record's kind (`+0x14`) is not 0, on any struck creature, a hero or not, before the dying action rolls the fountain (`0x532AF5`), so that such a death rolls 30 itself.
   One clears it: the knock-downs' clearing (`0x54808A`, the mask `0xFE7F`), where its bearer's health is whole and it stands in a settlement; the rise (`0x53E460`) writes none of the word, and the creature's stream (`0x54B856`, the saves) and a sector's kept records (`0x493C91`, `0x493F07`) copy it whole; every other mask and `or` of the word leaves the bit.
-  The kind is not 0 for the combat arts' strikes, the heroes' and the creatures' alike: the executors' (1), the bow arts' arrows (1 at their hits; 2 for a plain arrow of an art's shot), a thrown item (3), the blows of a creature that the Dwarf's 1083 throws (2), the Daemon's blast 1168 (1), the horse's strike at a big creature (1), and for set 58's kill (`0xFF`); it is 0 for a plain strike, a plain arrow, every spell's and trap's object, the effects' ticks (the bleeding, the poison, the burns), the trample, the cannon and the driver's `kill`.
+  The kind is not 0 for combat arts' strikes, heroes' and creatures' alike: executors' (1), bow arts' arrows (1 at hits; 2 for a plain arrow of an art's shot), a thrown item (3), blows of a creature thrown by the Dwarf's 1083 (2), the Daemon's blast 1168 (1), a horse's strike at a big creature (1), and set 58's kill (`0xFF`).
+  It is 0 for a plain strike, a plain arrow, every spell's and trap's object, effects' ticks (bleeding, poison, burns), trample, the cannon, and a direct kill with no strike record.
   So a creature that bleeds rolls 30 where an art's strike or set 58's kill takes its life, and 10 otherwise; a hero of the Dwarf's or the Daemon's type, the two that bleed, rolls 30 at such a death and at every death while the bit stands from its second knock-down or such a death before.
-  **Seen** (docs/re/evidence/fight.md, "The strikes' kinds: the heroes' strikes, arts and arrows probed"): the threshold was 30 at the deaths of goblin warriors 76 by the Seraphim's 1071, the Gladiator's 1059 and 1013 and the Wood Elf's 1062, 1061 and 1008, and 10 at their deaths by plain strikes, a plain arrow, the fireball, the lightning and the driver's `kill`.
+  **Seen** (docs/re/evidence/fight.md, "The strikes' kinds: the heroes' strikes, arts and arrows probed"): the threshold was 30 at the deaths of goblin warriors 76 by the Seraphim's 1071, the Gladiator's 1059 and 1013 and the Wood Elf's 1062, 1061 and 1008, and 10 at their deaths by plain strikes, a plain arrow, the fireball, the lightning and a direct kill.
 - **Who bleeds** (`0x4281F0`): no creature of the `Creature.pak` class 5 (the undead), none of the gib sets 3 or 4, and none of the types 1 to 7, 46, 52, 53, 55, 63, 74, 88, 100 to 103, 125, 126, 130, 700 and 706, the dragons among them.
 - **Its start** (`0x77BD60`): its strength 1; one layer (the life −180 a second, the size +12) and one block (the buoyancy 45 ± 10, the size 5 ± 3, the angle π ± π, the velocity (0, 0, 35) ± 3 on each axis, the place ± 1 on each axis, every 0.005 s at the detail 2, 1.5 and 2.2 times that below); its ramp by the gib set from (255, 12, 0) at the whole alpha over 124 entries to (165, 3, 0) at 165, over 61 to (138, 0, 0) at 140 and over 71 to nothing, out of 256, the set 1 green ((12, 255, 0), (3, 165, 0), (0, 138, 0)) and the set 2 near black ((12, 12, 0), (3, 3, 0), black); the system's flags `0x200`, no light.
   It plays `BLEEDING01` (710) or `BLEEDING02` (711), by the truncation of `rand()` / 32767 times just below 2, at the object, at a rate's factor of `0.4 + 0.2·U`.
@@ -1847,8 +1855,8 @@ The variant is the FX event's 16th argument (`cEventFX`'s maker `0x41E1D0` keeps
   The block's velocity is `(35·strength, 0, 0)` turned by the system's orientation (`0x653EA0`), the bone's: the drops leave along the bone's own axis `x`.
   The particles' update (`0x7645C0`) takes its mode 2: a drop at or below the system's place less its height over the ground dies (its life set to 0), where the mode 0 bounces it; then the steady emission (`0x764760`), up to 400 drops.
 - **Its draw** (`0x77BB40`): its drops as billboards of `particle_dots03` of the flags `0x4C`, of their ramp's colour, turned and tinted by the light at them, laid over the frame by their alpha.
-- **Seen**: the wolves 588 killed by the driver with the violence on made the 908 at a few of their deaths (docs/re/evidence/effects.md, "The blood fountain at the wolves' deaths").
-  **Seen**: the same option also leaves blood on the ground under the dead and the struck, the dead's puddle 907 ("The blood puddle" below) and scattered drops (**hypothesis**: the 903, `FX_BLOODPUDDLE`, "The blood splashes" below; docs/re/evidence/effects.md, "The blood fountain at the wolves' deaths").
+- **Seen**: wolves 588 killed with the violence on made the 908 at a few of their deaths (docs/re/evidence/effects.md, "The blood fountain at the wolves' deaths").
+  **Seen**: the same option also leaves blood on the ground under the dead and the struck, the dead's puddle 907 ("The blood puddle" below) and scattered drops 903 (`FX_BLOODPUDDLE`, "The blood splashes" below; **confirmed** by code; docs/re/evidence/effects.md, "The blood splashes about the struck" and "The blood fountain at the wolves' deaths").
 
 ## The big demons' death
 
@@ -1911,7 +1919,9 @@ The variant is the FX event's 16th argument (`cEventFX`'s maker `0x41E1D0` keeps
 |---|---|---|---|
 | The blood a blow leaves on the ground | 903 `FX_BLOODPUDDLE` | `cParticleSystem_bloodpuddle` (virtual table `0x898858`, constructor `0x7A58E0`) | `0x7A5C30`, `0x7A5970`, `0x7A59E0` |
 
-- **Who makes it**: a bleed (772, "The bleed and the parade") whose last droplet is gone, but for the gib sets 3 and 4 (`0x76AEF0`), asks the action 1 for the type 903 with its blood's colour as the data and two offsets of `U·30 − 15`, the one along `y` rolled first; the action (`0x5B34A8`), with `VIOLENCE` on (`0x819FD0`), takes the bleed's object's own place (`+0x18`, whole units of the world), adds the offsets to its `x` and `y`, each truncated to a whole unit (`0x5B34E3` to `0x5B350A`), takes the ground's height there (`0x636310`), makes the object at that place (through the cells' projection, `0x6239C0`) and starts it with the FX event `0x74`, its `+0x38` 25 and its `+0x3C` the colour.
+- **Who makes it**: a bleed (772, "The bleed and the parade") whose last droplet is gone, except for gib sets 3 and 4 (`0x76AEF0`), asks action 1 for type 903 with its blood colour and two offsets of `U·30 − 15` (`y` rolled first).
+  The skull's curse (862 mode 1033, `0x792F60`, "1033, the skull's curse") also asks action 1 for 903 every 1 to 2 s in (239, 16, 16) at an offset of 20.
+  With `VIOLENCE` on (`0x819FD0`), action 1 (`0x5B34A8`) adds the offsets truncated to whole world units (`0x5B34E3`–`0x5B350A`) to the requesting object's place (`+0x18`), takes the ground height there (`0x636310`), creates 903 through `0x6239C0`, and starts it with FX event `0x74` (`+0x38` 25, `+0x3C` the colour).
   So the splashes' place lies −14 to 14 world units from the bleed's along each of the cells' axes, a diamond of ± 25 by ± 13 pixels on the screen at zoom 1.
 - **Its start** (`0x7A5C30`): its clock 0; one layer of the life −20 a second (12.75 s); one block of the size 3 ± 2, the angle π ± π, the place ± the event's `+0x38` (25) along x and y, a frame at random below 4, every 0.04 s at the detail 2 (1.5 and 2.2 times that below); its ramp the colour, opaque over 220 entries and to an alpha of 0 over the last 36.
 - **Its run** (`0x7A5970`): its blobs age (`0x7640C0`); while its clock is below 1.1 s new ones fall (`0x764760`, up to its 100), about 27; past it, it ends with its last blob, about 14 s after its start.
@@ -1929,7 +1939,7 @@ The variant is the FX event's 16th argument (`cEventFX`'s maker `0x41E1D0` keeps
 | A dragon's breath of fire | 852 `FX_DRAGONFIRE` | `cParticleSystem_dragonfire` | `0x77AE90`, `0x77AAE0`, `0x77AC20` |
 | A fire that the breath lays on the ground | 923 `FX_DRAGON_GROUNDFIRE` | `cParticleSystem_dragon_groundfire` | `0x7AB1A0`, `0x7AB070`, `0x7AB0E0` |
 
-- **Who makes it.** A creature whose mark word `+0x25F` is 4 that comes on to its target on its level from 371 to 2,000 away (its melee ends beyond 2,000 before any test, `0x4E1B5E`) takes, by a roll of `rand() % 101` below 5 at a tick, its melee's state 9 (`0x4E1F5C`), but the big demons 53 and 94, which cast (docs/re/ai.md, "The creatures' spells").
+- **Who makes it.** A creature whose mark word `+0x25F` is 4 takes its melee's state 9 either coming on from 371 to 2,000 away on its level (`0x4E1B5E`, `rand() % 101` below 5 at a tick, `0x4E1F5C`) or at its melee's standing decision (`0x4D5C8F`–`0x4D5CC7`; docs/re/ai.md, "The creatures' spells"), except the big demons 53 and 94, which cast (docs/re/ai.md, "The creatures' spells").
   `0x43C540` gives that mark to the types 52, 53, 55, 73 to 75, 88, 94, 100 to 103 and 348.
   The state plays the clip 0x4F (0x50 for the fire ghoul 73, 0x91 for the types 186 and 333) and turns the creature to its target, and by the type: the medium spider's shot (75, docs/re/ai.md), the fire ghoul's own, the spit 880 for 55 and 348 ("The creatures' spit"), and for the others, the dragons 52, 74, 88 and 100 to 103, the 852 at the dragon's place (`0x4E3B40`) with the FX event `0x4C` (its case `0x5A55A1` keeps the system at the caster's bone 20, `Bip01 Head`), its variant 1 for 74 and 100, 2 for 88 and 0 for the others, its array's first word the dragon's level; then `FIREGHUL_FLAMEBREATH` (11122) at the object, at a rate's factor of 0.5 (`0x4E3DB9`).
 - **The breath's start** (`0x77AE90`): its clock 0, a timer of the fires on the ground of `0.3·U`; one layer (the life −1,300 a second, the size +80) and one block (the size 7 ± 3, the angle π ± π, the velocity ± 50 on each axis, the place ± 5 on each axis, every 0.001 s at the detail 2); the system's flags `0x200`, no light; and `FIREGHUL_FLAMEBREATH` once more, at the same rate.
@@ -1979,7 +1989,7 @@ The variant is the FX event's 16th argument (`cEventFX`'s maker `0x41E1D0` keeps
 - **Its draw** (`0x77B3C0`): while it flies, the part at twice its size, turned about the models' x and then y by its two angles; its blobs as billboards of the flags `0x164` and the grid 2, each in its own colour ORed with its life in its alpha, turned, laid over by their alpha; the flag `0x40` does not tint a particle's own colour (`0x20`, "The billboards").
   Their colours' alpha byte is `0xFF` (the block's `0xFF2E8500` and `0xFFE07070`, their spreads' alpha 0), so each blob is opaque at every life and untinted by the night (**confirmed** by code; "The classes' alphas").
   **Seen** by night: every quad of the type 880 drawn in its own colour of the alpha `0xFF` from the life 255 down to 0.58, the tint `0x68686A` to `0x9393A4` left out (docs/re/evidence/effects.md, "The billboards' colours probed at their join").
-- Not read: whether the strike's path applies `ProzDmg` and the attacker's level factor, and how the part is lit.
+- Not read: how the part is lit (`ProzDmg` and the attacker's level factor are confirmed in "The dryad ghost" below and docs/re/fight.md, "A strike's resolution").
 
 The executor plays the flowers' clip at the rate it plays the hero's 182 by (`0x509FF5`): past the rate's reckoning by the reach, the types 186 and 333 take the clip 144 and the others 182, each at that rate (`0x50A02D`; **confirmed** by code), 1.45 below the level 5, 0.95 from 5 to 9 and 1 from 10.
 
@@ -2101,14 +2111,10 @@ The executor plays the flowers' clip at the rate it plays the hero's 182 by (`0x
 **Seen**: the Dwarf's mines going off after their 30 s, a white and orange fireball over each mine, and a dark round scorch left on the ground where it lay (docs/re/evidence/effects.md, "The Dwarf's mines beside the game's").
 **Seen**: the Dwarf laying his mines as he walks, a small dark dome with a red button lying where each was laid (docs/re/evidence/effects.md, "The Dwarf's mines beside the game's").
 
-**The sign measured** (**seen**, docs/re/evidence/effects.md, "The mines' sign measured beside the game's"):
-- Its tongues: 205 to 206 living, one mine laid at once and none after, as he stood within 50 of it, so that the share of the mines left is 4/5; on the circle of 25 about the origin at the height 0, along the arc from 0 to 288° from the screen's right toward the viewer, their tips pointing out within ±0.1; their sizes from 2 to 16, some 9 on the mean, and their lives across the ramp's 256.
+**The sign measured** (**seen**: docs/re/evidence/effects.md, "The mines' sign measured beside the game's"):
+- With 4/5 of its mines left, 205 to 206 tongues live on the circle of 25 along the arc from 0 to 288°, tips pointing out within ±0.1, sizes 2 to 16 (mean 9); the bearer's body hides the arc behind him from 240° to 288° and no tongue stands from 288° to 360°.
 - Their offsets lie in the models' frame (x to the screen's right, y toward the viewer) about the sign's origin, his place.
   Unlike the fire spiral's, neither the tongues nor the mines pass through the flight's 2/√5: the sign is drawn flat by the identity matrix at its origin, and a mine is laid at the sign object's world place, the 50 between mines measured between the objects' world places (`0x5B0719`; **confirmed** by code).
-- The light it adds, the three channels summed: about the hero 165 to 206 thousand; with the sign moved off him by (−40, 110) of the models' frame, some 411 thousand.
-- The part of its ring behind and beside him is the part that his own model covers.
-  By sectors of 30° from the screen's right toward the viewer, the light about him in thousands: 18.2, 25.4, 19.9, 19.0, 20.0, 30.2, 33.3, 17.8, 0.8, 0, 0 and 0.7.
-  From 240° on, behind him up the screen, it is near dark: his body covers the arc to 288°, and from 288° to 360° no tongue stands, the share of the mines left.
 
 ## The flying skull
 
@@ -2173,7 +2179,7 @@ The class makes no particle and no model: its plant is drawn of its own geometry
 - Its constructor makes no particle of use (its 150 never emit), loads `particle_glow01` (`+0x7DB4`) and 50 runes (`+0x7CEC`), each `fx_tentacle_rune<n>` of `n = rand() % 15 + 1`, and rolls five tendrils: each a stem and two sways of the thorns' plant's forms and order ("The thorns' plants"), and a foot's offset `o` (`+0x7CB0`) of `80 U − 40` along y, then along x; the widths (`+0x20B0`) `1 + (128 − k)/51.2`, 3.5 at the foot to about 1.
 - Its start: the variant the event's `+0x38`; the aura for the record's value 0 at the level in seconds, giving a creature that casts it the effect 41 for as long, and silent; the tentacle for its value 1, 10 s, striking (the flags `0x400`) and looping `DEMON_TENTAKEL_LOOP` (docs/re/sound.md).
 - Its run: past its seconds its sink (`+0x20AC`) falls from 0 by 3 a second, and it ends below −3.
-- Its rings (`0x7638E0`, read here): flat on the ground at its place, turned about the vertical by its turn, each segment `i` of `n` a quad between the angles `(i − 1)·2π/n` and `i·2π/n` at `(sin θ, cos θ)` times its inner and outer radii, of the object's `i`-th rune, its `u` along it and its `v` from the outer edge in, in its colour, blended by its alpha (`SRCALPHA`, `INVSRCALPHA`) unless added, no depth written.
+- Its rings (`0x7638E0`): flat on the ground at its place, turned about the vertical by its turn, each segment `i` of `n` a quad between the angles `(i − 1)·2π/n` and `i·2π/n` at `(sin θ, cos θ)` times its inner and outer radii, of the object's `i`-th rune, its `u` along it and its `v` from the outer edge in, in its colour, blended by its alpha (`SRCALPHA`, `INVSRCALPHA`) unless added, no depth written.
 - Its draw of the variant 0: four rings, black and opaque, whole until it ends:
 
 | Ring | Its radii | Its segments | Its turn, radians a second |
@@ -2360,7 +2366,7 @@ The spells' executor still makes 782 for the spell 6 and 792 for the spell 12 (`
   Its constructor makes its Direct3D light of (1, 0.8, 0.2), the kind 2 and the priority 2, which its draw moves to its place ("The systems' Direct3D lights").
   Its start: one layer of the life −350 a second and the size −7; one block of the buoyancy 100 ± 40 (they fall), the size 4, the angle π ± π, the velocity (0, 0, 50) ± (80, 80, 40), the place ± 5 on each axis, a burst of all 50; its ramp from (199, 199, 39) at the birth to (159, 99, 19) over 200 entries and to black over 56, its alpha 0, which its draw does not take; its light 200 (`+0x9C`), its action 2 of the data 49 (the strike, docs/re/arts.md), its flags `0x40`.
   Its run: the burst at its clock's 0, then its sparks aged; it lives while one does, each dying by its size within 0.57 s (its life would last 0.73 s).
-  Its draw: billboards of the flags `0x19` (the ramp's colour, added whole, not turned), the grid 1, untinted, with its own layer as the trail's (the fourth argument, "The billboards"): each spark drawn again as shrinking copies back along its way, as the bats' sparks are ("The Vampiress's casts").
+  Its draw: billboards of the flags `0x19` (the ramp's colour, added whole, not turned), the grid 1, untinted, with its own layer as the trail's (the sixth argument, "The billboards"): each spark drawn again as shrinking copies back along its way, as the bats' sparks are ("The Vampiress's casts").
   So a spray of yellow sparks with short tails bursts from the struck creature's neck and falls within half a second, lighting the night by 200 at its object's place, the target's where the beam reached it.
 
 ## The homing fires
@@ -2505,7 +2511,7 @@ Its FX event (`0x5D`) follows its target, the Dark Elf, at his neck (`0x44CB80`:
 
 **Seen**: the Dark Elf's soulcatcher of the level 5, a gold vortex over his head (docs/re/evidence/effects.md, "The soulcatcher and the souls beside the game's").
 A creature's ordinary death makes no soul (780); its body makes one 20 s later as it vanishes, homing on a soulcatcher that has come within 550 of it, else on nothing ("The souls" below; docs/re/arts.md, "The Dark Elf's").
-**Seen**: a goblin killed by the Dark Elf without his soulcatcher starts no 780, one killed with it one (the trace of `0x76CD50`; docs/re/evidence/effects.md, "A goblin's soul traced with and without the soulcatcher").
+**Seen**: a goblin killed by the Dark Elf without his soulcatcher starts no 780 at death (within 2 s; it still starts an unhoming 780 at 20 s on vanishing, docs/re/evidence/fight.md, "The bodies' end: the vanishing and the souls beside a soulcatcher"), while one killed with it starts one (`0x76CD50`; docs/re/evidence/effects.md, "A goblin's soul traced with and without the soulcatcher").
 Beside a soulcatcher a body vanishes 2 s after its death, its death's stamp put back, and its soul homes (docs/re/fight.md, "The bodies' end").
 
 ## The souls
@@ -2583,7 +2589,7 @@ The scripts make the two parents alone, one record each in the `Enter` of their 
 `CreateObj` gives both the same FX event: the kind `0x6C` or `0x6F`, no caster nor target, the record's point at the height of its tag `0x7E` (0 for both), `+0x38` and `+0x3C` 0, the flags `0x2C0`.
 The parents' systems count a clock, live for ever and draw nothing; all their play is their object's: their event's case in the handler (`0x5A40E2`, `0x5A45CC`), and a routine of each type (`0x5AA7E0`) that the object's update calls at each frame for an object of `+0x48` bit 8.
 None of the five starts a sound, and their sound profiles are 0.
-891, 892 and 893 are not persistent: the tick destroys them as their sector goes, and the sector's `Enter` makes the field anew at each coming, its pills all back (**seen**, docs/re/evidence/effects.md, "The scripts' traps in the cave": a pill taken, the sector left and come back to, the pill there again).
+891, 892 and 893 are not persistent: the sector's exit handler (`0x4954C0`, "The set-up: one system per type"; docs/re/spawning.md, "The sectors' functions") destroys them as their sector goes, and the sector's `Enter` makes the field anew at each coming, its pills all back (**seen**: docs/re/evidence/effects.md, "The scripts' traps in the cave").
 
 **The field (891).**
 - Its event: for each column `i` of 0 to 20 and, within it, each row `j` of 0 to 18, the world's point `(⌊x₀ + 107.33·i⌋, ⌊y₀ + 107.33·j⌋)`, `(x₀, y₀)` its own place and 107.33 twice a cell's side, so the grid runs from its place toward the world's +x and +y alone; where the point's cell may be walked on (`0x636890`), a pill at the point on the ground's height (`0x449950`), sent the event `0x6D`, and while fewer than twelve ghosts are made, where both `i` and `j` hold the bit 4, a ghost at the same point, sent the event `0x6E` with `i` and `j`; each pushed in the order made onto the field's list.
@@ -2634,7 +2640,7 @@ None of the five starts a sound, and their sound profiles are 0.
 | The waypoints' gates | 802 `FX_STARGATE` | `cParticleSystem_stargate` (`0x897E9C`) | `0x77FBE0`, `0x780BB0`, `0x780450`, `0x780790` |
 | The add-on's gates | 1180 `FX_STARGATE_UW` | `cParticleSystem_stargate_uw` (`0x899118`) | `0x7C5C10`, `0x7C6BE0`, `0x7C6480`, `0x7C67C0` |
 
-The scripts make them by `CreateObj` (the Seraphim's tree's 65 of 802, the waypoints' functions `OMO_Wegpunkte_*` after their `teleporter` where the bit `Teleporter_WP` is not set, the quests' and the regions'; the add-on's of 1180 alike); their FX events (`0x22`, `0xB3`) put the system at the event's point, a cell's centre at the height 0, with no variant.
+The scripts make them by `CreateObj` (the Seraphim's tree's 65 of 802, the waypoints' functions `OMO-1Wegpunkte_*` after their `teleporter` where the bit `Teleporter_WP` is not set, the quests' and the regions'; the add-on's of 1180 alike); their FX events (`0x22`, `0xB3`) put the system at the event's point, a cell's centre at the height 0, with no variant.
 Their waypoint triggers, `Teleporter` record, and travel handling are in docs/re/netscript.md, "Quick-travel portals (`Teleporter`, `EE_USEPORTAL`)", and their cursor picking and click behaviour in docs/re/cursor.md, "The stargates (`FX_STARGATE`, `FX_STARGATE_UW`)".
 That height is `CreateObj`'s, 0 unless the script's tag `0x7E` gives one (`0x485DA8`, `0x4861BF`), not the ground's: the handler's cases `0x22` (`0x5A5AE2`, the element stones' `0x36` alike) and `0xB3` (`0x5A3BE8`) put the system at the event's point (`0x7CBB00`) and start it (`0x7CC040`), adding no ground, and the draw (`0x780790`) stands the window 95 over the system's `z`.
 Of the scripts' 65 gates 802, 2 give the tag `0x7E` the value 0 and the rest none; the ground under them stands mostly at 5, under the gate of 937,5503 at about 20 (**estimate**: the sectors' corner heights), so that a gate stands mostly 5 below the ground about it.
@@ -2747,7 +2753,7 @@ The handler's case `0xB0` places and starts the spikes for an event's `+0x3C` 0 
 The scripts (every add-on tree, the same records):
 - the spikes: `StartCode` makes `SPIKED_DEMON_TEMPLE_DOOR` at the cell 695,2630 (sector 10,41) and the trigger `TRG_SPIKED_DEMON_TEMPLE_DOOR`, closed and barred over the cells 694 to 696, 2630; quest 53's `QIS_OnEnter53` signals the spikes and, in its next record, unbars and opens the trigger.
   The spikes block nothing; the trigger shuts the door.
-  Made at the start in a sector away from the hero's, a non-persistent type, they end at their first tick in the original, so that the signal finds nothing ("The set-up: one system per type"; **hypothesis** for this one, which the driver cannot show).
+  Made at the start in a sector away from the hero's, a non-persistent type, they end at their first tick in the original, so that the signal finds nothing ("The set-up: one system per type"; **hypothesis** for this one).
 - the glyphs: quest 52's four locks, each a holder (1397) with a `Take:` function that opens its lock's gates and makes the glyph `1174 + N` at the holder's point (sectors 81,88 to 83,86); nothing signals or takes them away.
 - the fire: quest 53's `MouseEvent` at the cell 5963,4955 (its text 17832, its function `ot_nimmt_flamme`, one use), then `CreateObj "res:17832"` 1179 at the corner of the cells 5963 to 5964, 4955 to 4956, and the compass on it; `ot_nimmt_flamme` takes it away by `DelNPC` and gives the hero the quest's item 4932.
   The cursor picks no FX object but the stargates (`0x5B6680`): the flame is taken through the mouse event's cell.
@@ -2845,7 +2851,7 @@ Its `items.pak` record gives it the size 1,000 (`+0x14`) and no sound profile.
 - Its draw (`0x7C2F90`): a glow (`0x762E10` of the style 0, `PARTICLE_FLARE02`, `ONE`, `ONE`) at its place, of a half side of 60, grey `⌊255·b⌋`, `b` 1 while it holds and its fade after, depth tested; so it shows nothing until it strikes, then a white flare for a second fading over two thirds of one.
 - Its targets (`0x5AB490` with no caster, `0x5FF7C0`): every living creature on its floor within its size and the creature's (`items.pak +0x14`, 50 for 0) of its place, of any side, the hero among them.
 - Its hit (`0x5ABD80`, the case `0x48D`), while its cooldown `+0x11C` is 0: the cooldown 1 s; one of its targets at random (`0x443B20(0, n − 1)`); the beam (`0x604030`, the variant 5, "The laser beams") from its place toward the target's neck, else its root (`0x44CBB0`), the way normalised in three dimensions (`0x529660` at `0x5B2166`) and taken 500 on (`0x5B216B`) in the frame that `0x623AD0` takes with its flag 1, four times the effects' frame ("Their flight"), so 2,000 of that frame: some 2,710 to 2,860 of the world's units by the direction, the neck far nearer; its signal 8; and the target's health (its stats' `+0x130`) 0 and its AI's state 9, dead, with its sub-state 0 (`0x5B2285`…`0x5B22BD`).
-  No strike, no damage's number, no killer: the target dies outright, the hero too, whom the driver's `god` does not save (**seen**: she fell and rose at her home, docs/re/evidence/effects.md, "The zhadum's beams at the sword"), and drops nothing (**hypothesis**: no death's event).
+  No strike, no damage's number, no killer: the target dies outright, the hero too, whom the lord cheat (`0x182EE3C` bit 1) does not save (**seen**: she fell and rose at her home, docs/re/evidence/effects.md, "The zhadum's beams at the sword"), and drops nothing (**hypothesis**: no death's event).
 - **Seen** (docs/re/evidence/effects.md, "The zhadum's beams at the sword"): the Seraphim teleported 13 cells south of it was struck by a purple streaming beam from its point through her chest and some 2,800 units on, its end `wp(315508,124461)`; west of it, north of it and south-east of it the ends lay 2,859, 2,846 and 2,713 away along her directions; the creatures made beside it out of the view died alike, their three beams aimed at the world's origin, as a creature whose model is not drawn has no bones to aim at (**hypothesis**).
 - So the sword lies in a death trap: whoever comes within some 20 cells of the zhadum dies within a second, a purple beam flashing from the tentacled shape's eye.
 
@@ -2903,7 +2909,7 @@ The mage's spell 72 makes one at the mage, its variant 0, and the aura gives eac
 - **Its draw** (`0x7A87B0`): a matrix of a turn about the vertical by 5π/4 (`0x653790`) moved to its place, which it hands to the models' renderer for this draw alone (`0x4021D0`); the model drawn only by `0x40D310` in `BIG_DEMON_TEX_FX`: depth tested and not written, culled as the models are, unlit, linear, added whole (`ONE`, `ONE`), every vertex of the grey `⌊255·min(1, 3·sin(π·t/T))⌋`, `t` its clock.
   `0x653790`'s rows are `(cos, −sin, 0)` and `(sin, cos, 0)`, so the model's `x`, a creature's front (docs/re/drawing.md, "The models' turn"), goes to `(−0.71, 0.71, 0)` of the models' frame: the ghost faces the screen's left and a little down, 24° below the level, as a creature of the heading 156° does (a heading is an angle on the screen, and the view shows a unit 1.92 pixels across and 0.86 toward the viewer), within 3° of the grid's `y`.
   **Seen**: docs/re/evidence/effects.md, "The big demon's illusion's matrix, grey and turn".
-- **The device at its draw** (**seen**, docs/re/evidence/effects.md, "The big demon's illusion's device probed"): dgVoodoo2's Direct3D 7 device asked for its states, its stages, its transforms and its textures at `0x40D517`, where `0x40D310` begins to push the arguments of its one `DrawIndexedPrimitiveStrided` (the device's `+0x78`), at the frames 1, 2, 60, 300, 540, 541 and 800 of two lives, every answer the same at each of the fourteen.
+- **The device at its draw** (**seen**: docs/re/evidence/effects.md, "The big demon's illusion's device probed"): Direct3D 7 device states at `0x40D517`, where `0x40D310` issues its one `DrawIndexedPrimitiveStrided` (the device's `+0x78`).
   `0x40D310` draws the whole model in one call a frame: one mesh of 2,549 vertices and 2,954 triangles, a list of triangles of the vertex format `0x142` (a position, a diffuse colour, one set of texture coordinates), its positions posed already, its diffuse one colour for every vertex (a stride of 0), the grey in its red, green and blue over an alpha of 0 (`0x00020202` at the first frame, `0x00858585` at 1.0 s, `0x00FFFFFF` at 5, 9 and 13.4 s).
   The states: the depth test on with `LESSEQUAL`, the depth write off; the alpha blending on, its source and its destination `ONE`; the alpha test off (its reference 64 and `GREATER` left set); the faces of counter-clockwise corners culled; the lighting, the fog, the specular, the dither, the stencil and the colour key off; the shading Gouraud's; the world matrix the one handed on (`0x4021D0`); the engine's state word (`[[0xCD7A7C]+4]`) `0x3E1F`.
   The texture stage 0 modulates the texture by the diffuse, for the colour and for the alpha alike (`COLOROP` and `ALPHAOP` `MODULATE`, the first argument `TEXTURE`, the second `DIFFUSE`), by the coordinate set 0 with no texture transform (`TEXTURETRANSFORMFLAGS` `DISABLE`; the stage's matrix holds another draw's leftover offset, 0.27 along both axes in one life and 1.18 in the other, which nothing applies), wrapped, its magnifying and its minifying filter linear and its mip filter none.
@@ -2927,7 +2933,7 @@ The mage's spell 72 makes one at the mage, its variant 0, and the aura gives eac
 The Daemon's executor makes the object 1014 at the form's bearer as the form takes hold (`0x51A47B`), its FX event `0x8F` with the variant 3 for 1097 (physical, white), 2 for 1098 (fire, orange), 1 for 1099 (poison, green) and 0 for 1100 (energy, pale blue), and the form's seconds `min(44 + L, 180)` (the event's `+0x48`); its case (`0x5A56D2`) follows the bearer at her head (the bone 20, `Bip01 Head`), the system flag `0x200` putting it there at each frame, its orientation the head bone's.
 Set 55's ten pieces make one too (`0x563CC2`), of the variant 3 and the seconds 1,000,000, at each update of the bearer's that finds no effect keyed by `0x4321`; its effect keyed by 1097 keeps its id, and the take-off of that key ends it (docs/re/sets.md, "Set 55's form").
 **Seen**: the set's 1014 is the cast 1097's white crest over the Daemon's head with its white ribbons about her (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
-- Its constructor (1 particle, never emitted) loads seven ray bursts, each `fx_punk_1` to `3` at random, the streak `fx_demonform_demon`, and its flares' `PARTICLE_FLARE04`; a Direct3D light (`fx_lights`'s table).
+- Its constructor (1 particle, never emitted) loads seven ray bursts, each `fx_punk_1` to `3` at random, the streak `fx_demonform_demon`, and its flares' `PARTICLE_FLARE04`; a Direct3D light ("The systems' Direct3D lights").
 - Its start: its colour by its variant, (116, 190, 255), (107, 255, 128), (255, 170, 101) or white, and its light's (0.5, 0.7, 1), (0.4, 1, 0.5), (1, 0.7, 0.4) or (1, 1, 1); its growth 0; its flags `0x200`, no world light; `DEMON_CAST` (2122) once.
 - Its run (`0x7B20F0`): its growth by 0.5 a second to 1; three rings of nine points about its place, the point `i` of the ring `r` at `R·(cos φ, sin φ, E + D·sin(C·φ))`, `R = H + G·sin(F·φ)`, `φ = π·(A·t − i·B/9)`, of the figures (A, B, C, D, E, F, G, H) (2, 0.6, 0.35463, 1.2, −0.7, 1.463, 7, 18), (1.7, 0.5, 0.6351, 1.1, −0.9, 1.946, 5, 16) and (1.5, 0.65, 0.2755, 1.05, −0.78, 1.102, 5.8, 17): each ring a comet's tail along its head's path, turning once a second or so, 11 to 25 about the head and from 12 over it to some 45 under it; its light at the first ring's head; past its seconds it goes at once, and with its form (the effect 60's end, docs/re/arts.md).
 - Its draw, untinted by the night: seven squares of the ray bursts added whole (`ONE`, `ONE`), each of a half side `13·g·(1.5 + 0.5·sin(t + 0.8k))` in the plane of the head bone's `x` and `y`, fanned by `(k − 3)/17` about the world's upright, 8 over the head (below), its colour its light's times `0.2 + 0.3·(1 + sin(2.4t + 1.5k))`; three ribbons of `fx_demonform_demon` added whole along the rings, each point's edges 3 either side across its way and the line of sight (0, −2, −1), its texture's `v` from the head to the tail; three flares of the style 8 of a half side of 8 at the rings' heads, in its colour.
@@ -2961,7 +2967,7 @@ The tongues of flame about her hands in the original's frames are her form's cas
 
 The spells' cast (`0x51E110`, its table `0x521C34` by the spell) makes them for the spells that it names, the Daemon's executor (`0x51B46E`) for 1101 to 1103 and her forms, and the scripts' queued `Partikel` of `n0` −2; each its own object at the caster's place, its FX event 23 (`0x5A496E`) following the caster at its bone (`+0x38`: 21 `Bip01 L Finger3`, 22 `Bip01 R Finger3`, 0 the root, 36 and 37 the feet), its style at the event's `+0x3C`, its clock's rate at the point's `x` (the caster's casts' speed over 100 for the cast, 1 for the Daemon's arts); no seconds.
 - Its constructor (300 particles) loads `PARTICLE_GLOW03`, `GLOW01`, `SPARK06`, `SPARK08`, `LINE01` (never drawn) and `Fx_twirl_rays`; no light of either kind.
-- Its start: its style, 13 instead where the handler marks the system's `+0xA9` (a caster above the id 16 not found, or the event's `+0x28` not 1.0), so that a creature's casts take the style 13, as the cast writes the point's `x` alone.
+- Its start: its style, 13 instead where the handler marks the system's `+0xA9` (for a caster of id above 16: either its id not found, or found with the event's `+0x28` not 1.0; id up to 16 is always 0, "Their flight"), so that a creature's casts take the style 13, as the cast writes the point's `x` alone.
   **Seen**: Anducar's demon's fire bolt's sights drawn of the style 13, their `+0xA9` 2 (docs/re/evidence/effects.md, "Anducar's demon's cast sights probed").
   Its flags `0x200` (`0x40` for the style 22), so that it stands at its bone each frame and leaves its particles where they are born; by its style one layer, one block and one ramp:
   - the clock's times from which and to which it shows: 0 1.0–4.0, 1 0.7–2.3, 2 0.5–1.2, 3 0.5–2.0, 4 0.3–3.5, 5 1.0–2.9, 6 0.7–2.9, 7 2.0–3.5, 8 and 24 4.2–8.0, 9 and 12 0.1–1.0, 10 0.5–2.3, 11 1.0–2.9, 13 0.5–2.5, 14 to 16 0.2–1.7, 17 to 20 0.2–2.8, 21 0.7–1.7, 22 1.8–10;
@@ -3003,11 +3009,8 @@ Each case holds its style's times, layer, block and ramp as immediates or pooled
   **Seen**: her 21's two sights of the style 8, one at each hand, 6.0 s after the order, their clocks 7.06 to 7.08 at the rate 1.2, held 45 to 49 particles each, their red and green bytes within 64 to 95 and their blue within 80 to 174 (docs/re/evidence/effects.md, "The Seraphim's puffs probed").
   **Seen**: her 18's one sight of the style 7 at her right hand held 4, 9 and 13 particles at 2.0, 2.4 and 2.8 s, each channel within 32 to 127, cyan (35, 119, 120), green (72, 113, 46), pink (127, 57, 90) and olive (102, 125, 34) among them (docs/re/evidence/effects.md, "The Seraphim's puffs probed").
   So the sight of 18 is a few soft puffs whose hues differ from cast to cast, green and cyan in some.
-- **The sights on the device** (**seen** of her 21's sights at the draw `0x776CA0`, the billboards `0x761B00` and the device's `DrawPrimitive`: docs/re/evidence/effects.md, "The Seraphim's puffs probed"):
-  `PARTICLE_GLOW03` is a 64 × 64 surface of A4R4G4B4, texel for texel its record's own; the states are the depth tested and not written, `ONE` and `ONE`, the stage's `MODULATE` of the texture and the vertices' colour, linear filtering, no mipmaps and no fog.
-  Each live particle is one quad of the half side its size in the world's units, square to the view: its corners at ±1 across and ±(0, −0.447, 0.894) up, times its size, from its place; every live particle of a sight is drawn in one call.
-  The blend adds as it is: like particles of (32, 32, 32) and the size 8 stacked at one place over her head added 32 each at the quad's middle until white, and 19,725 each over the frame in the three channels, as a quad of 30.6 pixels a side at the zoom 1 gives (1.915 pixels a unit).
-  A depth test set off through the device at `0x776CA0` changed the frame by some 6% alone, so that the billboards' own states win over it (**hypothesis**).
+- **The sights on the device** (**seen**: docs/re/evidence/effects.md, "The Seraphim's puffs probed"): `PARTICLE_GLOW03` is a 64 × 64 A4R4G4B4 surface drawn with depth tested and not written, `ONE`/`ONE` blending, stage `MODULATE`, linear filtering, no mipmaps and no fog.
+  Each live particle is one view-facing quad of half side its size (±1 across, ±(0, −0.447, 0.894) up), all drawn in one call; stacked quads add linearly to white, and the billboards' own depth states override an external depth-test toggle (**hypothesis**).
 - **The style 22's twirls**: each a flat quad (`0x7631E0`) of `Fx_twirl_rays` (`+0x2550`) at the system's place with no offset, the depth tested and not written, added (`ONE`, `ONE`), in (128, 65, 34) times the texture, so that they only brighten the ground under them, in a dim warm brown.
   The flag `0x40` sets the system's place once, at the caster's root as the cast begins, so that they lie where the caster's feet stood and do not follow the caster.
   The clock runs at the cast's rate, the casts' speed over 100, and `f = (t − 1.8)/8.2` from its 1.8 to 10: at the rate 1 they show 1.8 s after the cast began at their largest, 160 units across, and shrink to nothing 10 s after it.
@@ -3018,19 +3021,10 @@ Each case holds its style's times, layer, block and ramp as immediates or pooled
 - The sights by the spell: 3 both hands 3; 5 the left 9 (12 for an undead caster); 6 the left 0; 11 the right 9; 13 both 1; 15 the right 6; 17, 20, 21 and 22 both 8; 18 the right 7; 23 and 43 the left 5; 24 the left 6; 26 the left 1; 29 the left 9; 35 and 41 both 5; 36 both 10; 37 both 11; 39 the left 2; 40 the right 4; 52 both 12; 60 both 14 and the root 22; 61 to 65 and 67 both 14; 66 both 16; 72 both 24; by the Daemon's art: 1101 both 15, 1102 both 14, 1103 the right 21, her forms 1097, 1098, 1099 and 1100 both 20, 18, 17 and 19.
 - So the Mage's fireball pops small orange glows at his left hand as he casts, left along its way; the Daemon's forms raise sparks and a flare of their colour at both her hands; the others alike in their colours.
   **Seen**: the Mage's fireball's orange glows at his left hand, and tongues of flame about the Daemon's raised hands in her fire form (docs/re/evidence/effects.md, "The casts' sights beside the game's").
-- **The puffs and the crown, measured**: her 21's two sights held at her hands 6.0 s after the order, their light the rise of a frame's red, green and blue over the frame with them put out, in a box of 160 × 290 pixels about her and their lift, per unit of their particles' sizes squared times their three colour bytes.
-  The spell does not turn her: her facing `(1.12, 1.12, 0)` before it and after, `0x44DBF0` not called for her (**seen**: docs/re/evidence/effects.md, "The Seraphim's puffs and the crown").
-  At 4133,2660 no crown lies over her: in place her sights shed 1.54 per unit (1.52 to 1.57) and turn 545 pixels white (464 to 650).
-  Moved 300 units toward the viewer along the line of sight they keep 1.00 of their light lifted 80 units over her, and in place 0.92 to 0.93 of their light so moved, the rest hidden by her body (**seen**: docs/re/evidence/effects.md, "The Seraphim's puffs and the crown").
-  There her puffs are bright white cores in pale blue-violet halos (**seen**: docs/re/evidence/effects.md, "The Seraphim's puffs and the crown").
-  At 4133,2657 the crown of the tree on her right lies over her whole figure, its veil dimming her own colours and her cell's effects (docs/re/drawing.md, "The effects under a faded tree").
-  There, moved toward the viewer, her sights keep 0.69 of their lifted light, in place they shed 1.11 per unit and turn 12 pixels white, and lifted 80 units, some 137 pixels up the screen and clear of the veil, 1.73 per unit (**seen**: docs/re/evidence/effects.md, "The Seraphim's puffs and the crown").
-  **Seen** there: lifted 80 units the same particles added half as much light again over the frame (623,000 against 415,000, the three channels summed) and turned 640 pixels white against 10 (docs/re/evidence/effects.md, "The Seraphim's puffs probed").
-  So at 4133,2657 her puffs read as pale grey-white discs that add to her skin and cloth without reaching white.
-- **The Daemon's 66, 65 and 64**, at the level 1 on a goblin two cells off by noon (**seen**: docs/re/evidence/effects.md, "The Daemon's 66, 65 and 64 at two cells").
-  At 4133,2657 she faces the screen's left after the load, the crown of the tree on her right lies over her, and her 65's and 64's trails show as one wide arc.
-  At 4133,2660, under no crown and facing the camera, her 66's black puffs at her hands darken 3.8, 8.9, 10.2 and 7.7 thousand pixels anew at 0.5, 0.9, 1.4 and 2.0 s after the order, and her 65's and 64's trails are two curls and an upright column of flame.
-  The spells do not turn her (docs/re/arts.md, "The spells' cast").
+- **The puffs and the crown, measured** (**seen**: docs/re/evidence/effects.md, "The Seraphim's puffs and the crown" and "The Seraphim's puffs probed"): the spell does not turn her (`0x44DBF0` not called).
+  Clear of tree crowns her style-8 puffs show bright white cores in pale blue-violet halos with only a small share hidden by her body, whereas under a faded tree crown its veil dims them to pale grey-white discs (docs/re/drawing.md, "The effects under a faded tree").
+- **The Daemon's 66, 65 and 64** (**seen**: docs/re/evidence/effects.md, "The Daemon's 66, 65 and 64 at two cells"): the spells do not turn her (docs/re/arts.md, "The spells' cast").
+  Clear of a tree crown her 66 casts dark puffs at her hands and her 65 and 64 trace two curls and an upright column of flame.
 
 ## The Dwarf's guns' fires
 
@@ -3266,10 +3260,10 @@ A script creature may take the water form by `ECS_SUPERFLUID`, which no record o
   Each corner takes the event's colour with the alpha of its own particle's life truncated (the flag 2: `0x762B5D` on, the life at `+0x2C` of the particles `k` to `k + 3`; the flag 8, a ramp by the life, is clear), the life falling from 255 by 1,000 a second (`0x7640C0` adds the layer's rate times the time), so that each quad fades from its newer pair to its older and a pair is gone 0.255 s after its birth (**confirmed** by code).
 - So a weapon in an art sweeps a ribbon of light along its blade, from its hilt to its tip, that fades within a quarter of a second behind each stroke, pale blue for most, green for the Wood Elf, red for the Vampiress; a ribbon for each weapon in hand, but the Gladiator's one.
 - **The creatures**: a creature makes an art through its class's action of the arts (`0x5500D0`, `0x95583C`; docs/re/ai.md, "The dispatch and the common ground"), so it lays the streak as a hero does, where it holds a weapon with the bones:
-  - the Gladiator's class: the minimummies 192, 329, 342 and 343 (their `Attacke` 1059, and the champions' and bosses' daggers by 1013), Tuktuk 363 (its daggers by 1013, a dagger 1712 made in its hand for each throw) and the hell golems 204 and 350 (their 1059; made by the driver they hold nothing, docs/re/arts.md, "The arts' clips"), each streaked by its weapon's record's colour;
+  - the Gladiator's class: the minimummies 192, 329, 342 and 343 (their `Attacke` 1059, and the champions' and bosses' daggers by 1013), Tuktuk 363 (its daggers by 1013, a dagger 1712 made in its hand for each throw) and the hell golems 204 and 350 (their 1059; spawned without items they hold nothing, docs/re/arts.md, "The arts' clips"), each streaked by its weapon's record's colour;
   - the Seraphim's class, the ice druid 141, whose minds order her 1018 and 1019 alone, which lay nothing;
   - the Wood Elf's class, the dryads 218 and 219, whose 1062 is a shot with their bow and a green streak with a weapon of the hand;
-  - the Mage's class, whose action runs the generic executor: the types 137 and 701, the generic 1002 holding a case of its own for 701 (`0x50E156`: 701 faces its target turned by −0.79 rad); which of them a mind orders is not read;
+  - the Mage's class, whose action runs the generic executor: the types 137 (boss) and 701, whose mark `0x1FE` orders 1001 and 1002 (docs/re/ai.md, "The other marks"), the generic 1002 holding a case of its own for 701 (`0x50E156`: 701 faces its target turned by −0.79 rad);
   - the Vampiress's class by night, the type 80, whose night arts lay nothing;
   - every other type takes the Dark Elf's class, whose 1065 to 1067 lay the pale yellow streak on a weapon of the hand with the bones: the ice elf champion 146's 1066 and 1067, and the 1067 of the Fetzers 202 and 344 and of the queens 247 and 354 (docs/re/ai.md, "The other marks"); a script's `Attack` with an art (docs/re/netscript.md) goes through the creature's own class's executor too.
 - **The Fetzers' and the queens' 1067** (**confirmed** by code and by the data: the scripts of the 20 trees and the models):
@@ -3284,10 +3278,7 @@ A script creature may take the water form by `ECS_SUPERFLUID`, which no record o
   **Seen** (docs/re/evidence/effects.md, "The Wood Elf's 1061 with empty hands probed"): in three orders that vector held the frame's origin to every purpose (about 4·10⁻¹⁶, 3·10⁻²⁹ and 7·10⁻³⁹), so that the ring lies at the world's (0, 0), far from every sector, and no ring showed about her or her target in 18 frames.
   For 1062 and 1063 its start sets neither its start time `+0x20A4` nor its seconds `+0x20A8` and leaves its block 0, whose sparks are born of the size 0, which the ageing counts dead (`0x7640C0`), so nothing shows.
 - **Seen**: a Gladiator at the level 1 making 1003 with his sword on a goblin: a pale blue ribbon swept behind the blade through the art's leap and stroke, over some 0.6 s of frames 0.1 s apart, each stretch fading behind the blade; nothing of it stood after the clip (docs/re/evidence/effects.md, "The Gladiator's streak").
-- **Seen** (docs/re/evidence/effects.md, "The arts' streaks by hero"):
-  - the Seraphim with her sword 7901 in her right hand and nothing in her left: her 1071 made one object, a pale blue ribbon swept behind the blade through her strikes; with a second sword 7901 put into her slot 12 by the driver, her 1071 and then her 1069 each made two objects in the same millisecond, one on each blade, and two ribbons showed; her kick 1072 made none;
-  - the Dwarf with his hammer 7909 (its record's parent 1759, `HAMMER_WAR`, whose model has both bones): his 1080 made one object and a pale blue ribbon followed the hammer's head; with the hammer 1711 (`DWARF_WARHAMMER`, whose model has neither) put into his hand, his 1080 made the object and no ribbon showed about him in eight frames over 1.5 s;
-  - Tuktuk 363 of level 5 made hostile beside the Seraphim: each throw of its volleys made an object on the dagger it threw (a new weapon's id each time, 0.7 to 0.9 s apart), in the action 8; the frames did not tell a ribbon apart from the hits' flashes on her.
+- **Seen**: the Seraphim's 1071 and 1069 lay one pale blue ribbon per blade in hand and her kick 1072 none; the Dwarf's 1080 ribbons a hammer with both bones (7909, parent 1759 `HAMMER_WAR`) and shows nothing on one without (1711 `DWARF_WARHAMMER`); Tuktuk 363 lays a 797 on each thrown dagger of its volleys (docs/re/evidence/effects.md, "The arts' streaks by hero").
 
 An art that plays no clip of its own (the Seraphim's 1013, 1020 and 1054 refused with a bow, the jumps and the charge that fail) lays its streak on the clip it finds playing.
 
@@ -3305,7 +3296,7 @@ An art that plays no clip of its own (the Seraphim's 1013, 1020 and 1054 refused
   At its death, but for the gib sets 3 and 4, it asks a blood puddle (903) within 15 of it, which only the setting `VIOLENCE` makes (`0x5B34A8`).
 - The parade: ten streaks of five points at 20, 15, 10, 5 and 0 along `e = normalise(d + U(±0.2)³)`, `d = normalise(cos φ, sin φ, 4)` with `φ` at random, all of the velocity `350·e`, which loses `4 dt` of itself each update, their life falling by 1,000 a second (0.255 s); each drawn as an untextured line strip through its five points coloured from the head (240, 209, 0) opaque, (240, 209, 0), (208, 177, 0) at 191, (176, 145, 0) at 127, to (144, 113, 0) at 63, laid over by their alpha, depth tested, in the draw's matrix at the creature's neck (**hypothesis**: the camera's, so that the streaks show in the screen's plane).
 
-The clash's sound is the striker's weapon's `PARADE`, or the fist's for a strike of no weapon, played at every strike that does no damage (`0x532731`; docs/re/sound.md, "The weapons", "The animals' parade").
+The clash's sound is the striker's weapon's `PARADE`, or the fist's for a strike of no weapon, played at a strike that does no damage except against 27 animal target types, which play `MISS` or nothing instead (`0x532731`; docs/re/sound.md, "The weapons", "The animals' parade").
 
 ## The force of hell
 
@@ -3327,7 +3318,7 @@ An item without either bone takes its bone 0 for them.
 
 - The spells' executor's case 57 (`0x5287A4`), below 0.9 of the clip left, makes an object 1152 (`FX_DWARF_SHIELD`, `cParticleSystem_dwarf_shield`, its virtual table `0x898D98`, constructor `0x7B96E0`, start `0x7B9C80`, run `0x7B98C0`, draw `0x7B99D0`) at the caster with the FX event `0x9D`, which follows him at his bone 0; `DWARF_EINGRABEN` (2112) plays.
 - Its constructor takes `Fx_dwarf_shield.tga` (violet-blue veins on dark blue, opaque), `Fx_dwarf_shield2.tga` (teal caustics, opaque), `particle_glow03`, and the models `fx_shield_phase1.grn` to `fx_shield_phase4.grn`, a mesh `Hedra01` each: the dome's cap, its upper part, it down to the ground, and it whole.
-- The start: its seconds the spell's value 0 at its level, `7 + L`; his effect 58 and the record's by its action 6 (docs/re/arts.md, "The Dwarf's spells").
+- The start: its seconds the spell's value 0 at its level, `7 + L` at most 15; his effect 58 and the record's by its action 6 (docs/re/arts.md, "The Dwarf's spells").
 - The run: the clock on; its brightness `b = 0.7 + 0.3·sin 2.5t`; in its first stage its progress up by 2.7 a second, its phase the progress's whole part, and past the third phase (1.11 s) its second stage, the phase 3 (the whole dome) and the progress 3.5; past its seconds its third stage, the progress down by 2.7 a second and the phase with it, and below 0 it dies (1.30 s on).
 - The draw: `particle_glow03` flat (`0x7631E0`) of the half side 60 in `(⌊96·b⌋, ⌊100·b⌋, ⌊255·b⌋)`, added whole, twice.
   Then its phase's model at 1.2 times its size, turned about the upright by `t` (`0x653790`, the rows `(cos t, −sin t, 0)` and `(sin t, cos t, 0)`, its `x` toward its `−y` as `t` grows: anticlockwise as seen from above, a radian a second), at its place, its texture coordinates moved by the texture transform (`0x8000`); first lit (`0x40D060`) in `Fx_dwarf_shield` moved by `(sin 0.285t, cos 0.193t)`, white at the alpha `⌊128·b⌋`, laid over by its alpha, depth tested and not written, culled; then unlit (`0x40D310`) in `Fx_dwarf_shield2` moved by `(sin 0.247t, cos 0.125t)`, of the grey `⌊255·b⌋`, added.
@@ -3378,15 +3369,15 @@ Its facets toward the upper left are bright by the lit pass's diffuse light and 
   The run's time is the frame's real time, the clock and the phases moving by it times the rate, the scales growing at each run, the glow shrinking by the real time alone; the glow is `(64, 128, 240)` before the burst and after it.
   So the ghosts are brightest, `sin φ` at 1, at 1.24, 1.45 and 1.66 s from the object's start, at the shares 1, 0.7 and 0.4, and at 2.0 s the column is fading (the second and third ghosts at about 0.17 and 0.27 of their colour).
   **Seen**: its column at its brightest about 2.0 s after the order and its glow at 0.9 s small and soft, unburst (docs/re/evidence/effects.md, "The war cry timed").
-- **Seen**: the object is made and started at the first world tick after the order, 0.050 s after it on himself and 0.017 s after it on the goblin, in the tick that starts his clip 154 at the blend 0.5 and the rate 1.0, with no turn or walk before it (docs/re/evidence/effects.md, "The war cry timed").
-  Its run read the rate 1.2 and the frame's real time (1/60 s, once 1/30), its clock (on the goblin) 0.18 at 0.17 s after the order, 1.0 at 0.85 s and 2.0 at 1.69 s; so it bursts, its clock at 1.1, 0.94 s after the order on the goblin and 0.97 s on himself.
-  The frames at 0.9 s show the soft glow at his feet and the first ghost over his head, unburst, and those at 2.0 s the ghosts faint and high over him, as the code's times give.
+- **Seen**: the object starts on the first world tick after the order with clip 154, runs at rate 1.2 on real time, bursts at clock 1.1 (0.94 to 0.97 s after the order), and shows its ghosts faint and high by 2.0 s, matching the code's times (docs/re/evidence/effects.md, "The war cry timed").
 
 ## The Dwarf's war cry's sign
 
 **Confirmed** by code unless marked.
 
-- The Dwarf's executor's case 1089 (`0x514790`), below 0.2 of the clip left, gives the boons to the action's target, else to himself where he is of a hero's class, and makes an object 1150 (`FX_KRIEGSSCHREI_SIGN`, `cParticleSystem_kriegsschrei_sign`, its virtual table `0x898D54`, constructor `0x7B8740`, start `0x7B8E10`, run `0x7B88E0`, draw `0x7B89C0`) at him with the FX event `0x9B`, the bearer its caster, its array's word 0 the level and word 2 the boon's seconds, `29.5 + 0.5·L` (`0x51630A`); each follower within 500 gets one at his place, and each other player's hero within 500 likewise (`0x516499`, `0x516744`); the handler's case `0x9B` follows the bearer at its bone 0.
+- The Dwarf's executor's case 1089 (`0x514790`), below 0.2 of the clip left, gives the boons to the action's target, else to himself where his type is a creature of categories 2, 3 or `0x20` (`0x426610`; docs/re/arts.md, "The Dwarf's").
+  It makes an object 1150 (`FX_KRIEGSSCHREI_SIGN`, `cParticleSystem_kriegsschrei_sign`, its virtual table `0x898D54`, constructor `0x7B8740`, start `0x7B8E10`, run `0x7B88E0`, draw `0x7B89C0`) at him with the FX event `0x9B`, the bearer its caster, its array's word 0 the level and word 2 the boon's seconds, `29.5 + 0.5·L` (`0x51630A`).
+  Each follower within 500 gets one at his place, and each other player's hero within 500 likewise (`0x516499`, `0x516744`); the handler's case `0x9B` follows the bearer at its bone 0.
 - Its constructor takes `particle_line02.TGA` (16 by 128, white, its alpha a thin line down the middle) and `particle_glow03`, and builds a ray's quad from `x` −4 to 4 (`u` 0 to 1) and `y` 20 (`v` 1) to 65 (`v` 0) at `z` 0.
 - The start: its seconds the event's `+0x48`, the boon's.
 - The run: the clock on; its phase `p` back by 0.35 a second, wrapped at 0 (a lap in 2.86 s); the fade up by 0.5 a second to 1, held until the clock passes its seconds, then down by 0.5 a second, and below 0 it dies.
@@ -3400,7 +3391,7 @@ Its facets toward the upper left are bright by the lit pass's diffuse light and 
 
 - The spells' executor's case 55 (`0x528A87`), below 0.5 of the clip left, makes an object 1155 (`FX_DWARF_GIER`, `cParticleSystem_dwarf_gier`, its virtual table `0x898E2C`, constructor `0x7BB540`, start `0x7BB8D0`, run `0x7BB620`, draw `0x7BB830`) at the caster, its FX event `0xA1` from him to him, which follows him at `Bip01 Neck`; `DWARF_GIER` (2106) plays.
 - Its constructor takes `particle_spark07.tga` and a Direct3D light of the kind 2.
-- The start: its seconds the spell's value 0 at its level, `19 + L`; his effect 42 (docs/re/arts.md, "The Dwarf's spells"); a block of the size 3 ± 2 at a point within (18, 18, 20) of (0, 0, −15) from the neck, still, every 0.007 s (1.5 and 2.2 times as long at the lower details); a layer of the life falling by 800 a second (0.32 s) and the size growing by 1; two ramps from black to (223, 153, 17), the gold, over 60 entries, held over 140, to black over 56, and the same in the white (254, 254, 254).
+- The start: its seconds the spell's value 0 at its level, `19 + L` at most 60; his effect 42 (docs/re/arts.md, "The Dwarf's spells"); a block of the size 3 ± 2 at a point within (18, 18, 20) of (0, 0, −15) from the neck, still, every 0.007 s (1.5 and 2.2 times as long at the lower details); a layer of the life falling by 800 a second (0.32 s) and the size growing by 1; two ramps from black to (223, 153, 17), the gold, over 60 entries, held over 140, to black over 56, and the same in the white (254, 254, 254).
 - The run: the clock on; its sparks aged, and within its seconds made; past them it ends with its last spark.
   Its light's time down by `dt`; below 0 it is 0.2 again and the light leaps to a point at random within the block about the neck (its rolls of `z`, `y`, then `x`); its colour `2·sin(5π·τ)·(1, 0.5, 0.1)`, `τ` the time left, flaring up and out over each 0.2 s.
 - The draw: its sparks as `PARTICLE_SPARK07` billboards in the gold ramp, added whole (the flags `0x19`); then again in the white ramp at 0.4 of their size.
@@ -3412,8 +3403,8 @@ Its facets toward the upper left are bright by the lit pass's diffuse light and 
 - **Its stars on the screen**, the Dwarf of the level 1 by noon at the zoom 1:
   **Seen**: some 7 to 12 small four-pointed gold stars at once from his head and shoulders down to his belt, none over his legs, their white cores fewest as he faces the screen's right and most as he faces its left (docs/re/evidence/effects.md, "The greed's sparks probed", "The greed's stars beside the game's" and "The greed's stars in three facings").
   The other 35 or so are inside or behind his body, where the depth test hides them, or dim at their ramps' black ends (**hypothesis** for the share of each).
-- **What dims them** (docs/re/evidence/effects.md, "The greed's draw probed in three facings"):
-  - **Seen**: the greed is drawn after its bearer whatever his facing, a sixth model after it as he faces left (**hypothesis**: a creature of a later cell), its sparks drawn alike and its box at his figure's centroid in every facing; with the billboards' depth test turned off (`0x761B00`'s `0x643430(1, 1)` made `(1, 0)`) the white cores as he faces right are as few, so that his body is not what hides them.
+- **What dims them**:
+  - **Seen**: the greed draws after its bearer in every facing with its box centred on his figure (a sixth model drawn after it when facing left, **hypothesis**: a creature of a later cell), and disabling the billboards' depth test leaves white cores just as few when facing right, so his body does not hide them (docs/re/evidence/effects.md, "The greed's draw probed in three facings").
   - **Seen**: at 4134,2656 and at 4133,2657, the save's cell, the crown of a tree of a later row lies over his whole figure, faded about him and laid over him and his sparks, and each core under its leaves is dimmed to some 200 of 255; at 4134,2658 its faded edge lies over the screen's right of his figure, and at 4132,2658 none (docs/re/drawing.md, "The trees about the heroes", "The effects under a faded tree"; docs/re/evidence/effects.md, "The crown over the Dwarf in the greed's frames" and "The level-up's sparks moved before the Dwarf").
     The dimming is an **estimate** by the brightest pixels.
 
@@ -3428,7 +3419,7 @@ Its facets toward the upper left are bright by the lit pass's diffuse light and 
 
 - The spells' executor's cases 58 (`0x52869E`, below 0.5 of the clip left) and 59 (`0x52888F`, below 0.2) make one at the action's target, else the caster, with the FX event `0x99` or `0x9E` from the caster, which follows the target at its bone 0; `DWARF_PANZER` (2108) or `DWARF_STAHL` (2109) plays.
 - Each takes its texture, `fx_dwarf_panzer.TGA` or `fx_dwarf_stahl.tga` (a white ring of runes about a glyph, opaque on black), and a Direct3D light of the kind 2.
-- The start: its seconds the spell's value 0 at its level (the armour's `44 + L`, the steel's `29 + L`), its target's effects (docs/re/arts.md, "The Dwarf's spells": the armour's effect 35 and its action 6, the steel's effects 56, 1 and 2).
+- The start: its seconds the spell's value 0 at its level (the armour's `44 + L` at most 120, the steel's `29 + L` at most 90), its target's effects (docs/re/arts.md, "The Dwarf's spells": the armour's effect 35 and its action 6, the steel's effects 56, 1 and 2).
 - The run: the clock on; the fade up by 0.5 a second to 1 (2 s); held until the clock passes its seconds less 0.5; then down by 0.5 a second, and below 0 it dies.
 - The draw: with `c = cos 0.5425·t`, the armour's colour `R = 0.15 + 0.35·(1 + c)`, `G = 0.15 + 0.35·(1 − c)` and the blue 0.137 (its vertices' 34), the steel's `R = 0.25 + 0.2·c`, `G = 0.25 − 0.2·c` and the blue 1; the light of that colour at its place, unfaded.
   Its texture flat (`0x7631E0`) of the half side 45 at the alpha `⌊140·f⌋`, turned by `−0.6524·t` (the steel's `+0.6524·t`), depth tested, added by its alpha; then 70 copies, the `i`-th `i·0.2·(sin t + 2)·f` over it at the alpha `⌊45·(1 − i/70)·f⌋`: a column of rings breathing up and down, its colour swinging between red and green.
@@ -3466,11 +3457,9 @@ Its facets toward the upper left are bright by the lit pass's diffuse light and 
   **Seen**: all three started in one frame, 1.38, 1.41, 1.42 and 1.48 s after the order in four casts (docs/re/evidence/effects.md, "The Seraphim's energy bolts' start probed").
   **Seen**: at 1.3 s the sword still in her hand; at 1.5 and 1.7 s a pale grey-white puff at each hand, the 844s' bursts, and a smaller one by her foot at the sword's tip, the 856's sparks; at 2.0 s the bolts' arcs about her hands, the puffs fading (docs/re/evidence/effects.md, "The Seraphim's energy bolts' start probed").
   Her turn and her clip are docs/re/arts.md's ("The maker's turn").
-- **The bolts' bursts over her figure** at 4133,2660, under no crown, 0.18 to 0.22 s after the bursts, their light measured in the box of "The puffs and the crown, measured" above (**seen**: docs/re/evidence/effects.md, "The Seraphim's bursts over her figure"):
-  - The 844s' sparks add the most lifted 80 units clear of her and less in place, and over the 856 they keep some 0.6 of their light: what they add is lost where the 856 has already lit a pixel toward white.
-  - The 856's own light, her sword's 500 sparks of the size 7 ± 3, is some 0.2 per square unit of its sparks' sizes; her body hides some 0.08 of it, and its glare at her right hip spreads over her hip and thigh.
-  **Seen**: with the 856 in place, the 844s' sparks lifted added 882 and 911, and in place they turned 736 and 754 pixels white and kept 0.90 and 0.96 of their light moved toward the viewer, in two runs near those ages (**estimate** for the ages; docs/re/evidence/effects.md, "The Seraphim's puffs and the crown").
-  **Seen**: at 4133,2657, under the crown, the bursts turned 40 pixels white; with no crown over her they show a white glare with violet rims (docs/re/evidence/effects.md, "The Seraphim's puffs and the crown").
+- **The bolts' bursts over her figure** (**seen**: docs/re/evidence/effects.md, "The Seraphim's bursts over her figure" and "The Seraphim's puffs and the crown"):
+  - Clear of tree crowns the 844s' sparks show a white glare with violet rims, keeping some 0.6 of their added light over the 856 where it already saturates toward white, while the 856's glare at her right hip spreads over her hip and thigh with her body hiding some 0.08 of it.
+  - Under a faded tree crown the bursts are strongly dimmed.
 
 ## The Wood Elf's sights
 
@@ -3489,7 +3478,7 @@ Its facets toward the upper left are bright by the lit pass's diffuse light and 
   None sets a world light; none of the billboards passes the tint flag `0x40`, so 845, 846, 851, 861 and 888 keep their colours by night, and 779 alone is tinted.
 - **The changeling (845).** As the local hero's spell 36 changes a creature (`0x525E5A`, the object made at the creature's place, or the one of its reserved id reused where it lives), or as its effect 20 ends and the taker changes it back (`0x587F91`, its start run before the creature's type and model are given back, so of the animal's figure), an object is made with the FX event `0x45`, whose case (`0x5A4B90`) places it once at the creature's `Bip01 Neck` at its first draw (the flag `0x40`); it does not follow the creature after.
   Its start bursts up to 500 `PARTICLE_SPARK06` sparks at the skinned vertices of the creature's model as it stands (every `⌊V/500⌋`-th of its `V` vertices), in (128, 255, 128), added whole, of the size 5 ± 2 shrinking by 2 a second, never ageing.
-  At the change they fall (the buoyancy 150 ± 30, the velocity ± (3, 3, 0)) and bounce at the ground without loss (`0x7645C0`, the mode 0, at the system's height less its `+0xA4`, which `0x5A6680` sets to the ground's height under the object); at the change back they rise ever faster (the buoyancy −150 ± 30).
+  At the change they fall (the buoyancy 150 ± 30, the velocity ± (3, 3, 0)) and bounce at the ground without loss (`0x7645C0`, the mode 0, at the system's height less its `+0xA4`, which `0x5A6680` sets to the system's height over the ground under the object); at the change back they rise ever faster (the buoyancy −150 ± 30).
   The sparks stand in the world where the vertices were (**hypothesis**: the vertices in the models' frame as last drawn); each lives `size/2`, 1.5 to 3.5 s, and the system ends with its last.
   The change's start gives the effect 20 of one of the 14 animal types at random and plays 2064 once.
 - **The changeling's ring (888).**
@@ -3544,15 +3533,11 @@ Its facets toward the upper left are bright by the lit pass's diffuse light and 
 - **Seen**: a flat ring of green, yellow, cyan, blue and white swirls about her feet, growing over its first second (docs/re/evidence/effects.md, "The speed's ring at the Wood Elf's start").
 - **Seen**: from the order to the cast's start (`0x51E110`) 0.02 s, and from the cast's start to the system's (`0x79AB70`) 0.767 to 0.800 s (docs/re/evidence/effects.md, "The speed's onset beside the game's").
 - **Seen**: the ring once grown reaches some 72 pixels right of her and some 32 down the screen before her at the zoom 1, as quads of the half side 40 give, and less at 2.0 s, before the last particles born small have died (docs/re/evidence/effects.md, "The speed's ring once grown, measured beside the game's").
-- The red that the ring adds a pixel fell from 18 to 7 between 2.8 and 6.0 s of one capture while its green and blue held, as the orange health ring under it would if it faded (**hypothesis**: the health ring's timer not read; docs/re/evidence/effects.md, "The speed's ring once grown, measured beside the game's").
+- The red that the ring adds a pixel fell from 18 to 7 between 2.8 and 6.0 s while its green and blue held, as the orange health ring under it would if it faded (**hypothesis**: the health ring's timer not read; docs/re/evidence/effects.md, "The speed's ring once grown, measured beside the game's").
 - At 4133,2657 the crown of the tree on her right lies over her and her ring, faded about her point and blended over the effects of her cell, which it dims there by some quarter (docs/re/drawing.md, "The effects under a faded tree").
   **Seen**: the ring grey under the leaves on her right and her legs veiled (docs/re/evidence/effects.md, "The speed's ring once grown, measured beside the game's").
 - In the identity matrix the billboards' template lays each quad's texture with its top row toward the viewer, and `PARTICLE_TWIRL02` is no turn of its own mirror image, so that its mirror image would swirl the other way round ("The turns about the upright and the quads' sides").
-- **The ring's light, held still** at 4133,2660, the world paused 3.0 s after the order (**seen**: docs/re/evidence/effects.md, "The speed's ring held still beside the game's"):
-  - Each of the two systems holds a vector of 250 particles, the dead zeroed; 10 twirls and 4 dots live at once, as one every 0.1 and 0.25 s living a second gives.
-  - The particles' own colour `+0x34` is 0, their ramp's colour taken at the draw (the flag `0x08`).
-  - The blend adds and clips alone, the twirls' light the sum of each one's, clipped at 255.
-  - A lone twirl adds about its ramp's colour times `PARTICLE_TWIRL02`'s mean value times its quad's area on the screen, and the twirls drawn so, the texture filtered bilinearly in its values, fit the frame within a few of 255 a pixel on the mean.
+- **The ring's light, held still** (**seen**: docs/re/evidence/effects.md, "The speed's ring held still beside the game's"): each system holds a 250-particle vector (10 twirls and 4 dots alive at 3 s), leaves particle colour `+0x34` zero so the ramp applies via flag `0x08`, and adds each bilinearly filtered `PARTICLE_TWIRL02` quad directly with clipping at 255.
 
 ## The body parts
 
@@ -3693,7 +3678,7 @@ A soul's heal (docs/re/arts.md, "The Dark Elf's") and the Vampiress's bite's dra
 
 **Seen**: the Wood Elf's cages about a goblin, green vines from its neck to their glowing bases on the ground (docs/re/evidence/effects.md, "The plant cages beside the game's").
 **Seen**: one cast made its three cages together, 0.88 s after its 791, each event's point the goblin's place on the ground, their bases (+34.4, −39.5), (+41.9, −29.0) and (−6.6, −28.4) from it, each within 50 along each axis (docs/re/evidence/effects.md, "The plant cages traced at 4133,2657").
-**Seen**: long vines, a cast's bases 70 to 95 pixels to the goblin's left, away from the Wood Elf, where two of the traced cast's three lay toward her: the side is the roll's (docs/re/evidence/effects.md, "The plant cages traced at 4133,2657").
+**Seen**: long vines, a cast's bases 70 to 95 pixels to the goblin's left, away from the Wood Elf, where two of another cast's three lay toward her: the side is the roll's (docs/re/evidence/effects.md, "The plant cages traced at 4133,2657").
 A creature's cage whose event's height `+0x28` is exactly 1.0 takes a hero's look, its `+0xA9` written 0 by the FX handler (`0x5A3A4A` to `0x5A3A7B`), which only a target at exactly that height meets.
 
 ## The flesh to stone
@@ -3756,10 +3741,9 @@ Her change makes no ring of 781's variant 2 (docs/re/arts.md, "Her change's even
   - the scripts' `CreateNPC` (`0x48344E`–`0x4835C6`) and `SetNPCState` (`0x461540` at `0x46176A`–`0x461852`) for a record whose flags carry `0x2000000`, the tag `0x85` (docs/re/netscript.md), which also put the creature on the side 2, hostile (`0x52E420(1, 2)`), and clear its `+0x200` bit `0x40`;
   - a creature made again from the network's packet (`0x601070`, from `0x7E4965`) that carries the bit.
   So every raised dead stands up in its pentagram, and a script's creature of the tag `0x85` shows one as it is made or changed.
-- **The overlay's state 11** (`0x44AA8E`): the model (`0x44A8C0`) through the light manager's material `+0x120`, then again (`0x40D310`) in the texture of the event, `FX_BLOODLINES`, in a grey of `⌊192 + 64·sin(4t)⌋`, `t` the overlay's timer, which its update counts up in game time from 0 (`0x44A520`), as the skins' second passes ("The fire skin").
-  Its seconds are 0, and its update never ends it, so that it stands while the creature lives ("The light strikes").
+- **The overlay's state 11**: the raised dead's skin (`0x44AA8E`, `FX_BLOODLINES`), described under "The light strikes" above.
 
-Two of the pushes of the type 866 in `Sacred.exe` are the tag `0x85`'s, `SetNPCState`'s at `0x461852` and `CreateNPC`'s at `0x48351D` (docs/re/netscript.md, "`SetNPCState`"); the others are at `0x52F606`, `0x534E9B`, `0x56D80C` and `0x6012CC` beside the raising's `0x51127E`.
+Two of the pushes of the type 866 in `Sacred.exe` are the tag `0x85`'s, `SetNPCState`'s at `0x461852` and `CreateNPC`'s at `0x48351D` (docs/re/netscript.md, "`SetNPCState`"); the others are at `0x52F606`, `0x534E9B` and `0x6012CC` beside the raising's `0x51127E`.
 **Seen**, by night: a hired creature of the bit `0x2000000` killed ten goblins in turn, each kill through the resolution's path (`0x534D71`), its roll of `0x443B20(0, 1)` giving 0, 0, 1, 0, 1, 1, 0, 1, 0, 1 (docs/re/evidence/effects.md, "The raised dead's kills by night").
 **Seen**: the five of 1 rose at once as the hero's followers at the killer's level less 1, the word `0x2000100`, the side 3, each in a red pentagram in its ring of runes, its body overlaid with red lines that stayed on it after; the five of 0 lay as bodies (docs/re/evidence/effects.md, "The raised dead's kills by night").
 The tag `0x85`'s own pentagram and skin are seen in docs/re/netscript.md, "`SetNPCState`".
@@ -3871,10 +3855,10 @@ The direction kept is the flight's unit direction at the hit (`+0x1F4`), kept in
 **Seen**: for 1063 on the goblin (−0.887, −0.174, −0.427), its upward part −0.427, some 25° downward from her left hand to the goblin's neck (docs/re/evidence/effects.md, "The stuck arrow's slope probed").
 - The model is turned by `0x44D970` with that direction, at the stuck step (`0x5BB32B`) as in the flight (`0x5BB6F1`): it writes the object's facing (`+0x70`, `+0x74`) from the direction's part along the ground turned by 45° and its `+0x78` 0, and, the object's `+0x14` bit `0x4000000` set, as an arrow's is, turns the model's own `+Y`, its shaft, onto the direction (about the axis `(d.z, 0, −d.x)` by `acos(d.y)`, `GrannySetSequenceOrientationM`), so that the shaft lies along the direction whatever it is.
 - So the arrow's angle on the screen is the shot's slope turned by the neck since the hit.
-  **Seen**: 17° to 40° off the screen's horizontal in two captures and 2° to 5° in a third, the goblin turning as it fought (docs/re/evidence/effects.md, "The stuck arrow's slope probed").
+  **Seen**: 17° to 40° off the screen's horizontal in two casts and 2° to 5° in a third, the goblin turning as it fought (docs/re/evidence/effects.md, "The stuck arrow's slope probed").
 **Seen**: the Wood Elf at the level 25 with the bow 1789 (42 to 53 physical and 32 to 45 fire, the share 0.41) in her hand at rest shows an orange line of glows along it (docs/re/evidence/effects.md, "The weapons' elements and glows beside the game's").
 **Seen**: on the Seraphim at her start by night, the long sword 1742 shows a blue glow at its hilt, the wings 3111 a white glitter at each of their roots, the staff 3809 a broad lavender glow along it and the lightsaber 3072 its bright core and faint halo (docs/re/evidence/effects.md, "The weapons' elements and glows beside the game's").
-  The original's lines of the lightsaber, traced at `0x40DA80`, ran 59.6 from end to end, as the model's 60 between its two bones, its magic's line beside them.
+  The lines of the lightsaber (`0x40DA80`) run 59.6 from end to end, as the model's 60 between its two bones, its magic's line beside them.
 
 ## The Wood Elf's arrows' sights
 
@@ -3932,13 +3916,13 @@ A creature that 1004's strike leaves dead takes the sparks where it rises again,
   Their half side `20·(1 + 0.05·sin(πt/1024))` (`0x40AB46`–`0x40ABD0`: π/1024 at `0x89070C`, 0.05 at `0x8907A0`, 20 at `0x890798` and −20 at `0x89079C` for the corners' two sides), a pulse of 2,048 ms.
   Their turns `t/8192` and `−t/16384` radians (`0x890794`, `0x890790`), each by `0x653790` and laid before the camera's matrix by `0x653B30` (`0x40ADA0` to `0x40AE85`); `t` the real time in milliseconds modulo 65,536 (`0x6413E0`), the same for every aura and on through the pause.
   The colours (`0x40A782` to `0x40A7BE`): 1 `0xFF303030`, 2 `0xFF300000`, 3 `0xFF003000`, 4 `0xFF000030`, 5 `0xFF003030`, 6 `0xFFFF8030`, 7 `0xFFFF1010`.
-  The style 0 (white, two quads on the head's bone with `+0xC4`'s texture) and 8 to 10 (the type 183's, at `Bone_weapon_01` and the hands) are other looks.
+  The style 0 (white, one upright square on the head's bone with `+0xC4`'s texture, `0x40A8E6`; "The turns about the upright and the quads' sides", "Shaddar's slaves") and 8 to 10 (the type 183's, at `Bone_weapon_01` and the hands) are other looks.
 - **Seen**: a statue's power-up gives a green aura about the Seraphim's head and shoulders for its 60 s, gone after, the frame's green raised by up to 96, two quads of 48 (docs/re/evidence/effects.md, "The effect 33's auras on the Seraphim").
 - **Seen**: the effect 33 of the whole value 5 gives an orange ring of rays about her head, its middle saturated, about 95 pixels across at 1,024 × 768 and 134 at 1,080 lines (docs/re/evidence/effects.md, "The effect 33's auras on the Seraphim").
 
 ## The generic system's flashes
 
-**Confirmed** by code (Ghidra and a disassembly of the executable) unless marked otherwise.
+**Confirmed** by code unless marked otherwise.
 The class is the 856's, `cParticleSystem_generic` (its constructor `0x796150`, start `0x796E10`, update `0x7962F0`, draw `0x7967B0`); its variant 2 is told in "The level-up's sparks" below.
 
 - **The event**: the type's number is pushed before `sdk_CREATE` (`0x5FBA40`) at 33 places of the code, and each then sends the object the FX event `0x50`, whose `+0x38` is the colour and whose byte `+0x3C` the variant (the fifteenth and sixteenth arguments of `0x41E1D0`).
@@ -4014,7 +3998,7 @@ The class is the 856's, `cParticleSystem_generic` (its constructor `0x796150`, s
   - a light of the radius `100 + 75 sin 5t` (`+0x9C`).
   **Seen**: a gold arrow pointing down over the stairs, turning, with a thin gold ring climbing about its lower half (docs/re/evidence/effects.md, "The gold arrows of the Gladiator's quest 30").
   **Seen**: the arrow a saturated yellow gold, the face turned toward the light an even bright yellow, its edges and the facets toward the upper left a lighter, near-white yellow, the faces turned away a deeper ochre (docs/re/evidence/effects.md, "The gold arrow's light by noon").
-  **Seen**: the turn `+0x2558`, probed at the draw (`0x796837`), grew by 2.000 radians a second, the two arrows' turns equal (docs/re/evidence/effects.md, "The gold arrow's turn probed").
+  **Seen**: the turn `+0x2558` (`0x796837`) grew by 2.000 radians a second, the two arrows' turns equal (docs/re/evidence/effects.md, "The gold arrow's turn probed").
   **Seen**: the arrow turns anticlockwise as seen from above, its near side moving from the screen's left to its right: face-on at the turn 0 modulo π, it narrows toward π/2 with its right side rising above its left as that side goes away from the viewer (docs/re/evidence/effects.md, "The gold arrow's turn probed").
   Its record in a save (`0x796C60`; "Through a save") writes the class's fields `+0x20A0` to `+0x2567` whole, the variant and the colour among them, so that a save keeps a gold arrow standing and its load shows it where it stood.
   **Seen**: after a save and its load the arrow stood over the stairs as before, the load rebuilding two systems of the type 856 (docs/re/evidence/effects.md, "The gold arrows through a save").
@@ -4084,7 +4068,7 @@ The 856's variant 2 (`cParticleSystem_generic`, "The generic system's flashes"; 
 - **The step's foot**: the walker's update makes a step at each moment of its clip in play, `floats_46` of its motion (docs/02 §4.1; docs/re/sound.md, "The steps"), each once a loop of the clip.
   The moment `[1]` steps with `Bip01 R Foot` (36, `0x598410`–`0x5984E8`), `[0]` with `Bip01 L Foot` (37, `0x59851A`–`0x5985CD`), and `[2]` and `[3]`, where not 0, with `Bip01 L Hand` (1) and `Bip01 R Hand` (2) (`0x598616`–`0x598740`).
   So each step makes one fire, at the foot whose moment it is: the feet alternate as the clip's two moments do, and both fire in one update where its fraction passes both at once, as at a move's start.
-  The Big Demon's walk `BDMN_WALK_BH` has the left foot at 0.18 of its loop and the right at 0.67; no hero's walk or run has a hand's moment, and the mounted heroes' `*_HORSE_RIDE` none at all (`tables/motions.ron`).
+  The Big Demon's walk `BDMN_WALK_BH` has the left foot at 0.18 of its loop and the right at 0.67; no hero's walk or run has a hand's moment, and the mounted heroes' `*_HORSE_RIDE` none at all (`MOTIONS.PAK`).
 - **The step's point**: the foot's point in the models' frame as Granny gives it at that update (`0x44CA30` of the walker, `GrannyGetBoneState` of the flags 1), its `x` and `y` kept.
   Its height is replaced (`0x639217` for the hero, `0x63952C` for the Big Demon) by the height that the walker's own place `+0x18` stands at, not the foot's: the ground's (`0x636520` of the place on the layer 0), or on a building's floor that floor's `+0x33` times 28 over its layer's (`0x6354D0`, `0x635E50`; docs/re/movement.md, "The height").
   The hero's and the Big Demon's points are made alike, with no offset.
@@ -4119,16 +4103,15 @@ The 856's variant 2 (`cParticleSystem_generic`, "The generic system's flashes"; 
 
 ## Open questions
 
-- What the object's `+0x14` bit `4` means (the smoke family, the torch smoke, the traps 892 and 893, the blood puddle 903), and the system flags of the update that no section reads (`0x80000`, `0x200000`; "Each frame" names the others' sections).
-- What the update's second argument (0 from the tick, 1 from the draw) changes, so whether an effect off the screen runs at half the rate of one on it.
+- What the object's `+0x14` bit `4` means (the smoke family, the torch smoke, the traps 892 and 893, the blood puddle 903), and the system flag of the update that no section reads (`0x80000`; "Each frame" names the others' sections).
 - Whether a chain lightning's first bolt is ever longer than 570 in play, which leaves it without its strike: the farthest target that its cast takes ("The chain lightning").
-- Which classes set the system flag `0x20000`, whose step moves the object from cell to cell (`0x5A8C45`–`0x5A9152`, "Each frame"); and whether the butterfly 873 seen ending in an idle sector wandered there from a sector about the hero ("The set-up: one system per type").
+- Whether the butterfly 873 seen ending in an idle sector wandered there from a sector about the hero ("The set-up: one system per type").
 - Whether a class draws a particle's own colour word (`+0x34`) where its block has no colour spread, so that a particle of the intervals or the very first shows the word its slot held before ("The emission").
 - Which statics the fires and fire smokes stand on (the units and the frame of their height, the scripts' tag `0x7E`, are read: "Who makes them").
 - The FX event's words `+0x10` … `+0x1C`, and the kinds of the handler not listed in docs/re/arts.md.
 - The classes of the catalogue that no section above reads.
 - `cParticleSystem_anducar_human`'s virtual table (`0x898FEC`) while `0x5A0C50` builds 1169 with `anducar_demon`'s constructor.
-- Whether the whitish arc behind a glowing weapon's head is its glow's sparks ("776, a weapon's glow"), and how many of the scripts' and the fills' armed creatures roll a slot of a style (a probe of `0x5CDD69` in the running original over a play through their sectors; none of the 61 weapons met in the dungeon of 59,1 and eight sectors of the main land, docs/re/evidence/effects.md, "The priest's staff in two new games").
+- Whether the whitish arc behind a glowing weapon's head is its glow's sparks ("776, a weapon's glow"), and how many of the scripts' and the fills' armed creatures roll a slot of a style (`0x5CDD69`; none of the 61 weapons met in the dungeon of 59,1 and eight sectors of the main land rolled one, docs/re/evidence/effects.md, "The priest's staff in two new games").
 - The fire ghoul 73's last burning, not seen, and whose were the red-orange flames and the white flash once seen at a magic skeleton's last death, against the variant 8's pale blue-white of the magic skeleton 48.
 - What draws the pale grey wash over the Mage's right side and feet where her purgatory stands on her, in place of its flames there ("The purgatory").
 - When an effect that the scripts' start made in a sector far from the start first ticks: as its sector is read into memory beside the 3 × 3 about the hero, or as it enters the 3 × 3 ("The set-up: one system per type")?
@@ -4136,9 +4119,7 @@ The 856's variant 2 (`cParticleSystem_generic`, "The generic system's flashes"; 
 - Which small fires (878) of a caster that is no creature carry the hits' flag `0x400`, and so strike with the physical and the fire 5 and 5 ("The steps' small fire (878, `cParticleSystem_smallfire`)").
 - How often a creature's bow carries a fire share above 0.1, so that its arrows set heads burning (its bow made at its level, docs/re/fight.md, "The archers"; "The arrows' elements").
 - What else the fire skin's maker tests before it makes its 788 at a struck creature (`0x5AD4F0`; "The arrows' elements").
-- Whether a weapon in hand reads its element from its item's own record as an arrow does (`cWeapon3D::toggleVisuals`, `0x5CDB60`; "The arrows' elements").
 - Which clip a gated streak finds in play where the Seraphim's 1013, 1020 or 1054 is refused, a bow or a crossbow alone in her hands or beside a shield ("The gates before the switch", "Its time"; docs/re/arts.md, "The Seraphim's"): one of 10,000 loops (1 s) or the stop's (nothing).
 - What height the master's bite's ghosts take at a target whose model has no `Bip01 Head`, which the object's uncleared memory gives ("1031, the master's bite").
 - Whether a height left on a creature's bolt's maker's stack is ever exactly 1.0, giving the bolt a hero's `+0xA9` (`0x4D4350`, `0x51E1EC`).
 - Which objects have `+0xB0`'s bits 20 to 23, which give `0x44A8C0` its second texture ("The emerging glow"): none of the items worn, held or lying in the scenes of docs/re/evidence/effects.md, "The models' second texture's call never reached".
-- How the raised dead's model looks under the light manager's material `+0x120` ("The light strikes"): darker and yellowed where its vertices carry no colours (`0x112`), or by its own colours (`0x152`).

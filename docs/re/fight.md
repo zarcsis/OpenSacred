@@ -1062,7 +1062,7 @@ The arrow:
   That stop is the bubble's without its two signals: the arrow clears its flags' bits `0x1` and `0x4` and its life, and ends at its next frame, striking, sounding and sticking nothing (below).
   `+0x68` of an FX object is the object it follows, which the FX handler's cases write from the event's caster (docs/re/effects.md, "The FX event"), and every maker of the two gives one:
   - 776 is a weapon's glow, made by `cWeapon3D` alone (`0x5CDDAD`), the weapon its caster (docs/re/effects.md, "776, a weapon's glow");
-  - 778 is the fireball, made by a creature's cast or the spell 5 (`0x523834`), the fire ghoul 73 (`0x4E3A84`), the creatures' event 9 (`0x4D4315`) and set 61's blow (`0x5354AA`), each with its caster (docs/re/effects.md, "Who makes them");
+  - 778 is the fireball, made by a creature's cast or the spell 5 (`0x523834`), the fire ghoul 73 (`0x4E3A84`), the ranged state (AI state 8, `0x4D4315`) and set 61's blow (`0x5354AA`), each with its caster (docs/re/effects.md, "Who makes them");
   - the other pushes of the two numbers are their particle systems' constructors (`0x76B457`, `0x76BB09`) and the lookup of a script's resource 778 (`0x57865F`, `0x672C90`), which make no object, and no script's `CreateObj` makes either;
   - nothing writes 0 there after: the hit code's two clears of `+0x68` (`0x5B0B06`, `0x5B0D90`) lie in the cases of types above 1019 (from `0x5B058F`), and a save keeps the followed object's id (docs/re/effects.md, "Through a save").
   So no 776 or 778 of a game of one player has its `+0x68` 0, and no arrow meets the stop (**hypothesis** for a game of the network, whose FX events of `0x7DC260` were not read).

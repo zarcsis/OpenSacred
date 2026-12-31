@@ -188,6 +188,8 @@ fn make(
             Look::Club => &NECK,
             Look::Spider => &THIGH,
         };
+        // Falls back to the struck creature's root when the bone is missing
+        // (docs/decisions/drawing.md, "Sights fall back to the neck and the hands").
         let Some(point) = crate::making::bone(sight.on, names, &children, (&bones, &worn))
             .or_else(|| places.get(sight.on).ok().map(GlobalTransform::translation))
         else {

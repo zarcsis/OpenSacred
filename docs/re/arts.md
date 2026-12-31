@@ -2702,7 +2702,7 @@ Her spells 13 and 15 to 22; **confirmed** by code unless marked otherwise.
 
 - **`BLITZ_SERA` (13), its object 798 `FX_LIGHTNING_STRIKE`**, made at its target's cell; its FX event (`0x1F`) gives it the target to follow and the target's bone (`+0x70`, `+0x72`, `0x44CB80`).
   Its system (`0x77D5C0`) has the flags `0x1200` and the action 2 with the data 13, which runs once at its first frame, on the machine of the object's owner's player (`+0x39`): the objects' hits' event to the spell's target (`+0x60`) alone, of the damages of the record 13 whatever spell made the object (the data names the record, `0x4D2310`), so that the spell 8 deals 13's too.
-  At level `L` they are 2 + 6·L physical and 14 + 21·L magic, times the multipliers; the sight ends with its particles, some 0.25 s.
+  At level `L` they are 2 + 6·L physical and 14 + 21·L magic, times the multipliers; its bolts last 0.25 s, its glow 0.1 s, and its sparks live 1.02 s before the sight ends (docs/re/effects.md, "The lightning").
 - **`HIMMELSLEUCHTEN` (15), its object 804 `FX_HOLYLIGHT`**, made at the point clicked that may be walked on (its event's word `0x40` marks it for the network).
   Its system (`0x7816A0`) has the flag `0x400` alone, so that it follows nothing, and lives 24 + L seconds, at most 60.
   Its hits (`0x5AC972`) strike every hostile creature alive within 150 and its size once a second, of 6 + 9·L magic damage, whatever its kind, and give no effect: so the goblin of level 30 lost health again and again over the light's life ("The objects' hits" above).
@@ -3037,7 +3037,7 @@ The casters are docs/re/ai.md's ("The creatures' spells").
   The act makes one object 1167 `FX_TERRORSPRINTER` following the mage for 8 s (FX event `0xAB`), which gives the mage the effect 35 of 0 for 8 s keyed by 72, the key that keeps it from casting 72 again; the mage takes no bonus.
   While its cooldown is 0 the aura looks at the creatures within its size 270 and theirs, and gives each terror sprinter (211, 349) that holds no effect keyed by 72 a 1167 of its own, then waits 1 s (`0x5B1C20`).
   A sprinter's copy follows it, spreads no further, and for `20 + 6·L` seconds gives it the effect 3 of 4.0 keyed by 72 and, by the action 6, the record's effects keyed by 72: the effects 1 and 2 of `(300 + 30·L)/100` and the effects 7 to 10 of `10 + 10·L`.
-- Not read: 909's owner (`+0x39`) and so which machine strikes, the segments' life and the flag `0x40`; the attack record's weapon slot `−1` for 49 and 50, and whether the big demons' models hold the clips 144 and 145; how long 910 and 1164 live after their flight and whether they strike meanwhile; where 922 starts and its flag `0x2`; whether a ball broken before it lands strikes; the raised creature's pose, its old target and group, and its second death's drops; the first eruption's moment by the detail level and whether a striking hero counts as fighting for 69; where 71's sounds play; and the effect 3 of 4.0 in a creature's strike.
+- Not read: 909's owner (`+0x39`) and so which machine strikes; the attack record's weapon slot `−1` for 49 and 50, and whether the big demons' models hold the clips 144 and 145; where 922 starts and its flag `0x2`; whether a ball broken before it lands strikes; the raised creature's pose, its old target and group, and its second death's drops; the first eruption's moment by the detail level and whether a striking hero counts as fighting for 69; where 71's sounds play; and the effect 3 of 4.0 in a creature's strike.
 
 ## The heroes' starting arts
 

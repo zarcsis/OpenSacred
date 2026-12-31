@@ -202,7 +202,7 @@ pub(super) fn dragon_fire(acts: &mut Acts, caster: &Caster) {
     let Caster {
         entity, at, mind, ..
     } = *caster;
-    // The dragon's breath of fire (`0x4E3B30`) at its head, of its type's variant.
+    // The dragon's breath of fire (`0x4E3B40`) at its head, of its type's variant.
     let variant = opensacred_rules::particles::dragon_fire_variant(mind.creature);
     crate::dragon_fires::breathe(commands, sounds, (entity, at.translation), variant);
     info!("creature_casts: {entity} breathes fire");

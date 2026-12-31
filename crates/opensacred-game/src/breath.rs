@@ -35,7 +35,7 @@ use crate::{arrows, daynight, iso, paths};
 
 /// What the breath's hop adds to its maker's height to rise over the ground under its start
 /// (`+0xAC`, `0x89078C`): 80 of the effects' frame's height, the models' units (`iso::flight_3d`,
-/// #4229; **estimate** that its height is the models').
+/// #4229).
 const RISE: f32 = 80.0 * iso::MODEL_SCALE;
 
 /// What a breath and its fires burn with: its maker, its fire a blow and its seconds.

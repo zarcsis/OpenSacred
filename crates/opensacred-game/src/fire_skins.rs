@@ -322,9 +322,8 @@ fn burn(
                 &mut skin.dice,
             );
         }
-        // A skin at its bearer's place, each quad at its own depth from the root (#3458); a
-        // spiral's glow at its object's place, each quad where a model's texel at its point of the
-        // cell lies (#4080).
+        // A skin at its bearer's place, each quad at its own depth from the root (#3458), or at
+        // its object's place when without a bearer (#4080).
         if burning {
             skin.order = match skin.bearer {
                 Some(bearer) => orders.borne_by(bearer),

@@ -1514,7 +1514,7 @@ fn the_bolts_sparks_stand_in_the_world_and_are_pulled_toward_the_moving_hand() {
     }
     let pulled = mean(&sight);
     assert!(pulled[2] > behind[2] + 2.0, "{pulled:?} against {behind:?}");
-    // A sight saved before #4202, of no burst's place, takes the hand's place at its next run.
+    // A saved sight with no burst place takes the hand's place at its next run.
     let mut old = MultiShot::seraphim(30.0, &mut dice);
     old.update(0.01, [0.0; 3], &mut dice);
     old.from = None;

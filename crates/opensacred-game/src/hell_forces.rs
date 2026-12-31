@@ -199,8 +199,8 @@ fn make(
 
 /// Runs each blade's force a frame on (`0x7C3F80`) and draws it (`0x7C4000`): at its bearer's
 /// place, its blade the item then in its hand (`0x5A9FC4`, `0x5B6840`), its points as they were
-/// where the hand holds none, its sparks along its blade's sweep and, within its seconds, its
-/// beads along the blade; it goes with its last spark, or with its bearer.
+/// where the hand holds none, its sparks along its blade's sweep and, until `done()`, its beads
+/// along the blade; it goes with its last spark, or with its bearer.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"

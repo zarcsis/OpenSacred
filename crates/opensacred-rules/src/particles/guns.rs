@@ -32,8 +32,8 @@ pub struct GunfireQuad {
 /// colours and added whole (`ONE`, `ONE`): a narrow flame of (255, 176, 159), flat (`z` 0) of the
 /// half width 5 and upright (`x` 0) of the half height 10, from 2.5 behind its place to 12.5
 /// ahead, and about it a wide one of a grey of 160, of the half sides 10, from 5 behind to 25
-/// ahead. One corner of its narrow flat quad lies 12.5 behind in the original's table, read as a
-/// slip of its 2.5 (**hypothesis**).
+/// ahead. One corner of its narrow flat quad lies 12.5 behind in the original's table; ours keeps
+/// it symmetric at 2.5 (docs/decisions/drawing.md, "Gunfire's narrow quad symmetric at −2.5").
 pub fn gunfire_quads() -> [GunfireQuad; 4] {
     let warm = [1.0, 176.0 / 255.0, 159.0 / 255.0, 1.0];
     let grey = [160.0 / 255.0, 160.0 / 255.0, 160.0 / 255.0, 0.0];

@@ -22,8 +22,8 @@ address crates/opensacred-game/src/cinema.rs 4
 address crates/opensacred-game/src/containers.rs 1
 address crates/opensacred-game/src/creature_arts.rs 2
 address crates/opensacred-game/src/creature_casts/balls.rs 1
-address crates/opensacred-game/src/creature_casts/hero_spells.rs 2
-address crates/opensacred-game/src/creature_casts/pseudo.rs 2
+address crates/opensacred-game/src/creature_casts/hero_spells.rs 1
+address crates/opensacred-game/src/creature_casts/pseudo.rs 1
 address crates/opensacred-game/src/dragon_fires.rs 1
 address crates/opensacred-game/src/drops.rs 2
 address crates/opensacred-game/src/dwarf_armours.rs 2
@@ -36,7 +36,6 @@ address crates/opensacred-game/src/fight.rs 4
 address crates/opensacred-game/src/foe_panel.rs 4
 address crates/opensacred-game/src/followers.rs 2
 address crates/opensacred-game/src/forge.rs 2
-address crates/opensacred-game/src/glad_sights.rs 1
 address crates/opensacred-game/src/hover.rs 1
 address crates/opensacred-game/src/icebergs.rs 1
 address crates/opensacred-game/src/icons.rs 3
@@ -144,7 +143,7 @@ address crates/opensacred-rules/src/particles/demon.rs 5
 address crates/opensacred-rules/src/particles/dragons.rs 9
 address crates/opensacred-rules/src/particles/fear.rs 2
 address crates/opensacred-rules/src/particles/forge.rs 1
-address crates/opensacred-rules/src/particles/generic.rs 3
+address crates/opensacred-rules/src/particles/generic.rs 2
 address crates/opensacred-rules/src/particles/glitter.rs 9
 address crates/opensacred-rules/src/particles/hits.rs 7
 address crates/opensacred-rules/src/particles/lasers.rs 2
@@ -199,8 +198,6 @@ phrasing crates/opensacred-rules/src/arts/tests.rs 1
 phrasing crates/opensacred-rules/src/fight/tests/scaling.rs 1
 phrasing crates/opensacred-rules/src/minds/idle.rs 1
 phrasing crates/opensacred-rules/src/minds/senses.rs 1
-phrasing crates/opensacred-rules/src/particles/tests.rs 1
-phrasing crates/opensacred-rules/src/particles/wood_elf.rs 1
 phrasing crates/opensacred-rules/src/pick.rs 1
 phrasing crates/opensacred-rules/src/smith.rs 1
 phrasing crates/opensacred-rules/src/spells/tests.rs 1
@@ -315,7 +312,7 @@ header crates/opensacred-rules/src/script_traps.rs 1
 header crates/opensacred-scripts/src/lib.rs 1
 line docs/re/ai.md 136
 line docs/re/arts.md 319
-line docs/re/effects.md 334
+line docs/re/effects.md 330
 line docs/re/fight.md 171
 line docs/re/horses.md 8
 line docs/re/items.md 37
@@ -324,7 +321,7 @@ line docs/re/questbook.md 7
 line docs/re/sets.md 14
 seen docs/re/ai.md 61
 seen docs/re/arts.md 120
-seen docs/re/effects.md 27
+seen docs/re/effects.md 20
 seen docs/re/equipment.md 2
 seen docs/re/items.md 8
 seen docs/re/menus.md 21

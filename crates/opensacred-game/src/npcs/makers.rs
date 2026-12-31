@@ -296,6 +296,7 @@ impl Makers {
             .then(|| crate::pong::Piece::of(creature))
             .flatten()
             .map(|piece| (piece, fx_height));
+        // Not followed (#7381): script CreateObj of FX_BUTTERFLY (873) has no FX placement branch.
         let empty = String::new();
         let Some(model) = self
             .models

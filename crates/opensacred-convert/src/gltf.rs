@@ -622,7 +622,6 @@ impl<F: Fn(&[u8]) -> Option<String>> Builder<'_, F> {
         Ok((nodes, world))
     }
 
-    /// The mesh with one primitive per pass in `passes` and attributes shared by them, its
     /// The glTF mesh and skin (or split sub-meshes and skins when `mesh.bones` exceeds
     /// [`MAX_SKIN_JOINTS`]; docs/decisions/models.md, "Skins over 256 joints split into
     /// sub-meshes") for `mesh`, with one primitive per drawn pass and its vertices in Granny

@@ -70,8 +70,8 @@ pub(crate) fn again(world: &mut World, sight: Option<GladSight>) {
     }
 }
 
-/// Makes the sight of each of the Gladiator's three arts whose clip starts (`0x50329F`: the
-/// event `0x41`, at the art's first run).
+/// Makes the sight of each of the Gladiator's three arts whose clip starts (`0x5035A1`,
+/// `0x5036A0`, `0x50375D`: the event `0x41`, at the art's first run).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments"

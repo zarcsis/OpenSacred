@@ -1,15 +1,15 @@
 //! The plant cages' looks (849, `FX_PLANTCAGE`, #1092; docs/re/effects.md, "The plant cage"): each
 //! cage about a held creature, the Wood Elf's spell 40 (`spells`), a creature's at the hero
-//! (`creature_casts`), the crab queen's (`spits`) or the ten of the hero's set 60 (`attack`, held
-//! by [`hold`]), is a vine of dots facing the camera
+//! (`creature_casts`), the crab queen's (`spits`), `ai::pass_terror`, or the ten of the hero's
+//! set 60 (`attack`, held by [`hold`]), is a vine of dots facing the camera
 //! from the creature's neck down to a base point on the ground within 50 of it, growing from the
 //! ground up over 0.667 s, swaying as its waves run down it, seven spurs from its bends and a glow
 //! flat on the ground at its base, all added by their alpha in its colour, green a hero's and blue
 //! a creature's, untinted by the night, and its light at its base
 //! (`opensacred_rules::particles::PlantCage`). Grown, the first cage of a cast holds its creature
 //! for the hold's seconds (its action 7, `0x5B5CC8`; #3166), as long as the cages stand; after the
-//! hold they sink as they rose. Every fifth cage of a cast plays `HELF_PFLANZENKONTROLLE` as it
-//! comes.
+//! hold they sink as they rose. Unless spawned via [`cage_silently`], every fifth cage of a cast
+//! plays `HELF_PFLANZENKONTROLLE` as it comes.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers, VisibilitySystems};
 use bevy::prelude::*;

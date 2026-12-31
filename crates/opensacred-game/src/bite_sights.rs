@@ -502,6 +502,8 @@ fn stars(
             continue;
         }
         if star.place.is_none() {
+            // Falls back to the creature's root when the spine bone is missing
+            // (docs/decisions/drawing.md, "Sights fall back to the neck and the hands").
             star.place = crate::making::bone(star.on, &SPINE, &children, (&bones, &worn))
                 .or_else(|| places.get(star.on).ok().map(GlobalTransform::translation));
         }
@@ -690,8 +692,7 @@ fn curses(
     let ramp = SkullCurse::ramp();
     for (entity, mut curse, (mut transform, mut global)) in &mut curses {
         let curse = &mut *curse;
-        // At its neck, else where its neck last was; no neck ever, no place: nothing shows
-        // (**hypothesis**: the original's system at the frame's origin, `0x5B6730`).
+        // At its neck, else where its neck last was; no neck ever, its start's place (`0x5B6730`).
         let neck = crate::making::bone(curse.target, &NECK, &children, (&bones, &worn));
         let placed = neck.or(curse.before);
         let now = placed.unwrap_or(curse.origin.0);

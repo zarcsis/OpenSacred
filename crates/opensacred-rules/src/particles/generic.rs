@@ -9,7 +9,7 @@ use super::*;
 
 /// The particles of `cParticleSystem_generic` (`0x796150`, 856, `FX_GENERIC`).
 pub const GENERIC_PARTICLES: usize = 500;
-/// The colour of an undead goblin's sparks at its last death (`0x541B95`, the event's `+0x38`).
+/// The colour of an undead goblin's sparks at its last death (`0x541BDB`, the event's `+0x38`).
 pub const BURN_SPARKS: u32 = 0xFFFF_4040;
 /// The colours of the generic sparks of the variant 0 that a `SetGroupState`'s hostility makes at
 /// a member whose side it changes (`0x49E760`, the 856 by the FX event `0x50` at `0x49F172` and

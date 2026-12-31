@@ -7,7 +7,7 @@
 //! their texture's alpha and untinted by the night, strikes once a second every creature hostile
 //! to its spitter it comes within its size and theirs of, the hero among them, with the spit's fixed damages and no hit chance
 //! (`opensacred_rules::fight::Rules::spit_damages`), and lands, laying a mark of blood and
-//! sounding; over a cell that may not be walked on it ends at once. In one case of three the giant
+//! sounding; over a cell that may neither be walked on nor flown over it ends at once. In one case of three the giant
 //! spider bears two to four young of half its level and one on its spot instead. The eiterblume
 //! (186) and its spinneling (333) spit as the spider does, from their feet, by their own mark's
 //! decision (#2226, `opensacred_rules::casts::flower`), and the crab queen, by an odd roll, first
@@ -401,7 +401,7 @@ fn frame(frame: u8) -> (Vec2, f32) {
 }
 
 /// Flies each spit a frame on (`0x77B180`, `0x5A6680`'s flags 8 and `0x40000`): over a cell that
-/// may not be walked on it ends at once; it strikes the creatures hostile to its spitter that it
+/// may neither be walked on nor flown over (`heights.flown_over`) it ends at once; it strikes the creatures hostile to its spitter that it
 /// comes within its size and theirs of on its level, the hero among them, once a second; landed,
 /// it lays its mark and sounds; its model tumbles at twice its size and its blobs shrink away; it
 /// goes with its last blob.
@@ -533,6 +533,8 @@ fn fly(
             && let Ok(mut transform) = models.get_mut(model)
         {
             let [a, b] = spit.turns;
+            // Tumbles about world axes (docs/decisions/drawing.md,
+            // "Body parts tumble about the world's axes").
             *transform = Transform::from_translation(head)
                 .with_rotation(Quat::from_rotation_z(b) * Quat::from_rotation_x(a))
                 .with_scale(Vec3::splat(SPIT_SCALE * s));

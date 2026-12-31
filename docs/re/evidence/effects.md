@@ -2140,3 +2140,39 @@ The claims it bears: docs/re/effects.md, "The bubble"; docs/re/arts.md, "The Woo
   - The archer's strikes on her came at 282.861 s and next at 286.544 s: neither arrow that found the bubble struck her.
 
 The claims it bears: docs/re/effects.md, "The bubble"; docs/re/fight.md, "The archers"; docs/re/arts.md, "The Wood Elf's spells".
+
+## The railgun's look
+
+**Seen**: a cyan streak, its head forward, in a pale lavender haze about three times its width, leaving her right hand; a shot's two bolts close together; nothing stays at the hit.
+
+The claims it bears: docs/re/effects.md, "The railgun (801)".
+
+## The BFG's look
+
+**Seen**: a white starburst leaving the staff's tip, breathing in its size and whiteness, a cyan glow on the ground below it; it passed through the goblin and flew on; by night as by day.
+
+The claims it bears: docs/re/effects.md, "The BFG (875)".
+
+## The fireball's look
+
+**Seen**: a white and yellow head with a broad orange plume back to the Mage's hand; at the goblin it stops and blooms into an orange ball with dark red edges, gone within about a second.
+
+The claims it bears: docs/re/effects.md, "The fireball (778)".
+
+## The emperor's bolts' look
+
+**Seen**: the bolts leave about 2 s after the click, each a small white ball with violet and white rays; two hit the goblin and stayed on its chest as a large crackling ball for about 2 s, the third flew on.
+
+The claims it bears: docs/re/effects.md, "The emperor (1159)".
+
+## The priest's glowing staff fighting the Daemon
+
+**Seen**, the priest fighting the Daemon: at the staff's head a lilac disc of a sphere's look with a white core, the flare, and a whitish arc behind it.
+
+The claims it bears: docs/re/effects.md, "776, a weapon's glow".
+
+## The Seraphim's whip and wings
+
+**Seen**: the Seraphim's whip a violet glowing band hanging from her hand; her wings eight blue-white streaks spread out from her back, each as long as she is tall.
+
+The claims it bears: docs/re/effects.md, "The unique weapons' effects".

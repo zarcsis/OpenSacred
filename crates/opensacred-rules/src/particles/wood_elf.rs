@@ -525,8 +525,9 @@ pub const MULTI_SHOT_HEAD: f32 = 5.0;
 /// how fast they age (−400, 0.6375 s) and the pull back to the hand are [`MultiShot::update`]'s.
 const MULTI_SHOT_SPARKS: usize = 200;
 
-/// The Seraphim's bolts' sight (844 of 1019): its comets, the point they go round through, their
-/// colour, (96, 96, 192), and the bones it stands at, an object each (`0x504B96`, `0x504C4F`).
+/// The Seraphim's bolts' sight (844 of 1019): its comets, the point they go round through, and
+/// their colour, (96, 96, 192) (its bones are in `holy::SERA_BOLTS_BONES`, `0x504B96`,
+/// `0x504C4F`).
 const SERA_BOLTS_ORBITS: u32 = 4;
 const SERA_BOLTS_FROM: [f32; 3] = [6.0, 0.0, 0.0];
 pub const SERA_BOLTS_BLUE: [f32; 4] = [96.0 / 255.0, 96.0 / 255.0, 192.0 / 255.0, 1.0];
@@ -569,7 +570,7 @@ pub struct MultiShot {
     burst: bool,
     seraphim: bool,
     /// The hand's place in the models' frame where its burst left it, from which its sparks'
-    /// places are taken: none before its first run, or in a save made before #4202.
+    /// places are taken: none before its first run or when omitted in a save.
     #[serde(default)]
     pub(super) from: Option<[f32; 3]>,
     /// The hand's place in the models' frame at its last run.

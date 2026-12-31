@@ -327,6 +327,8 @@ fn run(
     let s = iso::MODEL_SCALE;
     for (entity, mut look, (mut transform, mut global), mut visibility, lit, parts) in &mut shown {
         let look = &mut *look;
+        // Ends when the weapon entity is despawned on unequip (docs/decisions/drawing.md,
+        // "Weapon glow ends with its weapon on unequip").
         let Ok(model) = places.get(look.model) else {
             commands.entity(entity).try_despawn();
             continue;

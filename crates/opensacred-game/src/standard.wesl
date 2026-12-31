@@ -329,8 +329,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Output {
 }
     out.color = main_pass_post_lighting_processing(pbr_input, frame);
 @if(MIXED) {
-    // A system's added and laid layers in one mesh, in their particles' slots' order, as the
-    // original switches the blend at each change of layer (`0x761B00`, `fx::mixed_material`),
+    // A system's added and laid layers in one mesh, in birth order (docs/decisions/drawing.md,
+    // "A system's particles drawn in the order of their births"; `0x761B00`, `fx::mixed_material`),
     // premultiplied: a particle's colour times its alpha, an added one's (its alpha negative)
     // taking nothing of the frame away, a laid one's covering it by its alpha.
     let alpha = abs(out.color.a);

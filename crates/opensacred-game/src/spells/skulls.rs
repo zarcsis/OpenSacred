@@ -53,8 +53,8 @@ pub(crate) fn saved_skulls(world: &mut World) -> Vec<SavedSkull> {
         .collect()
 }
 
-/// Sends a loaded save's skulls on again (#3769); one whose target the load finds not seeks
-/// another.
+/// Sends a loaded save's skulls on again (#3769; docs/decisions/saves.md, "Effect loops sound
+/// again after a load"); one whose target the load finds not seeks another.
 pub(crate) fn skulls_again(world: &mut World, skulls: Vec<SavedSkull>) {
     for saved in skulls {
         let skull = Skull {
