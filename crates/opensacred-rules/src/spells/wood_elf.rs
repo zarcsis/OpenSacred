@@ -13,7 +13,7 @@ pub const CHANGES_MOST: usize = 20;
 pub const ANIMALS: [u32; 14] = [
     516, 520, 521, 522, 531, 532, 533, 544, 560, 561, 562, 563, 565, 566,
 ];
-/// A boss's level's factor in the changeling's test (`0x795E20`).
+/// A boss's level's factor in the changeling's test (`0x525DCE`).
 pub(super) const CHANGES_BOSS: f32 = 1.3;
 
 /// Whether the changeling at the level `level` of the Wood Elf of level `hero` changes a
@@ -84,7 +84,7 @@ pub fn changed_seconds(spell: &Spell, level: u32, rank: Rank) -> f32 {
 }
 
 /// The bubble (`0x798380`, `0x5AC138`): its speed, its time (its controlled animation's
-/// length, `FX_C_IDLE_BH`'s 7.35 s, #2128), how often and how near it
+/// length, `FX_C_IDLE_BH`'s 7.35 s), how often and how near it
 /// strikes, and its burst's reach and factor (906, `0x5AEE99`), which an arrow coming on it
 /// makes (`0x5BD149`–`0x5BD180`), not a cell that stops it.
 pub const BUBBLE_COURSE: (f32, f32, f32) = (100.0, 7.35, 25.0);

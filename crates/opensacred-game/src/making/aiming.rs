@@ -188,9 +188,8 @@ pub(crate) fn aim(
                 arts.kind,
                 holding.map_or(0, |holding| holding.class),
             );
-        // The right button on the hero himself, picked, makes him the target (seen: the
-        // Gladiator's 1015, of the launch type 2, made on himself so, and on himself by a click
-        // on the ground too; refused on a hostile creature).
+        // Clicking the hero himself drops the picked target (`0x61762A`), so launch type 2 falls
+        // back to the hero while launch types 5 and 0 aim at the cursor (`0x51D850`–`0x51D8B3`).
         let on_hero = under == Some(hero);
         // The order's point, the walkable cell under the cursor with `bin/treppe.bin` remapping
         // as the hero's walk takes it (`0x617BF6` to `0x617C1D`, `0x617030`; `hero::order_target`),
@@ -366,7 +365,8 @@ pub(crate) fn aim(
                     standing,
                 ) {
                     Ok(()) => {
-                        // A boon's target is its maker (the launch type 5, `0x51D840`).
+                        // A self-boon's target is its maker (launch type 5, `0x51D840`; launch
+                        // type 2 arts such as 1015/1016 may also target a follower).
                         let target = if matches!(
                             arts::style(art),
                             Some(

@@ -154,12 +154,14 @@ pub(super) enum SpellObject {
         disk: Disk,
         hell_disk: bool,
     },
+    /// The ring of frost's zone (docs/decisions/arts.md, "Spells' zones kept through a load").
     Frosting(Frosting),
     Meteor(Meteor),
     Chain(Chain),
     Flame(Flame),
-    /// The banishing circle's zone, the Dark Elf's trap's ball in flight and the traps that it
-    /// lays: the pentagram, the confusion and the fog (#3771).
+    /// The banishing circle's zone (docs/decisions/arts.md, "Spells' zones kept through a load"),
+    /// the Dark Elf's trap's ball in flight and the traps that it lays: the pentagram, the
+    /// confusion and the fog.
     Banishing(Banishing),
     Ball(Ball),
     Pentagram(Pentagram),
@@ -428,6 +430,8 @@ pub(crate) fn objects_again(world: &mut World, objects: Vec<SavedSpellObject>) {
                 }
             }
             SpellObject::Frosting(frosting) => {
+                // Restored across load (docs/decisions/arts.md, "Spells' zones kept through a
+                // load").
                 made.insert(frosting);
             }
             SpellObject::Meteor(meteor) => {
@@ -440,6 +444,8 @@ pub(crate) fn objects_again(world: &mut World, objects: Vec<SavedSpellObject>) {
                 made.insert(flame);
             }
             SpellObject::Banishing(zone) => {
+                // Restored across load (docs/decisions/arts.md, "Spells' zones kept through a
+                // load").
                 made.insert(zone);
             }
             SpellObject::Ball(ball) => {

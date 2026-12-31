@@ -125,7 +125,7 @@ pub fn kiss(
 /// goes on to the nearest"); past its life or at a cell that it may
 /// not pass (`Heights::passes`, `0x636D20`) it ends, and at once without its caster or where its
 /// target is taken out of the world, its target's stamp another's (`0x5A7E16`–`0x5A7E29`;
-/// docs/re/arts.md, "The Vampiress's", 1033).
+/// docs/re/arts.md, "The Vampiress's", 1033; docs/re/effects.md).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -291,7 +291,8 @@ pub(super) fn skulls(
             crate::bite_sights::curse(&mut commands, target, size);
             given.push(target);
         }
-        // On to the nearest uncursed hostile creature within 1,000, else it ends.
+        // On to the nearest uncursed hostile creature within 1,000, else it ends
+        // (docs/decisions/arts.md, "The kiss's skull goes on to the nearest").
         skull.target = nearest(opensacred_rules::arts::SKULL_NEXT, true, &given);
         if skull.target.is_none() {
             commands.entity(entity).despawn();

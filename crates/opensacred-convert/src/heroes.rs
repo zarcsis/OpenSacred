@@ -515,7 +515,8 @@ mod tests {
         // The Seraphim's weapon, the record 7901 in her right hand (docs/02 §9): physical damage
         // 21 to 23, `A` 5, `D` 2.
         let seraphim = index.heroes.iter().find(|h| h.class == 1).unwrap();
-        // Her combat arts: 1071, and 18 taught by a rune (docs/re/arts.md).
+        // Her combat arts: 1071, and 18 carrying `+0x08` bit 0 (new to the spells page,
+        // docs/re/arts.md).
         let arts: Vec<_> = seraphim
             .arts
             .iter()

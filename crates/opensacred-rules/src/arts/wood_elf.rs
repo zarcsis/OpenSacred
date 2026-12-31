@@ -21,7 +21,8 @@ pub fn spiders_word(word: u32) -> u32 {
 /// How many spiders the spider arrow of `record` at the level in play `level` makes, and their
 /// level, the local hero of the level `hero` (`0x5BB010`): `⌊([+0x60] + [+0x64]·L) / ([+0x68] +
 /// [+0x6C]·L)⌋`, `⌊(10 + 130·L) / (50 + 20·L)⌋` in GOG 2.28, at least 1, each of the level
-/// `min(5·L, M)` (`0x564D60`).
+/// `min(5·L, M)` (`0x564D60`; docs/decisions/arts.md, "Spider arrow count and level floored at
+/// 1").
 pub fn spiders(record: &WeaponArt, level: u32, hero: u32) -> (u32, u32) {
     let value = |[base, step]: [i32; 2]| i64::from(base) + i64::from(step) * i64::from(level);
     let below = value(record.value_68).max(1);

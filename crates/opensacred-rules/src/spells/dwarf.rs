@@ -1,4 +1,4 @@
-//! The Dwarf's spells (docs/re/arts.md, "The Dwarf's spells"): his war cry's signs to his
+//! The Dwarf's spells (docs/re/arts.md, "The Dwarf's"): his war cry's signs to his
 //! followers ([`war_cry_shared`], [`war_cry_signed`]), the greed's, the burrowing's and the steel's
 //! effects ([`GREEDY`], [`treasure`]), the mines ([`MINES_APART`]) and his own effects ([`dwarfs`]).
 

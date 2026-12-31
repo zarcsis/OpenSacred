@@ -113,7 +113,9 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             }
             // The Dwarf's war cry's sign 1150 on him for the boon's seconds
             // (`0x51630A`; `war_cry_signs`), and its effects of half the second value
-            // each on each of his followers, the sign on those within 500 (#3431).
+            // each on each of his followers, the sign on those within 500.
+            // Not followed (#7560): 1089 omits renewal regen scaling by left/seconds, the < 100
+            // follower cap, and sharing half to network heroes within 500.
             if making.art == arts::WAR_CRY
                 && let Some(&(_, seconds)) = boon.effects.first()
             {
@@ -208,6 +210,8 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 .entry::<crate::effects::Effects>()
                 .or_default()
                 .and_modify(move |mut effects| {
+                    // Other Daemon forms cleared at order too (docs/decisions/arts.md,
+                    // "Daemon's form on a creature takes her other forms off at its order").
                     effects.take_off(&boon.replaces);
                     for (effect, seconds) in boon.effects {
                         effects.add(effect, seconds);

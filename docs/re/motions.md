@@ -63,7 +63,7 @@ The actions that play a slot themselves through `0x593320` (an attack's of the t
 - **The bit** (`+0xB0`, the value 1): the three starters of a clip alone write it, setting it where the getter gave no clip and clearing it where one started: `0x593320`, `0x593770` (a clip over the one in play, "A clip over the clip in play" below) and the animation step's start of a queued clip (`0x594BE5`–`0x594C2D`).
   Nothing reads bit 1 of `+0xB0`: `.text` tests bits 2, 4, 8, `0x10`, `0x20` and the high bits, never bit 1 (**confirmed**).
   So it ends no action and sends no creature to its idle; an action goes on as its own states have it.
-- **A queued clip**: `0x5491F0` keeps a clip to come at `+0x214` (its slot, its loops at `+0x218`, its rate at `+0x21D`, its blend over the attack speed at `+0x221`); the attack action, the mover and the arts' executors call it.
+- **A queued clip**: `0x5491F0` keeps a clip to come at `+0x214` (its slot, its loops at `+0x218`, its rate at `+0x21D`, its blend over the attack speed times `+0x2C9` at `+0x221`); the attack action, the mover and the arts' executors call it.
   Once what is left of the clip in play is at most that blend, the animation step starts it as `0x593320` does, at `GameSpeed` times `+0x21D` and `+0x2C9` (`0x594BB1`, `0x413610` at `0x594BE0`: the clip it starts alone, not one already in play).
   A clip that the player (`0x593320`) starts empties it ("The player" above).
 - **The fractions**: an action that times itself by the clip in play reads the motions' record of the slot in play (`0x4135D0` with the model, `+0x64` and an index `k`: the record whose number the model's slot table holds, its float `+0x80 + 4k`, so `+0xA0` for 8 and `+0xA4` for 9).

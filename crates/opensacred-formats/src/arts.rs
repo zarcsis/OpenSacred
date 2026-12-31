@@ -42,7 +42,7 @@ pub struct Head {
     /// `+0x0C`: the icon's texture name (`GUI_SPELL_IRRITATION.TGA`); `+0x2C`, its texture's
     /// handle at run time, is 0.
     pub icon: String,
-    /// `+0x30`: three sprites of the interface's table for the icon, the last the one drawn.
+    /// `+0x30`: three sprites of the interface's table for the icon (`[0]` grey, `[2]` vivid).
     pub sprites: [u32; 3],
 }
 

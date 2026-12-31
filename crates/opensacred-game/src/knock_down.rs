@@ -139,6 +139,8 @@ impl Default for Dice {
 /// its slide's distance and its hold set again rather than added to, burning in the light of the
 /// holds (`0x531AF7`, `0x531BB6`; docs/re/ai.md, "The player's hero held").
 pub(crate) fn hold(commands: &mut Commands, hero: Entity, by: Entity, left: f32) {
+    // Not followed (#7555): event 3 on a mounted rider does not forward to the ridden mount, and a
+    // knocked ridden horse does not slide carrying its rider.
     info!("knock_down: the hero is knocked back {left:.0} and held");
     commands
         .entity(hero)
@@ -316,8 +318,8 @@ fn pushed(
 
 /// Slides the hero knocked back away from its sender's place of each step, at [`KNOCKBACK_SPEED`]
 /// over at most [`KNOCKBACK_STEP`] of the frame, until it has gone what is left, its sender is
-/// gone or is itself (`0x594D12`, as `making::Knocked`); a cell it may not enter leaves it
-/// standing while its count runs out.
+/// gone or is itself (`0x594D12`, as `making::Knocked`; docs/decisions/arts.md, "Knock-back's
+/// slide in fractions"); a cell it may not enter leaves it standing while its count runs out.
 fn slide(
     mut commands: Commands,
     time: Res<Time>,
@@ -356,7 +358,8 @@ fn slide(
 
 /// The hero knocked down is thrown back from its attacker at [`KNOCKBACK_SPEED`] over at most
 /// [`KNOCKBACK_STEP`] of each frame until it has gone 150, onto where it may stand (`+0x24D` and
-/// `+0x200` bit `0x20000`, as a kick's knock, `making::Knocked`), and gets up after its 5 s.
+/// `+0x200` bit `0x20000`, as a kick's knock, `making::Knocked`; docs/decisions/arts.md,
+/// "Knock-back's slide in fractions"), and gets up after its 5 s.
 fn lie(
     mut commands: Commands,
     time: Res<Time>,

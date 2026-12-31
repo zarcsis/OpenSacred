@@ -755,7 +755,7 @@ pub struct Spell {
     pub short_description: u32,
     /// The icon's texture name, `GUI_SPELL_IRRITATION.TGA`.
     pub icon: String,
-    /// Three sprites of the interface's table for the icon, the last the one drawn.
+    /// Three sprites of the interface's table for the icon (`[0]` grey, `[2]` vivid).
     pub sprites: [u32; 3],
     /// The launch type: 1 on an enemy, 2 on a friend, 3 on the ground, 4 on the dead, 5 on
     /// itself, 0 none.

@@ -186,8 +186,8 @@ pub const SHARED_WITHIN: f32 = 173.205_08;
 
 /// What each of `count` creatures takes of a spell of the damages `damages` that a spellproof of
 /// the value `value` turned aside (`0x561860` at `0x561BB5`–`0x5622DB`, #2945): the spell's
-/// damages times the value shared out among them, truncated, of the kind of the largest, the
-/// first of two alike (**hypothesis**: the kinds summed); none for none.
+/// damages summed times the value shared out among them, truncated, of the kind of the largest,
+/// the first of two alike; none for none.
 pub fn spellproof_share(damages: [f32; 4], value: f32, count: usize) -> Option<[f32; 4]> {
     let count = u16::try_from(count).ok().filter(|&n| n > 0)?;
     let kind = (0..4).fold(0, |best, kind| {
@@ -411,8 +411,8 @@ pub fn borne(spell: u16) -> bool {
 pub const LIGHTNING_SHOWS: f32 = 0.25;
 
 /// The effect by which the executor marks a spell that lasts on its bearer (`0x22`,
-/// `0x539E70`), of no value, keyed by the spell, for its value 0 at its level; no code reads it
-/// by its id: it acts by its key alone.
+/// `0x539E70`), of no value, keyed by the spell, for its value 0 at its level (or value 1 for
+/// spell 41 `LOSTSOULS` at `0x526CA0`); no code reads it by its id: it acts by its key alone.
 pub const LASTS: u32 = 0x22;
 
 /// How long the stone skin's shield runs before it gives its effects, in seconds of its clock,
@@ -444,8 +444,8 @@ pub fn riding_slot(spell: u16) -> u16 {
 
 /// The share of its clip still to play below which the spell `spell` acts (`0x521D60`, its
 /// doubles by the spell): 0.66 for the fireball, 0.56 for the stone skin (2), 0.5 for the
-/// healing (7), 0.35 for the regeneration (32); none for 9 and 10, whose case acts otherwise
-/// (not read), nor for the spells it does not know (44 to 48, 51, 54 and 68).
+/// healing (7), 0.35 for the regeneration (32); none for 9 and 10, whose cases return without
+/// acting in `0x521D60`, nor for the spells it does not know (44 to 48, 51, 54 and 68).
 pub fn share(spell: u16) -> Option<f32> {
     Some(match spell {
         1 => 1.0,
@@ -470,7 +470,7 @@ pub fn share(spell: u16) -> Option<f32> {
 }
 
 /// How much of its clip still to play at which a cast that has acted goes back to standing, in
-/// seconds (`0x521D60`'s sub-state 4).
+/// seconds (`0x51D150`, `0x51D68E`).
 pub const STANDS_WITHIN: f32 = 0.3;
 
 /// What a spell's cast turns its caster to as it starts, at once and before its clip
@@ -632,7 +632,8 @@ pub fn tentacle_seconds(spell: &Spell, level: u32) -> f32 {
     to_f32(value(spell, 1, level)) + TENTACLE_SINKS
 }
 
-/// The effect [`LASTS`] of the spell `spell` at the level `level`, with its seconds.
+/// The effect [`LASTS`] of the spell `spell` at the level `level`, with its seconds (value 0 for
+/// `0x539E70`; note spell 41 `LOSTSOULS` passes value 1 explicitly at `0x526CA0`).
 pub fn lasting(spell: &Spell, level: u32) -> (Effect, f32) {
     let effect = Effect {
         id: LASTS,
@@ -758,7 +759,7 @@ fn narrow(seconds: f64) -> f32 {
 
 /// The health that the healing's action 3 gives its target (`0x5B2600`): its value 0, 10 + 50·L,
 /// times `1 + v/100`, `v` the caster's magic lore's per cent ([`crate::fight::magic_lore`]),
-/// taken whole (**hypothesis**: the health added, as the record's label says).
+/// taken whole.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,

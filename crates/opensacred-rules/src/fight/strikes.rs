@@ -112,6 +112,7 @@ pub fn carries_weapon(
     }
 }
 
+// Not followed (#7552): every hit from creature type 71 runs the plain hit test after any art roll.
 /// How a hit's roll is asked (`0x56B130`): sure for fixed damages (`0x56B939`), plain hit roll
 /// for [`Kind::Plain`] (`0x56C0C7`), art hit roll for any other kind with an `art` level in play,
 /// else sure (`0x56BF84`).
@@ -775,7 +776,7 @@ pub(super) const POISON_VALUE_SHARE: f32 = 0.1;
 /// by more than a roll of 1 to 100
 /// (`rand() % 100 + 1`, drawn only then), its whole value `⌊5·p/q⌋`, its value a tenth of the
 /// poison let through, `p/q` seconds, and `⌊p/q⌋` gathered toward its first strike (the adder's
-/// key, `+0x1C`, `0x582D50`'s sixth argument, 0xEFFF from 0x10000), each taken as the x87 unit
+/// key, `+0x1C`, `0x582D50`'s fifth argument, 0xEFFF from 0x10000), each taken as the x87 unit
 /// takes them. None where `p` is not above `q`, nor against a resistance of 0, where the share is
 /// infinite and its integers indefinite (docs/decisions/fight.md, "No poison against no
 /// resistance"). Hits with second word (`Word`) 17 (poison) or 18 (Daemon burn 62) give none: the

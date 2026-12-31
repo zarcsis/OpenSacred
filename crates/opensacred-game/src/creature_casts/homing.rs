@@ -8,8 +8,8 @@ use super::*;
 /// Anducar's guard's, of 70; docs/re/arts.md, "The creatures' own spells"): held at its caster
 /// for its charge, then flying at [`casts::HOMING_SPEED`] toward its target's neck in the effects'
 /// frame, turning by at most [`casts::HOMING_TURN`] radians a second, for [`casts::HOMING_FLIGHT`] seconds; at its first
-/// contact with the hero, on its level and within its size and the hero's, it bursts and strikes
-/// it once with its damages. The big demons' flies too
+/// contact with any caster foe, on its level and within its size and the target's, it bursts and
+/// strikes it once with its damages. The big demons' flies too
 /// (docs/decisions/arts.md, "Big demons' fire flies to its target").
 #[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HomingFire {
@@ -30,7 +30,7 @@ pub struct HomingFire {
     /// `0x5A853E`; docs/re/effects.md, "The homing fires"); 0 in a save made before it was kept.
     #[serde(default)]
     pub(super) rise: f32,
-    /// Its size, within which and the hero's it strikes.
+    /// Its size, within which and the target's it strikes.
     pub(super) size: f32,
     pub(super) damages: [f32; 4],
     pub(super) level: Level,

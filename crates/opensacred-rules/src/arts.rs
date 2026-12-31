@@ -320,7 +320,7 @@ pub enum Style {
     /// [`THROW_LEFT`] of its clip the item in his hand leaves it and flies on an arc to beyond
     /// his target ([`throw_end`], [`throw_height`], [`throw_time`], [`throw_point`]), strikes the
     /// first creature it touches with its own damages and the art's factor, and falls there, or
-    /// at its end, an item to pick up again; the art ends at the throw.
+    /// at its end, an item to pick up again.
     Throw,
     /// Her `Rundum`'s strikes, each creature struck knocked back by a kick's roll
     /// ([`knockback_chance`], [`whirl_knockback`]): the Seraphim's 1020
@@ -522,7 +522,8 @@ pub const RUNDUM_HOP: f32 = 0.2;
 /// Whether the `Rundum` `art` adds [`RUNDUM_HOP`] of its time for each new creature it strikes:
 /// the Seraphim's (1069, and the whirling blow 1020 of her case), the Wood Elf's (1061), the
 /// Dark Elf's (1065) and the Vampiress's (1038, 1073); not the Gladiator's, the Dwarf's nor the
-/// Daemon's (`0x5038F0`, `0x50AC00`, `0x506770`, `0x50E6C0`).
+/// Daemon's (`0x5038F0`, `0x50AC00`, `0x506770`, `0x50E6C0`; docs/decisions/arts.md, "Unreachable
+/// generic Rundum 1000 omitted").
 pub fn rundum_hops(art: u16) -> bool {
     matches!(art, 1020 | 1038 | 1061 | 1065 | 1069 | 1073)
 }
@@ -544,7 +545,8 @@ pub fn rundum_knockback(art: u16) -> Option<f32> {
 /// Seraphim's 1020 and 1069 at the first sub-state-1 tick, `0x504F37`–`0x504F61`), the Dark Elf's
 /// 1065 its own id the group (`0x5070E8`), every other with the group 0 (`None`: the Vampiress's
 /// 1038 and 1073 so its time to her bites and bats 1030 to 1037 too, `0x50EF94`); `Some(None)` a
-/// start of no group, `None` no start.
+/// start of no group, `None` no start (docs/decisions/arts.md, "Unreachable generic Rundum 1000
+/// omitted").
 pub fn rundum_starts(art: u16) -> Option<Option<u16>> {
     match art {
         GLADIATOR_RUNDUM | DWARF_RUNDUM | 1020 | 1069 => None,
@@ -646,11 +648,10 @@ pub fn saddle_clip(art: u16) -> Option<(u16, SaddleRate)> {
 
 /// How the art `art` strikes: a spell that the game makes its cast ([`Style::Cast`], of its
 /// clip's slot), each special art its own style, and the classes' own `Rundum`, `Hardhit`,
-/// `Attacke` and `Kick`, which `0x581D40` finds for the generic 1000, 1001, 1002 and 1009 (the
-/// Gladiator's 1057 to 1060 and the Seraphim's 1069 to 1072 read in their executors, the others'
-/// `Attacke` by the same test of the reach; **hypothesis** for the other classes' `Rundum`,
-/// `Hardhit` and `Kick`), and the generic `Hardhit` 1001 and `Attacke` 1002 themselves, which
-/// their executor `0x50CD10` makes as its own; none for another.
+/// `Attacke` and `Kick`, which `0x581D40` finds for the generic 1000, 1001, 1002 and 1009, and
+/// the generic `Hardhit` 1001 and `Attacke` 1002 themselves, which their executor `0x50CD10` makes
+/// as its own (docs/re/arts.md, "The other classes' clips"; docs/decisions/arts.md, "Unreachable
+/// generic Rundum 1000 omitted"); none for another.
 pub fn style(art: u16) -> Option<Style> {
     if crate::spells::made(art) {
         return Some(Style::Cast(crate::spells::slot(art)));
@@ -1455,7 +1456,7 @@ pub fn first_run_tests_way(launch: u8, distance: i32) -> bool {
 /// too (`0x52FA63`).
 /// The jumps 1003 and 1017 hold it from their first run to their landing, the Vampiress's 1022
 /// and 1023 until her change, the backbreaker 1010 until its let-go (`0x5019BD`) and the Daemon's
-/// 1094 until its point (`0x519B6B`); the Seraphim's 1018 and 1019 and the Daemon's charge 1091
+/// 1094 until its point (`0x519B78`); the Seraphim's 1018 and 1019 and the Daemon's charge 1091
 /// to their end; the Vampiress's bite 1030 from its act to its end, and the Dwarf's flamethrower
 /// 1085 from its flames to their end (`0x517212`). No other art sets it.
 pub fn holds_bit(art: u16, acts: usize) -> bool {
@@ -1782,8 +1783,8 @@ pub fn own(art: u16, kind: u32) -> u16 {
 }
 
 /// An art's counterpart in the creature's other form, as a rune takes it (`0x552370` with its
-/// flag set): the Daemon's pairs both ways, the Vampiress's night art for her day art by day (6)
-/// and her day art for her night art by night (7); the art itself for any other.
+/// flag set): the Daemon's pairs both ways, the Vampiress's day art for her night art by day (6)
+/// and her night art for her day art by night (7); the art itself for any other.
 pub fn counterpart(art: u16, kind: u32) -> u16 {
     match kind {
         9 => DAEMON
@@ -2225,9 +2226,9 @@ impl Arts {
     }
 
     /// Adds `art` of `table` at level 0, marked [`TAUGHT`], unless the creature holds it
-    /// (`0x580750`): with the Vampiress's other art of its pair, and with the art's counterpart
-    /// ([`counterpart`]) where it is another, whether held or not; then every time
-    /// ([`Self::recompute`]).
+    /// (`0x580750`): with the Vampiress's night art of its pair when adding a day art, and with
+    /// the art's counterpart ([`counterpart`]) where it is another, whether held or not; then
+    /// every time ([`Self::recompute`]).
     pub fn add(&mut self, table: Table, art: u16, context: &Context<'_>) {
         let kind = context.kind;
         if self.get(art).is_some() {

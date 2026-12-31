@@ -747,6 +747,7 @@ impl Mind {
         self.cast_deadline = casts::NO_DEADLINE;
     }
 
+    // Not followed (#7561): Dwarf cannon 1087 sets knocked creature timer period to 0 and shortens pre-existing holds.
     /// Knocked back by the Dwarf's cannon 1087 (`0x5178B2`–`0x517998`; docs/re/arts.md, "The
     /// Dwarf's"): it leaves its fight and stands as a knocked creature does without adding a new
     /// hold, leaving any existing hold untouched, and thinks again as its slide ends, its deadline

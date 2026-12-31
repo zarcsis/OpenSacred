@@ -101,7 +101,7 @@ pub fn curse(record: &WeaponArt, level: u32) -> f32 {
 
 /// What is left of its clip, as a part of it, below which the domination takes its target
 /// (`0x50E6C0`; seen: 1.77 s into the 4.29 s of the slot 149), and the effect it gives it, which
-/// sets its `+0x1F4` bit `0x20000` (`0x582D50`): while it holds the target does not fight her,
+/// sets its `+0x1F4` bit `0x20000` (`0x582D50`): while it holds the target stops striking any foe,
 /// as under the irritation's (the action 7, `0x5B5BB3`).
 pub const DOMINATES: f32 = 0.6;
 pub const DOMINATED: u32 = 13;
@@ -385,7 +385,7 @@ pub const CHANGELING_RATE: f32 = 0.7;
 
 /// How long the night's form of the changeling `record` at the level in play `level` lasts
 /// (`0x50E6C0`, `0x51CC20`): `[+0x50] + [+0x54]·L` seconds, 24 + 6·L, doubled but by day (`day`,
-/// `0x41BA60`, from 05:20 to 20:20), and `times` as long by set 42
+/// `0x41BA60`, `320 < t < 1220`), and `times` as long by set 42
 /// (`crate::set_bonuses::Stats::night_form_times`, `0x5128D6`).
 pub fn changeling_seconds(record: &WeaponArt, level: u32, day: bool, times: f32) -> f32 {
     let [base, step] = record.factor.map(f64::from);

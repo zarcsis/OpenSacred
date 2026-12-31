@@ -67,8 +67,8 @@ fn art_shot(
 
 /// The hero's order before its art plays (`0x4FD0F0`; docs/re/arts.md, "The order's distance"):
 /// an art made at a point wants a straight way there, a spell is cast where the hero stands, and
-/// any other art comes on to its distance `D` (the record's 1 to 99, else the reach of the two
-/// creatures), within 10 of it at the order and from 35 short of it to 30 beyond on the way,
+/// any other art comes on to its distance `D` (the reach of the two creatures for the record's
+/// 100 to 250, else the record's distance), within 10 of it at the order and from 35 short of it
 /// stepping back where the target stands nearer, or is made where it stands for one of the
 /// distance 0, then starts its clip ([`Playing`]); one it may not make ends.
 pub(super) fn order(around: &mut Around, parts: &mut Parts) {
@@ -627,7 +627,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     }
     // The hurled weapon wants a weapon in the right hand, else in the left where the
     // right is empty, and without one ends at once, without its clip and its
-    // regeneration (`0x5031C6`, `0x4FF82E`; seen 2026-12-01, #4029).
+    // regeneration (`0x5031C6`, `0x4FF82E`).
     if style == Style::Throw
         && !sets
             .as_deref()
@@ -659,7 +659,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         crate::elf_sights::multi_shot(commands, hero, level, seconds);
         arts.start(making.art);
         // Under a combo the runner gives the next step at once, its test of the clip waived
-        // (`0x50C773`).
+        // (`0x50C773`, `0x50C784`; docs/decisions/arts.md, "A refused art ends at once").
         call_runner(commands, hero);
         return;
     }
@@ -748,7 +748,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             // Under a combo the runner gives the next step at the shot's end (`0x4FDAC8`).
             end(commands);
         } else {
-            // Under a combo the runner gives the next step at once (`0x50C7AF`).
+            // Under a combo the runner gives the next step at once (`0x50C7A6`, `0x50C7AF`;
+            // docs/decisions/arts.md, "A refused art ends at once").
             info!("making: {} wants a bow or a crossbow", making.art);
             call_runner(commands, hero);
         }
@@ -857,6 +858,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         _ => target_place.or(making.point).unwrap_or(here),
     };
     let mut rate = action.rate;
+    // Not followed (#7556): movement arts (1043, 1003, 1017, 1028/1029/1032, 1091) do not stamp
+    // explored cells around their destination.
     if style == Style::Panther {
         // Its point at its reach at most, at its reach where the middle button is held,
         // where it may stand, and its clip at a rate by its reach (`0x506770` at
@@ -982,7 +985,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         crate::making::stun(commands, making.target, seconds);
         crate::backbreaker::take_up(commands, making.target, hero, at.rotation());
     }
-    // A smite strikes at its own point of its clip, the hurled blades throw at theirs.
+    // A smite strikes at its own point of its clip, the hurled weapon throws at its own.
     if style == Style::Smite {
         points = vec![1.0 - arts::SMITE_LEFT];
     }

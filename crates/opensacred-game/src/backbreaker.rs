@@ -5,7 +5,8 @@
 //! (`0x502DF5`–`0x50317B`), standing in no cell's way, his right hand's weapon put away meanwhile;
 //! a target without the neck, or a taker without the hand, is held not. As its art lets it go it is
 //! put at his right hand's point, its heading back, plays its dying clip, the slot 173, once at the
-//! rate 1.0, and flies the throw's flight (`arts::backbreaker_throw`, `0x5014C7`–`0x501769`) until
+//! rate 1.0, and flies the throw's flight (`arts::backbreaker_throw`, `0x5014C7`–`0x501769`;
+//! docs/decisions/arts.md, "Backbreaker's throw away from him") until
 //! the ground takes it, neither walking nor striking meanwhile, his weapon in his hand again. A
 //! taker who makes the art no more, or is gone, drops it where it hangs onto the ground.
 

@@ -396,10 +396,9 @@ impl Playing {
         self.acted.get_or_insert(0);
     }
 
-    /// A spell's one act (`0x522480`): its hit counted, and the ticks after it counted from here
-    /// on, so that an attack ordered meanwhile is taken at the second ([`Playing::lets_go`]), as
-    /// the cast's `+0x200` bit `0x10` clears within a tick or two of the act (docs/re/arts.md, "A
-    /// click during the cast", #5393).
+    /// A spell's one act (`0x522480`): its hit counted (clearing `+0x200` bit `0x10` at the act,
+    /// `0x5293E4`), and the ticks after it counted from here on ([`Playing::lets_go`];
+    /// docs/re/arts.md, "A click during the cast").
     fn spell_acts(&mut self) {
         self.struck = 1;
         self.act();
@@ -491,6 +490,8 @@ pub struct Made;
 /// Ends the art that `hero` makes: its order and its action taken away, the stance or the clip
 /// that plays left as it is.
 pub(crate) fn end_art(commands: &mut Commands, hero: Entity) {
+    // Not followed (#7553): holding the left button at art end outside combos does not engage a
+    // hovered hostile within reach + 15.
     commands
         .entity(hero)
         .remove::<(Making, Playing, OnTheWay)>();

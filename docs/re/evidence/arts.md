@@ -185,7 +185,7 @@ The claims it bears: docs/re/arts.md, "The arts' clips".
 
 The claims it bears: docs/re/arts.md, "The other classes' clips".
 
-## The whirlwind's knock and death in #4076's frames
+## The whirlwind's knock and death in frames
 
 **Seen** 2026-12-03 for #4076 in the running original under the driver of #448: the Mage's 29 of level 1 on a goblin warrior of level 1 two cells off, frames after the order.
 - Its strikes landed between 0.76 and 1.24 s, the last killing the goblin.
@@ -373,7 +373,7 @@ The claims it bears: docs/re/arts.md, "The Wood Elf's".
 
 The claims it bears: docs/re/arts.md, "The Dark Elf's".
 
-## The viper in #4069's frames
+## The viper in frames
 
 **Seen** 2026-12-04 for #4069 in the running original under the driver of #448 and in `opensacred-game`: the Dark Elf at 4133,2657, a goblin warrior 76 of level 1 spawned two cells off, `arts make 1042` on it; frames 0.2, 0.5, 0.9, 1.4, 2.0, 2.8, 4.0 and 6.0 s after the order, the hero's state polled between them.
 - The original's art ended at 2.56 s; the stun's circle was not on the goblin at 2.0 s and was at 2.8 s.
@@ -398,7 +398,7 @@ The claims it bears: docs/re/arts.md, "The Dark Elf's".
 
 The claims it bears: docs/re/arts.md, "The Dark Elf's".
 
-## The soulcatcher in #4068's frames
+## The soulcatcher in frames
 
 **Seen** 2026-12-04 for #4068 in the running original under the driver of #448 and in `opensacred-game`: the issue's comparison of the two games' frames at fixed times after `arts make 1044`, the hero's state polled between them.
 - The original's action of the arts lasted until 3.54 s after the order, his back to the camera as he gestured.
@@ -583,7 +583,7 @@ The claims it bears: docs/re/arts.md, "The effects".
 
 The claims it bears: docs/re/arts.md, "The spells' cast".
 
-## The teleport in #4079's frames
+## The teleport in frames
 
 **Seen** 2026-12-04 for #4079 in the running original under the driver of #448: the Mage's teleport (1) by the driver's `arts make`, frames taken after the order.
 - The Mage was put at his destination about 3.17 s after the order.
@@ -1293,7 +1293,7 @@ The claims it bears: docs/re/arts.md, "The Daemon's".
 ## The Daemon's strikes under set 27 give the effect 38
 
 **Seen** 2026-11-23 for #3480 (the driver of #448, the Daemon of level 1 under the god mode in the six pieces of set 27, her creature's `+0x1FC` `0x4004`, her fire damage 26 to 31 against an immortal goblin warrior's fire resistance 7.09; `0x56E0A4` probed and the adder `0x582D50` traced): each of her strikes that landed gave the goblin the effect 38 of the whole value 18 to 21, the value 2.0 to 2.5 and 3.7 to 4.3 s.
-Her breath 1102 (the slot 157 at the blend 0.5 and the rate 1.0), aimed at that goblin some 30 s after her last strike, its effect 38 gone, burned it 2.1 s after the clip's start (the effect 62 of the whole value its id on her stats) and another goblin 0.7 s later; the burn's strikes, her own, gave the goblin the effect 38 again each second (the whole value 9, the value 0.85, 1.84 s), five times, and it was burned again, twice at once, 6.5 s after its first burn, half a second after the last 38 lapsed.
+Her breath 1102 (the slot 157 at the blend 0.5 and the rate 1.0), aimed at that goblin some 30 s after her last strike, its effect 38 gone, burned it 2.1 s after the clip's start (the effect 62 of the whole value its id on her stats) and another goblin 0.7 s later; its bounce small fire 878's strikes, her own (`+0x18 = 0`, where burn 62 sets `+0x18 = 18` and skips `0x56E087`), gave the goblin the effect 38 again each second (the whole value 9, the value 0.85, 1.84 s), five times, and it was burned again, twice at once, 6.5 s after its first burn, half a second after the last 38 lapsed.
 
 The claims it bears: docs/re/arts.md, "The Daemon's".
 
@@ -1632,3 +1632,39 @@ The claims it bears: docs/re/arts.md, "The order's distance", "A step's ends".
   - after dropping 1022 on the spells page, a left press on the result's slot with the cursor empty put the made rune (item 1160) onto the cursor.
 
 The claims it bears: docs/re/arts.md, "The combat master" and "The combat master's exchange".
+
+## Gladiator's 1057 regeneration at level 2
+
+The Gladiator's 1057 taught by a rune then rose from 7.14 to 9.82 s at level 2, the growth still to run (seen).
+
+The claims it bears: docs/re/arts.md, "The regeneration".
+
+## Combat master filled frame and step tooltips
+
+**Seen** (the Vampiress by day): with a combo on the frame and the night art 1030 in its first step, the pointer resting on the symbol and on the step showed no tooltip, as their texts are for an empty frame and an empty step alone.
+
+The claims it bears: docs/re/arts.md, "The combat master".
+
+## Exchange rune prices for two and four runes
+
+**Seen**: two runes made the Dark Elf's rune of 1003 for 100, four the Gladiator's rune chosen for 2,000; the gold taken exactly.
+
+The claims it bears: docs/re/arts.md, "The combat master's exchange".
+
+## Dark Elf's 1043 beyond a cave rock
+
+**Seen** with the Dark Elf in the cave of the sector 63,1 at 4086,83: 1043 on the cell 4086,75 beyond the rock left him standing and its regeneration at 0, and on 4086,88 on the open floor he leapt.
+
+The claims it bears: docs/re/arts.md, "The special weapon arts".
+
+## Wood Elf's 1061 four arrows at 0x5320B2
+
+**Seen** with the Wood Elf at level 3 of 1061: each of her four arrows' hits at a goblin warrior reached `0x5320B2` and started a sample there, where a plain arrow's hit started one or two samples some 2 ms before as well, its own, which is not heard (docs/re/sound.md, "The weapons").
+
+The claims it bears: docs/re/arts.md, "The Wood Elf's".
+
+## Seraphim's 1019 bolts without a hit-chance roll
+
+**Seen**, the Seraphim of level 1 with 1019's effect shooting a thief, each bolt's hit called `0x43EEE0` only for the four kinds' damages through the resistances, never for a hit's chance, and every hit landed, as the Gladiator's 1016's strikes do (docs/re/arts.md, "The Gladiator's").
+
+The claims it bears: docs/re/arts.md, "The Seraphim's bolts".

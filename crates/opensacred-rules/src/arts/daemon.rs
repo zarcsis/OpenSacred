@@ -54,9 +54,9 @@ pub fn refused_where(art: u16, (town, walkable): (bool, bool), wading: bool) -> 
     }
 }
 
-/// Whether `art` is one of the Daemon's forms, 1094 and 1097 to 1100, which the launch's test
-/// passes for a maker of the type 9 (`0x51D840`) and which change her own form alone, never a
-/// friend's (docs/re/arts.md, "The special weapon arts").
+/// Whether `art` is one of the Daemon's forms, 1094 (launch type 5) and 1097 to 1100 (launch type
+/// 2), which the launch's test passes for a maker of the type 9 (`0x51D840`) and which change her
+/// own form alone, never a friend's (docs/re/arts.md, "The special weapon arts").
 pub fn forms(art: u16) -> bool {
     art == FORM || (1097..=1100).contains(&art)
 }
@@ -147,9 +147,9 @@ pub fn drowning(health: u32) -> u32 {
 
 /// What a form of the Daemon's `record` gives at the level in play `level` ([`Style::Form`],
 /// `0x5192E0`), as a [`Boon`]: as it starts, the effects keyed by 1094, 1097 to 1100 and
-/// [`DAEMON_FORM`] taken off her (`0x51C5F0`, `0x5888F0`), and again below 0.3 left of its clip on
-/// its target of a hero's class (`0x51A3D8`), a form made on herself passing that over; then
-/// for `[+0x50] + [+0x54]·L` seconds (44 + L) at most 180:
+/// [`DAEMON_FORM`] taken off her (`0x51C5F0`, `0x5888F0`; docs/decisions/arts.md, "Daemon's form
+/// on a creature takes her other forms off at its order"), and again below 0.3 left of its clip on
+/// her (`0x51A3D8`); then for `[+0x50] + [+0x54]·L` seconds (44 + L) at most 180:
 ///
 /// - 1097: the effects 3 (the physical damage's multiplier) of `([+0x60] + [+0x64]·L) / 100`
 ///   and 1 (`A`'s) of `([+0x68] + [+0x6C]·L) / 100`, 0.15 + 0.05·L each, keyed by
@@ -220,6 +220,9 @@ pub fn form(record: &WeaponArt, level: u32) -> Option<Boon> {
         _ => return None,
     };
     effects.push(keyed(FORM_MARK, 0, 0.0, DAEMON_FORM));
+    // Both `clears` and `replaces` clear all prior form keys unconditionally
+    // (docs/decisions/arts.md, "Daemon's form on a creature takes her other forms off at its
+    // order").
     let off = vec![1094, 1097, 1098, 1099, 1100, DAEMON_FORM];
     Some(Boon {
         point: 0.7,
@@ -307,7 +310,7 @@ impl Burn {
 /// (`0x8907E4`).
 pub const DAEMON_ACTS: f32 = 0.3;
 
-/// The item type of the Daemon's ring of poison (`FX_RINGOFPOISON`, `0x51B46E`), whose
+/// The item type of the Daemon's ring of poison (`FX_RINGOFPOISON`, `0x51A7EC`, `0x51A97D`), whose
 /// `items.pak +0x14` size (`tables/items.ron`) sets the ring's reach besides a creature's size.
 pub const RING_ITEM: u32 = 1008;
 
