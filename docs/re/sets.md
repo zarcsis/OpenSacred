@@ -59,7 +59,8 @@ Callers of `0x5711F0`: `0x57AE80` and `0x57AE9D` in the recomputation, and `0x6B
 - The switch is over `set − 1` up to 64 (sets 1–65, jump table `0x578DC0`); 23 and every number above 65 have no case; 33 to 37 share one.
 - The answer is 1 for sets 1–22 once the first threshold is reached, else 0; nothing uses it.
 - Adders: a skill's bonus goes to the first slot holding the skill (`0x5827E0(skill, v, 0)` or an inline search of `+0x24…+0x2B` and `0x5824A0(slot, v, 0)`), clamping `+0x34 + slot` to `0..=255` on every call (so negative bonuses clamp to 0 before later items or sets add), doing nothing where no slot holds it.
-  An art's bonus goes to its record's byte `+7` via `0x581F80(i, v, 0, 0)`, called per set in ascending set order after the entire item loop (including 845 at `0x57AA32` and 846 at `0x57AAC2`, which pass `skip_linked = 1`), refusing any single call whose sum exceeds 255 without clamping.
+  An art's bonus goes to its record's byte `+7` via `0x581F80(i, v, 0, 0)`, called per set in ascending set order after the entire item loop, refusing any single call whose sum exceeds 255 without clamping.
+  In that item loop, 844 (`0x57AA63`–`0x57AAC2`, skipped for creature type 8, raising every table-1 spell and 1019) and 845 (`0x57AA32`, raising every table-2 art except 1019) pass `skip_linked = 1`.
   Sets 19 at 5 (`0x574560`), 42 at 4 (`0x576481` by night, `0x57653A` by day) and 47 at 4 (`0x576E49`) pass `skip_linked = 0` in their all-arts loops, raising every mutually linked art pair twice (notably the Vampiress's eight day/night pairs under her sets 19 and 42).
   Flags apply by `or`.
 - No case writes the items' bonus list `0xAD4218` or any global (no write leaves the stats block, the count vector and the creature's `+0x1FC`): the list holds only the items' own bonus slots, 12-byte entries `{condition, effect, Σ value}`.

@@ -234,7 +234,9 @@ pub fn refused_before_cases(
     if !arts::in_form(art, arts.kind) {
         return Err(format!("{art} is not made in this form"));
     }
-    // The Daemon's 1094 on a town's cell, her forms where she wades (`0x51D840`, #3895).
+    // The Daemon's 1094 on a town's cell, her forms where she wades (`0x51D840`;
+    // docs/decisions/arts.md, "Daemon forms 1097–1100 refused over unwalkable cells without
+    // target").
     let wading = effects.is_some_and(|effects| effects.holds_any(&[arts::FORM]));
     if standing.is_some_and(|standing| arts::refused_where(art, standing, wading)) {
         return Err(format!("{art} is refused where the hero stands"));

@@ -5,8 +5,8 @@
 //! At each frame each hostile creature alive on its level nearer it than its size and the radius,
 //! once, takes the Daemon's strike of the charge's art and the share by her distance from it,
 //! while her body stands, dead or alive (`Blast::share`; seen, #856), and then, by the kicks'
-//! roll of the charge's level (**hypothesis**: the object's level word, which the original leaves
-//! as it finds it), is knocked back by the blast's strength (`making::Knocked`)
+//! roll of the charge's level (the object's level word, which the original leaves uninitialized),
+//! is knocked back by the blast's strength (`making::Knocked`)
 //! (docs/decisions/arts.md, "Daemon's blast edge and level"). It looks as its system, the ring
 //! of poison's with its own reach and colours (`poison_rings`, #1092).
 

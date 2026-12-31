@@ -388,7 +388,9 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                         left: arts::CANNON_KNOCK,
                         held: 0.0,
                         throw: None,
-                        // Its hold cleared at once (`0x51798E`, #3430).
+                        // Adds no new hold while keeping the victim's AI period and any existing
+                        // hold (`0x51798E`; docs/decisions/arts.md, "Cannon 1087 keeps victim's AI
+                        // period and existing hold").
                         unheld: true,
                     });
                 }
