@@ -749,23 +749,27 @@ pub struct HeroLight {
     pub doubled: bool,
 }
 
-/// The lit torches' types, `TORCH_SMALL_ON` and `TORCH_LARGE_ON` (`0x1600`, `0x1601`).
-const TORCHES: [u32; 2] = [0x1600, 0x1601];
-
 /// The hero's light's radius at the night's level (`0x54A7B0`; docs/decisions/drawing.md, "Night
-/// level and hero light radius in floats"): in a dungeon 200 at any hour, 300 with a lit torch
-/// among its items (`torch`, [`TORCHES`]); elsewhere 700 by day, whatever it holds, and from the
-/// dusk to the dawn 1000 − level · 700/255, doubled where `doubled`, and half as much again with
-/// a torch. The items' light then grows it ([`lit`]).
+/// level and hero light radius in floats"): in a dungeon 200 at any hour, multiplied by
+/// [`opensacred_rules::daynight::TORCH_LIGHT_FACTOR`] (300) with a lit torch among its items
+/// (`torch`, [`opensacred_rules::daynight::TORCHES`]); elsewhere 700 by day, whatever it holds,
+/// and from the dusk to the dawn 1000 − level · 700/255, doubled where `doubled`, and multiplied
+/// by [`opensacred_rules::daynight::TORCH_LIGHT_FACTOR`] with a torch. The items' light then grows
+/// it ([`lit`]).
 fn hero_radius(phase: Phase, level: f32, dungeon: bool, (doubled, torch): (bool, bool)) -> f32 {
+    let torch_factor = if torch {
+        opensacred_rules::daynight::TORCH_LIGHT_FACTOR
+    } else {
+        1.0
+    };
     if dungeon {
-        if torch { 300.0 } else { 200.0 }
+        200.0 * torch_factor
     } else if phase == Phase::Day {
         700.0
     } else {
         let radius = 1000.0 - level * 700.0 / 255.0;
         let radius = if doubled { 2.0 * radius } else { radius };
-        if torch { 1.5 * radius } else { radius }
+        radius * torch_factor
     }
 }
 
@@ -809,13 +813,13 @@ fn lit(
 
 /// Whether the hero holds a lit torch: one in a hand of its weapon set selected, among the items
 /// it wears and holds (`+0x1A4`'s 19).
-fn holds_torch(sets: Option<&crate::sets::WeaponSets>) -> bool {
+pub(crate) fn holds_torch(sets: Option<&crate::sets::WeaponSets>) -> bool {
     sets.and_then(|sets| sets.halves.get(sets.selected))
         .is_some_and(|halves| {
             halves
                 .iter()
                 .flatten()
-                .any(|held| TORCHES.contains(&held.item))
+                .any(|held| opensacred_rules::daynight::is_lit_torch(held.item))
         })
 }
 

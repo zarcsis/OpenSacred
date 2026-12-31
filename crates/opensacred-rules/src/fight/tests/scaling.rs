@@ -945,6 +945,64 @@ fn a_bonus_against_the_undead_marks_them_for_any_holder_it_admits() {
     assert!(!marks_undead(&[item(0x0004)], 2));
     assert!(!marks_undead(&[item(0x0000), plain], 2));
     assert!(!marks_undead(&[], 2));
+    // `bonuses_mark_undead` directly matches a bonus slice.
+    assert!(bonuses_mark_undead(&item(0x0005).bonuses, 1));
+    assert!(!bonuses_mark_undead(&item(0x0205).bonuses, 1));
+    assert!(!bonuses_mark_undead(&plain.bonuses, 1));
+}
+
+#[test]
+fn item_values_has_combat_values_checks_every_stat_and_bonus_field() {
+    assert!(!ItemValues::default().has_combat_values());
+    assert!(
+        ItemValues {
+            attack: 1.0,
+            ..ItemValues::default()
+        }
+        .has_combat_values()
+    );
+    assert!(
+        ItemValues {
+            defence: 1.0,
+            ..ItemValues::default()
+        }
+        .has_combat_values()
+    );
+    assert!(
+        ItemValues {
+            damage: [[1.0, 0.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+            ..ItemValues::default()
+        }
+        .has_combat_values()
+    );
+    assert!(
+        ItemValues {
+            damage: [[0.0, 2.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+            ..ItemValues::default()
+        }
+        .has_combat_values()
+    );
+    assert!(
+        ItemValues {
+            resistance: [0.0, 5.0, 0.0, 0.0],
+            ..ItemValues::default()
+        }
+        .has_combat_values()
+    );
+    let mut high_only = ItemValues::default();
+    high_only.bonuses[0] = Bonus {
+        condition: 0,
+        effect: 1 << 16,
+        value: 5,
+    };
+    assert!(!high_only.has_combat_values());
+    let mut with_bonus = ItemValues::default();
+    with_bonus.bonuses[0] = Bonus {
+        condition: 0,
+        effect: 801,
+        value: 5,
+    };
+    assert!(with_bonus.has_combat_values());
 }
 
 #[test]

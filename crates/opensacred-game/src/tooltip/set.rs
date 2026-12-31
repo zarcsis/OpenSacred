@@ -17,7 +17,7 @@ use opensacred_rules::set_bonuses::{self, Array, Bonus, Special, Told, Worn, tol
 
 use super::art::wrapped;
 use super::lines::{
-    KIND_COLOURS, KIND_TEXTS, RED, RESISTANCE_KEYS, SET_NAME, SET_PIECE, SKILL_NAMES, Words,
+    GREY, KIND_COLOURS, KIND_TEXTS, RED, RESISTANCE_KEYS, SET_NAME, SET_PIECE, SKILL_NAMES, Words,
 };
 use super::{Line, WHITE};
 
@@ -119,6 +119,18 @@ pub(crate) fn lines(
         }
         for line in told(set, worn, difficulty, wearer.night) {
             lines.extend(told_lines(line, wearer, words));
+        }
+        if !worn.is_filled(set)
+            && let Some((pieces, sockets)) = set_bonuses::filled_socket_requirement(set)
+        {
+            lines.push(Line::of(
+                format!(
+                    "{pieces}-{}: {sockets} {}",
+                    crate::own_texts::text("tooltip-set-pieces-bonus"),
+                    crate::own_texts::text("tooltip-set-filled-sockets"),
+                ),
+                GREY,
+            ));
         }
     }
     lines
@@ -696,5 +708,33 @@ mod tests {
             )),
             ["<1137>: +3"]
         );
+    }
+
+    #[test]
+    fn unfilled_sets_60_to_65_show_socket_requirement_hint_until_filled() {
+        let rules = Rules::default();
+        let wearer = make_wearer(&rules, [0.0; 6]);
+        let pieces = |_: u8| vec![7688, 7689, 7690, 7691];
+        let hint = "4-piece set bonus: 3 sockets filled with set pieces";
+        let unfilled = Worn::of([(7688, 60)]);
+        let shown = texts(&lines(
+            (&unfilled, [false; KINDS]),
+            Difficulty::Bronze,
+            &pieces,
+            &|_| None,
+            &wearer,
+            &words(),
+        ));
+        assert!(shown.contains(&hint.to_owned()), "{shown:?}");
+        let filled = Worn::of([(7688, 60), (7689, 60), (7690, 60), (7691, 60)]).filled(60);
+        let filled_shown = texts(&lines(
+            (&filled, [false; KINDS]),
+            Difficulty::Bronze,
+            &pieces,
+            &|_| None,
+            &wearer,
+            &words(),
+        ));
+        assert!(!filled_shown.contains(&hint.to_owned()), "{filled_shown:?}");
     }
 }

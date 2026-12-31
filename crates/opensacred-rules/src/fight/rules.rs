@@ -560,6 +560,17 @@ impl Rules {
         self.stands_off
     }
 
+    /// The full-damage range and fall-off rate `(range, falloff)` for a gun of `family`
+    /// ([`PISTOLS_FAMILY`] or [`MUSKETS_FAMILY`]; `HandGunRange`/`HandGunFalloff`,
+    /// `RifleRange`/`RifleFalloff`), or `None` for any other family.
+    pub fn gun_range_falloff(&self, family: u8) -> Option<(f32, f32)> {
+        match family {
+            PISTOLS_FAMILY => Some(self.guns[0]),
+            MUSKETS_FAMILY => Some(self.guns[1]),
+            _ => None,
+        }
+    }
+
     /// The guns' fall-off of a strike at `distance` world units from its target, by the items'
     /// values `hands` of its attacker's left hand and its right ([`Holds::hands`];
     /// `0x56D219`–`0x56D47A`): the right hand's factor, then the left's, each
@@ -569,10 +580,8 @@ impl Rules {
     pub fn gun_falloff(&self, hands: &[Option<ItemValues>; 2], distance: f32) -> [f64; 2] {
         let distance = f64::from(distance.round());
         [hands[1], hands[0]].map(|held| {
-            let (range, falloff) = match held.map(|values| values.family) {
-                Some(PISTOLS_FAMILY) => self.guns[0],
-                Some(MUSKETS_FAMILY) => self.guns[1],
-                _ => return 1.0,
+            let Some((range, falloff)) = held.and_then(|v| self.gun_range_falloff(v.family)) else {
+                return 1.0;
             };
             let range = f64::from(range);
             range / ((distance - range).max(0.0) * f64::from(falloff) + range)

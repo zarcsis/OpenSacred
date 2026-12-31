@@ -26,7 +26,7 @@ use super::{Line, Piece, WHITE};
 
 /// The metres a unit of the world's distance tells, as the float `0x890E10` (docs/re/arts.md, "The
 /// art's tooltip").
-const UNIT_METRES: f32 = 0.02;
+pub(super) const UNIT_METRES: f32 = 0.02;
 
 /// The colours: the restriction's red, the level line's, the grey of an art not held, and the
 /// damage's kinds' (fire, magic, poison; the physical in the line's own).

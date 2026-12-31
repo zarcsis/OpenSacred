@@ -21,6 +21,24 @@ pub const NIGHT: f64 = 1340.0;
 const PER_MINUTE: f64 = 2.125;
 /// The day's hours of the clock's rates, from 07:00 to 19:59, in minutes (`0x4176C0`).
 const DAYS_RATE: Range<f64> = 420.0..1200.0;
+/// The lit torches' types, `TORCH_SMALL_ON` and `TORCH_LARGE_ON` (`0x1600`, `0x1601`, `0x54A7B0`;
+/// docs/re/daynight.md, "The light").
+pub const TORCHES: [u32; 2] = [0x1600, 0x1601];
+/// The multiplier that holding a lit torch applies to the hero's light radius outdoors at night
+/// and in dungeons (`0x54A7B0`, `r + (r >> 1)` and `200 -> 300`; docs/re/daynight.md, "The
+/// light").
+pub const TORCH_LIGHT_FACTOR: f32 = 1.5;
+
+/// Whether `item` is a lit torch ([`TORCHES`]).
+pub fn is_lit_torch(item: u32) -> bool {
+    TORCHES.contains(&item)
+}
+
+/// The percentage by which holding a lit torch increases hero light radius at night and in
+/// dungeons (`(TORCH_LIGHT_FACTOR - 1) * 100`, `50%`).
+pub fn torch_light_bonus_percent() -> f64 {
+    (f64::from(TORCH_LIGHT_FACTOR) - 1.0) * 100.0
+}
 
 /// The phase of the day, as the renderer tells the sound manager (`+0xA34`: 0 to 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -228,5 +246,15 @@ mod tests {
         assert_eq!(rates.at(420.0), 0.5);
         assert_eq!(rates.at(1199.0), 0.5);
         assert_eq!(rates.at(1200.0), 0.25);
+    }
+
+    #[test]
+    fn lit_torches_match_small_and_large_types_and_report_fifty_percent_light_bonus() {
+        assert!(is_lit_torch(0x1600));
+        assert!(is_lit_torch(0x1601));
+        assert!(!is_lit_torch(0x15FF));
+        assert!(!is_lit_torch(0x1602));
+        assert!(!is_lit_torch(0));
+        assert_eq!(torch_light_bonus_percent(), 50.0);
     }
 }

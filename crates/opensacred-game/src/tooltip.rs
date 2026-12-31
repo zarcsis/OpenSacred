@@ -446,6 +446,10 @@ impl Weighing<'_, '_> {
             || u8::try_from((record.word >> 16) & 0xF).unwrap_or(0),
             |values| values.quality,
         );
+        let creature = self.arts.as_deref().map_or(1, |arts| arts.kind);
+        let socket_marks_undead = left
+            .iter()
+            .any(|bonuses| opensacred_rules::fight::bonuses_mark_undead(bonuses, creature));
         let item = lines::Item {
             item: dropped.item,
             name,
@@ -466,10 +470,11 @@ impl Weighing<'_, '_> {
                 .set_name(dropped.item)
                 .and_then(|id| texts.and_then(|texts| texts.id(id)))
                 .map(str::to_owned),
+            set_number: tables.set_of(dropped.item),
             takers: tables.asks(dropped, &self.rules).takers,
+            socket_marks_undead,
         };
         let skills = self.arts.as_deref().map_or(&[][..], |arts| &arts.skills);
-        let creature = self.arts.as_deref().map_or(1, |arts| arts.kind);
         // Whether what the hero holds and wears, or any bonus across the hovered host item and its
         // unmerged sockets, marks the hero for the special effects' getter (`fight::is_marked`,
         // `0x57A5AC`), and the life leech's factor of the game's difficulty (#1759).
@@ -547,6 +552,8 @@ impl Weighing<'_, '_> {
                 sockets: (0, 0),
                 takers: tables.asks(&socket.item, &self.rules).takers,
                 set: None,
+                set_number: None,
+                socket_marks_undead: false,
             };
             shown.extend(lines::socket_lines(&item, &hero, &words));
         }
@@ -2877,7 +2884,9 @@ mod tests {
             drink: None,
             sockets: (0, 0),
             set: None,
+            set_number: None,
             takers: None,
+            socket_marks_undead: false,
         };
         let seraphim = lines::Hero {
             creature: 1,
