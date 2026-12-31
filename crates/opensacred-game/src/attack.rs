@@ -1018,7 +1018,10 @@ fn engage(
                 continue;
             }
             // With the button held, the next strike starts before this one's clip ends, the one
-            // fading into the other over what is left (`0x5491F0`, #707); a shot goes on instead.
+            // fading into the other over what is left (`0x5491F0`, #707; docs/decisions/
+            // movement.md, "Riding hero steers its horse" omits `0x4E4D3F`–`0x4E4DBC`'s
+            // mount-walking guard because `hero::run` clears `body.moving` during `Striking`); a
+            // shot goes on instead.
             let rate = rate(striking.bolt);
             if attack.held
                 && !ranged

@@ -55,7 +55,8 @@ pub struct Gains {
 
 /// The gains of a kill by `killer` of a victim that was `raised` by a black magician and that
 /// `rises` again, an undead of class 5 whose most health is not 0, which gives nothing at this
-/// death (`0x534775`–`0x534786`).
+/// death (`0x534775`–`0x534786`; docs/decisions/fight.md, "Follower kills omit the unreachable
+/// same-master companion half-XP branch").
 pub fn gains(killer: Killer, raised: bool, rises: bool) -> Gains {
     if rises {
         return Gains::default();

@@ -179,10 +179,10 @@ impl Rank {
         }
     }
 
-    /// Its kill's factor of the experience (`0x57D860`), which [`experience_with`] takes after
-    /// the killer's bonuses and before the levels' weighing: [`BOSS_EXPERIENCE`] for a boss,
-    /// [`CHAMPION_EXPERIENCE`] for a champion; a champion's levelling alone a common creature's
-    /// (**hypothesis**: which bit gives the factor is not read, #621).
+    /// Its kill's factor of the experience (`0x57D860`, `0x57DD9A`–`0x57DDC1`), which
+    /// [`experience_with`] takes after the killer's bonuses and before the levels' weighing:
+    /// [`BOSS_EXPERIENCE`] for a boss, [`CHAMPION_EXPERIENCE`] for a champion (`+0x2B8` bit
+    /// `0x40`); a champion's levelling alone (`+0xB0` bit `0x400`) a common creature's.
     pub fn experience(self) -> f32 {
         match self {
             Self::Common | Self::Levelled => 1.0,

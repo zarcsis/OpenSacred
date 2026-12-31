@@ -1411,3 +1411,34 @@ The claims it bears: docs/re/fight.md, "An NPC's attack, defence and damage".
 - From 805 (the hero at 3470,2764, the goblin at 3470,2779): the sums 275.9, 326.3, 335.9 and 309.4 before, 126.4, 149.5, 153.8 and 141.7 after; hits of 126, 149, 154 and 142.
 
 The claims it bears: docs/re/fight.md, "A strike's resolution", "A gun's shot"; docs/re/items.md, "Example: a base musket".
+
+## The hero's ranged click latency across distance bands and behind a door
+
+**Seen** 2026-12-31 for #7328 under the driver (docs/03 §3.8): a new bronze game of the Wood Elf (type 5, bow 7902 in slot 12) under `god on` at `zoom 2`, with an immortal hostile goblin warrior 76 (`990`, level 1) spawned at `3300,2524` and held by `hold`; traces on `0x53A170`, `0x4DBFC0`, `0x4DCB80` (`--ids 1`) and a probe at `0x4DC9B6` reading `(ebp, +0xFC, +0xFE, +0x150)`.
+
+- At `3298,2525` (`d = 120.0`, `< 250`): `0x53A170` ran at `t = 59233394.1 ms` (frame 4034), `0x4DBFC0` sub-state 0 ran at `+99.9 ms` (frame 4036), and `0x4DC9B6` fired at `+216.6 ms` (frame 4039) from `(8, 1, 0)` followed immediately by `0x4DCB80` (2 ticks).
+- At `3295,2529` (`d = 379.5`, in `250..=650`): `0x53A170` ran at `t = 59236361.9 ms` (frame 4163) and `0x4DC9B6` fired directly at `+132.3 ms` (frame 4170) from `(8, 0, 0)` followed immediately by `0x4DCB80` (1 tick).
+- At `3290,2534` (`d = 758.9`, `> 650`): `0x53A170` ran at `t = 59239227.9 ms` (frame 4295), `0x4DBFC0` sub-state 0 ran at `+99.8 ms` (frame 4301), and `0x4DC9B6` fired at `+216.4 ms` (frame 4308) from `(8, 1, 0)` followed immediately by `0x4DCB80` (2 ticks).
+- At `zoom 1`, outside the merchant's house at `3256,2583` ground with an immortal held goblin 76 (`1412`) at `3254,2575` floor 1 and traces on `0x626C50`, `0x53A170`, `0x4DBFC0`, `0x4DCB80` and `door`: clicking `1412`'s screen position (`799, 111`) with door `3256,2578` closed (`0x0000`) returned `0` from every `0x626C50` call, called neither `0x53A170` nor `0x4DBFC0`, and walked the hero to `3255,2579`.
+  After clicking the door open (`0x0001`), the same click from `3256,2583` again called none of `0x53A170`, `0x4DBFC0`, or `0x4DCB80` and walked the hero inside to `3254,2574` (`inside 50,40:1`).
+
+The claims it bears: docs/re/fight.md, "Across a building's levels", "The hero's attack".
+
+## Effect 852 terror kills probed
+
+**Seen** 2026-12-31 for #7328 under the driver (docs/03 §3.8): a new bronze game of the Wood Elf (type 5) raised to `level 25` (`experience 975800`), wearing item `3185` (effect 852) in slot 12 under `god on` at `3240,2534`.
+Presets `death`, `experience`, `drop`, trace `0x424250`, and probe `0x5475E7` (`object@esi,uint@esi+0x4d8,uint@esi+0x4d4`) were active when three hostile level-1 goblin warriors 76 (`1283`, `1284`, `1285`, health `52/52`) were spawned at `3242,2534`.
+
+- All three goblins entered `0x5475E7` on frame 7980 (`t = 59301247.4–59301247.6 ms`, health `52/52`) and entered `death` (`0x53E7C0`) 1–3 ms later on the same frame with `health 0/0`, lying in `ai 9.1 action 6.2`.
+- Zero `experience` (`0x57D860`), zero `drop` (`0x559BF0`), and zero `0x424250` calls fired, and the hero's `experience` remained `975800`.
+
+The claims it bears: docs/re/fight.md, "The terror (852)".
+
+## The fire ghoul's blood puddle at clip end
+
+**Seen** 2026-12-31 for #7328 under the driver (docs/03 §3.8) with `VIOLENCE : 1`: a new bronze game of the Wood Elf under `god on` at `3279,2533`; two hostile level-1 fire ghouls 73 (`1132`, `1001`) spawned at `3282,2534` and killed by `kill 5`.
+
+- On `1132`, probes at `0x53FC92`, `0x53FCA4`, `0x5416DD`, and `0x541758` all fired on frame 7142 within `0.7 ms` (`t = 59287013.7–59287014.4 ms`, `action 6.2`, `most_health 154`, `flags 1`), proving the blood-puddle path passed every gate including `VIOLENCE` immediately before case 4's burn.
+- On `1001`, a probe at `0x53FD1B` and a trace on `sdk_CREATE` (`0x5FBA40`) fired on frame 10309 (`t = 59340266.2–59340266.5 ms`), creating blood puddle `907` (object id `1005`) and immediately afterwards burn effect `856` (object id `1004`).
+
+The claims it bears: docs/re/fight.md, "The bodies' end".

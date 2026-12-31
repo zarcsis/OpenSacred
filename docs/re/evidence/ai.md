@@ -803,3 +803,13 @@ What was seen:
   56 early chains at `0x4E76AC` ran in 4.0 (551 ticks of `0x4E14EF`), keeping 4.0 across chains, and all 15 episodes ended at the unmarked early end `0x4E7B74` (100 early chains and 25 early ends in all, including 43 chains and 10 ends from 0.0; none reached `0x4E7CDF` or `0x4E81EB`).
 
 The claims it bears: docs/re/ai.md, "Dormant and awake", "The guards' mode on a hostile creature"; docs/re/fight.md, "Melee: the AI's state 4".
+
+## Tuktuk's dagger hits inside and before the action-0 window
+
+**Seen** 2026-12-31 for #7328 under the driver (docs/03 §3.8): a new bronze game of the Wood Elf under `god on` with `trace strike` and probes at `0x501FCB` (throw launch), `0x4FEE15` (`0x4FE870` action-0 entry), `0x4FD829` (state-11 action-8 restore), and `0x56BF8E` (`ebx+0x150, +0xFC, +0xFE` at hit roll); Tuktuk 363 spawned hostile.
+
+- At standing `3·r` (`5.39 cells = 289.0` units, `3254,2531` vs `3259,2533` and `3254,2525` vs `3256,2530`): all six throws across two volleys hit at `+68.7` to `+86.5 ms` after `0x501FCB`, before `0x4FEE15` fired at `+98.8` to `+116.5 ms`, and `0x56BF8E` read `action = 8` (`ai 11.1`) on every hit.
+- At `8.0 cells = 429.3` units (`3246,2534` vs `3238,2534`, hero shifted back once Tuktuk entered `ai 11.1`): on non-last throws 1 and 2, `0x4FEE15` fired at `+98.9 ms` (`frame 13805` and `13848`), and the daggers hit at `+184.1 ms` (`frame 13810`) and `+167.2 ms` (`frame 13852`), where `0x56BF8E` read `action = 0` (`ai 11.0`, skipping the arts' roll).
+- On throw 3 (the volley's last throw), `0x4FEE15` did not fire, and the dagger hit at `+150.9 ms` (`frame 13890`) with `0x56BF8E` reading `action = 8` (`ai 11.1`).
+
+The claims it bears: docs/re/ai.md, "The other marks".
