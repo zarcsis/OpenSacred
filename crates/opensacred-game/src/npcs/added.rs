@@ -736,7 +736,12 @@ impl Npcs {
     ) -> Result<Vec<Equipped>> {
         let batch: HashSet<usize> = made.values().copied().collect();
         let mut named: HashSet<String> = HashSet::new();
-        let mut after: std::collections::BTreeMap<usize, (Vec<u32>, Vec<u32>)> = Default::default();
+        struct After {
+            before: Vec<u32>,
+            held: Vec<u32>,
+            equip_npc: Vec<u32>,
+        }
+        let mut after: std::collections::BTreeMap<usize, After> = Default::default();
         for record in records {
             let Body::Operands(ops) = &record.body else {
                 continue;
@@ -766,20 +771,31 @@ impl Npcs {
                 {
                     continue;
                 }
-                let (_, held) = after
-                    .entry(index)
-                    .or_insert_with(|| (placement.items.clone(), placement.items.clone()));
-                *held = self.makers.equipped(placement.creature.0, held, &items);
+                let entry = after.entry(index).or_insert_with(|| After {
+                    before: placement.items.clone(),
+                    held: placement.items.clone(),
+                    equip_npc: placement.equip_npc.clone(),
+                });
+                let (new_held, new_equip) = self.makers.equipped(
+                    placement.creature.0,
+                    &entry.held,
+                    &entry.equip_npc,
+                    &items,
+                );
+                entry.held = new_held;
+                entry.equip_npc = new_equip;
             }
         }
-        for (&index, (_, items)) in &after {
+        for (&index, entry) in &after {
             let placement = &self.placements[index];
             if placement.made.0 {
                 continue;
             }
+            let mut updated = placement.clone();
+            updated.equip_npc = entry.equip_npc.clone();
             if let Some(equipped) =
                 self.makers
-                    .remade(placement, placement.creature.0, items, &mut self.slots)?
+                    .remade(&updated, placement.creature.0, &entry.held, &mut self.slots)?
             {
                 self.placements[index] = equipped;
                 self.left.remove(&index);
@@ -787,7 +803,7 @@ impl Npcs {
         }
         Ok(after
             .into_iter()
-            .map(|(index, (before, held))| (index, before, held))
+            .map(|(index, entry)| (index, entry.before, entry.held))
             .collect())
     }
 

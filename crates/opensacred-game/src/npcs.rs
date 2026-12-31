@@ -219,11 +219,20 @@ struct Placement {
     /// The items of an NPC's `CreateNPC`, their types in its order (its `0x02`s after its type),
     /// and those it holds in its hands: their models, and the items themselves.
     items: Vec<u32>,
+    /// Raw item types in [`Self::items`] added by `EquipNPC` (`0x481D80` at `0x4820C2`–`0x4820F5`),
+    /// which are evaluated by `0x5D5080` at `0x5522D0(level)` with quality key `0` rather than by
+    /// `CreateNPC`'s item rules. Not saved: scripts reconstruct `EquipNPC`s on load.
+    #[serde(skip)]
+    equip_npc: Vec<u32>,
     equipment: Vec<Held>,
     holding: Vec<InHand>,
     /// The items it wears, each its type and its category (#2286): a `CreateNPC`'s that go into
     /// no hand, a fill's third of its `MakeGroup` rule, as the armour switch makes them.
     worn: Vec<(u32, u8)>,
+    /// Parallel to [`Self::worn`]: whether each worn entry (after `armour_switch`) originated from
+    /// [`Self::equip_npc`]. Not saved.
+    #[serde(skip)]
+    equip_npc_worn: Vec<bool>,
     /// A fill's boss or champion, or a script's boss (`fight::Rank`).
     rank: fight::Rank,
     /// An NPC's `CreateNPC` level tag ([`opensacred_rules::quests::npcs::LEVEL`]), its last, or the last `SetNPCState`'s that

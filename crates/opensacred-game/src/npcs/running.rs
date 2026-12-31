@@ -506,21 +506,60 @@ pub(crate) fn script_records(
                 .any(|item| !arming.worn.iter().any(|&(kept, _)| kept == *item));
         for (entity, _) in indexed.iter().filter(|(_, at)| at.0 == index) {
             bevy::log::info!("npcs: the scripts equip {entity} with {after:?}");
-            if stripped {
-                let rearm = (!after.is_empty()).then(|| Rearms::equipping(&arming, &[]));
-                commands.queue(move |world: &mut bevy::prelude::World| {
+            let mut rearm = (!after.is_empty()).then(|| {
+                let worn_kept: &[u32] = if stripped { &[] } else { &worn };
+                Rearms::equipping(&arming, worn_kept)
+            });
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                if stripped {
                     strip(world, entity);
-                    if let Some(rearm) = rearm
-                        && let Ok(mut target) = world.get_entity_mut(entity)
-                    {
-                        target.insert(rearm);
+                }
+                let Some(rearm) = rearm.as_mut() else {
+                    return;
+                };
+                // `EquipNPC` (`0x481D80` at `0x4820C2`–`0x4820F5`; docs/re/netscript.md,
+                // "`EquipNPC`") runs `0x5D5080` at `0x5522D0(level)` with quality key `0` on
+                // newly equipped items while keeping values of items already held in hands.
+                if let (Some(npcs), Some(rules), Some(mind), Some(transform)) = (
+                    world.get_resource::<Npcs>(),
+                    world.get_resource::<fight::Rules>(),
+                    world.get::<ai::Mind>(entity),
+                    world.get::<Transform>(entity),
+                ) {
+                    let existing_held: Vec<u32> = world
+                        .get::<Arms>(entity)
+                        .map(|arms| arms.holding.iter().map(|(h, _)| h.item).collect())
+                        .unwrap_or_default();
+                    let bronze_grade = rules.on_bronze(mind.level);
+                    let (x, y) = paths::cell_of(transform.translation.x, transform.translation.z);
+                    let make = |item: u32| {
+                        let mut dice = spawning::Rng::of(
+                            u32::try_from(x).unwrap_or(0),
+                            u32::try_from(y).unwrap_or(0),
+                            usize::try_from(item).unwrap_or(0),
+                        );
+                        npcs.items.make_or_kept(
+                            item,
+                            bronze_grade,
+                            (rules.difficulty(), 0),
+                            &mut dice,
+                        )
+                    };
+                    for (item, _, given) in &mut rearm.takes {
+                        if given.is_none() && !existing_held.contains(item) {
+                            *given = make(*item);
+                        }
                     }
-                });
-            } else {
-                commands
-                    .entity(entity)
-                    .insert(Rearms::equipping(&arming, &worn));
-            }
+                    for (item, _, _, given) in &mut rearm.wears {
+                        if given.is_none() {
+                            *given = make(*item);
+                        }
+                    }
+                }
+                if let Ok(mut target) = world.get_entity_mut(entity) {
+                    target.insert(rearm.clone());
+                }
+            });
         }
     }
     reicon(&npcs.dialogues, &mut npcs.icons, icons);

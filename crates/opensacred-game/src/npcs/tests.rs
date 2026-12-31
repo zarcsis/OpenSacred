@@ -1202,25 +1202,32 @@ fn an_equip_npc_takes_a_two_handed_or_ranged_weapon_out_of_the_hands_first() {
     // `0x481D80`: before each item, a weapon in a hand of the kinds 2, 3, 4, 7 or 12, or of
     // the types 4067 to 4072 (directly or by parent), is taken out (`0x5CECD0`, #2756, #5799);
     // the item goes after the others.
-    assert_eq!(makers.equipped(279, &[1726], &[1729]), [1729]);
-    assert_eq!(makers.equipped(279, &[1733], &[1729]), [1729]);
-    assert_eq!(makers.equipped(279, &[4067], &[1729]), [1729]);
-    assert_eq!(makers.equipped(279, &[2865], &[1729]), [1729]);
+    assert_eq!(makers.equipped(279, &[1726], &[], &[1729]).0, [1729]);
+    assert_eq!(makers.equipped(279, &[1733], &[], &[1729]).0, [1729]);
+    assert_eq!(makers.equipped(279, &[4067], &[], &[1729]).0, [1729]);
+    assert_eq!(makers.equipped(279, &[2865], &[], &[1729]).0, [1729]);
     // A one-handed weapon, a shield and an armour stay.
-    assert_eq!(makers.equipped(279, &[1729], &[1200]), [1729, 1200]);
-    assert_eq!(makers.equipped(279, &[3852, 1726], &[1729]), [3852, 1729]);
+    assert_eq!(makers.equipped(279, &[1729], &[], &[1200]).0, [1729, 1200]);
+    assert_eq!(
+        makers.equipped(279, &[3852, 1726], &[], &[1729]).0,
+        [3852, 1729]
+    );
     // Each item in turn: the bow given first goes as the shield comes, and as the sword does.
-    assert_eq!(makers.equipped(279, &[1729], &[1733, 1200]), [1729, 1200]);
-    assert_eq!(makers.equipped(279, &[], &[1733, 1729]), [1729]);
+    assert_eq!(
+        makers.equipped(279, &[1729], &[], &[1733, 1200]).0,
+        [1729, 1200]
+    );
+    assert_eq!(makers.equipped(279, &[], &[], &[1733, 1729]).0, [1729]);
     // `sdk_EQUIP` (`0x555F95`–`0x555FE1`) refuses every non-slot-0 item on a class-4 horse, so
     // `EquipNPC` bridles (slot 1), weapons, shields, and body armour leave the horse bare while
     // a slot-0 helmet is still permitted.
     assert!(
         makers
-            .equipped(554, &[], &[3258, 1729, 1200, 3852])
+            .equipped(554, &[], &[], &[3258, 1729, 1200, 3852])
+            .0
             .is_empty()
     );
-    assert_eq!(makers.equipped(554, &[], &[1270]), [1270]);
+    assert_eq!(makers.equipped(554, &[], &[], &[1270]).0, [1270]);
     let bare_horse = makers.arming(&[3258, 1729, 1200, 3852], 554);
     assert!(bare_horse.holding.is_empty());
     assert!(bare_horse.worn.is_empty());
