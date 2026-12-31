@@ -164,8 +164,7 @@ pub const FIRE_GHOUL: u32 = 73;
 pub const GHOUL_CLIP: u16 = 0x50;
 
 /// The level of the fire ghoul's fireball, of the ghoul's level `level`: a fifth of it, truncated,
-/// none at 0 (**seen** in the running original for #3262: the ghouls of the levels 10, 30 and 60
-/// shot it at 2, 6 and 12, and one of the level 1 shot none).
+/// none at 0 (docs/re/ai.md, "The creatures' spells").
 pub fn ghoul_fireball_level(level: u32) -> Option<u32> {
     Some(level / 5).filter(|&level| level > 0)
 }
@@ -671,7 +670,7 @@ pub fn turned_hold(uncaged: bool, rng: &mut impl Dice) -> Option<Turned> {
     })
 }
 
-/// Whether a magician of the mark 8 casts the plant cage at the hero (`0x4D5F33`): as the mark 1's
+/// Whether a magician of the mark 8 casts the plant cage at the hero (`0x4D5F54`): as the mark 1's
 /// stone ([`holds`]), its level above 7; Anducar (182) and his demon (183) never.
 pub fn cages(
     creature: u32,
@@ -689,7 +688,7 @@ pub fn cages(
         && way
 }
 
-/// The band a magician of the mark 8 keeps (`0x4D5F33`): it leaves its decision for its band's
+/// The band a magician of the mark 8 keeps (`0x4D5F54`): it leaves its decision for its band's
 /// walk where it stands nearer than [`MAGE_NEAR`] after it was ordered a cast, or farther than
 /// [`MAGE_FAR`], while its decisions stay below [`MAGE_MOVES`] (`+0x12A`).
 pub const MAGE_NEAR: f32 = 350.0;
@@ -749,7 +748,7 @@ pub fn mage_turns(creature: u32, roll: impl FnOnce() -> u32) -> bool {
     }
 }
 
-/// Whether a magician that does not cast stays facing its target (`0x4D5F33`): a roll
+/// Whether a magician that does not cast stays facing its target (`0x4D5F54`): a roll
 /// `rand() % (k + 1)` not 1, `k` 9 while its deadline runs and 1 once it passed, farther than 399
 /// with a straight way; else, standing, it runs about its target.
 pub fn mage_stays(roll: u32, distance: f32, way: bool) -> bool {
@@ -832,6 +831,7 @@ pub fn at_the_hero(distance: f32) -> bool {
 /// creature's level held by the game's `followers::MOST_LEVEL`.
 pub const SUMMON: u16 = 3;
 
+// Not followed (#7466): ECS_BIGSUMMON <type> storing a summon creature type in +0x261.
 /// The creature that a summon by a creature of type `creature` makes (`0x426F60`), `coin` a
 /// `rand()` that chooses between two: the Wood Elf's unicorn 72, the Vampiress's wolf 588; for a
 /// creature, by its type, 543 or 567 for the black magicians 258 and 262 to 271, 68 or 70 for the
@@ -1300,8 +1300,8 @@ pub fn blink_fog_seconds(level: u32) -> f32 {
     f32::from(u16::try_from(value).unwrap_or(60)) * 0.1
 }
 
-/// The brain-footers' stare (`0x4D9C2F`, #2567): its roll's `b`, how far ahead of the real clock a
-/// deadline it waits for may stand, and the seconds of its drain and its freeze by its strength
+/// The brain-footers' stare (`0x4D9C2F`): its roll's `b`, how far ahead of the real clock a
+/// deadline resets to 0 (`0x4D9D0E`–`0x4D9D26`), and the seconds of its drain and its freeze by its strength
 /// `w`, `10·w`.
 pub const STARE_B: u32 = 30;
 pub const STARE_AHEAD: f64 = 100.0;
@@ -1461,7 +1461,7 @@ pub fn blink_try(x_roll: u32, y_roll: u32) -> (f32, f32) {
 /// (`0x4D6396`…`0x4D6824`, #1883).
 pub const DRYAD_DRUID: u32 = 216;
 
-/// Whether the dryad druid blinks at a decision (`0x4D5F33` at `0x4D6350`): a roll `rand() % 6` of
+/// Whether the dryad druid blinks at a decision (`0x4D5F54` at `0x4D6350`): a roll `rand() % 6` of
 /// 0, with a straight way to its target (`0x4FCC80`), where its target fights it (`0x4EB890`).
 pub fn druid_blinks(roll: u32, way: bool, fought: bool) -> bool {
     roll == 0 && way && fought
@@ -1614,7 +1614,8 @@ pub enum DruidOrder {
 }
 
 /// What the god's child casts within its reach and 30 (mark `0x20B`), by a roll of 1 in 3: the
-/// chain lightning at the hero in three cases of four (`choice`), else the lightning.
+/// chain lightning at the hero in three cases of four (`choice`), else the lightning
+/// (docs/decisions/ai.md, "A big demon without a way fights at once").
 pub fn gods_child_casts(distance: f32, reach: f32, (roll, choice): (u32, u32)) -> Option<u16> {
     (distance <= reach + 30.0 && roll % 3 == 0).then_some(if choice % 4 < 3 {
         CHAIN

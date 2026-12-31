@@ -136,8 +136,8 @@ pub(super) struct Partner {
     /// Whether it trades by `+0x200 & 0x7000` (smith, merchant or wizard), which ends a meeting
     /// (`0x4FC5AC`).
     pub(super) trades: bool,
-    /// Whether it holds `+0x200` bit `0x10` ([`minds::Mind::deaf`]) or `0x80` (`talk::Listens`),
-    /// so that a meeting neither turns nor stops it (`0x4FC5CB`).
+    /// Whether it holds `+0x200 & 0x490` ([`minds::Mind::deaf`] `0x10`, `talk::Listens` `0x80`, or
+    /// tooltip `0x400`), so that a meeting neither turns nor stops it (`0x4FC5CB`).
     pub(super) deaf: bool,
     /// Whether it rides a mount (`+0x14 & 2`, `riding::Seat`), so that a meeting neither turns
     /// nor stops it (`0x4FC5BB`–`0x4FC613`).

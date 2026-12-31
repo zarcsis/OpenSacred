@@ -152,7 +152,7 @@ const TIMED: u32 = 0x3 | 0x408;
 /// Delay in seconds between melee disarm (`0x4EA7DD`–`0x4EA855`) and event `0x214` weapon
 /// recovery (`0x531D23`; docs/re/ai.md, "The writers of bit 0").
 pub const DISARM_RECOVERY_DELAY: f32 = 2.0;
-/// Reach in world units within which AI state 13 picks up its thrown weapon (`0x531D23`).
+/// Reach in world units within which AI state 13 picks up its thrown weapon.
 pub const DISARM_PICKUP_REACH: f32 = 80.0;
 
 /// What event `0x214` (`0x531D23`; docs/re/ai.md, "The writers of bit 0") orders a disarmed
@@ -975,7 +975,7 @@ pub fn steered_to(here: Spot, target: Spot, reach: f32) -> Spot {
 pub const ORDER_TURNS_WITHIN: f32 = 30.0;
 
 /// Whether a creature at `here` walks to the point `to` of an order to walk (the event 4,
-/// `0x52F07A`–`0x52F177`; docs/re/ai.md, "An order to walk: the event 4", #4156): moving
+/// `0x52F07A`–`0x52F177`; docs/re/ai.md, "An order to walk: the event 4"): moving
 /// (`moving`, the action 1), whatever the point; standing or striking, to a point farther than
 /// [`ORDER_TURNS_WITHIN`] along an axis, a nearer one only turning it to face the point.
 pub fn walks_to_order(moving: bool, here: Spot, to: Spot) -> bool {

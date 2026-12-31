@@ -59,9 +59,8 @@ pub struct Spark {
 impl Spark {
     /// The strike of the art `art` at `on` whose object is made at the creature struck, so that
     /// its light lies under it: the hurled weapon's (`0x44E56A`), a trample's at a creature it
-    /// a trample's at a creature it knocks (`0x5975E2`), a flyer's swoop (`0x4E28A4`), a rider's
-    /// passing strike (`0x4E2FE6`), and a mark-9 dash (`0x4E166B`; docs/re/effects.md, "The hit
-    /// sparks").
+    /// knocks (`0x5975E2`), a flyer's swoop (`0x4E28A4`), a rider's passing strike (`0x4E2FE6`),
+    /// and a mark-9 dash (`0x4E166B`; docs/re/effects.md, "The hit sparks").
     pub fn at_struck(art: u16, on: Entity) -> Self {
         Self { art, by: on, on }
     }

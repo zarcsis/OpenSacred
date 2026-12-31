@@ -14,8 +14,8 @@ impl Mind {
     }
 
     /// What a guard does with its left hand at a tick of its behaviour, awake within 1,500 of the
-    /// hero (`0x4EF150` at `0x4EFA50`), `odd` whether its id is odd, by `night` or not (22:20 to
-    /// 03:20, `0x41BAB0`), its left hand holding the type `left` (slot 12): one of an even id
+    /// hero (`0x4EF150` at `0x4EFA50`), `odd` whether its id is odd, by `night` or not (22:21 to
+    /// 03:19, `0x41BAB0`), its left hand holding the type `left` (slot 12): one of an even id
     /// never; by night one whose left hand is empty takes a torch ([`TORCH`]), and otherwise,
     /// the dusk and the dawn among it, one that holds a torch there puts it away.
     pub fn guard_torch(&self, odd: bool, night: bool, left: Option<u32>) -> Option<Torch> {
@@ -274,7 +274,8 @@ impl Mind {
         } = *senses;
         let mut thought = Thought::default();
         let distance = (here - hero).length();
-        // Its idle action, asked by the look below, or by its specials as they stopped it.
+        // Its idle action, asked by the look below, or by its specials as they stopped it
+        // (docs/decisions/ai.md, "A Fetzer's idle action at its next thought").
         let mut idle = std::mem::take(&mut self.idle_asked);
         // The hero's look, of the hero's update before the creature's (`0x53918C`), which reaches
         // no hostile one on guard (the AI's state 2, which the look, the idle action and its
@@ -632,7 +633,7 @@ impl Mind {
     /// `0x46` changed, `0x4001`, among them) takes its guards' behaviour in place of the walk of an
     /// idle step, its own or its group fellow's, which takes it: an order to walk sets its AI's
     /// state 2 (`0x52F142`), whose behaviour runs for the mode whatever its bit 0 and its side
-    /// (`0x4EE030` at `0x4EE1A4`; docs/re/ai.md, "The guards' mode on a hostile creature", #3073).
+    /// (`0x4EE030` at `0x4EE1A4`; docs/re/ai.md, "The guards' mode on a hostile creature").
     pub fn guards_instead(&mut self) -> bool {
         if self.is_guard() && !self.fighting {
             self.active = true;
@@ -746,10 +747,10 @@ impl Mind {
         self.cast_deadline = casts::NO_DEADLINE;
     }
 
-    /// Knocked back by the Dwarf's cannon 1087, which clears the event's hold at once (`+0x200`
-    /// bit `0x40000`, `+0x204` 0, `0x51798E`; docs/re/arts.md, "The Dwarf's", #3430): it leaves
-    /// its fight and stands as a knocked creature does, but is not held, and thinks again as its
-    /// slide ends, its deadline passed as a knocked one's ([`Self::knocked`]).
+    /// Knocked back by the Dwarf's cannon 1087 (`0x5178B2`–`0x517998`; docs/re/arts.md, "The
+    /// Dwarf's"): it leaves its fight and stands as a knocked creature does without adding a new
+    /// hold, leaving any existing hold untouched, and thinks again as its slide ends, its deadline
+    /// passed as a knocked one's ([`Self::knocked`]).
     pub fn knocked_unheld(&mut self) {
         self.stopped();
         self.cast_deadline = casts::NO_DEADLINE;
@@ -1330,7 +1331,7 @@ pub(super) enum Idle {
 
 /// What the idle action makes a creature at `here` do (`0x54EA30`): nothing, before its rolls,
 /// for a creature riding ([`Mind::rides`], its mount `+0x1EC`, `0x54EA53`), for a black horse
-/// (`0x54EA61`, #4319), for one confused ([`Mind::confused`], `0x54EA6E`), for one of
+/// (`0x54EA61`), for one confused ([`Mind::confused`], `0x54EA6E`), for one of
 /// `CreateNPC`'s tag `0x74` ([`STAYS`], `0x54EACB`) and for one that bears a name of its own
 /// ([`Mind::named`], `0x54EADB`–`0x54EAE5`); its group's alarm,
 /// before its rolls too, for a member of a group of which
@@ -1371,7 +1372,7 @@ pub(super) fn idle_action(
     Some(Idle::Step(about(here, STEP, rng)))
 }
 
-/// The clip of a fidget (`0x54EA30`, read 2026-11-07 for #1364): in one case of two the model's
+/// The clip of a fidget (`0x54EA30`): in one case of two the model's
 /// `*_FUN_IDLE_*` slots that it has (`fun`, bit `i` the slot `180 + i`, `+0xF8`) are tried in
 /// turn, each taken in one case of two, the first taken played; else, or where none is taken,
 /// its attack's clip.
@@ -1526,8 +1527,9 @@ const ACTIVITY_ICONS: [u8; 38] = [
 ];
 
 /// The behaviours' bits of `+0x1F4` (`0x1006DCF8`): the animals, the townsfolk, the jugglers,
-/// the guards and those that stand, by which a creature shows its doings' icons (`0x599F5A`) and
-/// is woken standing crowded (`0x54646C`, [`Mind::wakes_crowded`]).
+/// the guards, those that stand, confused (`0x20000`), and turned (`0x40000`), by which a creature
+/// shows its doings' icons (`0x599F5A`) and is woken standing crowded (`0x54646C`,
+/// [`Mind::wakes_crowded`]).
 const BEHAVIOURS_BITS: u32 = 0x1006_DCF8;
 /// The icon over a creature of `mind` while Alt is held (`cCreature_render`, `0x599F4D`): its
 /// doing's of [`ACTIVITY_ICONS`], where its flags are of [`BEHAVIOURS_BITS`], its `Creature.pak`

@@ -108,8 +108,8 @@ pub fn escorted_flags(flags: u32) -> u32 {
     (flags & KEPT_BY_HIRE) | ESCORTED
 }
 /// How far from its master a follower standing is put near it (`0x5370B0`), walks to it and
-/// stands, how near it a follower's walk to it stops (`+0x176`), and how far a follower steps off
-/// to.
+/// stands, how near it a partner follower's walk to it stops (`+0x176`; `followers::keep` uses
+/// `ARRIVES`, 170), and how far a follower steps off to.
 const PUT_NEAR: f32 = 1_500.0;
 /// How far from its master a follower is put near it, fighting or not (`0x545E0E`).
 const PULLED: f32 = 2_000.0;
@@ -407,6 +407,7 @@ pub enum Child {
     Stays,
 }
 
+// Not followed (#7459): hero +0x148 bit 0x20 stops children's gathering.
 /// What a child at `here` does by its roll, the hero at `hero` the Daemon or not, and on a
 /// settlement's ground (`in_settlement`) or not (`0x4F2AD7`): before the Daemon it runs 700 away
 /// from it, within 400 more (`0x539F60`); in one case of 13, or with the hero off a settlement's
@@ -720,6 +721,7 @@ pub fn lands(creature: u32) -> bool {
     !KEEP_FLYING.contains(&creature)
 }
 
+// Not followed (#7461): effect 13 confused behaviour plays an attack clip in 1 of 3 ticks, else walks or runs randomly for 2 s.
 /// What a peaceful creature awake does now by its behaviour, standing at `here` (`0x4EF150`): a
 /// wild animal (flags `0x40`, `0x80`) runs from the nearest it fears, `fear`, the hero among them
 /// ([`Mind::nearest_feared`], [`flight`]), walks back within 50 of home from farther than 380
@@ -1052,8 +1054,8 @@ pub enum Entry {
 /// How many of the world's ticks after the tick of its entry `entry` a creature makes its fight's
 /// first walk or strike, or with a `ranged` weapon in hand its first shot (`0x4E0300`,
 /// `0x4DBFC0`): the melee decides at its first update after the entry and acts at the second,
-/// the fight at range shoots at the first (docs/re/ai.md, "The ticks before a fight acts", #4289,
-/// #4300).
+/// the fight at range shoots at the first (docs/re/ai.md, "The ticks before a fight acts";
+/// docs/decisions/ai.md, "The creatures' updates in no order within a tick").
 pub fn entry_ticks(entry: Entry, ranged: bool) -> u8 {
     let melee = match entry {
         Entry::Own | Entry::Between => 2,

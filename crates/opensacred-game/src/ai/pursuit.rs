@@ -891,7 +891,8 @@ pub(super) fn pursue(
                 }
             }
             Pursues::Idles => {
-                // Stopped (`0x54E6D0(1, 0)`), its idle action at its next thought.
+                // Stopped (`0x54E6D0(1, 0)`), its idle action at its next thought
+                // (docs/decisions/ai.md, "A Fetzer's idle action at its next thought").
                 debug!("ai: {entity} stops, its target fighting another, and idles");
                 commands.entity(entity).remove::<Walk>();
             }

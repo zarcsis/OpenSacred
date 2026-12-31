@@ -368,6 +368,7 @@ impl Mind {
         goes
     }
 
+    // Not followed (#7470): mark 0x800 charge is missing for minotaurs 41-43 and unicorn 72 while unmarked type 335 charges unconditionally.
     /// A riding black rider's charge's next step from `here` at the hero at `hero`, moving or not,
     /// of the reach `reach` (the melee's sub-states 11 and 12, #2288): deciding, standing, it
     /// charges in one case of eleven; running at the hero while farther than the reach less 15,
@@ -878,7 +879,7 @@ impl Mind {
 
     /// Where it steps aside to, walking at `here` under an order of its own (its AI's state and
     /// its action other than 0, which the caller tells), at the hero's look from `hero`, the
-    /// hero's AI in its state 0 (`0x547070`): not hostile and within 91 of the hero, to the first
+    /// hero's AI in its state 0 (`0x547070`): not hostile and within 90 of the hero, to the first
     /// of 10 points within 200 of itself that it `reaches`, where the original's look finds the
     /// point and stops the creature (docs/decisions/ai.md, "Creature walking by the standing hero
     /// steps aside").
@@ -1182,7 +1183,8 @@ pub enum Pursues {
     /// its target that fights nothing, it leaves the fight.
     GivesUp,
     /// A Fetzer choosing its phase while its own target fights another stops, out of its fight,
-    /// and takes the idle action at its next thought (`0x4D9C19`, `0x4D9C20`).
+    /// and takes the idle action at its next thought (`0x4D9C19`, `0x4D9C20`;
+    /// docs/decisions/ai.md, "A Fetzer's idle action at its next thought").
     Idles,
     /// Wounded, it runs to the point.
     Flees(Spot),

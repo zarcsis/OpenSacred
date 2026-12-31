@@ -452,6 +452,7 @@ pub fn walk(
     )>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
+    // Not followed (#7458): a walking child off settlement ground clears its partner and flag 4 and heads home.
     let retry_rng = retry_rng.get_or_insert_with(|| crate::seed::dice(0x6161));
     let point = {
         let heroes = transforms.p1();
@@ -873,6 +874,7 @@ pub fn walk(
             // same frame with `+0x152 = 2` (bypassing `0x4F7750`) and `+0x259 = 0` (`None`). An
             // unwalkable-start refusal retries the original target (`0x4F4F9C`); a walkable-start
             // failure shifts the target by `rand() % 101 - 50` along each axis.
+            // Not followed (#7457): walk failure suppresses same-frame retry while mind.door is set and walk give-up clears mind.door and mind.partner.
             let retry_eligible = !research
                 && !walk.idle
                 && mind

@@ -38,6 +38,7 @@ fn follow(
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut before: Local<Option<Vec3>>,
 ) {
+    // Not followed (#7472): floating lines on CreateObj given-to-hero, take_no_inventory, and follow_foe art-name lines.
     let Some((hero, at, body, attack, making)) = heroes.iter().next() else {
         *before = None;
         return;

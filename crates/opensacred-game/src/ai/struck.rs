@@ -24,7 +24,8 @@ const TURNS_STRIKERS: u16 = 0x80;
 /// turns so from another state while it chooses takes its phase, `0x21B` by a roll of 0 of 3,
 /// else `0x217` (`0x535C4B`–`0x535C78`, #3499); one that fights already keeps its choosing. One
 /// turned from another state stands the ticks of the hit's entry ([`hit_entry`],
-/// `minds::Mind::enters`), as the hit's tick runs after its fight. One turned aloft in its swoop is
+/// `minds::Mind::enters`), as the hit's tick runs after its fight (docs/decisions/ai.md, "The
+/// creatures' updates in no order within a tick"). One turned aloft in its swoop is
 /// marked for the fall that its blow's damage may make ([`super::TurnedAloft`]). A changeling's
 /// animal is turned on none: it strikes nothing (`spells::StandsIn`; docs/decisions/arts.md,
 /// "Changeling a stand-in for its creature").

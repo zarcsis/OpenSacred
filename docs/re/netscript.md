@@ -706,7 +706,8 @@ The start sets quest 45 up and its `TriggerQuest` enters it at once (`0x48F030`,
 - The creature's talk ends once its partner leaves the talk or stands farther than 1,500 (`0x5370B0`), and after 31 ticks where it opened no window; the hero's ends once the creature's window is gone or the creature leaves the talk.
 - Nothing pauses: the talk's steps are the creatures' ticks of the world, which runs on.
 - The hero in a talk acts on no click on the world (**seen**: docs/re/evidence/netscript.md, "World clicks, keys and saves while a dialogue is open").
-  The world's mouse handler still takes such a click and sends the hero its order (`0x6172C0` calling `0x617030`; engine state `+0x54` lacks bit `0x4000`, on which, as on the cinema bit, the handler leaves at once): it is the hero in its talk that does not act on the order (where its handler drops it is not read).
+  The world's mouse handler still takes such a click and sends the hero its order (`0x6172C0` calling `0x617030`; engine state `+0x54` lacks bit `0x4000`, on which, as on the cinema bit, the handler leaves at once).
+  The creature's event 4 handler drops walk orders for a hero in AI state 10 or action 7 (`0x52EE73`–`0x52EE8A`), and `+0x200` bit `0x10` drops events 4, 7, `0x100`, `0x101` and `0x105` (docs/re/ai.md, "An order to walk: the event 4", "The bit `0x10` of `+0x200`").
   The window itself takes only presses inside its rectangle (docs/re/window.md, "The interface's controls"), and clicks inside it off its links do nothing (**seen**: docs/re/evidence/netscript.md, "World clicks, keys and saves while a dialogue is open").
 - Keys go on through a talk: Esc opens and closes the menu over a game, P pauses and resumes, and I opens the inventory (**seen**: docs/re/evidence/netscript.md, "World clicks, keys and saves while a dialogue is open").
   `M` alone among in-game letters is blocked while a dialogue with buttons is shown (`0x758379`, `0x17EA2E4`), whereas clicking `UI_TB_MAP` outside the dialogue box opens the world map behind it and `M` still closes it (**seen**, docs/re/evidence/maps.md, "World map key and taskbar button over a dialogue"; docs/re/maps.md, "The window").
@@ -1158,7 +1159,8 @@ So the bottles of `BOTTLE01`–`03.GRN` that the scripts make (the well's at the
 **Seen**: running `BRUNNEN` puts the new vial 5145 into the backpack (docs/re/evidence/netscript.md, "Old potion converted to 5145 by BRUNNEN").
 A `CreateObj` that gives its item straight to the hero (above) makes no object, so that its type stays as it is: quest 9522 gives the old 5061 so into the list of the main quest's items.
 The quest book draws the list as the hero's book's chapter of the main quest's items (docs/re/questbook.md, "The hero's book"), and the glitter over a quest's item lying in the world is the objects' draw's (docs/re/items.md, "The glitter").
-Not read: the engine's event that `CreateObj` posts before the add (`cEvent_engine` 6) and the pickup's other branch (`0x55923C`) beyond its add and destroy; to check in the original: 10260 won through the right vase, then any quest item picked up, the client's log expected to say that it has the item already.
+Both `CreateObj` given straight to the hero (`0x486854`, `cEvent_engine` 6; which key of its record it names is open) and pickup branch 2 (`0x5591D4`, before `0x55923C`) show a magenta floating line (`0xFFFF80FF`) over the hero (docs/re/ai.md, "The lines' senders").
+Not read: the pickup's branch 2 tail (`0x55923C`) beyond its add and destroy (e.g. picking up a duplicate quest item after quest 10260).
 
 ### The items' levels
 
@@ -1307,7 +1309,7 @@ In the order of `0x461540`:
 - `0x63` (`SetOwner:`) names a trader whose stock of horses the creature joins (the list at `+0x79E8`, up to six horses each, at their levels), its dialogue taken away, or the hero, who then owns it (docs/re/horses.md, "The stables and the horse traders").
 - `0x11` puts it in a group (`+0x249`, `0x4A9EF0`), and `0xA1` sets `+0x14` bit `0x200000`.
   `CreateNPC`'s `0x11` does too, its number the group's (`0x483A46`).
-- `0x37`, `0x4B` and `0x71` hire it (`sdk_HIRE`, docs/re/movement.md), the hero's follower for the number 0; `0x37` and `0x71` also clear its `+0x1F4` bit `0x100` and set `0x4`, and `0x71` marks it in its quest's list (`+0x31C`); `0x39` and `0x65` call the quests' hook `0x471790` instead and tell the hero's client (an event `0x10B`).
+- `0x37`, `0x4B` and `0x71` hire it (`sdk_HIRE`, docs/re/ai.md, "The scripts' hired followers"), the hero's follower for the number 0; `0x37` and `0x71` also clear its `+0x1F4` bit `0x100` and set `0x4`, and `0x71` marks it in its quest's list (`+0x31C`); `0x39` and `0x65` call the quests' hook `0x471790` instead and tell the hero's client (an event `0x10B`).
 - Last its stats are computed again unconditionally on any resolved creature before returning (`0x5796A0(creature + 0x3A8, 0, 1)` at `0x462BA3`–`0x462BB1`).
 
 `0x90` sets a horse's class (`SetHorseClass:`, docs/re/horses.md, "The stables and the horse traders"; no `SetNPCState` of the 20 trees carries it), and `0x8A` is the mode `0x10000000` of the word, the jugglers', clearing its low half as `0x85` does (`0x48BEC4`).

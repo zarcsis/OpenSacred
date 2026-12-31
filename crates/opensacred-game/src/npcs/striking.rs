@@ -766,6 +766,7 @@ pub(super) fn strike(
                 }
             }
         } else if due {
+            // Not followed (#7468): medium spider (type 75) sends no strike event on its first melee hit.
             strikes.struck += 1;
             let size = mind.map_or(minds::SIZE, |mind| mind.size());
             let attacker_level = way.and_then(|way| way.level);

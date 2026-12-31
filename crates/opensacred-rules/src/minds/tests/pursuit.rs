@@ -56,8 +56,8 @@ fn the_type_56_dashes_at_its_target_by_its_roll_and_strikes_it_within_its_reach(
     let dashes = |mut mind: Mind, sight: &Pursuit| {
         mind.pursue(sight, || true, &mut Rolls(vec![0; 20])) == Some(Pursues::Dashes)
     };
-    // By its roll of 0 in 11, its target from 151 to 699 off by a straight way that the
-    // creatures block, it takes the dash.
+    // By its roll of 0 in 11, its target from 151 to 699 off by a straight way (skipping
+    // creatures), it takes the dash.
     for x in [151.0, 500.0, 699.0] {
         assert!(dashes(dasher(), &sight(x, true)), "{x}");
     }

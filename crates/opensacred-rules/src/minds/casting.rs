@@ -9,6 +9,7 @@ impl Mind {
         self.mirrors == ORDER_GIVEN
     }
 
+    // Not followed (#7465): band sub-state 2 re-steering, backwards walk bit 0x800, and the 20-move cap in walks_into_band.
     /// A caster's walk into its band ([`Pursues::KeepsBand`]) to `to`, its order counted in the
     /// step's counter `+0x12B` (`0x4E1CAC`, `0x4E1D6E`).
     pub(super) fn walks_into_band(&mut self, to: Spot) -> Pursues {
@@ -111,7 +112,7 @@ impl Mind {
     /// demon casts its eye lasers or its fire as it comes on ([`casts::big_demon_approaches`]) or
     /// standing ([`casts::big_demon_casts`]), and without a straight way fights hand to hand; none
     /// of the three keeps a deadline.
-    /// A magician of the mark 8 (`0x4D5F33`, #1854) decides at every tick: the plant cage at the
+    /// A magician of the mark 8 (`0x4D5F54`) decides the plant cage at the
     /// hero from 400 to 1,500 ([`casts::cages`]); its band ([`casts::mage_leaves_band`],
     /// [`casts::band_walks`]); its cast by a roll with a way and its deadline passed, or else by a
     /// second where its target fights it ([`casts::mage_casts`]), the spell its type's
@@ -158,6 +159,7 @@ impl Mind {
         decided
     }
 
+    // Not followed (#7467): cast deadlines more than 100 s ahead reset to 0 on marks 1, 8, Anducar's copy, and 0x209.
     fn decide_cast(
         &mut self,
         sight: &Pursuit,
@@ -200,8 +202,7 @@ impl Mind {
             return None;
         }
         let d = (sight.hero - sight.here).length().round();
-        // A big demon casts as it comes on too (`0x4E1F73`), the spider shoots so alone, and a
-        // dragon breathes its fire so.
+        // A big demon casts as it comes on too (`0x4E1F73`), and a dragon breathes its fire so.
         let comes_on = sight.walk.is_some_and(|walk| walk.comes_on);
         if demon && mark_4 && comes_on {
             let roll = rng.below(101);
@@ -396,8 +397,10 @@ impl Mind {
         target + Spot::new(angle.cos(), angle.sin()) * radius
     }
 
-    /// A decision of a caster of a mark of its own (`0x4D4E50`, #1855; [`Self::cast`]): none
-    /// where it fights hand to hand.
+    // Not followed (#7469): 0x20A, 0x20B, and 0x20C deadline renewal is not run.
+    /// A decision of a caster of a mark of its own (`0x4D4E50`; [`Self::cast`]): none
+    /// where it fights hand to hand (docs/decisions/ai.md, "A Fetzer's idle action at its next
+    /// thought", "A big demon without a way fights at once").
     fn own_casts(
         &mut self,
         own: casts::OwnMark,
@@ -492,7 +495,7 @@ impl Mind {
                 }
                 return Some(self.ordered_art(casts::DARK_ELFS_ATTACKE));
             }
-            // By its roll, its deadline neither too far ahead nor running, with a straight line
+            // By its roll, with a 100 s deadline-reset cap and deadline passed, with a straight line
             // to the hero, it stares by its strength; too weak, by a coin it fails, its deadline
             // renewed and standing, or fights in melee (`0x4D9C2F`).
             OwnMark::BrainFooter => {
@@ -954,7 +957,7 @@ impl Mind {
                 self.band_waits = if in_melee { 1 } else { 2 };
                 Pursues::Faces
             }
-            // Its run's walk goes on nearer than the band's far bound (`0x4E1CC6`–`0x4E1DC2`).
+            // Its run's walk goes on at most the band's far bound (`0x4E1CC6`–`0x4E1DC2`).
             Pursues::Strolls(..) if d <= casts::BAND_FAR => decided,
             _ => self.band_answer(sight),
         })
@@ -1023,7 +1026,7 @@ impl Mind {
         Some(self.band_answer(sight))
     }
 
-    /// A magician's decision of the mark 8 (`0x4D5F33`; [`Self::cast`]), its stands counted down
+    /// A magician's decision of the mark 8 (`0x4D5F54`; [`Self::cast`]), its stands counted down
     /// before: on its own walk, its plant cage and its band's entry alone; none where it fights
     /// hand to hand ([`casts::mage_turns`]).
     fn mage_casts(

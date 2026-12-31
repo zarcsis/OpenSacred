@@ -97,7 +97,7 @@ const OWN_SECTORS_DOOR: f32 = 300.0;
 const INDOORS: (i32, i32) = (2, 9);
 const OUTDOORS: (i32, i32) = (-4, 5);
 const DOOR_TRIES: usize = 15;
-/// The shade of the children's lines, green (**hypothesis**).
+/// The shade of the children's lines, green (`0x4F2E3C`).
 const CHILD_GREEN: Color = Color::srgb(0.19, 1.0, 0.19);
 /// The shades of the townsfolk's lines before the Daemon, red, yellow and green (`0x4F0EA0`,
 /// `0x4F13C6`, `0x4F149B`).
@@ -492,7 +492,7 @@ pub struct Push {
 }
 
 /// Each creature pushed ([`Push`]) takes its order to walk as the creatures' handler takes the
-/// event 4 (`0x52EE60`–`0x52F201`; docs/re/ai.md, "An order to walk: the event 4", #4156): one
+/// event 4 (`0x52EE60`–`0x52F201`; docs/re/ai.md, "An order to walk: the event 4"): one
 /// making an art that bars walks, or deaf (`+0x200` bit `0x10`), drops it (`0x52EE6B`); one that moves, or whose point lies
 /// farther than 30 from it along an axis, its strike or its art cut off, walks there backwards
 /// (the walk's mode `0x11`, `0x4F4F88`) at the gait it had, its fight given up until its walk
@@ -1816,7 +1816,7 @@ fn think(
             let here = transform.translation;
             let target = mind.fellow_steps(spot(here), spot(step), &mut minds.rng);
             // A confused one is sent nothing, its home moved all the same (`0x54F436`); a hostile
-            // one of the guards' mode takes its behaviour instead, its home moved (#3073).
+            // one of the guards' mode takes its behaviour instead, its home moved.
             if mind.confused || mind.guards_instead() {
                 continue;
             }
@@ -1830,7 +1830,7 @@ fn think(
         }
     }
     // A fidget plays its clip once where it stands (the standing action's sub-state `0x65`,
-    // `0x54EA30`, #1364): its model's fun clip, or its attack's.
+    // `0x54EA30`): its model's fun clip, or its attack's.
     for (entity, fidget) in fidgets {
         if let Ok(npc) = npcs.get(entity) {
             let slot = npc.fidget_slot(fidget);
@@ -1937,7 +1937,7 @@ impl Default for FightRules {
     }
 }
 
-/// Sends the creatures not hostile that walk under an order of their own within 91 of the hero,
+/// Sends the creatures not hostile that walk under an order of their own within 90 of the hero,
 /// at its look, to a point within 200 of themselves that they reach, the first of 10 tries
 /// (`opensacred_rules::minds::Mind::steps_aside`, `0x547070`): only while the look finds the
 /// hero's AI's state 0 (`crowd::Nearest::hero_idle`), and only a creature whose AI is not, whose
@@ -2174,8 +2174,10 @@ impl Members<'_, '_> {
     /// (docs/re/fight.md, "The shots' chain", #3313); one dormant after its shot
     /// ([`crate::npcs::ShotEnded`]) is sent as an idle one is, or woken as the hero's look wakes
     /// it (#4370). A member sent at a foe stands the ticks of the hit's entry ([`hit_entry`],
-    /// `minds::Mind::enters`, #4300). The members that answer.
+    /// `minds::Mind::enters`; docs/decisions/ai.md, "The creatures' updates in no order within a
+    /// tick"). The members that answer.
     fn raise(&mut self, alarm: Alarm) -> usize {
+        // Not followed (#7460): group alarm and fellow-fight scans stop at 1,000 members and clear the group list.
         let Alarm {
             struck,
             group,
@@ -2297,8 +2299,9 @@ fn note_hits(
 }
 
 /// Raises the alarm of each noted strike at a creature of a group as its resolution comes, one
-/// a strike (docs/re/ai.md, "Groups", "The strikes' alarms"): where it killed, the death's alarm
-/// (`0x5337CE`), at whom its death sends the members ([`death_alarm_foe`]); where the struck one
+/// a strike (docs/re/ai.md, "Groups", "The strikes' alarms"; docs/decisions/ai.md, "The
+/// creatures' updates in no order within a tick"): where it killed, the death's alarm
+/// (`0x5337CE`, `0x534FAB`), at whom its death sends the members ([`death_alarm_foe`]); where the struck one
 /// lives, a hit or a miss, the tail's in one roll of three ([`TAIL_ALARM`], `0x535DA6`–
 /// `0x535DD3`), after its turn ([`turn_on_attackers`]) and by whom it fights then, raised by one
 /// hostile to the hero or the hero's follower, no horse, deaf to none (`0x535A83`–`0x535AAD`).
@@ -2774,6 +2777,8 @@ impl Plugin for AiPlugin {
             .init_resource::<FightRules>()
             .add_systems(
                 Update,
+                // A guard woken mid-strike runs behave in this tick (docs/decisions/ai.md,
+                // "A guard woken mid-strike runs behave in that tick").
                 (
                     open, names, sight, think, aside, gaits, behave, reaim, pursue, face,
                 )

@@ -312,6 +312,7 @@ pub(super) fn behave(
                 .as_deref()
                 .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
         // Its first test (`0x4EF97D`).
+        // Not followed (#7455): far dormancy plays standing slot 0 at blend 0.2 without stopping a walk.
         if mind.guards_far((here - hero).xz().length(), &mut minds.rng) {
             continue;
         }
@@ -841,6 +842,7 @@ pub(super) fn behave(
             let home_level = |home: Vec3| heights.lifted_onto(paths::cell_of(home.x, home.z));
             match townsperson(&mind, human, animal, trader, &mut minds.rng) {
                 Decision::Visits((animal, target, level)) => {
+                    // Not followed (#7456): roll-1 animal visit stays by the animal for 0 to 2 ticks after arrival.
                     mind.last = Some(animal);
                     mind.activity = activity::ANIMAL;
                     debug!(
@@ -974,6 +976,7 @@ pub(super) fn behave(
                 // walking off no door's point.
                 Decision::Again => {}
                 Decision::Stop => {
+                    // Not followed (#7462): standing action clears +0x200 bit 0x10 on idle followers, idle horses, and townsperson stop rolls 10-25.
                     mind.activity = activity::NONE;
                     // Standing by a door's point, it walks off within 250 of itself as a trader's
                     // visit's sub-state 12, to talk once where it stands again (`0x4F332F`,
