@@ -5,19 +5,36 @@
 # in .cargo/mutants.toml with its reason, and when it could not measure them (a usage error, a baseline
 # whose tests fail); a timed-out mutant, whose tests did not pass, fails nothing. The counts and the
 # missed ones go into its summary, mutants.out/ into an artifact.
+#
+# On pushes to main that change the workspace manifests or Cargo.lock, a warm-cache job builds the
+# dependencies of the three crates with the same `--cap-lints=warn` flag that cargo-mutants passes and
+# saves a lightweight cache (`shared-key: mutants`) that pull requests restore with `--in-place` and
+# `CARGO_INCREMENTAL=1` (#7589).
 name: Mutants
 
 # Every pull request, as a required check that never runs leaves one waiting: the job looks at the
 # changed files itself and passes at once where the mutants have nothing to test.
 on:
   pull_request:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .cargo/config.toml
+      - .cargo/mutants.toml
+      - crates/opensacred-rules/Cargo.toml
+      - crates/opensacred-data/Cargo.toml
+      - crates/opensacred-formats/Cargo.toml
+      - .github/workflows/mutants.yml
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -26,6 +43,7 @@ env:
 jobs:
   mutants:
     name: Mutants
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       # The pull request's merge commit and its first parent, the base: their diff is the pull
@@ -52,6 +70,12 @@ jobs:
       - name: Install toolchain from rust-toolchain.toml
         if: steps.paths.outputs.changed == 'true'
         run: rustup toolchain install
+      - id: rust-cache
+        if: steps.paths.outputs.changed == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: mutants
+          save-if: false
       - uses: taiki-e/install-action@v2
         if: steps.paths.outputs.changed == 'true'
         with:
@@ -60,19 +84,22 @@ jobs:
       - uses: astral-sh/setup-uv@v10.3.3
         if: steps.paths.outputs.changed == 'true'
       # The mutants of the changed lines, the lines moved unchanged within the three crates context
-      # in the diff, each built in a copy of the tree and tested with the tests
-      # of the three crates (.cargo/mutants.toml: nextest, the lints capped, the exclusions): those of
-      # opensacred-data take the tests of opensacred-rules and opensacred-formats, its users without
-      # Bevy. cargo-mutants exits with 2 for missed mutants and 3 for timeouts, which the summary
-      # reports and the last step judges.
+      # in the diff, tested `--in-place` on the ephemeral runner so cargo reuses the restored target
+      # directory and builds each mutant incrementally (`CARGO_INCREMENTAL=1`, overriding rust-cache's
+      # 0) with the tests of the three crates (.cargo/mutants.toml: nextest, the lints capped, the
+      # exclusions): those of opensacred-data take the tests of opensacred-rules and opensacred-formats,
+      # its users without Bevy. cargo-mutants exits with 2 for missed mutants and 3 for timeouts, which
+      # the summary reports and the last step judges.
       - id: mutants
         name: Mutants on the changed lines
         if: steps.paths.outputs.changed == 'true'
+        env:
+          CARGO_INCREMENTAL: "1"
         run: |
           uv run --no-project python -I tools/mutants/in_diff.py HEAD^1 HEAD --out "$RUNNER_TEMP/pull-request.diff"
           start=$(date +%s)
           status=0
-          cargo mutants --in-diff "$RUNNER_TEMP/pull-request.diff" --output "$RUNNER_TEMP" --jobs 2 \
+          cargo mutants --in-place --in-diff "$RUNNER_TEMP/pull-request.diff" --output "$RUNNER_TEMP" \
             -p opensacred-rules -p opensacred-data -p opensacred-formats \
             --test-package opensacred-rules,opensacred-data,opensacred-formats || status=$?
           echo "status=$status" >> "$GITHUB_OUTPUT"
@@ -130,3 +157,32 @@ jobs:
             cat "$missed"
             exit 1
           fi
+
+  warm-cache:
+    name: Warm mutants cache
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - id: rust-cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: mutants
+          cache-on-failure: true
+          save-if: true
+      - name: Build three-crate test dependencies with cap-lints=warn
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        env:
+          CARGO_ENCODED_RUSTFLAGS: "--cap-lints=warn"
+        run: cargo test --no-run -p opensacred-rules -p opensacred-data -p opensacred-formats
+      - if: steps.rust-cache.outputs.cache-hit != 'true'
+        uses: astral-sh/setup-uv@v10.3.3
+      - name: Prune stale build-dir hashes before cache save
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        env:
+          CARGO_ENCODED_RUSTFLAGS: "--cap-lints=warn"
+        run: |
+          uv run --no-project python -I tools/ci/prune_cache.py --profile debug \
+            --cmd "cargo test --no-run -p opensacred-rules -p opensacred-data -p opensacred-formats"

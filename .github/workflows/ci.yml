@@ -25,8 +25,110 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
-  linux:
-    name: Linux
+  # Classifies pull request changes so documentation-only and tools-only PRs skip Bevy builds on
+  # Linux and Windows and `cargo deny` skips PRs that do not touch manifests or `deny.toml` (#7589).
+  # Pushes to main always run every check and refresh caches.
+  changes:
+    name: Changed files
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.classify.outputs.rust }}
+      deny: ${{ steps.classify.outputs.deny }}
+      tools: ${{ steps.classify.outputs.tools }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - if: github.event_name == 'pull_request'
+        uses: astral-sh/setup-uv@v10.3.3
+      - id: classify
+        name: Classify changes
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "deny=true" >> "$GITHUB_OUTPUT"
+            echo "tools=true" >> "$GITHUB_OUTPUT"
+          else
+            uv run --no-project python -I tools/ci/paths.py classify HEAD^1 HEAD >> "$GITHUB_OUTPUT"
+          fi
+
+  # Formatting, clippy, rustdoc, gap markers and Python unit tests; runs in parallel with
+  # `linux-tests` on Rust PRs and runs the lightweight docs, UTF-8 and tools checks alone on non-Rust PRs.
+  linux-checks:
+    name: Linux checks
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - id: rust-cache
+        if: needs.changes.outputs.rust == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux
+          cache-on-failure: true
+          save-if: false
+      # Restore cached system libraries so clippy/doc build scripts succeed even on a Cargo.lock bump.
+      - id: image
+        if: needs.changes.outputs.rust == 'true'
+        run: echo "apt=apt-$ImageOS-$ImageVersion-1" >> "$GITHUB_OUTPUT"
+      - id: apt
+        if: needs.changes.outputs.rust == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/apt
+          key: ${{ steps.image.outputs.apt }}
+      - if: needs.changes.outputs.rust == 'true' && steps.apt.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends --download-only libasound2-dev libudev-dev pkg-config libvulkan1 mesa-vulkan-drivers
+          mkdir -p ~/apt
+          find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp {} ~/apt/ \;
+      - if: needs.changes.outputs.rust == 'true'
+        run: if ls ~/apt/*.deb > /dev/null 2>&1; then sudo dpkg -i --auto-deconfigure ~/apt/*.deb; fi
+      - if: needs.changes.outputs.rust == 'true'
+        run: cargo fmt --all --check
+      - if: needs.changes.outputs.rust == 'true'
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      # Rustdoc's warnings as errors (#2842): a doc comment's link that resolves to nothing, or to
+      # two items, fails here. With the private items, which most of the comments describe.
+      - if: needs.changes.outputs.rust == 'true'
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps --document-private-items
+      # Fast path for documentation-only and tools-only PRs: checks UTF-8/LF across the repository
+      # and runs opensacred-docs without restoring Bevy's cache (#7589).
+      - if: needs.changes.outputs.rust != 'true' || needs.changes.outputs.tools == 'true'
+        uses: astral-sh/setup-uv@v10.3.3
+      - if: needs.changes.outputs.rust != 'true'
+        name: Repository UTF-8 and LF check
+        run: uv run --no-project python -I tools/ci/paths.py utf8
+      - if: needs.changes.outputs.rust != 'true'
+        name: opensacred-docs tests
+        run: cargo test -p opensacred-docs
+      # A pull request leaves no gap marker, `Not followed (#N):`, of an issue that its title or its
+      # body closes (AGENTS.md, "Documentation"): the two are read from the event as they
+      # stood when the run started, no network.
+      - if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s\n%s\n' "$TITLE" "$BODY" | cargo run -q -p opensacred-docs -- gaps
+      - if: needs.changes.outputs.tools == 'true'
+        name: Standard-library Python tool tests
+        run: |
+          for dir in tools/ci tools/guards tools/mutants tools/common tools/ffmpeg tools/deps; do
+            uv run --no-project python -I -m unittest discover -s "$dir" -p "test_*.py"
+          done
+
+  # Workspace tests and lavapipe screenshot test on Linux; owns saving the shared Linux rust-cache
+  # and apt cache on main.
+  linux-tests:
+    name: Linux tests
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -35,8 +137,10 @@ jobs:
       # The dependencies' build is kept even when a check fails: rebuilding Bevy takes a quarter of
       # an hour. Only main saves it: pull requests restore main's cache, and caches of their own
       # would push main's out of the repository's 10 GB.
-      - uses: Swatinem/rust-cache@v2
+      - id: rust-cache
+        uses: Swatinem/rust-cache@v2
         with:
+          shared-key: linux
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
@@ -67,37 +171,56 @@ jobs:
       # A package that the image holds at an older version than the set's is deconfigured while the
       # set replaces it, whatever order its archives come in (#4054).
       - run: if ls ~/apt/*.deb > /dev/null 2>&1; then sudo dpkg -i --auto-deconfigure ~/apt/*.deb; fi
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      # Rustdoc's warnings as errors (#2842): a doc comment's link that resolves to nothing, or to
-      # two items, fails here. With the private items, which most of the comments describe.
-      - run: cargo doc --workspace --no-deps --document-private-items
-        env:
-          RUSTDOCFLAGS: -D warnings
       - run: cargo nextest run --workspace
-      # A pull request leaves no gap marker, `Not followed (#N):`, of an issue that its title or its
-      # body closes (AGENTS.md, "Documentation"): the two are read from the event as they
-      # stood when the run started, no network.
-      - if: github.event_name == 'pull_request'
-        env:
-          TITLE: ${{ github.event.pull_request.title }}
-          BODY: ${{ github.event.pull_request.body }}
-        run: printf '%s\n%s\n' "$TITLE" "$BODY" | cargo run -q -p opensacred-docs -- gaps
       # The screenshot test of opensacred-game's scene renders a synthetic world without a window, on
       # Mesa's software Vulkan (lavapipe). It runs over the whole workspace, as the step above:
       # `-p opensacred-game` alone unifies the dependencies' features differently and rebuilds Bevy.
       - run: cargo nextest run --workspace --run-ignored only -E 'test(the_scene_matches_its_screenshot)'
+      # Before main saves a refreshed cache, prune superseded Cargo V2 `build-dir` hashes and ensure
+      # clippy and rustdoc dependency artifacts are included in the shared Linux cache (#7589).
+      - if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        uses: astral-sh/setup-uv@v10.3.3
+      - name: Prune stale build-dir hashes before cache save
+        if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        run: |
+          uv run --no-project python -I tools/ci/prune_cache.py --profile debug \
+            --cmd "cargo test --workspace --no-run" \
+            --cmd "cargo clippy --workspace --all-targets" \
+            --cmd "cargo doc --workspace --no-deps --document-private-items"
+
+  # Aggregator keeping the required branch ruleset check name `Linux` across the parallel jobs.
+  linux:
+    name: Linux
+    needs: [changes, linux-checks, linux-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify Linux jobs
+        run: |
+          if [ "${{ needs.changes.result }}" != "success" ] || [ "${{ needs.linux-checks.result }}" != "success" ]; then
+            exit 1
+          fi
+          if [ "${{ needs.changes.outputs.rust }}" = "true" ]; then
+            test "${{ needs.linux-tests.result }}" = "success"
+          fi
 
   # The target platform: the build (rust-lld, .cargo/config.toml) and the tests. No clippy: the
   # workspace has no Windows-only code, so it would report what the Linux job does, at the cost of a
   # second build of the dependencies. No screenshot test: the runner has no GPU.
   windows:
     name: Windows
+    needs: changes
     runs-on: windows-latest
     steps:
+      - name: Skip Windows Rust build on non-Rust PR
+        if: needs.changes.outputs.rust != 'true'
+        shell: pwsh
+        run: |
+          "No Rust crates, manifests or generated docs changed: skipped Windows workspace build." >> $env:GITHUB_STEP_SUMMARY
       # Disable Windows Defender real-time scanning on the ephemeral runner before checkout, cache
       # extraction and Rust compilation so NTFS file churn is not throttled by on-access scans (#5881).
       - name: Disable Windows Defender real-time scanning
+        if: needs.changes.outputs.rust == 'true'
         shell: powershell
         run: |
           $paths = @($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:CARGO_HOME, $env:RUSTUP_HOME, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup") | Where-Object { $_ } | Select-Object -Unique
@@ -107,21 +230,64 @@ jobs:
           if ($status) {
             Write-Host "RealTimeProtectionEnabled: $($status.RealTimeProtectionEnabled)"
           }
-      - uses: actions/checkout@v7
+      - if: needs.changes.outputs.rust == 'true'
+        uses: actions/checkout@v7
       - name: Install toolchain from rust-toolchain.toml
+        if: needs.changes.outputs.rust == 'true'
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - id: rust-cache
+        if: needs.changes.outputs.rust == 'true'
+        uses: Swatinem/rust-cache@v2
         with:
+          shared-key: windows
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@v2
+      - if: needs.changes.outputs.rust == 'true'
+        uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      - run: cargo nextest run --workspace
+      - if: needs.changes.outputs.rust == 'true'
+        run: cargo nextest run --workspace
+      - if: needs.changes.outputs.rust == 'true' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        uses: astral-sh/setup-uv@v10.3.3
+      - name: Prune stale build-dir hashes before cache save
+        if: needs.changes.outputs.rust == 'true' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        run: |
+          uv run --no-project python -I tools/ci/prune_cache.py --profile debug --cmd "cargo test --workspace --no-run"
 
   deny:
     name: cargo deny
+    needs: changes
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - name: Skip cargo deny on PR without dependency changes
+        if: needs.changes.outputs.deny != 'true'
+        run: |
+          echo "No Cargo.toml, Cargo.lock, deny.toml or ci.yml change: skipped cargo deny." >> "$GITHUB_STEP_SUMMARY"
+      - if: needs.changes.outputs.deny == 'true'
+        uses: actions/checkout@v7
+      - if: needs.changes.outputs.deny == 'true'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - id: db-date
+        if: needs.changes.outputs.deny == 'true'
+        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - id: db-cache
+        if: needs.changes.outputs.deny == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cargo/advisory-dbs
+          key: advisory-db-${{ steps.db-date.outputs.date }}
+          restore-keys: |
+            advisory-db-
+      - name: Check dependencies
+        if: needs.changes.outputs.deny == 'true'
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: cargo deny check
+      - if: needs.changes.outputs.deny == 'true' && steps.db-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cargo/advisory-dbs
+          key: advisory-db-${{ steps.db-date.outputs.date }}
