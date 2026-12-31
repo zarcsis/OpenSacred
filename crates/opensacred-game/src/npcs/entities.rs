@@ -382,6 +382,10 @@ pub(super) fn spawn(
         // `first_fight` (`0x550E50`, docs/decisions/fight.md, "Bosses and champions levelled when
         // made"), so their held and worn items are remade directly at `grade` with quality key 0.
         let levelled_boss = placement.rank != fight::Rank::Common && !placement.unfought();
+        // `EquipNPC` (`0x481D80` at `0x4820C2`–`0x4820F5`; docs/re/netscript.md, "`EquipNPC`")
+        // runs `0x5D5080` at `0x5522D0(creature.+0x3FE)` with quality key `0` on every equipped
+        // item.
+        let equip_grade = rules.on_bronze(grade);
         let arms = Arms {
             base,
             plain: placement.plain,
@@ -396,8 +400,16 @@ pub(super) fn spawn(
                     // and `BY_RULES` (`0x484908`–`0x484C15`, docs/re/spawning.md) remakes its
                     // first item at `on_bronze(grade)` with key 0–3, both skipped when tag `0x7B`
                     // (`keep_items`, `0x482A8C`, `0x484D1F`) is set.
+                    let from_equip = placement.equip_npc.contains(&held.item);
                     let values = if placement.made.1 && levelled_boss {
                         templates.make_or_kept(held.item, grade, (rules.difficulty(), 0), &mut dice)
+                    } else if placement.made.1 && from_equip {
+                        templates.make_or_kept(
+                            held.item,
+                            equip_grade,
+                            (rules.difficulty(), 0),
+                            &mut dice,
+                        )
                     } else if placement.made.1 {
                         if placement.ruled.held {
                             if index == 0 && !placement.keep_items {
@@ -441,9 +453,22 @@ pub(super) fn spawn(
             worn: placement
                 .worn
                 .iter()
-                .map(|&(item, category)| {
+                .enumerate()
+                .map(|(index, &(item, category))| {
+                    let from_equip = placement
+                        .equip_npc_worn
+                        .get(index)
+                        .copied()
+                        .unwrap_or(false);
                     let values = if placement.made.1 && levelled_boss {
                         templates.make_or_kept(item, grade, (rules.difficulty(), 0), &mut dice)
+                    } else if placement.made.1 && from_equip {
+                        templates.make_or_kept(
+                            item,
+                            equip_grade,
+                            (rules.difficulty(), 0),
+                            &mut dice,
+                        )
                     } else if placement.made.1 {
                         if placement.ruled.worn {
                             templates.make_or_kept(

@@ -618,6 +618,124 @@ fn create_npc_remakes_only_category_5_weapons_with_quality_pass_unless_tag_0x7b(
     assert_eq!(kept_weapon.damage[0], [7.0, 9.0]);
     assert_eq!(kept_weapon.sockets, [0; 8]);
     assert_eq!(kept_armour.resistance[0], 33.0);
+
+    // `EquipNPC` (`0x481D80` at `0x4820C2`–`0x4820F5`, #7247): both weapon and armour run
+    // `0x5D5080` at `0x5522D0(level)` with quality key `0` (no `quality::pass` sockets, scaled
+    // armour resistance, unaffected by `CreateNPC`'s tag `0x7B`).
+    let silver_balance = opensacred_data::tables::Balance {
+        variables: vec![
+            opensacred_data::tables::BalanceVariable {
+                name: "BaseOffLevel".to_owned(),
+                offset: 0,
+                value: opensacred_data::tables::BalanceValue::I32s(vec![10, 20, 30, 40, 0, 0]),
+            },
+            opensacred_data::tables::BalanceVariable {
+                name: "OffLevelProz".to_owned(),
+                offset: 0,
+                value: opensacred_data::tables::BalanceValue::I32s(vec![25, 50, 75, 100, 0, 0]),
+            },
+        ],
+        ..Default::default()
+    };
+    let silver = opensacred_rules::fight::Rules::at(
+        Some(&silver_balance),
+        opensacred_rules::drops::Difficulty::Silver,
+    );
+    let equip_spawn = |rules: &fight::Rules, grade: u32, keep_items: bool| {
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::world_serialization::WorldSerializationPlugin,
+        ));
+        let heights = Heights::default();
+        let states = crate::buildings::Buildings::default();
+        let assets = app.world().resource::<AssetServer>().clone();
+        let placement = Placement {
+            creature: (76, 0, 0),
+            cell: (10, 10),
+            made: (false, true),
+            keep_items,
+            equip_npc: vec![1712, 4053],
+            holding: vec![InHand {
+                item: 1712,
+                category: WEAPON,
+                kind: Some(1),
+                hand: Hand::Right,
+            }],
+            worn: vec![(4053, 6)],
+            equip_npc_worn: vec![true],
+            ..Placement::default()
+        };
+        let entity = {
+            let mut commands = app.world_mut().commands();
+            entities::spawn(
+                &mut commands,
+                &placement,
+                &heights,
+                &states,
+                &assets,
+                (grade, rules, (&templates, &sockets), &[]),
+            )
+        };
+        app.world_mut().flush();
+        let arms = app.world().get::<Arms>(entity).expect("spawned arms");
+        (
+            arms.right().and_then(|(_, v)| v).unwrap(),
+            arms.worn[0].2.unwrap(),
+        )
+    };
+    let (eq_weapon, eq_armour) = equip_spawn(&fight::Rules::default(), 20, true);
+    let mut expected_dice = spawning::Rng::of(10, 10, 76);
+    let expected_weapon = templates
+        .make_or_kept(
+            1712,
+            20,
+            (opensacred_rules::drops::Difficulty::Bronze, 0),
+            &mut expected_dice,
+        )
+        .unwrap();
+    let expected_armour = templates
+        .make_or_kept(
+            4053,
+            20,
+            (opensacred_rules::drops::Difficulty::Bronze, 0),
+            &mut expected_dice,
+        )
+        .unwrap();
+    assert_eq!(eq_weapon, expected_weapon);
+    assert_eq!(eq_armour, expected_armour);
+    assert_eq!(eq_weapon.sockets, [0; 8]);
+    assert_ne!(eq_armour.resistance[0], 33.0);
+
+    // On Silver, `EquipNPC` passes `on_bronze(grade)` (`0x5522D0`) to `0x5D5080`.
+    let silver_rules = fight::Rules(silver);
+    let (silver_weapon, silver_armour) = equip_spawn(&silver_rules, 40, false);
+    let bronze_grade = silver_rules.on_bronze(40);
+    assert_ne!(bronze_grade, 40);
+    let mut silver_dice = spawning::Rng::of(10, 10, 76);
+    assert_eq!(
+        silver_weapon,
+        templates
+            .make_or_kept(
+                1712,
+                bronze_grade,
+                (opensacred_rules::drops::Difficulty::Silver, 0),
+                &mut silver_dice,
+            )
+            .unwrap()
+    );
+    assert_eq!(
+        silver_armour,
+        templates
+            .make_or_kept(
+                4053,
+                bronze_grade,
+                (opensacred_rules::drops::Difficulty::Silver, 0),
+                &mut silver_dice,
+            )
+            .unwrap()
+    );
 }
 
 #[test]

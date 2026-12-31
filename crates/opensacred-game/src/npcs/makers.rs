@@ -502,9 +502,11 @@ impl Makers {
             by_rules: None,
             ruled: RuledItems::default(),
             items,
+            equip_npc: Vec::new(),
             equipment: arming.equipment,
             holding: arming.holding,
             worn: arming.worn,
+            equip_npc_worn: Vec::new(),
             rank: fight::Rank::of_tag(tag),
             tag,
             clips,
@@ -619,7 +621,13 @@ impl Makers {
             .iter()
             .map(|&item| change.item(item, times))
             .collect();
-        let Some(mut changed) = self.remade(placement, creature, &items, model_slots)? else {
+        let mut turned = placement.clone();
+        turned.equip_npc = placement
+            .equip_npc
+            .iter()
+            .map(|&item| change.item(item, times))
+            .collect();
+        let Some(mut changed) = self.remade(&turned, creature, &items, model_slots)? else {
             return Ok(None);
         };
         changed.creature.2 = change.word(placement.creature.2);
@@ -641,7 +649,13 @@ impl Makers {
             let Some(placement) = placements.get_mut(index) else {
                 continue;
             };
-            let held = self.equipped(placement.creature.0, &placement.items, &items);
+            let (held, equip_npc) = self.equipped(
+                placement.creature.0,
+                &placement.items,
+                &placement.equip_npc,
+                &items,
+            );
+            placement.equip_npc = equip_npc;
             if let Some(equipped) =
                 self.remade(placement, placement.creature.0, &held, model_slots)?
             {
@@ -712,26 +726,38 @@ impl Makers {
         }
     }
 
-    /// The items that a creature of type `creature` holding `held` holds after an `EquipNPC` of
-    /// `items` (`0x481D80`, #2756; docs/decisions/netscript.md, "EquipNPC omits merchant stock and
-    /// tags 0x7B and 0x9E"): an empty `items` strips every equipped item (`0x54CCC0(1)`); otherwise
-    /// each item that [`Self::admits_equip`] (`0x54B0E0`, `0x54ACC0`) admits and
-    /// [`Self::permits_equip`] (`0x555E00`) allows first takes out of the hands ([`hands`]) any
-    /// weapon of the kinds 2, 3, 4, 7, 12 or 14 (muskets; docs/decisions/items.md, "Muskets held in
-    /// both hands"), or of the fist types 4067 to 4072 by its parent or its own type (`0x5CECD0`,
-    /// `0x556F10`), and goes after the others (`0x54B130`).
-    pub(super) fn equipped(&self, creature: u32, held: &[u32], items: &[u32]) -> Vec<u32> {
+    /// The items that a creature of type `creature` holding `held` (whose `EquipNPC`-originated
+    /// items are listed in `prev_equip`) holds after an `EquipNPC` of `items`, paired with the
+    /// subset originated from `EquipNPC` (`0x481D80` at `0x4820C2`–`0x4820F5`, #2756, #7247;
+    /// docs/decisions/netscript.md, "EquipNPC omits merchant stock and tags 0x7B and 0x9E"): an
+    /// empty `items` strips every equipped item (`0x54CCC0(1)`); otherwise each item that
+    /// [`Self::admits_equip`] (`0x54B0E0`, `0x54ACC0`) admits and [`Self::permits_equip`]
+    /// (`0x555E00`) allows first takes out of the hands ([`hands`]) any weapon of the kinds 2, 3,
+    /// 4, 7, 12 or 14 (muskets; docs/decisions/items.md, "Muskets held in both hands"), or of the
+    /// fist types 4067 to 4072 by its parent or its own type (`0x5CECD0`, `0x556F10`), and goes
+    /// after the others (`0x54B130`).
+    pub(super) fn equipped(
+        &self,
+        creature: u32,
+        held: &[u32],
+        prev_equip: &[u32],
+        items: &[u32],
+    ) -> (Vec<u32>, Vec<u32>) {
         if items.is_empty() {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
-        let mut equipped = held.to_vec();
+        let mut equipped: Vec<(u32, bool)> = held
+            .iter()
+            .map(|&id| (id, prev_equip.contains(&id)))
+            .collect();
         for &item in items {
-            if !self.admits_equip(&equipped, item) || !self.permits_equip(creature, item) {
+            let current_ids: Vec<u32> = equipped.iter().map(|&(id, _)| id).collect();
+            if !self.admits_equip(&current_ids, item) || !self.permits_equip(creature, item) {
                 continue;
             }
             let held_items: Vec<(u32, u8, Option<u8>)> = equipped
                 .iter()
-                .map(|&held| {
+                .map(|&(held, _)| {
                     (
                         held,
                         self.record(held).map_or(0, category),
@@ -740,17 +766,24 @@ impl Makers {
                 })
                 .collect();
             let in_hands = hands(&held_items);
-            let mut kept = Vec::with_capacity(equipped.len());
-            for (&(held, category, kind), hand) in held_items.iter().zip(in_hands) {
+            let mut kept = Vec::with_capacity(equipped.len() + 1);
+            for ((&(held, from_equip), &(.., category, kind)), hand) in
+                equipped.iter().zip(&held_items).zip(in_hands)
+            {
                 let parent = self.parents.get(&held).copied().unwrap_or(0);
                 if hand.is_none() || !taken_out(held, parent, category, kind) {
-                    kept.push(held);
+                    kept.push((held, from_equip));
                 }
             }
-            kept.push(item);
+            kept.push((item, true));
             equipped = kept;
         }
-        equipped
+        let new_held = equipped.iter().map(|&(id, _)| id).collect();
+        let new_equip = equipped
+            .iter()
+            .filter_map(|&(id, from_equip)| from_equip.then_some(id))
+            .collect();
+        (new_held, new_equip)
     }
 
     /// The placement `placement` of an NPC made of the type `creature` holding the items `items`:
@@ -817,6 +850,11 @@ impl Makers {
         remade.equipment = arming.equipment;
         remade.holding = arming.holding;
         remade.worn = arming.worn;
+        remade.equip_npc_worn = arming
+            .worn_sources
+            .iter()
+            .map(|source| remade.equip_npc.contains(source))
+            .collect();
         remade.ruled = RuledItems::default();
         remade.creature = (
             creature,
@@ -873,14 +911,15 @@ impl Makers {
         // (`0x54B130`, `0x555300` asking `0x43CA20`, #2286); an item switched to nothing is gone.
         let mut equipment: Vec<Held> = equipment;
         let mut worn = Vec::new();
-        for (&(item, category, _), hand) in held_items.iter().zip(in_hands) {
+        let mut worn_sources = Vec::new();
+        for (&(raw_item, category, _), hand) in held_items.iter().zip(in_hands) {
             if hand.is_some() || matches!(category, WEAPON | SHIELD) {
                 continue;
             }
             // Fixed items (`2000..=2999`, `6500..=7999`) look up their switch group on their root
             // parent (up to six hops, `0x43CA20`).
             let derived = |id: u32| (2000..=2999).contains(&id) || (6500..=7999).contains(&id);
-            let mut root = item;
+            let mut root = raw_item;
             for _ in 0..6 {
                 match self.parents.get(&root).copied() {
                     Some(parent) if derived(root) && parent != 0 => root = parent,
@@ -892,7 +931,7 @@ impl Makers {
                 (category, switch_group(root, &self.switches)),
                 &self.switches,
             ) {
-                Switched::Itself => item,
+                Switched::Itself => raw_item,
                 Switched::Variant(variant) => variant,
                 Switched::Nothing => continue,
             };
@@ -900,6 +939,7 @@ impl Makers {
                 continue;
             };
             worn.push((item, category));
+            worn_sources.push(raw_item);
             if let Some(held) = self.worn_model(item, record) {
                 equipment.push(held);
             }
@@ -908,6 +948,7 @@ impl Makers {
             equipment,
             holding,
             worn,
+            worn_sources,
             class: held_class(&held_items),
             ranged: ranged(&held_items),
         }
@@ -1058,6 +1099,8 @@ pub(super) struct Arming {
     pub(super) equipment: Vec<Held>,
     pub(super) holding: Vec<InHand>,
     pub(super) worn: Vec<(u32, u8)>,
+    /// Pre-`armour_switch` item type for each entry in [`Self::worn`].
+    pub(super) worn_sources: Vec<u32>,
     pub(super) class: u8,
     pub(super) ranged: bool,
 }
