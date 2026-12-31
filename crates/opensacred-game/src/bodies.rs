@@ -67,7 +67,7 @@ pub(crate) fn saved_lies(world: &World, entity: Entity) -> Option<SavedLies> {
 }
 
 /// A loaded save's body's times of lying, which its first tick of lying takes in place of its
-/// death's ([`lie`], #3762).
+/// death's ([`lie`], #3762; docs/decisions/fight.md, "Bodies lie at a load as they lay").
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct Resumed(pub(crate) SavedLies);
 
@@ -221,7 +221,8 @@ fn lie(
         } else {
             undead::vanishes_after(detail) - back
         };
-        // A loaded save's body lies on for what it had left (#3762).
+        // A loaded save's body lies on for what it had left (#3762; docs/decisions/fight.md,
+        // "Bodies lie at a load as they lay").
         let (lain, time, destroyed) = match resumed {
             Some(Resumed(saved)) => {
                 commands.entity(entity).remove::<Resumed>();

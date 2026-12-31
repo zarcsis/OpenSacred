@@ -778,7 +778,7 @@ pub(super) const POISON_VALUE_SHARE: f32 = 0.1;
 /// key, `+0x1C`, `0x582D50`'s sixth argument, 0xEFFF from 0x10000), each taken as the x87 unit
 /// takes them. None where `p` is not above `q`, nor against a resistance of 0, where the share is
 /// infinite and its integers indefinite (docs/decisions/fight.md, "No poison against no
-/// resistance"). The poison's own strikes, the hits of the kinds 17 and 18, give none: the
+/// resistance"). Hits with second word (`Word`) 17 (poison) or 18 (Daemon burn 62) give none: the
 /// caller leaves them out.
 pub fn poisons(landed: &Landed, rng: &mut impl Dice) -> Option<Poison> {
     let [p, q, through] = landed.poison;
@@ -932,8 +932,7 @@ pub fn poison_tick(gathered: u32, value: f32, dt: f32) -> (u32, Option<u32>) {
 /// the stun's roll where the blow has one ([`stuns`],
 /// `0x56D685`); paid from the defender's gold where its effect 866 holds ([`gold_for_health`]);
 /// held at the blow's `cap` where that is below it (`0x56DA8E`); rounded to the nearest whole, a
-/// half up, as the resolution adds a half before it truncates (`0x56DAA1`; nothing between the
-/// sum and there takes a half off, #1134; the skills' specials between are not read). The
+/// half up, as the resolution adds a half before it truncates (`0x56DAA1`). The
 /// damage, the gold that paid it, and whether the strike stunned.
 pub(super) fn taken(sum: f32, blow: Blow, rng: &mut impl Dice) -> (u32, u32, bool) {
     let sum = stored(blow.weapons * f64::from(sum));
@@ -1027,7 +1026,7 @@ pub fn terror_disarms(hero: u32, level: u32, roll: u32) -> bool {
     i64::from(roll) < i64::from(hero) - i64::from(level)
 }
 
-/// What a creature disarmed keeps of its values (`0x4E9900`, read 2026-11-08 for #2298): its
+/// What a creature disarmed keeps of its values (`0x4E9900`): its
 /// attack a fifth (the stats' `+0x5A`), its defence a third (`+0x5E`), its physical resistance
 /// a fifth (`+0x66`), its attributes `a0` and `a3` halved, whole (`+0x10`, `+0x16`), until its
 /// values are made again.
@@ -1050,7 +1049,7 @@ pub fn disarmed(combat: Combat) -> Combat {
 }
 
 /// Whether the look of a hero kills a hostile creature at once by its terror (`0x547070` at
-/// `0x5474A7`–`0x54763B`, read 2026-11-08 for #1125): one that the look's gate passes
+/// `0x5474A7`–`0x54763B`): one that the look's gate passes
 /// ([`crate::minds::passes_gate`]) `distance` from the hero as the hero `walks` or stands, the
 /// hero not `downed` (its `+0x200` bit `0x40000` of a knock-down or a stun, #3079); its level on
 /// bronze's scale `bronze` ([`Rules::on_bronze`]) at or below the hero's `threshold`
@@ -1257,9 +1256,9 @@ pub fn rare_odds(value: f32, params: [f32; 3], faces: u32) -> f64 {
 
 /// Whether a strike stuns its defender (M18, `0x56D47C`–`0x56D805`, the first rare effect of the
 /// strike, before the gold for the health's): `R(0, 99)`, `roll`, drawn for every strike by a
-/// weapon that is not an art's shot, whatever the value, below the chance of the attacker's
-/// stun's value `value` ([`rare_chance`], the balance's parameters `params` for 862,
-/// `(300, 301, 75)`).
+/// weapon that is not kind 2 (`Kind::Flung`, Dwarf 1083's flung-creature blows; bow arts' kind-1
+/// arrows weigh stun), whatever the value, below the chance of the attacker's stun's value `value`
+/// ([`rare_chance`], the balance's parameters `params` for 862, `(300, 301, 75)`).
 pub fn stuns(value: f32, params: [f32; 3], roll: u32) -> bool {
     f64::from(roll) < rare_chance(value, params)
 }

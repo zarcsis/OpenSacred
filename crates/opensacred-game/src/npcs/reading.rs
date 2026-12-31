@@ -273,7 +273,8 @@ impl Npcs {
         // persistent list there end at once (#3049). Its chests, barrels and the like there, which
         // its `CreateObj`s keep in the interpreter's list `+0x364` for their sectors' `Enter` to
         // make each time (`0x486AA7`, #2292), are placed as any other, the emptied ones by their
-        // placements (#1380; docs/re/fight.md, "The containers that an `Enter` makes again").
+        // placements (#1380; docs/re/fight.md, "The containers that an `Enter` makes again";
+        // docs/decisions/items.md, "Containers emptied by their placements").
         if let Some(((x, y), _)) = start_position(tree) {
             let side = u32::try_from(SIDE).unwrap_or(64);
             let start = (x / side, y / side);

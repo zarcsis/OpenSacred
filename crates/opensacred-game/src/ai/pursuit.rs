@@ -57,8 +57,8 @@ impl FoeInfo {
 /// in the band stands turned to the hero, where it strikes (#280). The second to the fourth of the
 /// hero's list of hostiles (`crowd::Nearest`), deciding near the first, walk to their places
 /// about the hero for a tick (`0x4E224E`). One that comes on in melee without a straight line of
-/// walkable cells to the hero, and without a way to it, goes for the door in its way, or gives
-/// up (`opensacred_rules::minds::Mind::blocked`). One with a ranged weapon keeps 300 to 800 from
+/// walkable cells to the hero, and without a way to it, gives up
+/// (`opensacred_rules::minds::Mind::blocked`). One with a ranged weapon keeps 300 to 800 from
 /// the hero (`0x4DBFC0`, #391): it backs off, comes on, goes round where no straight line leads to
 /// the hero, and shoots, standing turned to the hero. As a strike in melee ends, its next chains,
 /// or it stands for the tick of the strike's end and that of its decision and acts at the one
@@ -1175,6 +1175,8 @@ pub(super) fn pursue(
                     crate::hero::facing(hero - here)
                 };
                 if starts {
+                    // Not followed (#7318): unchained melee strike start checks 0x4FCC80 and
+                    // aborts to sub-state 2 when blocked (0x4E4EC2, 0x4E64DD).
                     let chains = std::mem::take(&mut mind.chains);
                     // A parry (`opensacred_rules::minds::parry`, #2487), at a target that fights
                     // (the hero attacking, a creature fighting) along its walk's line: it plays
@@ -1338,7 +1340,8 @@ pub(super) fn pursue(
                     .remove::<Walk>()
                     .insert(Strikes::shot(aimed, 0, chain).bolts(bolt).firing(fires));
             }
-            // It stops where it stands and changes its weapons (`npcs::rearm`).
+            // It stops where it stands and changes its weapons (`npcs::rearm`;
+            // docs/decisions/fight.md, "Archers' melee switch and rearming").
             Pursues::ToMelee(weapon) => {
                 let d = (hero - here).xz().length();
                 debug!(
@@ -1766,6 +1769,8 @@ pub(super) fn pursue(
                 );
                 refused(&mut commands, entity, &mut mind, false);
             }
+            // Made at the creature's own target (docs/decisions/fight.md, "The dark elves' and
+            // 701's arts at their own target").
             Pursues::MakesArt { art } => {
                 debug!("ai: {entity} is ordered the art {art} at {aimed}");
                 mind.orders(art, true);
@@ -1836,6 +1841,7 @@ pub(super) fn pursue(
                         level,
                     });
             }
+            // Takes a bow again (docs/decisions/fight.md, "Archers' melee switch and rearming").
             Pursues::TakesBow(bow) => {
                 let d = (hero - here).xz().length();
                 debug!("ai: {entity} takes the bow {bow} again, the hero at {d:.0}");
@@ -1856,7 +1862,8 @@ pub(super) fn ranged_creature(mind: &Mind) -> bool {
 }
 
 /// The parry slot that `0x5467A0(5)` returns for a creature starting an unchained strike
-/// (`0x4E4CF0`, `0x4E4F21`–`0x4E4F85`; docs/re/fight.md, "The parry"): a mounted rider takes its
+/// (`0x4E4CF0`, `0x4E4F21`–`0x4E4F85`; docs/re/fight.md, "The parry"; docs/decisions/fight.md,
+/// "Hero Shift defence requires a defending slot (53–65)"): a mounted rider takes its
 /// riding slot (`defend_slot`, 169 or 166), an aloft flyer other than the hornets takes slot 179
 /// where its model fills it (else none, never on-foot 53), and any other creature takes its
 /// `defend_slot`.

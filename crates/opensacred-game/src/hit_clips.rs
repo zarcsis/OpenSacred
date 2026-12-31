@@ -4,10 +4,12 @@
 //! play its slot 175 once at three times the rate, a Granny control of its own laid over the
 //! clip in play and the controls before it (`0x593770`, [`Control`], #4415), its weight rising
 //! from 0.25, 0.1 for the heroes' class (`opensacred_rules::arts::hit_clip_weight`); a clip
-//! started after it hides it by its own blend. None plays on a creature casting or deaf, held or
-//! riding, nor on the hero but standing idle; an NPC walking that a shot strikes from farther
-//! than 300 stops instead (`0x5358E0`–`0x53594E`, **seen**, #4387). Two asked in one frame, the
-//! cannon's and the Daemon's blast's (`0x5178C9`, `0x5B1F6C`), move the pose by `1 − (1 − w)²`.
+//! started after it hides it by its own blend. None plays on a creature casting, making a
+//! blocking art (`creature_arts::Makes::bars_walks`), or deaf, held or riding, nor on the hero
+//! but standing idle (or while `making::Playing::holds_bit`); an NPC walking that a shot strikes
+//! from farther than 300 stops instead (`0x5358E0`–`0x53594E`, **seen**, #4387). Two asked in one
+//! frame, the cannon's and the Daemon's blast's (`0x5178C9`, `0x5B1F6C`), move the pose by
+//! `1 − (1 − w)²`.
 
 use bevy::prelude::*;
 use opensacred_rules::arts::{HEROES_HIT_CLIP_WEIGHT, HIT_CLIP_RATE, HIT_CLIP_WEIGHT};
@@ -143,8 +145,10 @@ fn layered_share(weight: f32, layers: u8) -> f32 {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Struckee {
     alive: bool,
-    /// Whether it holds `+0x200` bit `0x10`: it casts, or a script's wait, its emergence or its
-    /// talk with the hero holds the bit (`opensacred_rules::minds::Mind::deaf`).
+    /// Whether it holds `+0x200` bit `0x10`: it casts, makes a blocking creature art
+    /// (`creature_arts::Makes::bars_walks`), makes a hero art/spell holding the bit
+    /// (`making::Playing::holds_bit`), or a script's wait, its emergence or its talk with the
+    /// hero holds the bit (`opensacred_rules::minds::Mind::deaf`).
     spared: bool,
     held: bool,
     rides: bool,

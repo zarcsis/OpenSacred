@@ -770,7 +770,7 @@ impl Rules {
 
     /// The level on bronze's scale at or below which the look of a hero of level `level`, its
     /// items' effect 852 of `value` ([`TERROR`]), kills a hostile creature at once ([`terrifies`],
-    /// `0x5903F0`, read 2026-11-08 for #1125): none without the effect; else the per cent
+    /// `0x5903F0`): none without the effect; else the per cent
     /// `⌊v + SchreckenBase/D + 0.5⌋` of its level, rounded, at most 100, `D` the difficulty's
     /// factor of the sets (`set_bonuses::factor`).
     pub fn terror_threshold(&self, value: f32, level: u32) -> u32 {

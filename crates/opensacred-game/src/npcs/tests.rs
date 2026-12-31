@@ -160,7 +160,7 @@ fn a_death_beside_a_soulcatcher_on_its_level_puts_its_stamp_back() {
             ))
             .id()
     };
-    // A goblin warrior of the size 50 within 550 of him, one beyond, one on another level.
+    // A goblin warrior of the size 25 within 550 of him, one beyond, one on another level.
     let near = dying(&mut app, 540.0, None);
     let far = dying(&mut app, 560.0, None);
     let upstairs = dying(&mut app, 100.0, Some((0, 0, 1)));

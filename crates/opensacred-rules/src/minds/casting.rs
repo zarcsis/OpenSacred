@@ -423,8 +423,7 @@ impl Mind {
             // It keeps its walk while its rounded distance to its way's next point is 100 or more;
             // else, while another hornet lives in the hero's list, it circles the hero
             // (`0x4DAB44`). Either deciding again at its next tick, its count set under no mode
-            // (`0x4DABBC`, `0x4DAD36`; docs/decisions/ai.md, "The specials' walks run their counts
-            // whatever the sub-state").
+            // (`0x4DABBC`, `0x4DAD36`).
             OwnMark::Queen => {
                 if sight
                     .walk
@@ -644,8 +643,9 @@ impl Mind {
                 }
                 return Some(self.ordered_art(art));
             }
-            // Within its reach and 30 of its target, by a coin of 1, the type 701 orders the
-            // generic `Hardhit` or `Attacke` by a second, with no deadline (`0x4D78E7`).
+            // Within its reach and 30 of its target, by a coin of 1, type 701 orders the generic
+            // `Hardhit` or `Attacke` by a second, and a boss of type 137 (`casts::GENERIC_BOSS`)
+            // orders `1001`, with no deadline (`0x4D78E7`).
             OwnMark::GenericArts => {
                 if d > reach + casts::SPECIAL_ARTS_REACH || rng.below(2) != 1 {
                     return None;
@@ -666,8 +666,7 @@ impl Mind {
             // straight line to the hero, and within twice its reach hides by a coin or while the
             // hero attacks it (`0x4D9789`), its melee deciding at once where it finds nowhere to
             // hide ([`Pursues::Hides`]). Each decides again at its next tick, its count set under
-            // no mode (`0x4D9A40`, `0x4D9A54`; docs/decisions/ai.md, "The specials' walks run their
-            // counts whatever the sub-state").
+            // no mode (`0x4D9A40`, `0x4D9A54`).
             OwnMark::Larva => {
                 if sight.walk.is_some() || rng.below(3) == 0 {
                     return (!self.placed(sight)).then_some(Pursues::Stays);

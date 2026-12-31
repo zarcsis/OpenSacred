@@ -575,8 +575,9 @@ pub fn bodies(world: &mut bevy::prelude::World) -> Vec<SavedBody> {
     saved
 }
 
-/// Lays a loaded save's bodies again where they lay (#3762), each made as it was, its fall not
-/// played again, its times of lying and its undead's state going on.
+/// Lays a loaded save's bodies again where they lay (#3762; docs/decisions/fight.md, "Bodies lie
+/// at a load as they lay"), each made as it was, its fall not played again, its times of lying
+/// and its undead's state going on.
 pub fn lay_again(world: &mut bevy::prelude::World, bodies: Vec<SavedBody>) {
     let count = bodies.len();
     for body in bodies {

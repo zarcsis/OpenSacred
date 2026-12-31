@@ -391,7 +391,8 @@ pub(crate) fn die(
             .get(usize::try_from(dies.choice).unwrap_or(0) % graph.dying.len().max(1))
         {
             bevy::log::debug!("npcs: {entity} dies by its slot {slot}");
-            // A body put back lies as it fell: its clip run through in a frame.
+            // A body put back lies as it fell: its clip run through in a frame
+            // (docs/decisions/fight.md, "Bodies lie at a load as they lay").
             let (blend, speed) = if dies.fallen {
                 (Duration::ZERO, FALLEN_SPEED)
             } else {

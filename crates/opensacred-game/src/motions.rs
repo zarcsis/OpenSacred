@@ -481,7 +481,8 @@ impl Slots {
     /// The defending slot of a model of these slots for `class` (`0x5467A0`'s action 5): 53 +
     /// class for 0..=12, 239 for class 13, 65 for class 14, and none for classes 15 and above or
     /// where the model lacks it, where the original's falls back on a standing slot
-    /// (`0x4E4F26`–`0x4E4F4E`, #2487).
+    /// (`0x4E4F26`–`0x4E4F4E`, #2487; docs/decisions/fight.md, "Hero Shift defence requires a
+    /// defending slot (53–65)").
     pub fn defend_slot(&self, class: u8) -> Option<u16> {
         let slot = match class {
             0..=12 => 53 + u16::from(class),

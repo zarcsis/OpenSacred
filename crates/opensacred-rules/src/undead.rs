@@ -294,8 +294,7 @@ pub fn bursts_whole(kind: u32) -> bool {
 /// second of 0, else its head (112), a third, two ninths and four ninths of the time; the
 /// headless its right arm (114) at a first draw of 0, else its left (117), at even odds; one
 /// armless its head (114, 117); one of an arm and no head its other arm (115); none for the last,
-/// 115, whose death is its last (**hypothesis** for how the original draws: the shares are read,
-/// `0x53305B`, `0x53317B`).
+/// 115, whose death is its last (`0x53305B`, `0x53317B`).
 pub fn changes(kind: u32, draws: [u32; 2]) -> Option<u32> {
     match kind {
         WARRIOR if draws[0] == 0 => Some(113),
@@ -386,8 +385,7 @@ pub fn loses_head(from: u32, to: u32) -> bool {
 
 /// The gib set of an undead of the type `kind` (`items.pak +0x6F`, `0x427630`), which colours its
 /// burst (`particles::burst_colour`): 3 the bones of the skeleton warriors, 1 green the zombies
-/// and the ghouls (33, 34, 36, 50), 2 black the mummy 44, 0 red the others (read with #1202 off
-/// the table; the byte is not converted).
+/// and the ghouls (33, 34, 36, 50), 2 black the mummy 44, 0 red the others.
 pub fn gib_set(kind: u32) -> u8 {
     if warrior(kind) {
         3
@@ -1050,7 +1048,7 @@ mod tests {
         let vanish = [0, 1, 2].map(|detail| vanishes_after(detail) - soulcatcher_back(detail));
         let destroy = [0, 1, 2].map(|detail| destroyed_after(detail) - soulcatcher_back(detail));
         assert_eq!((vanish, destroy), ([1.0, 2.0, 2.0], [6.0, 7.0, 7.0]));
-        // A goblin warrior of the size 50 within 550, not at it.
+        // A creature of size 50 within 550, not at it (a goblin warrior 76 has size 25).
         assert!(beside_soulcatcher(549.9, 50.0));
         assert!(!beside_soulcatcher(550.0, 50.0));
         assert!(beside_soulcatcher(560.0, 80.0));

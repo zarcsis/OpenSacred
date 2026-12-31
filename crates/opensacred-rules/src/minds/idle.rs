@@ -325,6 +325,8 @@ impl Mind {
         }
         if self.awake {
             self.awake = false;
+            // Not followed (#7319): woken mode-2 (+0x1F4 bit 0x2) group members query 0x46B370 for
+            // a fighting fellow to join and stay awake when none fights (0x544303–0x5443F5).
             let away = (here - hero).abs();
             let far = away.x > FAR_X || away.y > FAR_Y;
             // A creature of bit 0 and of a behaviour, a fill's hostile guard of the word `0x4001`,

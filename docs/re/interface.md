@@ -558,7 +558,7 @@ Functions: `0x627180`–`0x6280E5`, `0x6620B0`–`0x66232C`, `0x44CF20`–`0x44D
   Stargate 1180 (`FX_STARGATE_UW`) lacks bit 26 and answers query 10 with 0 (`0x5A61A0`), taking an empty label: its text falls from `+0x3C` to type name (`0x428830`) to id 0 (`0x44A200`), and add-on scripts create 1180 unnamed or with `NON_UNIQUE` (cleared by `CreateObj` at `0x4869ED`; `OMO_Wegpunkte_*`, quest 21, `enable_pong_sports`), yielding empty default text (`0x672BA0`, `0x672C90`).
   Its panel is 6 pixels wide (`0 + 6`, `0x6275F8`) by one font line high, placed 3 left and 1 above box top left, drawn untested in `0xCF303030` (`0x627726`).
   So under Alt a dark 6-pixel sliver stands about 53 pixels left of and 201 above the foot of each add-on gate (**seen**, docs/re/evidence/interface.md, "The Underworld's gate under Alt").
-- Not read: the order of the objects' draw lists (the layout's priority), what sets the view's flag `0x8000` (the creatures' boxes doubled), and why the hero's look kills at `0x547668`.
+- Not read: the order of the objects' draw lists (the layout's priority) and what sets the view's flag `0x8000` (the creatures' boxes doubled); the hero's look kill at `0x547668` is effect 852 terror (docs/re/fight.md, "The terror (852)").
 
 ## The info lines (`cUI_TextLines`)
 

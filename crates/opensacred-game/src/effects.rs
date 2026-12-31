@@ -425,7 +425,11 @@ impl Effects {
             timed.left -= seconds;
         }
         self.0.retain(|timed| timed.left > 0.0);
+        // Not followed (#7323): ending effect 23 sends a final kind-0, word-17 bleeding strike
+        // (0x586D80, 0x5879CB).
         // The stats' update's pass over each effect 31, after its taker (`0x562E84`).
+        // Not followed (#7321): effect 31 step 7 stops an unheld bearer, plays slot 228, and holds
+        // floor((whole - 120)/11) s when whole > 120 (0x562FBD–0x563043).
         let mut glows = false;
         for timed in &mut self.0 {
             if timed.effect.id == opensacred_rules::fight::effects::KNOCKOUT {

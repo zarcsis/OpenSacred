@@ -88,6 +88,8 @@ pub fn burst_cloud(colour: u32) -> Burst {
                 angle: spread(std::f32::consts::PI, std::f32::consts::PI),
                 velocity: spread([0.0; 3], [2.0, 2.0, 2.0]),
                 offset: spread([0.0, 0.0, 50.0], [10.0, 10.0, 25.0]),
+                // Not followed (#7325): burst cloud 809 emission interval scales by 1.0 / 1.5 /
+                // 2.2 for DETAILLEVEL 2 / 1 / 0 (0x783F70).
                 interval: 0.02,
                 ..Block::default()
             },

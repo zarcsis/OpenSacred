@@ -376,9 +376,9 @@ impl Playing {
     }
 
     /// Whether its maker, making `art`, holds `+0x200` bit `0x10` now: an art's by
-    /// [`arts::holds_bit`], a spell's from its cast's start to its act (`0x51D3CD`–`0x51D3E9`;
-    /// docs/re/arts.md, "A click during the cast"; **estimate**: the original's clears it within a
-    /// tick or two of the act, at a place not read).
+    /// [`arts::holds_bit`], a spell's from its cast's start to its act (`0x51D3CD`–`0x51D3E9`,
+    /// cleared at the act by `0x5293E4`; docs/re/arts.md, "A click during the cast";
+    /// docs/re/ai.md, "The creatures' spells").
     pub(crate) fn holds_bit(&self, art: u16) -> bool {
         match self.style {
             Style::Cast(_) => self.struck == 0,

@@ -1038,7 +1038,7 @@ The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
 The save `all-arts-vampiress`, the Vampiress of level 1 on bronze, put by the driver's `cell` at 4133,2657 at about 22:50; her skills 6 and 24 learnt at 10 by the driver's `skills learn`, her night form taken by `arts make 1022 1`, her stats recomputed by the driver's `wear` and read by `stats`.
 Traced: the recomputation (`0x5796A0`) and the skills' function (`0x566070`), the cases of the skills 6 (`0x566B12`, its add `0x566C9C`) and 24 (`0x5664BE`), the skill 24's test (`0x5665FB`: `0x546F80`'s class, the curves' `A` and speed, `A`'s multiplier) and its add's end (`0x566633`), each with `A`'s multiplier `+0xE6` and the attack speed `+0x3C`.
 - In her day form with her sword 7906 and her shield 7905: `A`'s multiplier 1 and the attack speed 154, the skills learnt or not.
-- In her night form with the same two items (her `+0x14` `0x4400A000`, the stats' type 7): the skill 24's test read the class 1, and neither skill added: 1 and 139.
+- In her night form with the same two items (her `+0x14` `0x4400A000`, the creature's type 7, stats' type 6): the skill 24's test read the class 1, and neither skill added: 1 and 139.
 - In her day form, its time run out, with a 7905 in each hand: the class 0 at the test; the skill 6 raised the multiplier from 1 to 1.6935593 and the speed from 140 to 174, and the skill 24 then to 2.3871186 and 208, the curves giving 69.355934 and 34.677967 for each.
 - The driver's `skills learn` alone made no recomputation; the `wear` made three in two frames, and the stats that it printed were those of the first, before the item reached the second hand.
 
@@ -1237,7 +1237,7 @@ The save `all-arts-vampiress`, the Vampiress of the level 1 on bronze at about 2
 Traced: the items' resistances' adds of the recomputation (`0x57A3E3`, the magic's add: the item's record's least and most physical damage `+0x1C` and `+0x24`, its `D` `+0x2E`, its four resistances `+0x32` to `+0x38`, and the stats' magic resistance before the add), the item loop's step (`0x57A2C7`) and the recomputation (`0x5796A0`).
 - Two items reached the adds in each recomputation: the first of the damages 0 and 0, the `D` 8 and the resistances 4, 0, 1 and 0, the shield; the second of the damages 21 and 23, the `D` 3 and no resistance, the sword; the magic resistance 0 before the first's add.
 - Her day form (the stats' type 6, the attributes 26, 22, 21, 22, 0 and 21): the resistances 6, 1.2352941, 1 and 1.72.
-- Her night form, taken by `arts make 1022 1` at night (the stats' type 7, the attributes 33, 22, 21, 18, 0 and 26): 5.818182, 1.2352941, 1 and 1.92, the same two items with the same resistances in each recomputation, and the same after a later recomputation.
+- Her night form, taken by `arts make 1022 1` at night (the creature's type 7, stats' type 6, the attributes 33, 22, 21, 18, 0 and 26): 5.818182, 1.2352941, 1 and 1.92, the same two items with the same resistances in each recomputation, and the same after a later recomputation.
 
 The claims it bears: docs/re/fight.md, "The poison".
 

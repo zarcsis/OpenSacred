@@ -643,6 +643,7 @@ impl Amh {
         for slot in &mut equipment {
             *slot = slots.u32()?;
         }
+        // docs/decisions/saves.md, "Imported hero wins kept as booleans".
         let mut won = [false; WON_COUNT];
         for (k, won) in won.iter_mut().enumerate() {
             *won = Reader::at(&section.data, WON + k).u8()? != 0;

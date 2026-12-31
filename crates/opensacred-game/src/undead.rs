@@ -547,7 +547,7 @@ fn stand(world: &mut World, corpse: Entity, hostile: bool) {
 /// takes its place on its cell and plays the dying clip that `npcs::die` rolls (a death at a
 /// creature's hands where `by_creature`), to lie and rise as [`rise`] raises it; a head
 /// it loses it throws off as an item of damages rolled by its level (`0x550580`, `undead::HEAD`,
-/// `crate::drops::fling_head`), from its place (**hypothesis** for its neck's point); an arm's bone
+/// `crate::drops::fling_head`); an arm's bone
 /// the original never makes whole, an object of no model that nothing draws (#3082).
 pub fn change(world: &mut World, fallen: Entity, rises: Rises, by_creature: bool) {
     let Some(into) = rises.into else {
