@@ -256,6 +256,8 @@ fn run(
     let s = iso::MODEL_SCALE;
     let lift = world([0.0, 0.0, GLOW_LIFT]);
     for (mut laid, at) in &mut fields {
+        // Stay loaded and paused outside 3 × 3 (docs/decisions/spawning.md, "Script traps paused
+        // in the 5 × 5 streaming ring").
         if hero_at.is_some_and(|hero| !crate::sectors::active(hero, at.translation)) {
             continue;
         }

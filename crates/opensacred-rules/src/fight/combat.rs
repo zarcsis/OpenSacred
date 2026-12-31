@@ -916,6 +916,8 @@ pub fn combat_with(
     if let Some(factor) = shortfall(weapons, v, skill_level(holds.skill())) {
         speed = to_f32(whole_f64(f64::from(speed) * factor));
     }
+    // Evaluate armour pace slowing against the full post-loop Armor skill (docs/decisions/fight.md,
+    // "Armour pace slowing reads full Armor skill").
     let armour = holds
         .items
         .iter()

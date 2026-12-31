@@ -770,7 +770,8 @@ const STARE_BURNS: f32 = 2.0;
 /// of its type's variant from its bone 24 to its target's bone of `bone_roll` (the bones' table,
 /// else their places), the brain-footer 203's sound, every art of its kinds of the hero's and
 /// its combos `10·w` seconds further from ready (`0x562470`), the effect 57 for as long, which
-/// freezes their regeneration, and its target's sight burning.
+/// freezes their regeneration, and its target's sight burning (aimed at the creature's own target;
+/// docs/decisions/fight.md, "The dark elves' and 701's arts at their own target").
 pub(crate) fn stare(
     world: &mut World,
     (starer, target): (Entity, Entity),

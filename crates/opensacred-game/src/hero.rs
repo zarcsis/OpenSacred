@@ -1630,7 +1630,9 @@ fn deafen(
 /// for ([`clicked`]); where it picks none, the point of the cursor's line of sight at ground
 /// height 0 ([`order_target`]). A press orders it once; held past 0.4 s, [`steer_held`] orders it
 /// again at every tick while moving (`0x60F130`, #640). A Shift-click (`Action::Walk`) on a lying
-/// item sends nothing (`0x6172C0`; docs/re/items.md, "The click"). A [`Deaf`] hero takes none.
+/// item sends nothing (`0x6172C0`; docs/re/items.md, "The click"). A ground click cancels a walk
+/// to talk (docs/decisions/ai.md, "Ground clicks cancel hero walk-to-talk"). A [`Deaf`] hero takes
+/// none.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"

@@ -34,8 +34,8 @@ type HeroPartingBusy = Or<(
 
 /// The peaceful creatures' behaviours while they stand awake, at every tick (`0x4EF150`); a
 /// creature farther than 1,500 from the hero goes dormant again, a townsperson farther than 600
-/// times the camera's zoom. A townsperson decides at each of the hero's looks, which wake it, as
-/// the original's goes dormant after most of its rolls and decides again when woken. An idle
+/// times the camera's zoom. A townsperson stays active and decides at each of the hero's looks
+/// (docs/decisions/ai.md, "Townsfolk decide on look ticks while staying active"). An idle
 /// creature, or a townsperson between its rolls, that shares its cell with another parts from it
 /// by chance (`0x544890`); an animal awake strolls at once. The decisions are the rules'
 /// (`opensacred_rules::minds`); this system finds the creatures, the doors and the cells they
@@ -623,7 +623,8 @@ pub(super) fn behave(
             walks.push((entity, Walk::run(target, way.level, mind.run)));
             continue;
         }
-        // A townsperson awake decides at a look of the hero's, unless its dialogue holds it.
+        // A townsperson awake decides at a look of the hero's, unless its dialogue holds it
+        // (docs/decisions/ai.md, "Townsfolk decide on look ticks while staying active").
         if mind.active && folk && nearest.looked && !mind.dialogue {
             let (x, y) = sector(here);
             // The nearest door (`0x4EE300`), which the day's way leaves by (where `+0x124` names

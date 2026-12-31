@@ -732,7 +732,8 @@ impl Mind {
             | OwnMark::GenericArts
             | OwnMark::Spider
             | OwnMark::AnducarsGuard => None,
-            // A flower spits, leaps or stands beyond its melee, and fights in it (#2226).
+            // A flower spits, leaps at its own target (docs/decisions/ai.md, "Flowers leap at
+            // their target"), or stands beyond its melee, and fights in it.
             OwnMark::Flower => {
                 if casts::flower_melee(d, reach) {
                     return None;
