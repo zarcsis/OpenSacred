@@ -935,7 +935,7 @@ impl Mind {
             break 'decided Pursues::Strolls(point, self.class != 5);
         };
         // Its run writes its melee's sub-state 6 (`0x4DB412`), whose decision after the run's end
-        // stands out its count and then may dodge ([`Self::walk_goes_on`]); within
+        // stands out its count and then may dodge ([`Self::walk_goes_on`]); at or within
         // [`casts::GUARD_RUN_NEAR`] it stands, under no sub-state (docs/decisions/ai.md, "The
         // specials' walks run their counts whatever the sub-state").
         let run = matches!(decided, Pursues::Strolls(..));

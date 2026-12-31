@@ -934,6 +934,7 @@ pub(super) fn behave(
                             turns.push((entity, hero));
                             commands.entity(entity).insert(Says::new(line, CHILD_GREEN));
                         }
+                        // docs/decisions/ai.md, "Town children flee the Daemon and night Vampiress without cancelling in melee"
                         Child::RunsUp(to) | Child::Flees(to) => {
                             let to = point(to, here.y);
                             walks.push((entity, Walk::run(to, way.level, mind.run)));

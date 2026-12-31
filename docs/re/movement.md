@@ -435,7 +435,7 @@ The test of a straight way from a creature to a target, which a creature's attac
 | The parry (`0x4E4CF0`, at `0x4E4EC2`) | the target's, or its mount's where it rides, as above (`0x4E4E70`–`0x4E4E7E`) | 0 |
 | The fight's specials (`0x4D4E50`, 20 calls) | its own at 16 of them; the target's for the big demon's standing cast (`0x4D5E0B`), the dryad's way back from its point (`0x4D87E8`) and the larva's hiding point (`0x4D9995`); the local player's for the black magician's blink (`0x4D72C3`) | 0, and 1 for the brain-footer's stare alone (`0x4D9D7C`, its own id) |
 | The shot's handler, from a place of the shot to a creature (`0x4DCB80`, at `0x4DD2FD` and `0x4DF545`; not read further) | that creature's | 1 |
-| A follower's step aside (`0x4EF150`, at `0x4EF613`), the idle action's stroll about its home (`0x54EA30`, at `0x54F261`) and the art's runner's next step (`0x4FE870`, at `0x4FED94`) | its own | 0 |
+| A follower's step aside (`0x4EF150`, at `0x4EF613`), the idle action's radius-1,000 stroll of terror sprinters 211 and 212 about their home (`0x54EA30`, at `0x54F261`) and the art's runner's next step (`0x4FE870`, at `0x4FED94`) | its own | 0 |
 | The hero's arrival at a stash's event (`0x53A170`, at `0x53BB60`) | its own | 0 |
 | The hero's opening of a container (`0x53BEDC`) and its taking up of an item (`0x53C97D`) | the container's, the item's | 0 |
 | An item thrown out of the hero's reach (`0x44DFE0`, at `0x44F6C6`), and in a network game from each other player's place where that fails (`0x44F7CC`) | the item's, and the hero's own at the second | 0 |

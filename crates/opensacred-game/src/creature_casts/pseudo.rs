@@ -162,8 +162,9 @@ pub(super) fn spider_shot(acts: &mut Acts, caster: &Caster) {
     let Caster {
         entity, cast, at, ..
     } = *caster;
-    // The spider's shot (`0x4E369E`): the railgun's bolt from it toward its target, its
-    // own strike (no record), and its sound in four cases of five.
+    // The spider's shot (`0x4E369E`): the railgun's bolt from it toward its target, passing spell
+    // record 5 with zeroed damage multipliers so `0x56B130` resolves it as a normal attack, and
+    // its sound in four cases of five.
     let here = at.translation;
     let toward = places
         .get(cast.target)

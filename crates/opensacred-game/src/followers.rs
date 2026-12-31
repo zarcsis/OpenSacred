@@ -1926,8 +1926,8 @@ mod tests {
         assert_eq!(mind.flags, minds::ESCORTED);
         assert_eq!(mind.side, HIRED_SIDE);
         assert!(world.get::<Follower>(state_escort).unwrap().escorted());
-        // A load's party hires its escort again with the mask (`0x60BB41`), and its other
-        // followers as followers.
+        // An exported hero import's party hires its escort again with the mask (`0x60BB41`), and
+        // its other followers as followers.
         let again = world.spawn(creature(0x2001, 3)).id();
         rehire(&mut world, again, hero, (true, true));
         assert_eq!(

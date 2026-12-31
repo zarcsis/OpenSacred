@@ -1469,7 +1469,7 @@ impl Mind {
         (creature, class): (u32, u8),
     ) -> Self {
         // `CreateNPC` wakes the creatures of its flags' bit 0 and gives them the shorter period
-        // (`0x483A03`, `0x48396E`).
+        // (`0x483A03`, `0x483A28`).
         let woken = flags & 0x1 != 0 && created;
         let side = if flags & 0x1 != 0 {
             made_side(class, creature, true)

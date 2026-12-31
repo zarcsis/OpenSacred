@@ -102,8 +102,8 @@ pub fn hired_flags(flags: u32) -> u32 {
 pub const ESCORTED: u32 = 4;
 
 /// An escort's flags word: a hired creature's bits that the hire keeps, and [`ESCORTED`] in place
-/// of [`FOLLOWS`] (`0x462A99`–`0x462AAC`, as a load's party clears `FOLLOWS` for one of the flag 4,
-/// `0x60BB41`; docs/re/fight.md, "The health's transfers").
+/// of [`FOLLOWS`] (`0x462A99`–`0x462AAC`, as an exported hero import's party clears `FOLLOWS` for
+/// one of the flag 4, `0x60BB41`; docs/re/fight.md, "The health's transfers").
 pub fn escorted_flags(flags: u32) -> u32 {
     (flags & KEPT_BY_HIRE) | ESCORTED
 }
