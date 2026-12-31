@@ -129,7 +129,7 @@ A cast saved before it acted acts once, at its share of the replayed clip, and o
 **Arrows and bolts in flight.**
 An arrow (`cArrow3D`, its save `0x5BDAF0`) keeps its base object, its flags `+0x1E4`, its direction `+0x1E8`, its point `+0x1F4`, seven more of its fields from `+0x200` to `+0x24C` (`+0x200`, `+0x204`, `+0x208`, `+0x20C`, 32 bytes from `+0x214`, `+0x234`, `+0x24C`) and a stamp of the game's clock `+0x23C`, which the load sets to the load's clock (`0xCD7A60`).
 An FX object (`cObjectFX`, `0x5B6A50`) keeps its fields from `+0x44`: its kind, flags, caster, target, followed object and bone, the index of its particle system `+0x6E`, its direction `+0x78`, its turn, its offset, its timers `+0xA8` to `+0xB4`, its points, its array `+0xE4`, its cooldown `+0x11C` and its children's list `+0xD0`.
-It also keeps its stamp `+0xA4`, set to the load's clock too; its particle system comes back in the same slot by the particles' part (`0x96`; docs/re/effects.md, "The bolts").
+It also keeps its last-run game-clock stamp `+0x88`, set to the load's clock too (`0x5B6F5E`–`0x5B6F69`), alongside its `0x20000` ghost's 4-way heading `+0xA4` (`0..3`, saved and loaded raw); its particle system comes back in the same slot by the particles' part (`0x96`; docs/re/effects.md, "The bolts").
 It keeps the ids of its caster `+0x54`, its target `+0x60` and the object it follows `+0x68`, but not the stamps of those objects that it holds beside them (`+0x58`, `+0x64`, `+0x6C`; docs/re/objects.md, "The stamp"), which its constructor clears and the load leaves so.
 So a bolt or an arrow flies on from where it was, its first step after the load of no more than a frame's time, but an FX object that checks one of those stamps ends at the load's first frame ("The effects of a fight" below).
 **Seen**: a mid-flight arrow flew on and struck after F8 with no new launch at `0x5BD41B` (docs/re/evidence/saves.md, "Doings through a quick load").
@@ -172,7 +172,7 @@ A dying creature takes its death's steps up again at its sub-state, its clip fro
 
 **The clocks.**
 The game's clock (`m_SimSec`, the double at `0xCD7A60`, which runs while the time is not standing) is held by no part: the engine's making sets it to 0 (`0x60AF4D`, logged `cEngine: m_SimSec`), so a load from the main menu starts it at 0, and a quick load (the render thread, `0x60E5ED`) leaves it as it runs.
-The records stamped with it, the arrows' `+0x23C` and the FX objects' `+0xA4`, take the load's clock as they are read.
+The records stamped with it, the arrows' `+0x23C` and the FX objects' `+0x88`, take the load's clock as they are read.
 The real clock (the performance counter's count `0x6413E0 +0x10` times 1,000 over its frequency `+0x20`, milliseconds), which runs since the computer's start, is held by no part either.
 A sector's fills' time (`+0x59C`) is saved as its age and set again from the load's clock (`0x623240`, docs/re/spawning.md, "The sectors' functions").
 A script's queued wait of the condition `0x5F` (docs/re/netscript.md) is read back as written, so that after a load it has passed by the time since the save, or lies in the future after a new start of the computer.
@@ -206,7 +206,7 @@ The ball 867 takes its bone once (`0x108`) and flies by its arc, which checks no
 **Seen**: both F9/F8 and a load through the saves' window ended bleed 772, ground poison 792 and a lit small torch's (5632) flame 787 at the load's first frame while craters and puddles stood (docs/re/evidence/saves.md, "Stamp checks on loaded effects and a lit torch").
 
 **A defect.**
-The drop is a defect of the original, not a design: its save writes every FX object and its system with every particle, and its load reads them back into their slots and sets the objects' clock stamps `+0xA4` to the load's, so that they go on.
+The drop is a defect of the original, not a design: its save writes every FX object and its system with every particle, and its load reads them back into their slots and sets the objects' clock stamps `+0x88` to the load's, so that they go on.
 What ends some of them is the check that takes a creature for gone, which the stamps that the record leaves out fail while the creatures stand; the effects dropped are those whose classes' flags happen to check a stamp, a bleed and a lit torch's flame among them, not a crater or level-up sparks (**hypothesis** as to the makers' intent).
 
 **Four scenes.**

@@ -470,7 +470,8 @@ impl CastSight {
     }
 
     /// A run of `dt` seconds (its clock on the clip's rate): from its first time its particles age,
-    /// and to its second it makes them at its bone, now at `to` in the models' frame.
+    /// and to its second it makes them at its bone, now at `to` in the models' frame
+    /// (docs/decisions/drawing.md, "Cast sights pre-age new particles in real time").
     pub fn update(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) {
         self.clock += dt * self.rate;
         let (first, second) = self.times();
