@@ -1470,6 +1470,7 @@ fn follow_detail(
     banded: Query<(Entity, &AfterNight, Option<&RenderLayers>)>,
 ) {
     let shown = crate::model_effects::shown(settings.as_deref());
+    // Not followed (#7504): type 71 small spiders do not switch to FX_BLOB1 billboards at DETAILLEVEL < 2.
     for (entity, after, layers) in &banded {
         let wanted = after.layers(shown);
         if layers != wanted.as_ref() {

@@ -1374,7 +1374,6 @@ The claims it bears: docs/re/effects.md, "The Dwarf's burrowing".
 ## The war cry timed
 
 **Seen** 2026-12-03 and 2026-12-04 for #4085 in the running original under the driver of #448: the save `all-arts-dwarf`, a Dwarf of level 1 with every art at 1, at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned at −2,+2; `arts make 1089` on himself and, from a fresh load, on the goblin; the order's call of `0x617030`, `0x518ABA`, the start `0x7B8300`, the run `0x7B7F10` and the clip player `0x593320` probed; times from the order.
-- The issue's frames of 2026-12-03 showed its column at its brightest about 2.0 s after the order and its glow at 0.9 s small and soft, unburst.
 - The object was made and started at the first world tick after the order, 0.050 s after it on himself and 0.017 s after it on the goblin, in the tick that started his clip 154 at the blend 0.5 and the rate 1.0, with no turn or walk before it.
 - Its run read the rate 1.2 and the frame's real time (1/60 s, once 1/30), its clock (on the goblin) 0.18 at 0.17 s after the order, 1.0 at 0.85 s and 2.0 at 1.69 s; it burst 0.94 s after the order on the goblin and 0.97 s on himself.
 - The frames at 0.9 s showed the soft glow at his feet and the first ghost over his head, unburst, and those at 2.0 s the ghosts faint and high over him.
@@ -1965,18 +1964,18 @@ The box spans 455 to 520 across and 146 to 180 down of the frame of 1024 by 768 
 
 The claims it bears: docs/re/effects.md, "The big demon's illusion".
 
-## The start's butterflies ended in a sector no Enter marked
+## A weather butterfly ended in a sector no Enter marked
 
 **Seen** 2026-12-12 for #5017 in the running original under the driver of #448: a new game of the Seraphim on bronze, her start at 3236,2511 (the sector 50,39); the tick's call of the log line of an effect ending itself in a sector no `Enter` marked traced (`0x5A6313`, with the effect's name, its id and its sector), and the other branch's log (`0x5A639F`); then the god mode on and the hero put by the driver's `cell` into 2144,3168 (the sector 33,49).
 - A first new game's own log lost 464 records to the agent's limit of 2,000 a second as the start's scripts ran, so the game was left to the main menu and the new game made again with the traces set.
 - At the start and in the two minutes after it neither traced line was reached.
-- As the hero stood in 33,49 the start's butterflies (873, the id 1048) of the sector 32,51 ended at once, logged so; nothing else was logged so while he stood there, and the other branch was never reached.
+- As the hero stood in 33,49 a weather butterfly (873, the id 1048, wandered from sector 32,50's weather type 5) in the un-entered sector 32,51 ended at once, logged so; nothing else was logged so while he stood there, and the other branch was never reached.
 
 The claims it bears: docs/re/effects.md, "The set-up: one system per type".
 
 ## The camera's matrix read at the billboards
 
-**Seen** 2026-12-12 for #5017 in the running original under the driver of #448: the Seraphim's new game of "The start's butterflies ended in a sector no Enter marked", the hero at 2144,3168 at the zoom 1 under the god mode, a goblin warrior 76 of level 1 spawned hostile and immortal at +2,+2 and her 1071 made on it; the billboards' entry (`0x761B00`) probed for the 16 floats on the stack after the device, for some 950 calls in 3 s; the display's matrix at `sdk_DXDISPLAY + 0x250` read by a second Frida session with the hero put by the driver's `cell` on 2144,3168, 2150,3168, 2151,3168, 2151,3169 and 2160,3180.
+**Seen** 2026-12-12 for #5017 in the running original under the driver of #448: the Seraphim's new game of "A weather butterfly ended in a sector no Enter marked", the hero at 2144,3168 at the zoom 1 under the god mode, a goblin warrior 76 of level 1 spawned hostile and immortal at +2,+2 and her 1071 made on it; the billboards' entry (`0x761B00`) probed for the 16 floats on the stack after the device, for some 950 calls in 3 s; the display's matrix at `sdk_DXDISPLAY + 0x250` read by a second Frida session with the hero put by the driver's `cell` on 2144,3168, 2150,3168, 2151,3168, 2151,3169 and 2160,3180.
 - The calls took two matrices: 836 the identity, and 114 the rows (1, 0, 0, 0), (0, −0.4472136, 0.8944272, 0), (0, −0.8944272, −0.4472136, 0) and (−25,632, 149,701.8, 600, 1), float for float the display's.
 - At the five cells the first three rows stayed, and the fourth followed the hero: about 25.0 along its first value and 27.95 along its second a cell along the world's x, −24 to −25 and 27.95 a cell along the world's y, its third 600 at each.
 - So at 2144,3168, the frame's x of the cell's middle `25.03·(x − y)` and its y `27.95·(x + y + 1)` (the frame a linear map of the world's units, docs/re/drawing.md), the fourth row stood within 2 units of that place plus (0, 1,200, 600).

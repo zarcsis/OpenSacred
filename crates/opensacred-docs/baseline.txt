@@ -155,7 +155,7 @@ address crates/opensacred-rules/src/pick.rs 5
 address crates/opensacred-rules/src/potions.rs 5
 address crates/opensacred-rules/src/quests.rs 10
 address crates/opensacred-rules/src/rewards.rs 8
-address crates/opensacred-rules/src/script_traps.rs 14
+address crates/opensacred-rules/src/script_traps.rs 12
 address crates/opensacred-rules/src/set_bonuses.rs 4
 address crates/opensacred-rules/src/spawning.rs 3
 address crates/opensacred-rules/src/spells.rs 2
@@ -310,8 +310,8 @@ header crates/opensacred-rules/src/quests.rs 1
 header crates/opensacred-rules/src/script_traps.rs 1
 header crates/opensacred-scripts/src/lib.rs 1
 line docs/re/ai.md 121
-line docs/re/arts.md 319
-line docs/re/effects.md 330
+line docs/re/arts.md 318
+line docs/re/effects.md 306
 line docs/re/fight.md 171
 line docs/re/horses.md 8
 line docs/re/items.md 37
