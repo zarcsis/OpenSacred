@@ -16,8 +16,9 @@ const TURNS_STRIKERS: u16 = 0x80;
 /// has turned over turning the answer (`minds::Mind::hates`), and the hero no foe of her own
 /// follower; and, hostile to it, the AI's state 4 or 8 against it, unless it is held or in a
 /// throw's flight (#3622), a script's order waits for it, it makes a weapon art, or its own
-/// strike or shot plays and the attacker's mark has no bit `0x80`. A cast, a script's wait, its
-/// emergence or its talk with the hero, which hold its `+0x200` bit `0x10` (`0x534FB2`,
+/// strike or shot plays and the attacker's mark has no bit `0x80`. A cast, a walk-barring art
+/// (`creature_arts::Makes::bars_walks`), a hero's `making::Playing::holds_bit`, a script's wait,
+/// its emergence or its talk with the hero, which hold its `+0x200` bit `0x10` (`0x534FB2`,
 /// `minds::Mind::deaf`), spare it the bit and the turn alike. A shot that such an attacker
 /// breaks into turns at it, its chain raised (`minds::Mind::struck_mid_shot`). A Fetzer that it
 /// turns so from another state while it chooses takes its phase, `0x21B` by a roll of 0 of 3,

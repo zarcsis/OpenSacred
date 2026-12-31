@@ -40,7 +40,8 @@ pub struct SavedHero {
     #[serde(default)]
     pub equipment: Vec<(u8, u32)>,
     /// Whether it won each difficulty, bronze's first, as its summary keeps them: the choice
-    /// offers it the difficulties up to one past the highest (`0x6F4F20`; docs/re/fight.md).
+    /// offers it the difficulties up to one past the highest (`0x6F4F20`; docs/re/fight.md;
+    /// docs/decisions/saves.md, "Imported hero wins kept as booleans").
     #[serde(default)]
     pub won: Vec<bool>,
     /// The player's statistics that its section `0xC4` keeps (docs/02 §9, "The statistics"),

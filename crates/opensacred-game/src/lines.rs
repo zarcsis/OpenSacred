@@ -259,7 +259,8 @@ fn run(shown: f32) -> (f32, f32) {
 }
 
 /// The floating labels gathered in a frame by [`show`] and `fight::rise`, laid out
-/// together in one screen layout by [`lay_out`] (`0x60E8A0`, `cLabelLayout`, #5838).
+/// together in one screen layout by [`lay_out`] (`0x60E8A0`, `cLabelLayout`, #5838;
+/// docs/decisions/fight.md, "Unbounded floating damage numbers and lines").
 #[derive(Resource, Default)]
 pub(crate) struct Floating {
     /// Each measured label's remaining seconds, its UI node entity and its desired box in UI

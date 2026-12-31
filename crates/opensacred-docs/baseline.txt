@@ -182,7 +182,6 @@ phrasing crates/opensacred-game/src/first_start.rs 1
 phrasing crates/opensacred-game/src/foe_panel.rs 1
 phrasing crates/opensacred-game/src/hud.rs 1
 phrasing crates/opensacred-game/src/icons.rs 1
-phrasing crates/opensacred-game/src/knock_down.rs 1
 phrasing crates/opensacred-game/src/liquids.rs 1
 phrasing crates/opensacred-game/src/making/order.rs 1
 phrasing crates/opensacred-game/src/remarks.rs 1
@@ -197,8 +196,6 @@ phrasing crates/opensacred-game/src/tooltip.rs 1
 phrasing crates/opensacred-game/src/tooltip/lines.rs 2
 phrasing crates/opensacred-game/src/under_cursor.rs 1
 phrasing crates/opensacred-rules/src/arts/tests.rs 1
-phrasing crates/opensacred-rules/src/fight/rules.rs 1
-phrasing crates/opensacred-rules/src/fight/strikes.rs 2
 phrasing crates/opensacred-rules/src/fight/tests/scaling.rs 1
 phrasing crates/opensacred-rules/src/minds/idle.rs 1
 phrasing crates/opensacred-rules/src/minds/senses.rs 1
@@ -316,10 +313,10 @@ header crates/opensacred-rules/src/music.rs 1
 header crates/opensacred-rules/src/quests.rs 1
 header crates/opensacred-rules/src/script_traps.rs 1
 header crates/opensacred-scripts/src/lib.rs 1
-line docs/re/ai.md 138
+line docs/re/ai.md 137
 line docs/re/arts.md 319
 line docs/re/effects.md 334
-line docs/re/fight.md 196
+line docs/re/fight.md 179
 line docs/re/horses.md 8
 line docs/re/items.md 37
 line docs/re/menus.md 22

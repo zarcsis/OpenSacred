@@ -14,7 +14,7 @@ const LEVEL_END: u32 = 0x57_F6E0;
 /// The level of an experience (`0x57F8D0`, a `thiscall` on the stats, whose `+0x56` is the level
 /// held, with the experience).
 const LEVEL_OF: u32 = 0x57_F8D0;
-/// The weight of `x` against `y` (`0x43EEE0`, `cdecl`): `x·(1 − 1/(1 + x/y)^k)`, `k` of the share
+/// The weight of `x` against `y` (`0x43EEE0`, `stdcall` `ret 0x14`): `x·(1 − 1/(1 + x/y)^k)`, `k` of the share
 /// `p` and the base `c`, `k = −ln(1 − p)/ln(1 + c)`; its last argument, when not null, takes
 /// `1 − 1/(1 + x/y)^k` as a float. The strike's resolution takes the hit chance and each kind's
 /// damage against its resistance by it (`0x56B130`).

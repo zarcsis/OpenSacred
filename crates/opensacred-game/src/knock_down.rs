@@ -9,7 +9,7 @@
 //! A player's hero knocked back by a creature's whirlwind (#2901, [`Pushed`]): it leaves what it
 //! does, lays its standing clip at once and slides away from the whirlwind's caster until it has
 //! gone the knock's distance, which each new strike sets anew (the event of the kind 3,
-//! `0x531AF7`, which the original's hero takes as a creature does; seen 2026-11-19).
+//! `0x531AF7`, which the original's hero takes as a creature does).
 //!
 //! A player's hero knocked back by the type 56's dash ([`Knock`], #4133) or by a creature's
 //! whirlwind slides so and is held 3 s from each knock ([`KnockHeld`], #4147, #4152): it takes no

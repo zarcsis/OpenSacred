@@ -2937,7 +2937,7 @@ fn a_creature_of_the_class_10_that_kills_the_hero_earns_its_fixed_amount_and_a_g
 
 #[test]
 fn an_underworld_hunters_strike_at_its_hunted_one_is_a_thousandfold() {
-    // docs/re/fight.md, "Health": the attacker's own factors (`0x56D06E`–`0x56D09F`).
+    // docs/re/fight.md, "A strike's resolution": the attacker's own factors (`0x56D06E`–`0x56D09F`).
     let lost_to = |hunter: u32, hunted: u32| {
         let mut app = resolving();
         let world = app.world_mut();

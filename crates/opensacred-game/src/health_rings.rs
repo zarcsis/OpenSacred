@@ -213,6 +213,8 @@ fn mark(
     if let Some(target) = foe.0.filter(|&target| hostiles.contains(target)) {
         set(&mut commands, target, RING_NEAR, false);
     }
+    // Alt shows health rings for all loaded hostiles (docs/decisions/fight.md, "Alt shows health
+    // rings for all loaded hostiles").
     if crate::labels::held(&keys) {
         for (target, mind) in &hostiles {
             if mind.hostile() {

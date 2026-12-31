@@ -1877,9 +1877,10 @@ fn weigh(
             blow.gold = Some((value, pack.gold));
         }
     }
+    // Not followed (#7322): 862 stun runs for non-hero attackers and stuns player defenders
+    // (setting +0x200 bit 0x40000 for 0.5 s before 0x56E366 zeroes damage; 0x56D47C–0x56D805).
     // The stun's roll of the hero's strike whose record carries a weapon ([`Hit::carries_weapon`],
-    // #1727's M18): its items' effect 862 and its sets' term. The creatures roll none, wearing
-    // no item of it (**hypothesis**; the original weighs their items' 862 too, #4375).
+    // #1727's M18): its items' effect 862 and its sets' term.
     if striker.hero
         && let Some(holding) = striker.holding
         && hit.carries_weapon(holding.0.weapon)
@@ -2044,8 +2045,8 @@ fn spared(strike: &Strike, around: &Around) -> bool {
 /// adder, which sounds it, and the strike's block sounds it once more (`0x57FD80`,
 /// `0x56D9E8`); its poison, where it passes the target's resistance (`0x56DFB3`, #1354); and
 /// the mark that the breath's fires spare, of a wearer of sets 27 or 31, where its fire passes
-/// the target's resistance (`0x56E0A4`, #3438); neither of the poison's own strikes, of the kind
-/// 17.
+/// the target's resistance (`0x56E0A4`, #3438); neither of the strikes whose second word is 17 or
+/// 18 ([`opensacred_rules::fight::Word::Tick`], [`opensacred_rules::fight::Word::Burn`]).
 fn carry(
     commands: &mut Commands,
     strike: &Strike,
@@ -2257,6 +2258,10 @@ fn rare_effects(
     let mut thrown_off = false;
     let damage = if struck.hero && !struck.immortal {
         let marks = struck.knock_marks;
+        // Skip the knock-down coin while the hero is already held (docs/decisions/fight.md,
+        // "Knock-down coin skipped while hero is already held").
+        // Not followed (#7322): 862 stun sets +0x200 bit 0x40000 for 0.5 s on a player defender
+        // so 0x56E366 zeroes damage while stunned.
         if struck.downed || struck.knock_held {
             0
         } else if opensacred_rules::fight::knocks_down(
@@ -2516,6 +2521,8 @@ fn take_health(
     }
     if life > 0.0 {
         let bone = usize::try_from(dice.below(50)).unwrap_or(0);
+        // Falls back to spine height when bone 24 is absent (docs/decisions/fight.md,
+        // "Life-leech beam falls back to spine height when bone 24 is absent").
         crate::beams::lay(
             commands,
             (
@@ -2581,6 +2588,7 @@ fn show(
             signs.set_blows.write(blow);
         }
     }
+    // Not followed (#7322): 862 stun also stuns player defenders (0x56D70A–0x56D805).
     if landed.stunned && health.current > 0 && strike.struck.mind.is_some() {
         debug!("fight: {} stuns {}", hit.attacker, hit.target);
         crate::holding_sights::burn(
@@ -2632,6 +2640,8 @@ fn show(
             health.most,
         ));
     }
+    // Floating damage numbers are unbounded (docs/decisions/fight.md, "Unbounded floating damage
+    // numbers and lines").
     let at = number_start(strike.struck.at);
     let number = |text: u32, color| {
         (

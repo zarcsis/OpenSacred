@@ -170,7 +170,7 @@ fn ended(commands: &mut Commands, hero: Entity, attack: &Attack) {
 /// its motion's own factor of its speed (`motions::Factors`), the fractions at which it hits, a
 /// shot's share of its clip at which its arrow leaves the bow where its motion's is repaired
 /// (`motions::Releases`), how many hits it has sent, whether a shot's arrow has left, and the
-/// bolt it shoots, if it is a shot of bolts (the action 8, `0x4DCB80`).
+/// bolt it shoots, if it is a shot of bolts (the action 5, `0x4DCB80`).
 #[derive(Component)]
 pub struct Striking {
     node: AnimationNodeIndex,
@@ -538,8 +538,9 @@ fn gun_strike(
 /// ticks only nearer than its reach while keeping its gait clip (`0x5987E8`) and striking at once
 /// at the first tick in its band (`0x4E4536`–`0x4E46C0`); deciding in the band, it stops and turns
 /// to the target, and at the next tick strikes: one of its attack clips, its first four times in five (`minds::hero_attack`), once,
-/// at the game's speed, which hits at the first tick past the clip's fractions (0.5 for a first of 0; a second where there is one) when the
-/// target is then within 1.5 times the reach, its strikes at an even pace; a shot's arrow leaves
+/// at the game's speed, which hits at the first tick past the clip's fractions (0.5 for a first
+/// of 0; a second where there is one) when the target is then within 1.5 times the band's upper
+/// bound (`R + 45`), its strikes at an even pace; a shot's arrow leaves
 /// the bow at the frame its clip reaches its share for it (`minds::loose_at`), or its motion's
 /// repaired release, rather than at its hit's tick (docs/decisions/fight.md, "Arrows leave the bow
 /// before it swings aside"). It strikes again while the button that sent it is held or a click
@@ -1052,6 +1053,8 @@ fn engage(
                 continue;
             } else {
                 commands.entity(hero).remove::<Striking>();
+                // Not followed (#7320): held melee checks cursor hostile against < R + 30 to chain
+                // or pursue when target dies (0x4E6D3C–0x4E71E5).
                 if minds::attack_ends(
                     attack.at_once,
                     attack.ends,
@@ -1185,6 +1188,8 @@ fn engage(
             attack.phase = Phase::InBand;
             continue;
         }
+        // Not followed (#7318): unchained melee strike start checks 0x4FCC80 and aborts to
+        // sub-state 2 when blocked (0x4E4EC2, 0x4E64DD).
         // A shot of bolts plays its own clip, the railgun's slot 164 or the BFG's 145, where the
         // model has it (`0x4DCB80`, #1371); else one of its attack clips by its roll.
         let shot = bolt.and_then(|bolt| match bolt {

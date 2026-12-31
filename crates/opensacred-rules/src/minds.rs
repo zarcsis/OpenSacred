@@ -238,7 +238,7 @@ pub fn hunts(hunter: u32, hunted: u32) -> bool {
 }
 
 /// The factor of a strike's sum where its attacker [`hunts`] its target, the float at `0x890B54`
-/// (`0x56D06E`–`0x56D09F`; docs/re/fight.md, "Health").
+/// (`0x56D06E`–`0x56D09F`; docs/re/fight.md, "A strike's resolution").
 pub const HUNTERS_STRIKE: f64 = 1000.0;
 
 /// The classes of `Creature.pak` of which each takes one of the other for its foe in one case of
@@ -1401,8 +1401,9 @@ pub struct Mind {
     /// decides after ([`Self::walk_goes_on`]); a save keeps it not.
     #[serde(skip)]
     walks_on: bool,
-    /// Whether its walk is its flight ([`Pursues::Flees`]), whose end its melee decides a tick
-    /// later than a walk's of its sub-state 6 ([`Self::walk_goes_on`]); a save keeps it not.
+    /// Whether its walk is its flight ([`Pursues::Flees`]) or dodge ([`Pursues::Dodges`]), whose
+    /// end its melee decides a tick later than a walk's of its sub-state 6
+    /// ([`Self::walk_goes_on`]); a save keeps it not.
     #[serde(skip)]
     in_flight: bool,
     /// Whether its walk went on at its last update ([`Self::begins_update`]); a save keeps it
@@ -1927,7 +1928,7 @@ impl Mind {
     /// `straight_way` takes sub-state 6 (`0x4E81EB`–`0x4E81FA`), while an unmarked NPC or any NPC
     /// whose `straight_way` fails takes sub-state 0 (`0x4E7B36`–`0x4E7B9F`, `0x4E8505`–`0x4E8513`,
     /// #5910), standing through [`Self::takes_up`] for the two ticks (`0x4E09D7`; docs/re/fight.md,
-    /// "The decision's tick", #4308). A chaining exit leaves `self.active` and `self.deciding`
+    /// "The decision's tick", #4308; docs/decisions/fight.md, "Pursuit's chain and wait"). A chaining exit leaves `self.active` and `self.deciding`
     /// untouched across chained strikes. Whether it chains.
     pub fn ends_strike(&mut self, straight_way: bool, rng: &mut impl Dice) -> bool {
         self.shots.reset();

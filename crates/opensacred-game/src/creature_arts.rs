@@ -351,8 +351,8 @@ fn start(
     }
 }
 
-/// How many of its attack's clips a creature's shot chooses among, as its plain shot does
-/// (`minds::Pursues::Shoots`).
+/// How many clip indices a creature's bow-art shot draws from (`npcs::Strikes::shot` takes its
+/// attack slot's clip modulo the slot's count).
 const SHOT_CLIPS: u32 = 5;
 
 /// The shot of the bow art `record` at the level in play `level`, with a ranged weapon in hand
@@ -1202,8 +1202,9 @@ fn volleys(
 
 /// Whether a thrown dagger's hit takes the arts' roll: while its thrower, alive and not knocked,
 /// still makes its volley, the Gladiator's action 8 of the types that make 1013 (`0x56BF8E`..
-/// `0x56BFCB`; the tick of the action 0 after each throw, `0x4FE870`, which no hit some 0.2 s
-/// later meets, left out); none once it is out of the art.
+/// `0x56BFCB`; docs/decisions/fight.md, "A creature's thrown dagger struck by its thrower", which
+/// leaves out the action-0 window `0x4FE870` between throws that hits ~0.1–0.2 s later can meet,
+/// docs/re/ai.md, "The other marks"); none once it is out of the art.
 fn dagger_in_art(volley: bool, alive: bool, knocked: bool) -> bool {
     volley && alive && !knocked
 }

@@ -207,7 +207,7 @@ pub(super) fn whole_signed(value: f32) -> i32 {
 
 /// [`skills()`] of a hero who holds and wears what `holds` holds, each skill at its base level and
 /// its items' and sets' bonus ([`skill_bonuses`]), as the skills' parts of the recomputation and
-/// the statistics window take them (`0x566070`, `0x582450`), at most 255.
+/// the statistics window take them (`0x566070` has no 255 cap; `0x582450` caps at 255).
 pub fn hero_skills(base: &Base, level: u32, holds: &Holds) -> Vec<(u8, u32)> {
     skills_held(base, level, true, holds)
 }

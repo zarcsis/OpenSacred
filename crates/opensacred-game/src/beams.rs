@@ -105,7 +105,8 @@ impl End {
         Self::Bone(of, BONES.get(index..=index).unwrap_or(&BONES[..1]), 0.0)
     }
 
-    /// A creature's spine.
+    /// A creature's spine (docs/decisions/fight.md, "Life-leech beam falls back to spine height
+    /// when bone 24 is absent").
     pub(crate) fn spine(of: Entity) -> Self {
         Self::Bone(of, &SPINE, SPINE_HIGH)
     }

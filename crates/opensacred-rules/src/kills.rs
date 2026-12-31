@@ -169,7 +169,7 @@ mod tests {
         let master_bonus = killers_bonus(Bonus::Master, 1, Some(&holds), attrs, &effects);
         let no_hold = killers_bonus(Bonus::Hero, 1, None, attrs, &effects);
 
-        // `KILL_EXPERIENCE` adds +0.20 for `Bonus::Hero` only, never `Bonus::Master`.
+        // `set_bonuses::KILL_SHARE` (`EXPERIENCED`) adds 0.06 for `Bonus::Hero` only, never `Bonus::Master`.
         assert!(
             (hero_bonus - (0.25 + holds.sets.kill_share() + 0.5)).abs() < 1e-6,
             "{hero_bonus}"

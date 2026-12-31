@@ -2195,7 +2195,7 @@ Before that the adder has cases of its own by the effect's id (`0x582D50`), most
 | 46 (`0x2E`) | `+0xB0` bit `0x40000000` |
 | 50 (`0x32`) | one alone, its seconds renewed |
 | 53 (`0x35`) | one alone ("The effects" above) |
-| 54 (`0x36`) | `+0x200` bit `0x10000`; a strike at its bearer is dropped unless made with the object its whole value names (`0x56C30A`–`0x56C4AE`, docs/re/fight.md, "A strike's resolution"; **hypothesis**) |
+| 54 (`0x36`) | `+0x200` bit `0x10000`; a strike at its bearer is dropped unless made with the object its whole value names (`0x56C30A`–`0x56C4AE`, docs/re/fight.md, "A strike's resolution"; **confirmed**; **seen**: docs/re/evidence/fight.md, "The effect 54: a key that names nothing") |
 | 57 (`0x39`) | `+0x200` bit `0x1000000` |
 | 58 (`0x3A`) | the stats' pace (`+0x40`) set to 0, which the stats' update writes again at each update while the effect lasts (`0x563776`–`0x56377E`), the taker having no case of it; a creature that takes a gait under it walks at the speed 0 and its clip at the rate 0 (`0x4F75F0`, docs/re/movement.md, "The speed"), and stands frozen in its walk's pose while it decides and strikes within its band, its hit clip and its strikes at their rates (**seen** on a goblin, docs/re/ai.md, "A held creature") |
 | 1 and 3 keyed by `0x4321` | one alone (the Daemon's forms), their seconds and values the larger |

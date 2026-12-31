@@ -202,10 +202,11 @@ pub fn thrown_off(art: u32, roll: u32) -> bool {
 /// (`0x561090`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deflected {
-    /// Sent back at its shooter, the hero its shooter now, its hits of the effect's value: the
-    /// Dark Elf's arrowproof 1045 (`0x415`).
+    /// Sent back at its shooter, the deflecting creature its shooter now, its hits of the
+    /// effect's value: the Dark Elf's arrowproof 1045 (`0x415`).
     Back,
-    /// Sent off in a direction at random in the plane, the hero its shooter now: the spell 28.
+    /// Sent off in a direction at random in the plane, the deflecting creature its shooter now:
+    /// the spell 28.
     Away,
     /// Destroyed: the spells 22, 24 and 30.
     Gone,
@@ -552,7 +553,8 @@ pub fn picks<T: Copy + PartialEq>(
 
 /// Whether an arrow's way finds `creature` among those near it ([`picks`]): any but its
 /// `shooter`, and its shooter too where that is its `target`, the creature that turned it aside
-/// and so took it over, its target kept (`+0x204`, `0x561090`; docs/re/fight.md, "The archers").
+/// and so took it over, its target kept (`+0x204`, `0x561090`; docs/re/fight.md, "The archers";
+/// docs/decisions/fight.md, "An arrow's way finds creatures, the hero first").
 /// So an arrow sent back strikes nothing while its sender lies within its reach, its sender no
 /// foe of its own.
 pub fn meets<T: PartialEq>(creature: T, shooter: T, target: T) -> bool {

@@ -830,6 +830,8 @@ pub(super) fn strike(
                 opensacred_rules::arts::Bolt::ends_after,
             )
         });
+        // Not followed (#7317): unmarked NPCs chain early when <= 0.3 s of a single-loop strike
+        // clip remains (0x4E74F1–0x4E7628).
         if opensacred_rules::minds::strike_ends(ends_after, strikes.after, active.is_finished()) {
             let mut ended = commands.entity(entity);
             ended.remove::<Strikes>();

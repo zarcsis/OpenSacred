@@ -204,7 +204,8 @@ impl Mind {
         // lower bound too, its strike marked so (`0x4E499F`); one that stood on the hero's own
         // point stepped off it in a direction rolled ([`step_off`]). On another layer than the
         // hero's the attack's start passes the mark alone, so that it refuses that strike at the
-        // band's lower bound or farther (`0x4E51E3`–`0x4E51FB`).
+        // band's lower bound or farther (`0x4E51E3`–`0x4E51FB`; docs/decisions/fight.md, "Doors'
+        // measured points and giving up").
         if stepped && walk.is_none() && d <= hi {
             if !striking && !levels_meet && d.round() >= lo {
                 self.deciding = true;
@@ -497,11 +498,12 @@ impl Mind {
     /// 800 it comes on, after the hero as it moves, stopping within 450; between, without that
     /// line, it goes round once it stands to its place turned about the hero by −30° to +30°,
     /// stopping within 25; else it shoots, whether it walks or not. A shot is one of its attack's
-    /// clips (one of five) at its chain's factor (`+0x210`, [`Chain`]), which only a call to fight
-    /// that reaches it mid-shot raises and its melee sets back, and it decides again after it: a
-    /// shot ends in the AI's state 0, from which the idle handler takes the creature into the
-    /// state 8 again only for a target within 800 in its line of sight (`0x542B20`), so that it
-    /// leaves the fight for one gone farther or out of its line, and takes its idle action again
+    /// clips at its chain's factor (`+0x210`, [`Chain`]), raised by a call to fight or bit-`0x80`
+    /// strike mid-shot and by starts past 1,000, and reset by melee, and it decides again after
+    /// it (docs/decisions/fight.md, "Archers' melee switch and rearming", "Pursuit's chain and
+    /// wait"): a shot ends in the AI's state 0, from which the idle handler takes the creature into
+    /// the state 8 again only for a target within 800 in its line of sight (`0x542B20`), so that
+    /// it leaves the fight for one gone farther or out of its line, and takes its idle action again
     /// (#972). A player's follower keeps fighting (docs/decisions/fight.md, "A player's follower
     /// keeps the archers' band"). A rider
     /// decides as any archer; moving, it gives up farther than 2,000, shoots nearer than 800
@@ -615,7 +617,8 @@ impl Mind {
         if d > KEEPS.1 {
             return match walk {
                 Some(walk) if walk.comes_on && (walk.target - hero).length() <= BAND => None,
-                // A rider's horse runs (`0x4F4C4D`).
+                // A rider's horse runs (`0x4F4C4D`; docs/decisions/spawning.md, "Black riders
+                // carried by their horses").
                 _ => Some(Pursues::ComesOn {
                     runs: self.runs_at_range || self.rides,
                     within: COMES_WITHIN,
@@ -979,8 +982,8 @@ pub struct Pursuit {
     pub held: Option<u32>,
     /// Whether it is a player's follower, its master the hero (`+0x251` from 1 to 16), the flag
     /// 4's followers, the summoned and the raised among them: its bow sends it to no melee
-    /// (`0x4D4BFC`–`0x4D4C06`), and its shot ends no fight (docs/re/fight.md, "A player's
-    /// follower at range", #4309).
+    /// (`0x4D4BFC`–`0x4D4C06`), and its shot ends no fight (docs/decisions/fight.md, "A player's
+    /// follower keeps the archers' band").
     pub hired: bool,
     /// Whether it is a boss (`+0x1F4` bit `0x80000`), which never flees wounded ([`flees`]).
     pub boss: bool,
@@ -1121,8 +1124,9 @@ const RAILGUN_SHOT_BLEND: f32 = 0.1;
 
 /// The blend asked of the player for a strike's clip, which it turns into seconds over the rate
 /// (`crate::arts::clip_blend`; docs/re/fight.md, "The strikes' blends"): [`STRIKE_BLEND`] for
-/// one that `opens` its attack, the hero's every strike among them, and
-/// [`CHAINED_STRIKE_BLEND`] for an NPC's that chains onto the one before.
+/// one that `opens` its attack (also marked NPC chained strikes `0x4E7D90`), and
+/// [`CHAINED_STRIKE_BLEND`] for an unmarked NPC early chain (`0x4E775A`) or a held hero chain
+/// (`0x5491F0`).
 pub fn strike_blend(opens: bool) -> f32 {
     if opens {
         STRIKE_BLEND
@@ -1132,7 +1136,7 @@ pub fn strike_blend(opens: bool) -> f32 {
 }
 
 /// The blend asked of the player for a shot's clip (`0x4DCB80`'s sub-state 0; docs/re/fight.md,
-/// "At range: the AI's state 8"): [`SHOT_BLEND`], the railgun's [`RAILGUN_SHOT_BLEND`] for a
+/// "The archers"): [`SHOT_BLEND`], the railgun's [`RAILGUN_SHOT_BLEND`] for a
 /// shot of its `bolt`, and none for a `gun`'s shot where its shooter stands outside its
 /// `stance` (`+0x200` bit `0x8000`, which no creature but the hero takes).
 pub fn shot_blend(bolt: Option<crate::arts::Bolt>, gun: bool, stance: bool) -> f32 {

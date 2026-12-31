@@ -546,8 +546,8 @@ impl ScriptClip {
     /// tick, as the standing action, which runs once an update (`0x539931`), starts it at the
     /// world's first tick after its order (`0x544B6A`) and ends it at the first that finds
     /// Granny's clock at or past its end, or within [`DEFENDING_BACK`] of it for a defending
-    /// slot (`0x544E36`–`0x544E43`, `0x545204`–`0x545230`; docs/re/fight.md, "Sides"); another
-    /// in any frame.
+    /// slot (`0x544E36`–`0x544E43`, `0x545204`–`0x545230`; docs/re/fight.md, "Sides";
+    /// docs/re/fight.md, "The hero's defence"); another in any frame.
     pub(super) fn turns(&self, tick: &WorldTick) -> bool {
         !self.ticks || tick.seconds.is_some()
     }

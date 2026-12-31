@@ -19,17 +19,16 @@ pub struct Combat {
     /// Its pace, the stats' word `+0x40` ([`pace`]), whose hundredth scales its walk and run
     /// speeds and the rate of their clips ([`Self::pace_factor`]).
     pub pace: f32,
-    /// Each kind's damage multiplier (the stats' floats `+0x96`), by which the recomputation
-    /// scales its damage's ends and an art or an object of it scales the damages of its record
-    /// (`0x4D2310`; docs/re/arts.md, "The Seraphim's bolts"), with the second multipliers
-    /// (`+0xA6`: the attributes' part, the weapon lore's and the items' bonuses of the
-    /// condition's bit 14, #1712); those of the bit 13 are the spells' alone ([`Self::spells`]).
+    /// Each kind's damage multiplier (the stats' floats `+0x96`), by which `0x568D70` scales its
+    /// damage's ends and an art or an object of it scales the damages of its record (`0x4D2310`;
+    /// docs/re/arts.md, "The Seraphim's bolts"), with the second multipliers (`+0xA6`: the
+    /// attributes' part, the weapon lore's and the items' bonuses of the condition's bit 14,
+    /// #1712); those of the bit 13 are the spells' alone ([`Self::spells`]).
     pub multipliers: [f32; KINDS],
-    /// Each kind's factor of its resistance (the stats' floats `+0xD6`), by which the
-    /// recomputation scales the resistance's own value (`+0x66`): 1, the items' bonuses 805 to
-    /// 808 of the condition's bit 15 (#1712), the resistance skill's curves over 100 and the
-    /// attributes' part; the statistics window's bonus of the resistances (`0x564250`) compares
-    /// them.
+    /// Each kind's factor of its resistance (the stats' floats `+0xD6`), by which `0x568D70` scales
+    /// the resistance's own value (`+0x66`): 1, the items' bonuses 805 to 808 of the condition's
+    /// bit 15 (#1712), the resistance skill's curves over 100 and the attributes' part; the
+    /// statistics window's bonus of the resistances (`0x564250`) compares them.
     pub resistance_factors: [f32; KINDS],
     /// Each kind's multiplier of its spells' damages, the stats' `+0x96` plus `+0xB6` (docs/re/
     /// fight.md, "An NPC's attack, defence and damage"): 1, the items' bonuses of no condition's
@@ -38,8 +37,9 @@ pub struct Combat {
     /// not the weapon lore's.
     pub spells: [f32; KINDS],
     /// Its casts' speed in per cent, the stats' word `+0x3E`, which times 0.01 is the rate of
-    /// its spells' clips (`0x51E110`): [`CAST_SPEED`], quickened by the effect 28 and slowed by
-    /// the effect 30 and the Vampiress's night form as the attack speed is.
+    /// its spells' clips (`0x51E110`): [`CAST_SPEED`] (`100.0` for type 5), raised by the element
+    /// focus skills (`FEK…SP`), quickened by effect 28, slowed by effect 30 and the Vampiress's
+    /// night form, and held within its speed bounds ([`bounded`]).
     pub cast: f32,
     /// Its attributes `a0` to `a5` with its items' bonuses (the stats' words `+0x10`…), by which
     /// some arts' values grow ([`Rules::glance_factor`]).
@@ -347,6 +347,8 @@ pub(super) const KNOCKOUT_PASS_SECONDS: f32 = 0.005;
 /// none where it did not come down again and its whole value is below 1. So it ends at the
 /// second pass after its adding.
 pub fn knockout_pass(effect: &mut Effect) -> f32 {
+    // Not followed (#7321): effect 31 step 7 stops an unheld bearer, plays slot 228, and holds
+    // floor((whole - 120)/11) s when whole > 120 (0x562FBD–0x563043).
     let mut whole = effect.whole.cast_unsigned();
     match whole.cmp(&effect.art) {
         std::cmp::Ordering::Less => whole = whole.wrapping_add(1),
@@ -495,6 +497,8 @@ pub fn combat_with(
             5 => a[2],
             6 => a[5],
             7 => l,
+            // Not followed (#7324): Creature.pak class-0 multiplier/factor bonus kinds 0 and
+            // 8..=22 (0x57B6E4; none present in shipped Creature.pak).
             _ => continue,
         };
         let x = f32::from(base.bonus_value[i]) * source / 100.0;
@@ -977,9 +981,9 @@ pub const SPEED_LEAST: f32 = 100.0;
 pub const SPEED_LEAST_WOOD_ELF: f32 = 80.0;
 
 /// A horse's stored pace (`+0x40`) held within its bounds at the end of the recomputation
-/// (`0x57D176`, `0x57D1B1`–`0x57D1DF`; docs/re/fight.md, "The speeds' bounds"): held at
-/// [`HORSE_PACE_MOST`] (`380`), or [`HORSE_PACE_MOST_FASTER`] (`420`) with the set's flag
-/// (`faster`), and at least [`SPEED_LEAST`] (`100`).
+/// (`0x57D176`, `0x57D299`–`0x57D2B6`; docs/re/fight.md, "The speeds' bounds"): held at
+/// [`HORSE_PACE_MOST`], or [`HORSE_PACE_MOST_FASTER`] with the set's flag (`faster`), and at
+/// least [`SPEED_LEAST`].
 pub fn bounded_horse_pace(value: f32, faster: bool) -> f32 {
     let cap = if faster {
         HORSE_PACE_MOST_FASTER

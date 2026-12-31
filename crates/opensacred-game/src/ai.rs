@@ -564,8 +564,9 @@ fn take_pushes(
 /// the flight's order `0x539F60(0)`; docs/re/ai.md, "Foes among the creatures", "What the order
 /// comes to", #3591). A horse, an animal and one with no living target stand, as the original's
 /// melee state stops them at once (`opensacred_rules::minds::Mind::runs_off_struck`); one in a
-/// throw's flight takes its throw first, and a holder of its `+0x200` bit `0x10`, a cast's or a
-/// deaf mind's, is spared (`0x534FB2`; docs/re/fight.md, "A strike at a holder of the bit
+/// throw's flight takes its throw first, and a holder of its `+0x200` bit `0x10`, a cast's, a
+/// walk-barring art's (`creature_arts::Makes::bars_walks`), a hero's `making::Playing::holds_bit`,
+/// or a deaf mind's, is spared (`0x534FB2`; docs/re/fight.md, "A strike at a holder of the bit
 /// `0x10`").
 #[expect(
     clippy::type_complexity,

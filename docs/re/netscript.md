@@ -458,7 +458,8 @@ In the Seraphim's tree the base triggers' `Teleport`s take the hero into the cav
 
 - The script manager (`0xAACF80`) keeps one list at `+0x358` of entries of 68 bytes, a creature's id and a function's name of 64 bytes, at most 60,000 (`0x464330` logs a broken list beyond).
   Its names of the prefixes `Take:` and `Use:` are an item's taking and use (`0x558080` reads `Take:` alone, `0x6C0150` `Use:`; `CreateObj` writes no `See:`), `See:` a creature's sight (below); the others are the creatures' death's functions.
-- `CreateNPC` adds its `0x05`'s name, the death's function, with the creature's id (`0x4B9740`), and its `0x60`'s as `See:` and the name, a sight function, setting `+0x1F4` bit `0x400000` (its reader not read): both copy the string at `0x94E1D4` before the name (`0x482510`'s case `0x60`, `SetNPCState`'s reader `0x48BB40` alike).
+- `CreateNPC` adds its `0x05`'s name, the death's function, with the creature's id (`0x4B9740`), and its `0x60`'s as `See:` and the name, a sight function, setting `+0x1F4` bit `0x400000` (spares any creature from the level test at `0x543DEC`; docs/re/fight.md, "Who fights: the test of the levels").
+  Both copy the string at `0x94E1D4` before the name (`0x482510`'s case `0x60`, `SetNPCState`'s reader `0x48BB40` alike).
 - `SetNPCState`'s `0x05` first takes out the creature's entries that a death takes out (below; `0x464330(id, 0, 1)` at `0x461FBC`), then adds its name; its `0x60` adds its `See:` entry and sets `+0x1F4` bit `0x400000` (`0x46204B`).
   The `0x05`s and `0x60`s of the Seraphim's tree: 757 and 17 in `CreateNPC`s, 371 and 2 in `SetNPCState`s, and 11 and one in `SetGroupState`s; 13 `SetOnKill`s and one `SetOnCollect` name a function by `0x05` too; three of the functions they name are defined by no tree (`Zombies_OnSee`, `Zombies_OnSee2`, `tot1602`), none differs only by its case.
   `sdk_WAKE` runs a sight function as the creature first sees the hero (docs/re/ai.md, "Dormant and awake"); quest 11 of the Underworld is entered as its guards see the hero (`tq_11`).
@@ -568,7 +569,7 @@ The start sets quest 45 up and its `TriggerQuest` enters it at once (`0x48F030`,
 - A type already listed takes the new count as both counts and the new name if any; a count of 0 takes it out; a new type is listed only with a name.
 - A kill counts the dead creature's type (`0x4AA630`) in its events' handler at its death after its drops (`0x534795`), whoever killed it (the hero, a follower or a creature), but not a death without a killer (`0x534F60`).
   It also skips class 5 whose most health is not 0 (`0x5337AB`: an undead that rises again, docs/re/fight.md, "The undead that rise again"; no `SetOnKill` of the Seraphim's tree names a type of class 5).
-  It also counts at a sudden death with a killer (`0x52F453`), and by the hero's look's kill (`0x5475F0`, not read further).
+  It also counts at a sudden death with a killer (`0x52F453`), and by the hero's look's terror kill (`0x5475F0`, effect 852; docs/re/fight.md, "The terror (852)").
 - The type's entry counts down, and each count shows an info line (**confirmed** by code; `0x4AA630` and `0x4AAAE0`, the branches of a game of one player):
   - above 0, the line of the format `%s:%d %s %d` (`0x94F6D8`, wide): the type's name (the types' table's `+0x20` by `0x428830`, its text by `0x672C90`), the count done (asked less left), the text of the key `COUNT_MIDDLE` and the count asked.
     So the name and a colon stand before the count done and the middle text between it and the count asked, built at `0xAB7888` for kills and `0xAACF70` for items;

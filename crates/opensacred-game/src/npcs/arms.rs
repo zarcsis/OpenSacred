@@ -353,8 +353,9 @@ impl crate::doings::Saves for Rearms {
 }
 
 impl Rearms {
-    /// An archer's switch to melee (`0x4D4B70`): the bow of its left hand away (slot 12), and
-    /// `weapon`, if any, in its right (slot 13).
+    /// An archer's switch to melee (`0x4D4B70`; docs/decisions/fight.md, "Archers' melee switch
+    /// and rearming"): the bow of its left hand away (slot 12), and `weapon`, if any, in its
+    /// right (slot 13).
     pub fn to_melee(weapon: Option<u32>) -> Self {
         Self {
             away: match weapon {
@@ -641,8 +642,8 @@ impl Rearms {
 }
 
 /// Disarms `entity` (`0x4E9900`): an NPC that is no follower of the
-/// hero's and that the scripts keep to rise again (`+0x2B7` bit 8, [`RisesAgain`], #3088) throws
-/// down what its right hand holds, else its left (the slots 13 and 12), from its
+/// hero's and not one that the scripts keep to rise again (`+0x2B7` bit 8, [`RisesAgain`], #3088)
+/// throws down what its right hand holds, else its left (the slots 13 and 12), from its
 /// model's place, the item with its values ([`crate::drops::throw_disarmed`]); a living one's
 /// values are made anew of what it holds then, of which it keeps a share
 /// (`opensacred_rules::fight::disarmed`), a dying one's model alone goes. With its hands empty it
@@ -1067,7 +1068,8 @@ pub(super) fn rearm(
             let Some(gear) = npcs.gear.get(&item) else {
                 continue;
             };
-            // An item it held before keeps its values (an `EquipNPC`'s, #2756), unless a fresh
+            // An item it held before keeps its values (an `EquipNPC`'s, #2756;
+            // docs/decisions/fight.md, "Archers' melee switch and rearming"), unless a fresh
             // elemental collapse (`damage_kind != 0`, e.g. a minimummy's thrown dagger) asks to
             // make it anew.
             let kept = (rearms.damage_kind == 0)
