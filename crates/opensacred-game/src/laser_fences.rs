@@ -227,6 +227,8 @@ fn make(
     let hero_at =
         crate::sectors::hero_point(bodies.iter().map(|at| at.translation), hero.as_deref());
     for (entity, at, making) in &mut makers {
+        // Stay loaded and paused outside 3 × 3 (docs/decisions/spawning.md, "Script traps paused
+        // in the 5 × 5 streaming ring").
         if hero_at.is_some_and(|hero| !crate::sectors::active(hero, at.translation)) {
             continue;
         }
@@ -336,6 +338,8 @@ fn fly(
     let hero_at =
         crate::sectors::hero_point(bodies.iter().map(|at| at.translation), hero.as_deref());
     for (entity, mut flying, mut at, mut light) in &mut lasers {
+        // Stay loaded and paused outside 3 × 3 (docs/decisions/spawning.md, "Script traps paused
+        // in the 5 × 5 streaming ring").
         if hero_at.is_some_and(|hero| !crate::sectors::active(hero, at.translation)) {
             continue;
         }

@@ -574,6 +574,8 @@ pub(crate) fn pick(
         return;
     }
     for (hero, _, _, talking, _, _) in &heroes {
+        // Ground clicks cancel walk-to-talk (docs/decisions/ai.md, "Ground clicks cancel hero
+        // walk-to-talk").
         if talking.is_some_and(|talking| !talking.open) {
             commands.entity(hero).remove::<Talking>();
         }

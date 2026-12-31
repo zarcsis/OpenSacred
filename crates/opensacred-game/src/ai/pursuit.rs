@@ -1742,6 +1742,8 @@ pub(super) fn pursue(
                     .remove::<(Walk, Strikes)>()
                     .insert(crate::creature_arts::Volley::new(aimed, more));
             }
+            // Aimed at the creature's own target (docs/decisions/fight.md, "The dark elves' and
+            // 701's arts at their own target").
             Pursues::Stares { strength } => {
                 debug!("ai: {entity} stares at {aimed} of the strength {strength:.2}");
                 commands.entity(entity).remove::<(Walk, Strikes)>();

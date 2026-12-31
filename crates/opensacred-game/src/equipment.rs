@@ -1136,6 +1136,8 @@ fn refit(
         holds.mounted = ridden.is_some();
         commands.entity(entity).insert(Worn(values));
         let level = experience.level;
+        // Full skill 11 feeds armour pace slowing (docs/decisions/fight.md, "Armour pace slowing
+        // reads full Armor skill").
         let skills = fight::hero_skills(base, level, &holds);
         let list = effects.map(Effects::list).unwrap_or_default();
         *combat = Combat(combat_with(

@@ -49,10 +49,10 @@ pub(super) fn leap(acts: &mut Acts, caster: &Caster) {
         arts,
         ..
     } = *caster;
-    // The flowers' panther's leap (`0x506770` at `0x507DC9`; #2231): to the target's
-    // place, held to its reach at the creature's level of the art, where it may stand,
-    // three times as high as the hero's, in half its clip's time at its rate by the
-    // reach (#3160); its sound.
+    // The flowers' panther's leap (`0x506770` at `0x507DC9`): to the creature's own target's
+    // place (docs/decisions/ai.md, "Flowers leap at their target"), held to its reach at the
+    // creature's level of the art, where it may stand, three times as high as the hero's, in half
+    // its clip's time at its rate by the reach; its sound.
     let here = at.translation;
     let toward = places
         .get(cast.target)
