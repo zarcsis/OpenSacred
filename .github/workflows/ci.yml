@@ -91,15 +91,12 @@ jobs:
       - if: needs.changes.outputs.rust == 'true'
         run: cargo fmt --all --check
       - if: needs.changes.outputs.rust == 'true'
-        env:
-          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo clippy --workspace --all-targets -- -D warnings
       # Rustdoc's warnings as errors (#2842): a doc comment's link that resolves to nothing, or to
       # two items, fails here. With the private items, which most of the comments describe.
       - if: needs.changes.outputs.rust == 'true'
         env:
           RUSTDOCFLAGS: -D warnings
-          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo doc --workspace --no-deps --document-private-items
       # Fast path for documentation-only and tools-only PRs: checks UTF-8/LF across the repository
       # and runs opensacred-docs without restoring Bevy's cache (#7589).
@@ -118,7 +115,6 @@ jobs:
         env:
           TITLE: ${{ github.event.pull_request.title }}
           BODY: ${{ github.event.pull_request.body }}
-          CARGO_NET_OFFLINE: ${{ needs.changes.outputs.rust == 'true' && steps.rust-cache.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: printf '%s\n%s\n' "$TITLE" "$BODY" | cargo run -q -p opensacred-docs -- gaps
       - if: needs.changes.outputs.tools == 'true'
         name: Standard-library Python tool tests
@@ -175,15 +171,11 @@ jobs:
       # A package that the image holds at an older version than the set's is deconfigured while the
       # set replaces it, whatever order its archives come in (#4054).
       - run: if ls ~/apt/*.deb > /dev/null 2>&1; then sudo dpkg -i --auto-deconfigure ~/apt/*.deb; fi
-      - env:
-          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo nextest run --workspace
+      - run: cargo nextest run --workspace
       # The screenshot test of opensacred-game's scene renders a synthetic world without a window, on
       # Mesa's software Vulkan (lavapipe). It runs over the whole workspace, as the step above:
       # `-p opensacred-game` alone unifies the dependencies' features differently and rebuilds Bevy.
-      - env:
-          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo nextest run --workspace --run-ignored only -E 'test(the_scene_matches_its_screenshot)'
+      - run: cargo nextest run --workspace --run-ignored only -E 'test(the_scene_matches_its_screenshot)'
       # Before main saves a refreshed cache, prune superseded Cargo V2 `build-dir` hashes and ensure
       # clippy and rustdoc dependency artifacts are included in the shared Linux cache (#7589).
       - if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
@@ -254,8 +246,6 @@ jobs:
       # separate Windows processes of the statically-linked Bevy test binary, cutting Windows test
       # execution time by >2x while skipping doctests (matching nextest's targets; #7589).
       - if: needs.changes.outputs.rust == 'true'
-        env:
-          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo test --workspace --lib --bins --tests
       - if: needs.changes.outputs.rust == 'true' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
         uses: astral-sh/setup-uv@v10.3.3

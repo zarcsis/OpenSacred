@@ -95,7 +95,6 @@ jobs:
         if: steps.paths.outputs.changed == 'true'
         env:
           CARGO_INCREMENTAL: "1"
-          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: |
           uv run --no-project python -I tools/mutants/in_diff.py HEAD^1 HEAD --out "$RUNNER_TEMP/pull-request.diff"
           start=$(date +%s)

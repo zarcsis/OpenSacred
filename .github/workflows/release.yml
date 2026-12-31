@@ -181,8 +181,6 @@ jobs:
         with:
           tool: cargo-about
       - name: Build
-        env:
-          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo build --profile dist -p opensacred-game --features opensacred-game/packaged -p opensacred-convert
       - if: steps.rust-cache.outputs.cache-hit != 'true'
         uses: astral-sh/setup-uv@v10.3.3
