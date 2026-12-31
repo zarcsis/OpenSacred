@@ -16,7 +16,7 @@ address crates/opensacred-game/src/blast.rs 1
 address crates/opensacred-game/src/bodies.rs 5
 address crates/opensacred-game/src/bolts.rs 4
 address crates/opensacred-game/src/bonus_list.rs 2
-address crates/opensacred-game/src/breath.rs 2
+address crates/opensacred-game/src/breath.rs 1
 address crates/opensacred-game/src/carried.rs 1
 address crates/opensacred-game/src/cinema.rs 4
 address crates/opensacred-game/src/containers.rs 1
@@ -45,7 +45,7 @@ address crates/opensacred-game/src/lava_bursts.rs 1
 address crates/opensacred-game/src/liquids.rs 1
 address crates/opensacred-game/src/making/aiming.rs 1
 address crates/opensacred-game/src/making/flights.rs 1
-address crates/opensacred-game/src/making/guns.rs 2
+address crates/opensacred-game/src/making/guns.rs 1
 address crates/opensacred-game/src/making/leaps.rs 1
 address crates/opensacred-game/src/making/order.rs 4
 address crates/opensacred-game/src/making/strikes.rs 2
@@ -305,7 +305,7 @@ header crates/opensacred-rules/src/quests.rs 1
 header crates/opensacred-rules/src/script_traps.rs 1
 header crates/opensacred-scripts/src/lib.rs 1
 line docs/re/ai.md 119
-line docs/re/arts.md 287
+line docs/re/arts.md 274
 line docs/re/effects.md 306
 line docs/re/fight.md 170
 line docs/re/horses.md 8

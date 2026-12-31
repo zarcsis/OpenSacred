@@ -45,7 +45,9 @@ pub fn formed_slots(class: u8) -> FormedSlots {
 /// walked on (`0x636890`), `wading` while an effect keyed by [`FORM`] holds: her 1094 on a town's
 /// cell (its case `0x446`), which would take the form off her at once; and her forms 1097 to 1100
 /// wading where she may not walk (its cases `0x449` to `0x44C`, `0x51DAC7`–`0x51DAFF`), over the
-/// water or the fence that 1094's form lets her onto.
+/// water or the fence that 1094's form lets her onto (always refused over unwalkable cells even
+/// without a target creature; docs/decisions/arts.md, "Daemon forms 1097–1100 refused over
+/// unwalkable cells without target").
 pub fn refused_where(art: u16, (town, walkable): (bool, bool), wading: bool) -> bool {
     match art {
         FORM => town,
@@ -425,7 +427,7 @@ impl Blast {
 
     /// The share of the Daemon's strike at a creature `distance` from her (`0x5ABD80` at
     /// `0x5B1EB1`): `(R − d)/R · max(1, f/2)`; none beyond `R`, where the original takes `R − d`
-    /// as an unsigned number (**hypothesis**), a factor of some four thousand million over `R`
+    /// as an unsigned number (`0x5B1EA5`), a factor of some four thousand million over `R`
     /// (docs/decisions/arts.md, "Daemon's blast edge and level").
     pub fn share(&self, distance: u32) -> Option<f32> {
         let most = f64::from(self.most);

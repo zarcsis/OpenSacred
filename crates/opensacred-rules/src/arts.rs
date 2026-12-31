@@ -814,7 +814,9 @@ pub fn strike_factor(kind: u32, record: &WeaponArt, level: u32, halved: bool) ->
 /// panels"), with `halved` applied where dual-wielding halves strikes ([`held_factor`]):
 /// [`factor`] halved for the regular weapon arts, [`jump_quake`]'s landing factor halved for
 /// `1003`, [`hurl_factor`] for `1083`, `√L/W5C + W58` for `1024` and `1025`,
-/// [`backbreaker_factor`] for `1010`, and `0.0` for any other id.
+/// [`backbreaker_factor`] for `1010`, and `0.0` for any other id (`0x4D1EB0` returns `52 + 4·L`
+/// for `1014`, while `0x6A6550` overrides `1014` to `1.0` with zeroed damages in
+/// `tooltip::art::window_damage`).
 pub fn window_level_factor(id: u16, level: u32, weapon: &WeaponArt, halved: bool) -> f64 {
     match id {
         1000..=1002

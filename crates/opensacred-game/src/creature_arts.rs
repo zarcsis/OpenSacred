@@ -601,8 +601,9 @@ struct KickDice(crate::spawning::Rng);
 /// classes' kicks", #4600): a roll of 0 to 99 below the kick's chance knocks a creature it kicks
 /// back by the kick's distance, and ends the slide of a player's hero, whom no creature's kick
 /// knocks (the bit `0x40` of `+0x200`, `0x507B57`–`0x507B71`); then its sparks at any creature
-/// ([`crate::making::kicked`]) and the strike of the art's factor at a target that lives. The art
-/// ends at its point, its clip playing on.
+/// ([`crate::making::kicked`]; docs/decisions/arts.md, "Dead kick target skips hit clip 175") and
+/// the strike of the art's factor at a target that lives. The art ends at its point, its clip
+/// playing on.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
