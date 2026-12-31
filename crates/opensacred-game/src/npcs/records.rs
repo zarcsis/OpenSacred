@@ -42,6 +42,8 @@ pub(super) use opensacred_rules::quests::npcs::{
 };
 #[cfg(test)]
 pub(super) use opensacred_rules::quests::npcs::{BUTTERFLIES, GROUP, HOME, LEVEL, RELEASES, RISES};
+/// Re-exported script group tag bit (docs/decisions/ai.md, "A fill's group numbered by its sector,
+/// record and leader").
 pub(crate) use opensacred_rules::quests::npcs::{SCRIPT_GROUP, world_to_cell};
 /// The tag of `CreateNPC` that makes its creature peaceful whatever comes before and plays its
 /// clip of [`EMERGING`] once (`0x4827EA`, `0x4833CE`: the standing action's sub-state `0x65`, and

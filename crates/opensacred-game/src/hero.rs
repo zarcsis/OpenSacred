@@ -1654,6 +1654,7 @@ pub fn steer(
     ),
     mut bodies: Query<(&Transform, &mut Body), (Without<Dies>, Without<Deaf>)>,
 ) {
+    // Not followed (#7454): event 4 drops clicks within 60 when mounted and turns without walking within 30 on foot.
     // A press that went to an attack does not steer (`attack::aim`); with Shift held, a click on a
     // lying item or signpost sends nothing (`0x6172C0`).
     let shift_on_item = keys.pressed(crate::controls::Action::Walk)

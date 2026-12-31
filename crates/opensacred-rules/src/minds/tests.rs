@@ -1385,7 +1385,7 @@ fn an_unmarked_creature_of_a_mark_4_type_neither_casts_nor_shoots_coming_on_nor_
 }
 
 #[test]
-fn a_big_demon_casts_coming_on_and_standing_and_walks_about_without_a_way() {
+fn a_big_demon_casts_coming_on_and_standing_and_fights_without_a_way() {
     use crate::spawning::Script;
     let mut demon = Mind::new(at(0.0, 0.0), 0x1, (true, false), None, SPEEDS, (53, 2));
     demon.level = 40;

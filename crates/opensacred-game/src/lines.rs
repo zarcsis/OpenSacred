@@ -137,7 +137,8 @@ fn unquote(value: &str) -> String {
 }
 
 /// The lines a creature shows over itself, in the order they came: each its text, its colour,
-/// how much higher it starts, how long it still shows, and its label once it has one. Lines in
+/// how much higher it starts, how long it still shows, and its label once it has one
+/// (docs/decisions/ai.md, "Floating lines stack older-first without slot-index reuse"). Lines in
 /// their place take their labels away ([`replaced`]); [`Says::push`] adds one after them.
 #[derive(Component, Clone, Debug)]
 pub struct Says {
@@ -276,7 +277,8 @@ impl Floating {
 }
 
 /// Lays `wanted` out together, older first (least time remaining), through
-/// [`crate::labels::lay_out_in`] (`0x60E8A0`, `cLabelLayout`), reporting each label's placed box
+/// [`crate::labels::lay_out_in`] (`0x60E8A0`, `cLabelLayout`; docs/decisions/ai.md, "Floating
+/// lines stack older-first without slot-index reuse"), reporting each label's placed box
 /// (or none where no free place is found) to `place`.
 pub(crate) fn place_labels(
     wanted: &mut [(f32, Entity, Rect)],
@@ -285,7 +287,7 @@ pub(crate) fn place_labels(
     if wanted.is_empty() {
         return;
     }
-    // Older first, as the engine's texts take their slots in turn.
+    // Older first (least time remaining), without slot-index reuse.
     wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
     let corners: Vec<Vec2> = wanted.iter().map(|(_, _, rect)| rect.min).collect();
     let sizes: Vec<Vec2> = wanted.iter().map(|(_, _, rect)| rect.size()).collect();

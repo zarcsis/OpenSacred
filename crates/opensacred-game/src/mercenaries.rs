@@ -192,7 +192,7 @@ fn throw_given(world: &mut World, follower: Entity) -> Vec<u8> {
 
 /// Puts back the items of `follower` as it is let go (`sdk_PARTY_REMOVE` at `0x551389`,
 /// `0x5563D0`): each item given into its hands thrown down from its place, and its own items that
-/// came off put on again into the hands they came off.
+/// came off put on again via `first_hand` placement.
 pub(crate) fn let_go(world: &mut World, follower: Entity) {
     let away = throw_given(world, follower);
     let back = world
@@ -210,8 +210,8 @@ pub(crate) fn let_go(world: &mut World, follower: Entity) {
 /// drops their records (`0x53E7C0` at `0x53EAD6`–`0x53EBFE`); and but for one that the scripts
 /// keep to rise, its dismissal (`0x54D380` at `0x54D471`, from the death's step `0x53FB40`), each
 /// item given into its hands thrown down from its place and gone from its body
-/// ([`crate::npcs::unwield`]). One kept to rise wears its own items on as its own
-/// (docs/decisions/ai.md, "A risen follower's own items").
+/// ([`crate::npcs::unwield`]). Normal dead followers and ones kept to rise keep their put-back
+/// own items (docs/decisions/ai.md, "A risen follower's own items").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's query carries its filters"

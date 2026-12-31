@@ -167,6 +167,7 @@ Granny keeps a clip's own time through the change: its start on Granny's clock m
   - the stop `0x54E6D0`, which plays the standing slot with loops `FLT_MAX` for a creature in an action or AI state (at `0x54E778`);
   - the teleport `sdk_ENGINE_TP` (`0x54D9D0`, standing slot with 10,000 loops at `0x54DEB6`);
   - the scripts' anim mode in standing sub-state `0x65` (`0x544BAA`, slot `+0x154` with loops `+0x158` when above 1; docs/re/netscript.md, "The anim mode and the creatures' queues");
+  - the take-up's hanging clip 175 (`PlayAnim` slot 255, `0x59E151` through `0x5930B0` with loops `FLT_MAX`; docs/re/netscript.md, "The anim mode and the creatures' queues");
   - the mover's leg (`0x4F69A2`).
   **Seen**: 20 of 21 newly spawned or loaded creatures started their first clip at its beginning, and only one (type 50, stopped by `0x54E778`) took the random offset (0.06 s into its loop) (docs/re/evidence/motions.md, "First clips of 21 spawned and loaded creatures").
   So the creatures that a fill, a spawn or a script makes together start their idles in the same frame at their beginning, and idle in step until their idles' rolls or their walks part them.

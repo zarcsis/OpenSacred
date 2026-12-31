@@ -427,6 +427,7 @@ impl Effects {
         self.0.retain(|timed| timed.left > 0.0);
         // Not followed (#7323): ending effect 23 sends a final kind-0, word-17 bleeding strike
         // (0x586D80, 0x5879CB).
+        // Not followed (#7463): effect 27 (0x1B) holds a creature without calling the stop handler.
         // The stats' update's pass over each effect 31, after its taker (`0x562E84`).
         // Not followed (#7321): effect 31 step 7 stops an unheld bearer, plays slot 228, and holds
         // floor((whole - 120)/11) s when whole > 120 (0x562FBD–0x563043).
@@ -821,7 +822,8 @@ fn refit_npcs(
         let turned = effects.holds(opensacred_rules::spells::CONVERTED);
         if mind.turned != turned {
             mind.turned = turned;
-            // Its fight with the hero, a friend now, it leaves (**hypothesis**).
+            // Its fight with the hero, a friend now, it leaves (docs/re/ai.md, "Foes among the
+            // creatures").
             if turned && mind.fighting() && mind.foe().is_none() {
                 mind.loses_foe();
             }

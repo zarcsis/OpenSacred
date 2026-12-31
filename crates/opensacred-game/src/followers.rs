@@ -1375,7 +1375,8 @@ fn keep(
             .and_then(|&second| others.get(second).ok())
             .map(|(second, at, _)| (second, spot(at.translation())));
         // The alert comes in the update of the creature that comes at the master; the follower's
-        // own behaviour takes its master's target, both after the tick's fight (#4300).
+        // own behaviour takes its master's target, both after the tick's fight
+        // (docs/decisions/ai.md, "The creatures' updates in no order within a tick").
         let entry = if defends.is_some() {
             minds::Entry::Sent
         } else {
@@ -1619,8 +1620,7 @@ fn keep(
 
 /// A follower of the hero walks and runs at the hero's pace, its walk's and run's clips with it
 /// (`0x585070`: a creature of the flags `0x104` whose master lists it takes its master's pace),
-/// times its own time's factor, the effect 15's (`0x537160`); the mounted, which
-/// keep their own, are not followers of the game.
+/// times its own time's factor, the effect 15's (`0x537160`).
 fn paces(
     hero: Option<Res<crate::hero::Hero>>,
     heroes: Query<(), With<Body>>,
@@ -1825,7 +1825,8 @@ fn answer_strikes(
                 continue;
             }
             // In the update of its master's striker, or between two ticks for a missile, after
-            // the tick's fight (#4300); no creature holds a gun.
+            // the tick's fight (docs/decisions/ai.md, "The creatures' updates in no order within
+            // a tick"); no creature holds a gun.
             mind.enters(crate::ai::hit_entry(hit, false), false);
             debug!(
                 "followers: {entity} goes at {foe}, as {} struck {}",

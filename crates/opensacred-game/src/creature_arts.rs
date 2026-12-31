@@ -182,6 +182,7 @@ fn start(
     ),
 ) {
     for (entity, order, mut mind, rank, arms, transform) in &mut ordered {
+        // Not followed (#7471): creature weapon arts of record distance 130 walk within reach before starting.
         commands.entity(entity).remove::<Ordered>();
         let (Some(kind), Some(style)) = (casts::executor(mind.creature), arts::style(order.art))
         else {

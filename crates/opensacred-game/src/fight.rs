@@ -4095,7 +4095,8 @@ const NUMBER_SIZE: f32 = 16.0;
 /// box in the layout is its text's width and this height, 2 pixels larger each way (`0x41E590`).
 const NUMBER_CAP: f32 = 11.0;
 
-/// A damage's number over the place of its target, rising and fading until its time is out.
+/// A damage's number over the place of its target, rising and fading until its time is out
+/// (docs/decisions/ai.md, "Floating lines stack older-first without slot-index reuse").
 #[derive(Component)]
 struct Number {
     at: Vec3,

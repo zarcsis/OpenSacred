@@ -105,7 +105,8 @@ fn joins(joins: On<Joins>, mut lists: ResMut<Lists>, mut members: Query<(&Mind, 
 }
 
 /// A creature that goes leaves each list it is in, the list's last member taking its index
-/// (`0x463E6C`, `0x4AA1D0`); its death takes it out of none.
+/// (`0x463E6C`, `0x4AA1D0`; docs/decisions/ai.md, "Despawned creatures leave every group list");
+/// its death takes it out of none.
 fn leaves(left: On<Remove<Listed>>, mut lists: ResMut<Lists>, listed: Query<&Listed>) {
     let Ok(listed) = listed.get(left.entity) else {
         return;

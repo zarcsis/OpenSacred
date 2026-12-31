@@ -389,7 +389,7 @@ impl ScriptClip {
         self.playing.is_some() && opensacred_rules::undead::dying(self.slot)
     }
 
-    /// The clip of an idle creature's fidget, once, where it stands (`0x54EA30`, #1364): the
+    /// The clip of an idle creature's fidget, once, where it stands (`0x54EA30`): the
     /// standing action's sub-state `0x65`.
     pub(crate) fn fidget(slot: u16) -> Self {
         Self {

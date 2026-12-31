@@ -32,7 +32,8 @@ pub const ON_DEATH: u8 = 0x05;
 pub const ON_SIGHT: u8 = 0x60;
 /// Operand tag for a creature's script group (`0x4A9EF0`, `+0x249`).
 pub const GROUP: u8 = 0x11;
-/// Bit separating script group ids from sector-fill pack ids.
+/// Bit separating script group ids from sector-fill pack ids
+/// (docs/decisions/ai.md, "A fill's group numbered by its sector, record and leader").
 pub const SCRIPT_GROUP: u32 = 0x8000_0000;
 /// Operand tag for a creature's level tag (`0x482510`).
 pub const LEVEL: u8 = 0x1F;
@@ -225,6 +226,7 @@ pub enum Hire {
     LetsGo,
 }
 
+// Not followed (#7464): script 0x71 dynamic-quest hire hooks, 0x471790 release modes, and LetsGo on non-follower RisesAgain creatures.
 /// What the tags of a `CreateNPC` or `SetNPCState` of operands `ops` do about the hero's
 /// followers ([`HIRES`], `0x462A99`, `0x462BB9`).
 pub fn hire_of(ops: &[Operand]) -> Option<Hire> {
@@ -300,7 +302,8 @@ pub fn level_tag(ops: &[Operand]) -> u32 {
 }
 
 /// The script group of `ops` (`0x4A9EF0`): its last [`GROUP`] operand's non-zero number tagged with
-/// [`SCRIPT_GROUP`].
+/// [`SCRIPT_GROUP`] (docs/decisions/ai.md, "A fill's group numbered by its sector, record and
+/// leader").
 pub fn script_group(ops: &[Operand]) -> Option<u32> {
     ops.iter()
         .rev()
