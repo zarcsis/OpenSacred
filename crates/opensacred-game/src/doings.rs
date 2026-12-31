@@ -720,14 +720,48 @@ pub fn dump(world: &mut World, radius: u32) -> Vec<Listed> {
         .collect()
 }
 
+/// A creature's unsaved non-derived `opensacred_game::` components (the command `unsaved`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnsavedListed {
+    /// Creature entity.
+    pub entity: Entity,
+    /// Save-stable creature identity.
+    pub id: Id,
+    /// Sorted list of component type names neither saved nor derived.
+    pub components: Vec<String>,
+}
+
+impl UnsavedListed {
+    /// Its line: `ENTITY ID: comp1, comp2`.
+    pub fn line(&self) -> String {
+        format!(
+            "{} {:?}: {}",
+            self.entity,
+            self.id,
+            self.components.join(", ")
+        )
+    }
+
+    /// Its JSON representation (`id`, `name`, `components`).
+    pub fn json(&self) -> Result<serde_json::Value, String> {
+        let name = serde_json::to_value(self.id)
+            .map_err(|error| format!("the name of {}: {error}", self.entity))?;
+        Ok(serde_json::json!({
+            "id": self.entity.to_string(),
+            "name": name,
+            "components": self.components,
+        }))
+    }
+}
+
 /// The named creatures within `radius` cells of the hero, the nearest first, each with the
 /// components of the game that it bears and that neither its doing keeps nor [`DERIVED`] names
 /// (the command `unsaved`).
-pub fn unsaved(world: &mut World, radius: u32) -> Vec<String> {
+pub fn unsaved_list(world: &mut World, radius: u32) -> Vec<UnsavedListed> {
     near(world, radius)
         .into_iter()
         .map(|(id, entity, _)| {
-            let mut names: Vec<String> = world
+            let mut components: Vec<String> = world
                 .inspect_entity(entity)
                 .map(|infos| {
                     infos
@@ -738,8 +772,12 @@ pub fn unsaved(world: &mut World, radius: u32) -> Vec<String> {
                         .collect()
                 })
                 .unwrap_or_default();
-            names.sort();
-            format!("{entity} {id:?}: {}", names.join(", "))
+            components.sort();
+            UnsavedListed {
+                entity,
+                id,
+                components,
+            }
         })
         .collect()
 }

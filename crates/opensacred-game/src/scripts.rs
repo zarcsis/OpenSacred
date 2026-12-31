@@ -853,7 +853,7 @@ pub struct ScriptState {
     locked_objects: HashSet<String>,
     /// Gold carried by the local hero for `IF` tag `0x93` ([`WorldFacts::gold`]), synced from
     /// `pickup::Pack` by [`carried`] and refreshed on demand by [`speak`], [`answer`] and
-    /// [`carry_out`].
+    /// [`carry_out_json`].
     gold: u32,
     /// The world cells and floors of `"hero"`, named creatures (`ScriptName`), and named
     /// non-creature objects (`ObjectName`) for `CPOS:<name>` operands (`0x474222`, `0x474295`),
@@ -2876,53 +2876,186 @@ fn timers(
 /// Runs the function `function` of the hero's tree as the scripts run one (`ScriptState::run`, the
 /// command `script`), the hero put where it teleports it: a line of what it did, and one of each
 /// timer, its id, its function and the minutes it has still to run.
-pub fn run_function(world: &mut World, function: &str) -> Result<Vec<String>, String> {
+/// Structured output of `script`, `quest`, `quests` and `vars` console commands.
+pub struct ScriptOutcome {
+    /// Human-readable console lines.
+    pub lines: Vec<String>,
+    /// JSON value for the remote protocol's `format: "json"`.
+    pub json: serde_json::Value,
+}
+
+/// Runs `function` (the command `script`), returning text lines and structured JSON.
+pub fn run_function_json(world: &mut World, function: &str) -> Result<ScriptOutcome, String> {
     let run = |state: &mut ScriptState, vm: &ScriptVm| {
         let Some(canonical) = state.canonical(function).map(str::to_owned) else {
             return Err(format!("no function {function} in {}", state.tree));
         };
         let (effects, outcome) = state.call(vm, &canonical, 0);
-        let line = match (outcome, state.quest_of(&canonical)) {
+        let ran = outcome.is_some();
+        let waiting_quest = state.quest_of(&canonical);
+        let line = match (outcome, waiting_quest) {
             (Some(outcome), _) => format!("{canonical} ran: {outcome:?}"),
             (None, Some(quest)) => format!("{canonical} waits for its quest {quest}, not set up"),
             (None, None) => format!("{canonical} did not run"),
         };
-        Ok((effects, line))
+        let meta = serde_json::json!({
+            "function": canonical,
+            "ran": ran,
+            "waiting_quest": (!ran).then_some(waiting_quest).flatten(),
+        });
+        Ok((effects, line, meta))
     };
-    carry_out(world, run)
+    carry_out_json(world, run)
+}
+
+/// Runs `function` (the command `script`) and returns text lines alone.
+pub fn run_function(world: &mut World, function: &str) -> Result<Vec<String>, String> {
+    Ok(run_function_json(world, function)?.lines)
 }
 
 /// Sets the quest `quest` up, triggers it, exits it or loses it, as its records do, its sections
-/// run in turn (the command `quest`): lines as [`run_function`] gives them, the quest's flags
-/// first.
-pub fn run_transition(
+/// run in turn (the command `quest`), returning text lines and structured JSON.
+pub fn run_transition_json(
     world: &mut World,
     transition: Transition,
     quest: u32,
-) -> Result<Vec<String>, String> {
+) -> Result<ScriptOutcome, String> {
     let run = |state: &mut ScriptState, vm: &ScriptVm| {
         let effects = state.transition(vm, transition, quest);
         let flags = state.state.quests.flags(quest);
+        let in_log = state.state.quests.in_log(quest);
         let line = format!(
             "quest {quest}: flags {flags:#x}{}",
-            if state.state.quests.in_log(quest) {
-                ", in the log"
-            } else {
-                ""
-            }
+            if in_log { ", in the log" } else { "" }
         );
-        Ok((effects, line))
+        let meta = serde_json::json!({
+            "quest": quest,
+            "flags": flags,
+            "in_log": in_log,
+        });
+        Ok((effects, line, meta))
     };
-    carry_out(world, run)
+    carry_out_json(world, run)
+}
+
+/// Lists every quest of the active script tree with its current flags, log membership and active
+/// timers (the command `quests`).
+pub fn quests_command(world: &mut World) -> Result<ScriptOutcome, String> {
+    let Some(state) = world.get_resource::<ScriptState>() else {
+        return Err("the scripts do not run".to_owned());
+    };
+    let held = state.quests_held();
+    let mut ids: std::collections::BTreeSet<u32> = held.keys().copied().collect();
+    ids.extend(state.state.quests.all_flags().map(|(quest, _)| quest));
+    let standing: std::collections::HashMap<u32, quests::Standing> = state
+        .state
+        .quests
+        .book()
+        .iter()
+        .map(|entry| (entry.quest, entry.standing))
+        .collect();
+    let mut lines = Vec::new();
+    let mut quests_json = Vec::with_capacity(ids.len());
+    for quest in ids {
+        let flags = state.state.quests.flags(quest);
+        let in_log = state.state.quests.in_log(quest);
+        let losable = held.get(&quest).copied().unwrap_or(false);
+        let set_up = flags & quests::SET_UP != 0;
+        let entered = flags & quests::ENTERED != 0;
+        let done = flags & quests::FINISHED != 0;
+        let won = standing.get(&quest) == Some(&quests::Standing::Won);
+        let lost = standing.get(&quest) == Some(&quests::Standing::Lost);
+        let active = in_log && !done;
+        if flags != 0 || in_log {
+            lines.push(format!(
+                "quest {quest}: flags {flags:#x}{}",
+                if in_log { ", in the log" } else { "" }
+            ));
+        }
+        quests_json.push(serde_json::json!({
+            "quest": quest,
+            "flags": flags,
+            "set_up": set_up,
+            "entered": entered,
+            "active": active,
+            "done": done,
+            "won": won,
+            "lost": lost,
+            "in_log": in_log,
+            "losable": losable,
+        }));
+    }
+    let now = state.state.timers.minutes();
+    let mut timers_json = Vec::new();
+    for timer in state.state.timers.list() {
+        let due = (timer.set + u64::try_from(timer.time).unwrap_or(0)).saturating_sub(now);
+        lines.push(format!(
+            "timer {} runs {} in {due} minutes",
+            timer.id, timer.function
+        ));
+        timers_json.push(serde_json::json!({
+            "id": timer.id,
+            "function": timer.function,
+            "due_minutes": due,
+        }));
+    }
+    if lines.is_empty() {
+        lines.push(format!(
+            "{} quests in {} (none started)",
+            quests_json.len(),
+            state.tree
+        ));
+    }
+    let json = serde_json::json!({
+        "tree": state.tree,
+        "minutes": now,
+        "quests": quests_json,
+        "timers": timers_json,
+    });
+    Ok(ScriptOutcome { lines, json })
+}
+
+/// Lists script variables, or queries one variable by `name` (the command `vars`).
+pub fn vars_command(world: &mut World, name: Option<&str>) -> Result<ScriptOutcome, String> {
+    let Some(state) = world.get_resource::<ScriptState>() else {
+        return Err("the scripts do not run".to_owned());
+    };
+    if let Some(name) = name {
+        let value = state.state.variables.get(name);
+        let line = match value {
+            Some(v) => format!("{name} = {v}"),
+            None => format!("{name} is not set"),
+        };
+        let json = serde_json::json!({
+            "name": name,
+            "set": value.is_some(),
+            "value": value,
+        });
+        return Ok(ScriptOutcome {
+            lines: vec![line],
+            json,
+        });
+    }
+    let raw = serde_json::to_value(&state.state.variables)
+        .map_err(|e| format!("reading script variables: {e}"))?;
+    let map = raw.as_object().cloned().unwrap_or_default();
+    let mut lines: Vec<String> = map.iter().map(|(k, v)| format!("{k} = {v}")).collect();
+    if lines.is_empty() {
+        lines.push("no script variables set".to_owned());
+    }
+    let json = serde_json::json!({ "variables": map });
+    Ok(ScriptOutcome { lines, json })
 }
 
 /// Runs `run` on the scripts, the hero put where it teleports it and the objects' states handed
-/// to `npcs`: its line, the hero's teleport, and a line of each timer, its id, its function and
-/// the minutes it has still to run.
-fn carry_out(
+/// to `npcs`, returning both text lines and structured JSON.
+fn carry_out_json(
     world: &mut World,
-    run: impl FnOnce(&mut ScriptState, &ScriptVm) -> Result<(Effects, String), String>,
-) -> Result<Vec<String>, String> {
+    run: impl FnOnce(
+        &mut ScriptState,
+        &ScriptVm,
+    ) -> Result<(Effects, String, serde_json::Value), String>,
+) -> Result<ScriptOutcome, String> {
     if !world.contains_resource::<ScriptState>() || world.get_non_send::<ScriptVm>().is_none() {
         return Err("the scripts do not run".to_owned());
     }
@@ -2931,31 +3064,42 @@ fn carry_out(
     let gold = world
         .get_resource::<crate::pickup::Pack>()
         .map(|pack| pack.gold);
-    let (effects, first, timers) = world.resource_scope(|world, mut state: Mut<ScriptState>| {
-        let vm = world.non_send::<ScriptVm>();
-        state.living = living;
-        state.spots = spots;
-        if let Some(gold) = gold {
-            state.gold = gold;
-        }
-        let (effects, first) = run(&mut state, vm)?;
-        let now = state.state.timers.minutes();
-        let timers: Vec<String> = state
-            .state
-            .timers
-            .list()
-            .iter()
-            .map(|t| {
+    let (effects, first, mut meta, timers, timers_json) =
+        world.resource_scope(|world, mut state: Mut<ScriptState>| {
+            let vm = world.non_send::<ScriptVm>();
+            state.living = living;
+            state.spots = spots;
+            if let Some(gold) = gold {
+                state.gold = gold;
+            }
+            let (effects, first, meta) = run(&mut state, vm)?;
+            let now = state.state.timers.minutes();
+            let mut timers = Vec::new();
+            let mut timers_json = Vec::new();
+            for t in state.state.timers.list() {
                 let due = (t.set + u64::try_from(t.time).unwrap_or(0)).saturating_sub(now);
-                format!("timer {} runs {} in {due} minutes", t.id, t.function)
-            })
-            .collect();
-        Ok::<_, String>((effects, first, timers))
-    })?;
-    let mut lines = vec![first];
-    lines.extend(hand_world(world, effects));
+                timers.push(format!(
+                    "timer {} runs {} in {due} minutes",
+                    t.id, t.function
+                ));
+                timers_json.push(serde_json::json!({
+                    "id": t.id,
+                    "function": t.function,
+                    "due_minutes": due,
+                }));
+            }
+            Ok::<_, String>((effects, first, meta, timers, timers_json))
+        })?;
+    let world_lines = hand_world(world, effects);
+    let mut lines = vec![first.clone()];
+    lines.extend(world_lines.iter().cloned());
     lines.extend(timers);
-    Ok(lines)
+    if let Some(obj) = meta.as_object_mut() {
+        obj.insert("result".to_owned(), serde_json::Value::String(first));
+        obj.insert("world".to_owned(), serde_json::json!(world_lines));
+        obj.insert("timers".to_owned(), serde_json::Value::Array(timers_json));
+    }
+    Ok(ScriptOutcome { lines, json: meta })
 }
 
 /// The scripts' groups that hold a living creature, of the world `world` ([`living_groups`]).
@@ -3815,10 +3959,14 @@ fn run_due(world: &mut World) {
     for function in due {
         let run = |state: &mut ScriptState, vm: &ScriptVm| {
             let effects = state.run_named(vm, &function);
-            Ok((effects, format!("{function} ran at its turn")))
+            Ok((
+                effects,
+                format!("{function} ran at its turn"),
+                serde_json::Value::Null,
+            ))
         };
-        match carry_out(world, run) {
-            Ok(lines) => bevy::log::info!("scripts: {}", lines.join("; ")),
+        match carry_out_json(world, run) {
+            Ok(outcome) => bevy::log::info!("scripts: {}", outcome.lines.join("; ")),
             Err(e) => bevy::log::warn!("scripts: {function} at its turn: {e}"),
         }
     }

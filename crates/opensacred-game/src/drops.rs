@@ -1897,6 +1897,50 @@ pub fn throw_item(
     Ok(line)
 }
 
+/// Builds an item of `item` for commands (`pack give`, `socket`, `use`): plain from the tables
+/// when `plain` is true, else rolled through `opensacred_rules::drops::thrown` at `level` (the
+/// hero's level by default) and quality pass `key`.
+pub(crate) fn make_item(
+    world: &mut World,
+    item: u32,
+    level: Option<u32>,
+    key: u8,
+    plain: bool,
+) -> Result<Dropped, String> {
+    let hero_level = world
+        .get_resource::<fight::Experience>()
+        .map_or(1, |experience| experience.level);
+    let difficulty = world
+        .get_resource::<crate::game::Difficulty>()
+        .map(|d| d.0)
+        .unwrap_or_default();
+    let level = level.unwrap_or(hero_level);
+    let mut state =
+        bevy::ecs::system::SystemState::<(Option<Res<Tables>>, Option<ResMut<Dice>>)>::new(world);
+    let (tables, mut dice) = state
+        .get_mut(world)
+        .map_err(|error| format!("item tables: {error}"))?;
+    let tables = tables.ok_or("the drops' tables are not read yet")?;
+    if plain {
+        return tables
+            .plain(item)
+            .ok_or_else(|| format!("item {item} is not in the items' table"));
+    }
+    let mut fallback = crate::seed::dice(1);
+    let rng = match dice.as_deref_mut() {
+        Some(dice) => &mut dice.0,
+        None => &mut fallback,
+    };
+    let amount = tables.rules.gold(level, rng);
+    drops::thrown(
+        (&tables.catalogue, &tables.templates),
+        (tables.rules.sockets(), difficulty),
+        (item, level, key, amount),
+        rng,
+    )
+    .ok_or_else(|| format!("item {item} is not in the items' table"))
+}
+
 /// Makes the hostile creature nearest the hero drop `times` times as if the hero killed it,
 /// leaving it alive (the command `drop`); a line of what dropped.
 pub fn drop_nearest(world: &mut World, times: u32) -> Result<String, String> {

@@ -163,6 +163,11 @@ impl HeroArts {
         }
     }
 
+    /// Clears all learned arts and spells (the console's `arts clear`).
+    pub fn clear(&mut self) {
+        self.arts.entries.clear();
+    }
+
     /// Keeps the hero's skills, its arts' bonuses of its items and sets, their recomputed times
     /// and its regeneration speeds in line with `base`, `level`, `holds`, `effects` and `rules`
     /// (`0x5796A0`, `0x562730`).

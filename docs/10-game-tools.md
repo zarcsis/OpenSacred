@@ -211,6 +211,7 @@ The command line's options, the commands' among them: §1 there.
   | Method | What it does |
   |---|---|
   | `opensacred/exec {line, format}` | runs a command (§6) and returns its output or its error: its lines, or with the format `json` its JSON |
+  | `opensacred/exec-batch {lines, format, stop_on_error}` | runs a sequence of commands in one round-trip and returns each command's `ok`, `output` or `error` |
   | `opensacred/state` | the overlay's values (§5) and whether the scene is ready |
   | `opensacred/input {…}` | a key, text typed, the cursor's move to a pixel, a mouse button or the wheel, sent into the window as if from the system, so that the menu, the clicks on the ground and the keys run through their own code |
   | `opensacred/screenshot {path}` | schedules a capture; the client waits for the file |
@@ -219,7 +220,7 @@ The command line's options, the commands' among them: §1 there.
 
 * `opensacred/exec` with the format `json` (#5743) answers a command's output as one JSON value, whose fields the command's help names (docs/12 §2), made from the structure its lines are made from, so that the two cannot part.
   A command without a JSON output of its own answers its lines there, as an array of strings, so that no call fails for the format alone; a format other than `text` and `json` is refused.
-  `creatures`, `stats`, `arts`, `skills`, `combos`, `wear`, `cell-info`, `saves`, `doings` and `stashes` have their JSON (#5744 to #5746); `tools/game/compare.py`, `conformance.py` and `arts.py` read the game's side of `creatures` and `stats` from it.
+  `creatures`, `stats`, `arts`, `skills`, `combos`, `wear`, `pack`, `socket`, `use`, `cell-info`, `saves`, `doings`, `unsaved`, `stashes`, `answer`, `script`, `quest`, `quests` and `vars` have their JSON (#5744 to #5746, #7214); `tools/game/compare.py`, `conformance.py` and `arts.py` read the game's side of `creatures` and `stats` from it.
 * `opensacred/events` reads the channel of the game's events (`events`, #5321): the last 10,000, each numbered from 1, at the game's time in seconds, of a kind and a name with its fields.
   Its kinds, and the names of their events; each system's doc in `events` gives its fields, `stage::missing` the stand's:
   - `fight`: `hit`, `strike`, `death`, `experience`, named as the original's driver's traces of its group `fight` (docs/03 §3.8);

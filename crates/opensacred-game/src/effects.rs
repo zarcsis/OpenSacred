@@ -102,6 +102,13 @@ impl Effects {
         }
     }
 
+    /// Removes all active timed effects (the command `effect --clear`).
+    pub fn clear(&mut self) -> usize {
+        let count = self.0.len();
+        self.0.clear();
+        count
+    }
+
     /// Adds `effect` from `source` for `seconds` at the list's end, held alone as
     /// [`opensacred_rules::fight::add_effect`] holds it.
     pub fn add_from(&mut self, effect: Effect, seconds: f32, source: Entity) {
