@@ -102,7 +102,8 @@ fn twinkle(
     let s = iso::MODEL_SCALE;
     for (mut look, place) in &mut magics {
         let look = &mut *look;
-        // A load's first frame runs it on first (#3805).
+        // A load's first frame runs it on first (#3805; docs/decisions/drawing.md,
+        // "The sectors' fixed systems come back burning, not particle for particle").
         for (dt, _) in preroll.steps(dt) {
             look.magic.update(dt, &mut dice.0);
         }
@@ -119,7 +120,7 @@ fn twinkle(
         }
         if let Some(mut mesh) = meshes.get_mut(&look.mesh) {
             // After its cell's statics, an object of the world's from its sector's start, as the
-            // world's fires (#2188).
+            // world's fires (docs/decisions/drawing.md, "Effects at their bearers' places").
             let origin = place.translation();
             quads.in_order(orders.after_statics(origin), origin);
             quads.into_mesh(&mut mesh);

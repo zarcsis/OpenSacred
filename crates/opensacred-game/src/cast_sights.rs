@@ -440,6 +440,8 @@ fn run(
                     frame(opensacred_rules::particles::flat_turn([1.0, 0.0], turn)),
                     frame(opensacred_rules::particles::flat_turn([0.0, 1.0], turn)),
                 );
+                // Lifted above ground (docs/decisions/drawing.md, "Small fire's burnt ground
+                // lifted").
                 let at = sight.place + Vec3::Y * 0.5;
                 glow.push_corners(
                     [at - a - b, at - a + b, at + a + b, at + a - b],

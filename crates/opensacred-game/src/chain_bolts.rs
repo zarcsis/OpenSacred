@@ -542,8 +542,9 @@ fn run_impacts(
             (Vec2::ZERO, 1.0),
             [g, g, g, 1.0],
         );
-        // At its object's place in the order, as the original draws the system (#2188), each quad where a model's texel at its point of the cell lies, as the original depth tests
-        // the system against the creatures of its cell (#4081).
+        // At its object's place in the order (docs/decisions/drawing.md, "Effects at their
+        // bearers' places"), each quad where a model's texel at its point of the cell lies, as the
+        // original depth tests the system against the creatures of its cell (#4081).
         let origin = place.translation();
         let order = orders.drawn_at(origin);
         for (handle, mut part) in impact.parts.iter().zip([sparks, glow]) {

@@ -26,8 +26,9 @@
 //! `dark_sights`' (#2923), the Vampiress's 1030, 1031 and 1033 `bite_sights`' (#3062).
 //! 843's 1003, a burst with the screen's quake, is not made: no hero reaches its maker
 //! (docs/re/effects.md, "The hit sparks"). A horse's trample sends the
-//! awe's at each creature it knocks and at the horse, the light at each (`trample`), and a riding creature's strike in passing and a flyer's swoop the same at
-//! their target, their light there (`ai`, #4104). Each guarding bat that a strike at the
+//! awe's at each creature it knocks and at the horse, the light at each (`trample`), and a riding
+//! creature's strike in passing, a flyer's swoop, and a mark-9 dash the same at their target,
+//! their light there (`ai`, #4104). Each guarding bat that a strike at the
 //! Vampiress passes through bursts her class's at its root (`0x54E350`, [`Guarded`], #4130).
 
 use bevy::prelude::*;
@@ -58,8 +59,9 @@ pub struct Spark {
 impl Spark {
     /// The strike of the art `art` at `on` whose object is made at the creature struck, so that
     /// its light lies under it: the hurled weapon's (`0x44E56A`), a trample's at a creature it
-    /// knocks (`0x5975E2`) and a rider's passing strike's (`0x4E28A4`; docs/re/effects.md, "The
-    /// hit sparks").
+    /// a trample's at a creature it knocks (`0x5975E2`), a flyer's swoop (`0x4E28A4`), a rider's
+    /// passing strike (`0x4E2FE6`), and a mark-9 dash (`0x4E166B`; docs/re/effects.md, "The hit
+    /// sparks").
     pub fn at_struck(art: u16, on: Entity) -> Self {
         Self { art, by: on, on }
     }

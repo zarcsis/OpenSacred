@@ -273,8 +273,8 @@ fn make(
 }
 
 /// Runs each streak a frame on (`0x77CA10`) and draws it (`0x77CA90`): a pair at its weapon's
-/// bones while it lasts, its quads at its bearer's place; it goes with its last pair, or with its
-/// bearer or its weapon.
+/// bones while it lasts (or ticking with `points = None` if its weapon is gone), its quads at its
+/// bearer's place; it goes with its last pair, or with its bearer.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"

@@ -292,6 +292,8 @@ fn fly(
             commands.entity(entity).despawn();
             continue;
         };
+        // Falls back to the bearer's root when the neck bone is missing
+        // (docs/decisions/drawing.md, "Sights fall back to the neck and the hands").
         let origin = crate::making::bone(
             look.bearer,
             &[crate::making::HEAD],

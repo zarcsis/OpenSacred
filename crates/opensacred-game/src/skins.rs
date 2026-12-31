@@ -5,10 +5,12 @@
 //! skin's glow 7 and 8 and the water form 1 and 3 ("The light strikes"); the flesh to stone's
 //! stone 9, which takes the place of the model's own materials while it lasts ("The flesh to
 //! stone"); a vision's look, worn for good (`opensacred_rules::spells::VISIONS`, `npcs::Vision`);
-//! and the glow 13 in which a creature of `CreateNPC`'s `0x8D` emerges ("The emerging glow").
+//! and the glow 13 in which a creature of `CreateNPC`'s `0x8D` emerges ("The emerging glow");
+//! raised dead's blood lines 11 ([`Overlay::Bloodlines`]); and element-set split blows 16 to 21
+//! ([`Overlay::Split`]).
 //! The items that it wears, holds or carries on its back take the skin with it (`0x44B87C`;
-//! "The light strikes", "The overlay on what a creature holds"), but in one of the Daemon's forms,
-//! where they take the form's vision's look ([`form_items`]).
+//! "The light strikes", "The overlay on what a creature holds"), while in one of the Daemon's
+//! forms its fastened items take the form's vision's look ([`form_items`]).
 
 use std::collections::HashMap;
 
@@ -34,7 +36,8 @@ use crate::models::{Anchors, ModelMaterial, Pass, in_order};
 /// A skin over a creature's model: the fire skin's lava and the quickening's speed (the state
 /// 10), the crusader's strength's crosses (6), the stone skin's glow (7, then 8), the stone's (9),
 /// the water form's (1, then 3), a vision's look of its texture (the states 22 and 23), which the
-/// model wears in place of its own look, the emerging glow (13), or a split blow's (16 to 21).
+/// model wears in place of its own look, the emerging glow (13), the raised dead's blood lines
+/// (11), or a split blow's (16 to 21).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Overlay {
     Lava,

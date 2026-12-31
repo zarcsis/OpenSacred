@@ -6,7 +6,8 @@
 //! models are) over a wider glow; its light of 150 with it
 //! (`opensacred_rules::particles::Iceberg`). The strike, the glows and the sparks are untinted by
 //! the night. The strike, which the original draws with its depth not tested (`0x78DED0`), lies at
-//! one depth of its object's place in the order (`fx::Quads::at_order`, #3156): over what the
+//! one depth of its object's place in the order (`fx::Quads::at_order`; docs/decisions/drawing.md,
+//! "Effects at their bearers' places"): over what the
 //! order draws before it, under what it draws after.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
@@ -288,7 +289,8 @@ fn run(
             );
         }
         // At its object's place in the order, as the original draws the system (#2188); its
-        // strike, of the first four meshes, at one depth there, its depth not tested (#3156).
+        // strike, of the first four meshes, at one depth there, its depth not tested
+        // (docs/decisions/drawing.md, "Effects at their bearers' places").
         let origin = place.translation();
         let order = orders.at(origin);
         for (k, (handle, mut part)) in look.parts.iter().zip(quads).enumerate() {

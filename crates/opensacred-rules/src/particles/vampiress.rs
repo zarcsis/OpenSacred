@@ -528,7 +528,7 @@ impl VampBats {
     }
 }
 
-/// The trail of a spark (the draw's `0x761B00` with a layer, the bats' alone): its places a
+/// The trail of a spark (the draw's `0x761B00` with a layer): its places a
 /// hundredth of a second apart back along its way, its velocity's fall undone at each step, each
 /// a dot of the half side `min(size, 0.63)` less 0.03 a step, up to 21; a young spark's stops where
 /// its life, stepping back by its layer's rate, would pass its birth, an older one's (above ten

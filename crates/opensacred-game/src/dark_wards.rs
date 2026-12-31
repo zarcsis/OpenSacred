@@ -184,8 +184,8 @@ pub(crate) fn again(world: &mut World, wards: Vec<SavedWard>) {
 }
 
 /// Dresses each ward's model in its own texture added whole and unlit, depth tested and writing
-/// no depth (`0x40D310`), once its meshes are there, and plays its clip's loop once its player is there
-/// (**hypothesis**: the original's control loops for ever, as the hell disk's).
+/// no depth (`0x40D310`), once its meshes are there, and plays its clip's infinite loop once its
+/// player is there.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"

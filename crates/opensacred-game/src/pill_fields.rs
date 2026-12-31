@@ -7,9 +7,9 @@
 //! second for the whole field (`fight::Burn`). Each pill is a yellow glow over the ground, added
 //! whole, each ghost a blue face over the plane of the height 0, added by its alpha, both beating
 //! once a second, untinted by the night, each at its place in the original's order of drawing
-//! (`fx::Orders::at`). As the original's, the field is made anew, its pills all back, at each
-//! coming of its sector; a save keeps each field laid as it stands, which its load puts back in
-//! place of a field made anew, its eaten pills eaten still ([`Again`], #3450).
+//! (`fx::Orders::at`). Fields stay paused outside the active 3 × 3 while their sector stays loaded
+//! in the 5 × 5 streaming ring; a save keeps each field laid as it stands, which its load puts
+//! back in place of a field made anew, its eaten pills eaten still ([`Again`], #3450).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -223,8 +223,8 @@ fn lay(
 
 /// Runs each field a frame on (`0x5A6680`, `0x5AA7E0`): its ghosts' walk, the hero's touch of a
 /// pill, which gives its experience, or of a ghost, which strikes him; and draws its pieces
-/// (`0x7A21A0`, `0x7A24A0`). Fields standing outside the active 3 × 3 about the hero stand off
-/// the timer (`0x4954C0`, `0x5FE930`; [`crate::sectors::active`]).
+/// (`0x7A21A0`, `0x7A24A0`). Fields standing outside the active 3 × 3 about the hero pause while
+/// their sector remains loaded in the 5 × 5 ring ([`crate::sectors::active`]).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"

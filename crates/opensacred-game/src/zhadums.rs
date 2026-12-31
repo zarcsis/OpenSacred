@@ -5,7 +5,8 @@
 //! variant 5 from itself through the creature's neck and on, some 2,800 units (`beams`), and
 //! kills it outright (`fight::Slay`), its glow of `PARTICLE_FLARE02` flashing white for a second
 //! and fading over two thirds of one, added whole, untinted by the night
-//! (`opensacred_rules::zhadum::Zhadum`). An immortal creature lives through it.
+//! (`opensacred_rules::zhadum::Zhadum`). An immortal creature lives through it
+//! (docs/decisions/fight.md, "Immortal creatures survive the zhadum's beam").
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;

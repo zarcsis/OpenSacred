@@ -973,7 +973,7 @@ const RAILGUN_LEFT: f32 = 0.35;
 /// - the Gladiator's 1015 below 0.3 the effects 1 and 2 of `a` for `b` seconds (`0x4FF0B0`);
 /// - the Seraphim's 1018 below 0.5 the effect [`BFG`] of the whole value `L` for `b` seconds,
 ///   its clip playing on to its end (`0x5038F0`, `0x503B52`; seen: 30 s at the level 1),
-///   and her 1019 below 0.35 the effect [`RAILGUN`] so (its object 844 left out);
+///   and her 1019 below 0.35 the effect [`RAILGUN`] so;
 /// - the Dwarf's 1089 below 0.2 the effects 1 of `a` and 2 of `b` for `L·[+0x64] + [+0x60]`
 ///   hundredths of a second (`0x514790`; to the hero, whom `0x51D840` refuses it while they
 ///   hold, and to each of his followers with half the second value for both, its own of them

@@ -8,8 +8,8 @@
 //! middle, which grow from the ground in a second and sink back in a second once the scripts
 //! signal them (`DoorSpikes`). None of them lights the world, sounds or darkens by night but the
 //! spikes, lit models as the world's, which cast their shadows at the highest detail alone
-//! (`shadows::Casts`). The start's own spikes end at once, as the original's, and are never placed
-//! (`npcs`, #3049).
+//! (`shadows::Casts`). The start's own spikes end at once (`npcs`, #3049; **hypothesis** in
+//! docs/re/effects.md for 1174 outside the start's 3 × 3).
 
 use bevy::camera::visibility::{DynamicSkinnedMeshBounds, NoFrustumCulling, RenderLayers};
 use bevy::math::Affine2;
@@ -420,7 +420,8 @@ fn run(
                 continue;
             }
             Run::Glyph(glyph) => {
-                // A load's first frame runs it on first (#3805).
+                // A load's first frame runs it on first (#3805; docs/decisions/drawing.md,
+                // "The sectors' fixed systems come back burning, not particle for particle").
                 for (dt, _) in preroll.steps(dt) {
                     glyph.update(dt);
                 }
@@ -464,7 +465,8 @@ fn run(
                 (glyph.clock, (glyph.phase, UW_GLYPH_LIFT, UW_GLYPH_SCALE))
             }
             Run::Fire(fire) => {
-                // A load's first frame runs it on first (#3805).
+                // A load's first frame runs it on first (#3805; docs/decisions/drawing.md,
+                // "The sectors' fixed systems come back burning, not particle for particle").
                 for (dt, _) in preroll.steps(dt) {
                     fire.update(dt, &mut dice.0);
                 }

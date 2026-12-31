@@ -1,6 +1,6 @@
 //! The look of the souls that fly to the Dark Elf's soulcatcher (780, `FX_PUZZLE_SOLVED`, #1092;
-//! docs/re/effects.md, "The souls"): the dying creature's figure in pale green sparks, one at
-//! each of its vertices taken as it dies, rising and streaming ever faster to its soul as it
+//! docs/re/effects.md, "The souls"): the dying creature's figure in pale green sparks, up to 500
+//! sampled from its vertices as the body vanishes, rising and streaming ever faster to its soul as it
 //! flies to him, added whole and untinted; where it arrives or a cell stops it its sparks stop
 //! and fade out (`opensacred_rules::particles::SoulSparks`), at its soul's place in the original's
 //! order of drawing as it flies (`fx::Orders::at`, #2220). A body that vanishes as it has lain

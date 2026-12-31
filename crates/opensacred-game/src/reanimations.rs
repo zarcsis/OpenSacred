@@ -62,8 +62,7 @@ pub(crate) fn saved(world: &mut World) -> Vec<SavedLook> {
         .collect()
 }
 
-/// Makes a loaded save's looks again (#3778), each going on as it went; one of a creature the
-/// load finds not is left out.
+/// Makes a loaded save's looks again (#3778), each going on as it went.
 pub(crate) fn again(world: &mut World, looks: Vec<SavedLook>) {
     for saved in looks {
         world.spawn((

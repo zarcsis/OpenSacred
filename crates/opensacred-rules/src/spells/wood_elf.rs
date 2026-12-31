@@ -84,7 +84,7 @@ pub fn changed_seconds(spell: &Spell, level: u32, rank: Rank) -> f32 {
 }
 
 /// The bubble (`0x798380`, `0x5AC138`): its speed, its time (its controlled animation's
-/// length, **hypothesis**: its clip `FX_C_IDLE_BH`'s 7.35 s, #2128), how often and how near it
+/// length, `FX_C_IDLE_BH`'s 7.35 s, #2128), how often and how near it
 /// strikes, and its burst's reach and factor (906, `0x5AEE99`), which an arrow coming on it
 /// makes (`0x5BD149`–`0x5BD180`), not a cell that stops it.
 pub const BUBBLE_COURSE: (f32, f32, f32) = (100.0, 7.35, 25.0);

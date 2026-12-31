@@ -252,6 +252,7 @@ fn make(
             (None, Kind::Regen(regen)) => Look::Regen(regen, 0.0, unmade.seconds),
         };
         let parts: Vec<Handle<Mesh>> = chosen.iter().map(|_| meshes.add(empty())).collect();
+        // Not followed (#7380): borne and placed FX modules (shields and 16 sibling FX modules) omit buildings::Layered / follow_layer.
         let mut made = commands.entity(entity);
         made.remove::<(Unmade, crate::fx::Resumes<Look>)>().insert((
             Shown {

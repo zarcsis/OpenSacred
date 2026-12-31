@@ -4,8 +4,8 @@
 //! `fx_transdim_sign` flat on the ground three times over, of the half side 1.4 times the dead
 //! type's size, each turned the less the later, spinning and braking, the last fading, over
 //! 1.76 s; added by their alpha, untinted by the night, at the corpse's place in the order, just
-//! behind a creature standing there (`fx::Orders`, #2178)
-//! (`opensacred_rules::particles::DoomSign`).
+//! behind a creature standing there (`fx::Orders`, #2178; docs/decisions/drawing.md, "Effects at
+//! their bearers' places") (`opensacred_rules::particles::DoomSign`).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -54,8 +54,7 @@ pub(crate) fn saved(world: &mut World) -> Vec<SavedLook> {
         .collect()
 }
 
-/// Makes a loaded save's looks again (#3778), each going on as it went; one of a creature the
-/// load finds not is left out.
+/// Makes a loaded save's looks again (#3778), each going on as it went.
 pub(crate) fn again(world: &mut World, looks: Vec<SavedLook>) {
     for saved in looks {
         world.spawn((
@@ -170,6 +169,7 @@ fn run(
             );
         }
         if let Some(mut mesh) = meshes.get_mut(&shown.mesh) {
+            // Ordered at its place (docs/decisions/drawing.md, "Effects at their bearers' places").
             quads.in_order(orders.at(transform.translation), transform.translation);
             quads.into_mesh(&mut mesh);
         }

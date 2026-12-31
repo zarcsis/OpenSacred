@@ -586,6 +586,7 @@ fn strike(
                 object: false,
                 weapon: None,
             });
+            // Not followed (#7382): NPC Attacke and Hardhit strikes do not spawn hit_sparks.
         }
     }
 }
@@ -1132,6 +1133,7 @@ fn volleys(
             mind.cast_ends();
             continue;
         };
+        // Not followed (#7384): thrown creature daggers do not spawn weapon_streaks 797.
         let here = transform.translation;
         let at = target_at.translation();
         transform.rotation = crate::hero::facing(at - here);

@@ -200,8 +200,8 @@ fn spawn_segment(
 
 /// Sends each maker's fences as they come (`0x5AA82C`): eight segments each, a fence's first
 /// with its pale blue light; a maker that a loaded save kept takes its timers and segments back
-/// ([`Again`]). Makers standing outside the active 3 × 3 about the hero stand off the timer
-/// (`0x5FE930`; [`crate::sectors::active`]).
+/// ([`Again`]). Makers standing outside the active 3 × 3 about the hero pause while their sector
+/// remains loaded in the 5 × 5 ring ([`crate::sectors::active`]).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"

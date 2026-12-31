@@ -29,7 +29,8 @@ use crate::iso;
 use crate::making::{Making, Playing};
 use crate::spawning::Rng;
 
-/// The claws' bones, the first object's and the second's (22 and 21), each else her hand.
+/// The claws' bones, the first object's and the second's (22 and 21), each else her hand
+/// (docs/decisions/drawing.md, "Sights fall back to the neck and the hands").
 const CLAWS: [[&str; 2]; 2] = [
     ["Bip01 R Finger3", "Bip01 R Hand"],
     ["Bip01 L Finger3", "Bip01 L Hand"],
@@ -191,6 +192,8 @@ fn run_claws(
             commands.entity(entity).despawn();
             continue;
         };
+        // Falls back to the caster's root when neither claw bone is found
+        // (docs/decisions/drawing.md, "Sights fall back to the neck and the hands").
         claw.place = crate::making::bone(claw.caster, &claw.bones, &children, (&bones, &worn))
             .unwrap_or(at.translation());
         claw.look.update(dt, models(claw.place), &mut dice.0);

@@ -2086,7 +2086,7 @@ fn the_force_of_hell_rains_sparks_along_its_blade_for_its_seconds() {
     for _ in 0..100 {
         assert!((3.0..=4.0).contains(&ForceOfHell::bead_half(&mut dice)));
     }
-    // A spark's trail is the bats' of its layer, its dots shrinking from 0.62 by 0.03: a
+    // A spark's trail is the bats' of its layer, its dots shrinking from 0.63 by 0.03: a
     // spark 0.05 s old leaves five.
     let spark = Particle {
         place: [0.0, 0.0, 50.0],

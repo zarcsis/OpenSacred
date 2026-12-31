@@ -66,8 +66,9 @@ impl WarCry {
     }
 
     /// A run of `dt` seconds: its clock on by `dt` at its rate; past its delay its ghosts' phases
-    /// on by twice that, their heights `50.2·sin(φ/2)` and their scales growing by `0.013·φ` a
-    /// run, until the last's passes π; until its burst its glow `25·t`, and at 1.1 its burst;
+    /// on by twice that, their heights `50.2·sin(φ/2)` and their scales growing by
+    /// `0.013·φ·dt·60` (docs/decisions/drawing.md, "The war cry's ghosts grow by the
+    /// time"), until the last's passes π; until its burst its glow `25·t`, and at 1.1 its burst;
     /// after it its sparks age, bouncing on the ground, and its glow shrinks by 10 a second.
     pub fn update(&mut self, dt: f32, dice: &mut impl Dice) {
         let d = dt * self.rate;

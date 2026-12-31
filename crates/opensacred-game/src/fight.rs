@@ -2985,7 +2985,7 @@ fn items_of(holds: Option<&Holding>, arms: Option<&crate::npcs::Arms>) -> Vec<It
 
 /// Kills each creature slain outright ([`Slay`]): its health 0, it dies at nobody's hands, no kill
 /// and no experience (`npcs::Dies::unkilled`), with no strike, number or line; an immortal one
-/// lives.
+/// lives (docs/decisions/fight.md, "Immortal creatures survive the zhadum's beam").
 fn slay(
     mut commands: Commands,
     mut slays: MessageReader<Slay>,

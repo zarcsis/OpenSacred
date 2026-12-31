@@ -599,6 +599,7 @@ impl ScriptClip {
     /// `GHOUL_FIREBALL`, `SPIT`) of the slot `slot`, once at rate `1.0` and wanted blend `0.25`
     /// (`0x4E3464`), acting once the share `played` of the clip has played (`creature_casts`).
     pub(crate) fn special_cast(slot: u16, played: f32) -> Self {
+        // Not followed (#7386): spit attack ends at 0.05 clip share left rather than 0.0.
         Self {
             acts_at: Some(played),
             rate: Some(1.0),
