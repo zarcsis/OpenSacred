@@ -242,11 +242,12 @@ jobs:
           shared-key: windows
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # Standard `cargo test` runs tests in-process across threads instead of spawning 2,000+
-      # separate Windows processes of the statically-linked Bevy test binary, cutting Windows test
-      # execution time by >2x while skipping doctests (matching nextest's targets; #7589).
       - if: needs.changes.outputs.rust == 'true'
-        run: cargo test --workspace --lib --bins --tests
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - if: needs.changes.outputs.rust == 'true'
+        run: cargo nextest run --workspace
       - if: needs.changes.outputs.rust == 'true' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
         uses: astral-sh/setup-uv@v10.3.3
       - name: Prune stale build-dir hashes before cache save
