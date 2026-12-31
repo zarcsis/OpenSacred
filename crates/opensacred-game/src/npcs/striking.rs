@@ -820,7 +820,8 @@ pub(super) fn strike(
         }
         // A shot's ticks after its arrow or its last bolt, the tick that loosed it aside; a
         // strike ends with its clip, a shot at the second of them alone, a railgun's at the first
-        // (`0x4DFD47`, `0x4DE20A`, #4315, #4398).
+        // (`0x4DFD47`, `0x4DE20A`, #4315, #4398; docs/decisions/fight.md, "Non-hero creatures of
+        // the heroes' class end shots as other NPCs").
         if shot && u32::from(strikes.struck) >= count && !due && tick.seconds.is_some() {
             strikes.after += 1;
         }

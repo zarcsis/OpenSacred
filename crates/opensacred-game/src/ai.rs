@@ -1467,7 +1467,8 @@ fn think(
         activity,
     );
     // The creatures that an idle hostile creature of their sector weighs for its foe
-    // (`0x5433F2`–`0x54361A`).
+    // (`0x5433F2`–`0x54361A`; mounted riders are weighed directly rather than through a ridden
+    // horse, docs/decisions/fight.md, "A ridden horse's hit strikes its rider once").
     let others: Vec<Other> = creatures
         .iter()
         .map(|(entity, transform, _, mind, ..)| Other::of(entity, transform.translation, mind))

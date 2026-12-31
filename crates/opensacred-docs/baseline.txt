@@ -13,7 +13,7 @@ address crates/opensacred-game/src/arrows.rs 1
 address crates/opensacred-game/src/attack.rs 2
 address crates/opensacred-game/src/bar.rs 6
 address crates/opensacred-game/src/blast.rs 1
-address crates/opensacred-game/src/bodies.rs 6
+address crates/opensacred-game/src/bodies.rs 5
 address crates/opensacred-game/src/bolts.rs 4
 address crates/opensacred-game/src/bonus_list.rs 2
 address crates/opensacred-game/src/breath.rs 2
@@ -124,13 +124,13 @@ address crates/opensacred-rules/src/fight/items.rs 9
 address crates/opensacred-rules/src/fight/levels.rs 3
 address crates/opensacred-rules/src/fight/magic.rs 3
 address crates/opensacred-rules/src/fight/ranks.rs 1
-address crates/opensacred-rules/src/fight/rings.rs 7
+address crates/opensacred-rules/src/fight/rings.rs 6
 address crates/opensacred-rules/src/fight/rules.rs 6
 address crates/opensacred-rules/src/fight/skills.rs 1
 address crates/opensacred-rules/src/fight/strikes.rs 11
 address crates/opensacred-rules/src/fight/templates.rs 1
 address crates/opensacred-rules/src/horses.rs 4
-address crates/opensacred-rules/src/minds.rs 12
+address crates/opensacred-rules/src/minds.rs 11
 address crates/opensacred-rules/src/minds/casting.rs 3
 address crates/opensacred-rules/src/minds/idle.rs 10
 address crates/opensacred-rules/src/minds/pursue.rs 10
@@ -313,10 +313,10 @@ header crates/opensacred-rules/src/music.rs 1
 header crates/opensacred-rules/src/quests.rs 1
 header crates/opensacred-rules/src/script_traps.rs 1
 header crates/opensacred-scripts/src/lib.rs 1
-line docs/re/ai.md 137
+line docs/re/ai.md 136
 line docs/re/arts.md 319
 line docs/re/effects.md 334
-line docs/re/fight.md 179
+line docs/re/fight.md 171
 line docs/re/horses.md 8
 line docs/re/items.md 37
 line docs/re/menus.md 22
