@@ -80,16 +80,21 @@ CARRIED_SET_SLOT = 23
 # Sets 60..65 have a 3-same-set-socket requirement (`opensacred_rules::set_bonuses::filled_socket_requirement`).
 FILLED_SOCKET_SETS = frozenset(range(60, 66))
 
-# Item categories (`items.ron` `words_14[6] >> 16`).
+# Item categories (`items.ron` `words_14[6] >> 16`, `opensacred_rules::smith`).
+CAT_RING = 8
 CAT_POTION = 9
-CAT_RING = 10
-CAT_AMULET = 11
 CAT_BOOK = 16
+CAT_AMULET = 20
+CAT_SMITH_UPGRADE = 26
 CAT_RUNE = 28
-CAT_SMITH_UPGRADE = 30
+
+# `Items.pak` slot table bound mirrored from `opensacred_rules::drops::resolve_item_slots` (`0x4257A0`).
+ITEM_TABLE_LIMIT = 32352
 
 # Unformatted format-specifier or placeholder tokens that must never leak into formatted tooltips.
-BAD_TOOLTIP_RE = re.compile(r'%(?:[+#0 -]*\d*(?:\.\d+)?[diuoxXfFeEgGcsp])|\{\d*\}|NaN|inf\b', re.I)
+BAD_TOOLTIP_RE = re.compile(
+    r'%(?:[+#0-]*\d*(?:\.\d+)?[diuoxXfFeEgGcsp])(?![A-Za-z])|\{\d*\}|(?i:\b(?:nan|inf)\b)'
+)
 
 PASS = 'PASS'
 FAIL = 'FAIL'
@@ -127,11 +132,53 @@ def default_assets():
 # Local RON table parsers (pure stdlib, no game process required)
 # ---------------------------------------------------------------------------
 
-def parse_weapons(assets_src):
-    """Returns sorted list of all weapon/equipment item IDs from `tables/weapons.ron`."""
+def parse_weapon_records(assets_src):
+    """Parses `tables/weapons.ron` into load-order records with `id`, `parent`, `sockets`, and `skill_req`."""
     path = os.path.join(assets_src, 'tables', 'weapons.ron')
     text = Path(path).read_text(encoding='utf-8')
-    return [int(m) for m in re.findall(r'\bid:\s*(\d+)', text)]
+    out = []
+    for block in re.split(r'(?=\bid:\s*\d+)', text):
+        m_id = re.search(r'\bid:\s*(\d+)', block)
+        if not m_id:
+            continue
+        m_parent = re.search(r'\bparent:\s*(\d+)', block)
+        m_words = re.search(r'\bwords_84:\s*\[([^\]]*)\]', block)
+        words = [int(x) for x in re.findall(r'\d+', m_words.group(1))] if m_words else []
+        # `ItemValues::of_record`: sockets at offsets 0x0C..0x13 -> words_84[4..8];
+        # required skill/level at offset 0x1A -> words_84[11] (low byte = skill, high byte = level).
+        has_sockets = len(words) >= 8 and any(words[4:8])
+        skill_req = None
+        if len(words) > 11 and words[11]:
+            sk = words[11] & 0xFF
+            lv = (words[11] >> 8) & 0xFF
+            if sk:
+                skill_req = (sk, lv)
+        out.append({
+            'id': int(m_id.group(1)),
+            'parent': int(m_parent.group(1)) if m_parent else 0,
+            'sockets': has_sockets,
+            'skill_req': skill_req,
+        })
+    return out
+
+
+def resolve_weapon_items(weapon_records, items_table):
+    """Resolves `Items.pak` slots across `weapons.ron` load order (`opensacred_rules::drops::resolve_item_slots`)."""
+    slots = {slot: slot for slot in items_table}
+    for rec in weapon_records:
+        wid, parent = rec['id'], rec['parent']
+        if not (1 <= wid < ITEM_TABLE_LIMIT and 1 <= parent < ITEM_TABLE_LIMIT):
+            continue
+        if parent in slots:
+            slots[wid] = slots[parent]
+        else:
+            slots.pop(wid, None)
+    return slots
+
+
+def parse_weapons(assets_src):
+    """Returns list of all weapon/equipment item IDs from `tables/weapons.ron`."""
+    return [rec['id'] for rec in parse_weapon_records(assets_src)]
 
 
 def parse_runes(assets_src):
@@ -523,6 +570,18 @@ def clear_all_worn(session):
         session.exec_batch(lines, fmt='text', stop_on_error=False)
 
 
+def wait_baseline_settle(session, baseline, timeout=0.5, step=0.05):
+    """Polls `stats` and `tooltip sets` briefly after unequipping so frame-driven set effects clear."""
+    deadline = time.monotonic() + timeout
+    while True:
+        after_clear = session.exec_json('stats')
+        tip_clear = session.exec_json('tooltip sets')
+        eq, _ = stats_equal(baseline, after_clear)
+        if (eq and not (tip_clear or {}).get('plain')) or time.monotonic() >= deadline:
+            return after_clear, tip_clear
+        time.sleep(step)
+
+
 # ---------------------------------------------------------------------------
 # Report writing & log auditing
 # ---------------------------------------------------------------------------
@@ -570,9 +629,24 @@ def finalize_run(sub_dir, cases):
 # Subcommand 1: items
 # ---------------------------------------------------------------------------
 
-def run_items_sweep(session, weapons, items_table, runes, classes, levels, keys, usable_limit=150, grip_check=True):
+def run_items_sweep(
+    session,
+    weapons,
+    items_table,
+    runes,
+    classes,
+    levels,
+    keys,
+    usable_limit=150,
+    grip_check=True,
+    weapon_records=None,
+):
     """Sweeps weapons/equipment, socketing, usable items, and hero weapon-grip staging."""
     cases = []
+    rec_by_id = {rec['id']: rec for rec in (weapon_records or [])}
+    if weapon_records and items_table:
+        resolved = resolve_weapon_items(weapon_records, items_table)
+        weapons = [wid for wid in weapons if wid in resolved]
 
     # Phase A: weapon/equipment generation, wear constraint & baseline round-trip, tooltips.
     for cls in classes:
@@ -677,10 +751,24 @@ def run_items_sweep(session, weapons, items_table, runes, classes, levels, keys,
     potions = [s for s, rec in sorted(items_table.items()) if rec['category'] == CAT_POTION]
     books = [s for s, rec in sorted(items_table.items()) if rec['category'] == CAT_BOOK]
 
-    # Try socketing into any worn item with open sockets.
+    # Try socketing into any worn item with open sockets (preferring weapons with plain sockets).
     socket_tested = False
     if rings:
-        for wid in weapons[:250]:
+        socketed_first = [wid for wid in weapons if rec_by_id.get(wid, {}).get('sockets')]
+        if not socketed_first and weapon_records:
+            resolved = resolve_weapon_items(weapon_records, items_table) if items_table else None
+            socketed_first = [
+                rec['id']
+                for rec in weapon_records
+                if rec.get('sockets') and (resolved is None or rec['id'] in resolved)
+            ]
+        # Prefer socketed items without extra skill requirements first, then remaining socketed items.
+        socketed_first.sort(key=lambda wid: (rec_by_id.get(wid, {}).get('skill_req') is not None, wid))
+        probe_ids = socketed_first[:250] if socketed_first else weapons[:250]
+        for wid in probe_ids:
+            req = rec_by_id.get(wid, {}).get('skill_req')
+            if req:
+                session.exec_batch(['skills clear', f'skills learn {req[0]} {max(1, req[1])}'], fmt='text', stop_on_error=False)
             wr = session.exec_batch([f'wear {wid} --discard'], fmt='json', stop_on_error=False)['results'][0]
             if not wr.get('ok'):
                 continue
@@ -698,8 +786,10 @@ def run_items_sweep(session, weapons, items_table, runes, classes, levels, keys,
                     'status': PASS if ok else FAIL,
                     'detail': f'filled {sout.get("sockets_filled")}/{sout.get("sockets_total")} and cleared',
                 })
+                clear_all_worn(session)
                 socket_tested = True
                 break
+            clear_all_worn(session)
     if not socket_tested:
         cases.append({'id': 'socket:probe', 'status': SKIP, 'detail': 'no socketable worn weapon found in probe window'})
 
@@ -756,20 +846,40 @@ def run_items_sweep(session, weapons, items_table, runes, classes, levels, keys,
 # Subcommand 2: sets
 # ---------------------------------------------------------------------------
 
-def run_sets_sweep(session, item_sets, classes):
+def set_skill_requirements(pieces, skill_reqs_by_id):
+    """Returns `{skill_id: min_level}` needed to wear `pieces`, always including Armour skill 6."""
+    reqs = {6: 1}
+    for pid in pieces:
+        req = skill_reqs_by_id.get(pid)
+        if req:
+            sk, lv = req
+            reqs[sk] = max(reqs.get(sk, 0), max(1, lv))
+    return reqs
+
+
+def run_sets_sweep(session, item_sets, classes, weapon_records=None):
     """Equips every item set stepwise (2..N pieces), verifies tooltips/bonuses/save-load/removal."""
     cases = []
-    # Map each set to the first class that can wear its first piece (or default seraphim for Set 23).
-    class_cache = {}
+    skill_reqs_by_id = {
+        rec['id']: rec['skill_req']
+        for rec in (weapon_records or [])
+        if rec.get('skill_req')
+    }
     current_cls = None
+    current_reqs = None
 
-    def switch_class(cls):
-        nonlocal current_cls
+    def switch_class(cls, reqs):
+        nonlocal current_cls, current_reqs
         if current_cls != cls:
             session.exec(f'new-game --class {cls}')
             session.wait_ready(timeout=120)
-            session.exec_batch(['god on', 'level 200', 'skills learn 6 1'], fmt='text', stop_on_error=False)
+            session.exec_batch(['god on', 'level 200'], fmt='text', stop_on_error=False)
             current_cls = cls
+            current_reqs = None
+        if current_reqs != reqs:
+            cmds = ['skills clear'] + [f'skills learn {sk} {lv}' for sk, lv in sorted(reqs.items())]
+            session.exec_batch(cmds, fmt='text', stop_on_error=False)
+            current_reqs = dict(reqs)
         clear_all_worn(session)
         return session.exec_json('stats')
 
@@ -780,14 +890,15 @@ def run_sets_sweep(session, item_sets, classes):
             cases.append({'id': f'set:{slot}', 'status': SKIP, 'detail': 'empty set'})
             continue
 
+        reqs = set_skill_requirements(pieces, skill_reqs_by_id)
         chosen_cls = None
         baseline = None
         if slot == CARRIED_SET_SLOT:
             chosen_cls = classes[0]
-            baseline = switch_class(chosen_cls)
+            baseline = switch_class(chosen_cls, reqs)
         else:
             for cls in classes:
-                baseline = switch_class(cls)
+                baseline = switch_class(cls, reqs)
                 probe = session.exec_batch([f'wear {pieces[0]} --discard'], fmt='json', stop_on_error=False)['results'][0]
                 if probe.get('ok'):
                     chosen_cls = cls
@@ -825,14 +936,17 @@ def run_sets_sweep(session, item_sets, classes):
                     fail_reason = f'non-finite stats/bonus-list at {len(equipped)} pieces'
                     break
 
-        # Sets 60..65: test socketing 3 pieces into a worn set piece when sockets exist.
+        # Sets 60..65: socket the 3 set rings (`pieces[1:4]`) into the worn socketed weapon (`pieces[0]`).
         if not fail_reason and slot in FILLED_SOCKET_SETS and len(equipped) >= 2:
             worn = session.exec_json('wear')
-            for w in (worn or {}).get('worn', []):
-                if w.get('type') in equipped:
-                    for sock_item in pieces[:3]:
-                        session.exec_batch([f'socket {w["slot"]} {sock_item} --plain'], fmt='json', stop_on_error=False)
-                    break
+            worn_entries = (worn or {}).get('worn', [])
+            host = next((w for w in worn_entries if w.get('type') == pieces[0]), None)
+            if host is None:
+                host = next((w for w in worn_entries if w.get('type') in equipped), None)
+            if host is not None:
+                sock_items = pieces[1:4] if len(pieces) >= 4 else pieces[:3]
+                for sock_item in sock_items:
+                    session.exec_batch([f'socket {host["slot"]} {sock_item} --plain'], fmt='json', stop_on_error=False)
 
         # Save/load persistence under full equipped set.
         if not fail_reason and len(equipped) >= 2:
@@ -850,10 +964,9 @@ def run_sets_sweep(session, item_sets, classes):
             elif (before_tip or {}).get('plain') != (after_tip or {}).get('plain'):
                 fail_reason = 'tooltip sets changed across save/load'
 
-        # Verify clean removal restores baseline stats.
+        # Verify clean removal restores baseline stats (allowing frame-driven set effects to clear).
         clear_all_worn(session)
-        after_clear = session.exec_json('stats')
-        tip_clear = session.exec_json('tooltip sets')
+        after_clear, tip_clear = wait_baseline_settle(session, baseline)
         if not fail_reason:
             eq, why = stats_equal(baseline, after_clear)
             if not eq:
@@ -1470,8 +1583,10 @@ def cmd_items(args):
     classes = parse_classes_arg(args.classes)
     levels = parse_ints_arg(args.levels)
     keys = parse_ints_arg(args.keys)
-    weapons = parse_weapons(args.assets_src)
+    weapon_records = parse_weapon_records(args.assets_src)
     items_table = parse_items(args.assets_src)
+    resolved = resolve_weapon_items(weapon_records, items_table)
+    weapons = [rec['id'] for rec in weapon_records if rec['id'] in resolved]
     runes = parse_runes(args.assets_src)
     if args.offset:
         weapons = weapons[args.offset:]
@@ -1481,7 +1596,8 @@ def cmd_items(args):
     with GameSession(port=args.port, game=args.game, assets=args.assets, out_dir=sub_dir,
                      coverage=args.coverage, seed=args.seed) as session:
         cases = run_items_sweep(session, weapons, items_table, runes, classes, levels, keys,
-                                usable_limit=args.usable_limit, grip_check=not args.no_grip)
+                                usable_limit=args.usable_limit, grip_check=not args.no_grip,
+                                weapon_records=weapon_records)
     write_report(args.out, 'items', {'sweep': 'items', 'classes': classes, 'weapons': len(weapons), 'cases': cases})
     return finalize_run(sub_dir, cases)
 
@@ -1489,6 +1605,7 @@ def cmd_items(args):
 def cmd_sets(args):
     classes = parse_classes_arg(args.classes)
     item_sets = parse_item_sets(args.assets_src)
+    weapon_records = parse_weapon_records(args.assets_src)
     if args.offset:
         item_sets = item_sets[args.offset:]
     if args.limit is not None:
@@ -1496,7 +1613,7 @@ def cmd_sets(args):
     sub_dir = os.path.join(args.out, 'sets')
     with GameSession(port=args.port, game=args.game, assets=args.assets, out_dir=sub_dir,
                      coverage=args.coverage, seed=args.seed) as session:
-        cases = run_sets_sweep(session, item_sets, classes)
+        cases = run_sets_sweep(session, item_sets, classes, weapon_records=weapon_records)
     write_report(args.out, 'sets', {'sweep': 'sets', 'sets': len(item_sets), 'cases': cases})
     return finalize_run(sub_dir, cases)
 
