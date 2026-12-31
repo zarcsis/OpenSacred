@@ -432,6 +432,128 @@ fn bear(
     }
 }
 
+/// Synchronously applies `arms` to the hero without waiting for the next `Update` frame's
+/// [`rearm`] system, so commands such as `wear` and `socket` read fresh hand-slot combat stats
+/// immediately via [`crate::equipment::refit_now`] (#7240).
+pub(crate) fn rearm_now(world: &mut World, arms: Arms) -> Result<(), String> {
+    if !world.contains_resource::<Hero>()
+        || !world.contains_resource::<AssetServer>()
+        || !world.contains_resource::<Experience>()
+        || !world.contains_resource::<Rules>()
+        || !world.contains_resource::<GameSpeed>()
+    {
+        return Ok(());
+    }
+    world
+        .run_system_cached_with(apply_rearm_now, arms)
+        .map_err(|e| e.to_string())
+}
+
+/// System backing [`rearm_now`].
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
+fn apply_rearm_now(
+    In(arms): In<Arms>,
+    mut commands: Commands,
+    mut arsenal: Option<ResMut<Arsenal>>,
+    (mut hero, mut forms): (ResMut<Hero>, Option<ResMut<crate::forms::Forms>>),
+    assets: Res<AssetServer>,
+    (experience, rules, speed): (Res<Experience>, Res<Rules>, Res<GameSpeed>),
+    mut bodies: Query<
+        (
+            Entity,
+            &Base,
+            Option<&Effects>,
+            &mut Combat,
+            &mut Regenerates,
+            Option<&mut hero::Size>,
+            Option<&Worn>,
+            Option<&Holding>,
+        ),
+        With<Body>,
+    >,
+) {
+    apply_rearm(
+        &arms,
+        &mut commands,
+        arsenal.as_deref_mut(),
+        (&mut hero, forms.as_deref_mut()),
+        &assets,
+        (&experience, &rules, &speed),
+        &mut bodies,
+    );
+}
+
+/// Updates [`Arsenal::own`] with `arms` and wears them onto `bodies` unless an effect's arms
+/// ([`arts::BFG`] or [`arts::RAILGUN`]) currently override the hero's hands.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
+fn apply_rearm(
+    arms: &Arms,
+    commands: &mut Commands,
+    arsenal: Option<&mut Arsenal>,
+    (hero, forms): (&mut Hero, Option<&mut crate::forms::Forms>),
+    assets: &AssetServer,
+    (experience, rules, speed): (&Experience, &Rules, &GameSpeed),
+    bodies: &mut Query<
+        (
+            Entity,
+            &Base,
+            Option<&Effects>,
+            &mut Combat,
+            &mut Regenerates,
+            Option<&mut hero::Size>,
+            Option<&Worn>,
+            Option<&Holding>,
+        ),
+        With<Body>,
+    >,
+) {
+    let none = Effects::default();
+    debug!(
+        "arsenal: the hero's arms made anew, {} items shown",
+        arms.held.len()
+    );
+    if let Some(arsenal) = arsenal {
+        arsenal.own = arms.clone();
+        if arsenal.borne.is_some() {
+            return;
+        }
+    }
+    // The Vampiress's day's form takes the new arms, and by night she keeps her night's
+    // model and claws (#2532).
+    let put_on = match forms {
+        Some(forms) => Arms {
+            form: forms.rearmed(arms.form.clone()),
+            ..arms.clone()
+        },
+        None => arms.clone(),
+    };
+    for (body, base, effects, combat, regenerates, size, worn, holding) in bodies.iter_mut() {
+        wear(
+            put_on.clone(),
+            commands,
+            hero,
+            assets,
+            (experience, rules, speed),
+            (
+                body,
+                base,
+                effects.unwrap_or(&none),
+                combat,
+                regenerates,
+                size,
+                worn,
+                holding,
+            ),
+        );
+    }
+}
+
 /// Gives the hero the arms of the items now in its hands (#1348), its own from then on; the arms
 /// of its effect [`arts::BFG`] or [`arts::RAILGUN`] hold on until it ends, the new arms coming
 /// then. A hero that has had no effect yet has none.
@@ -460,46 +582,16 @@ fn rearm(
         With<Body>,
     >,
 ) {
-    let none = Effects::default();
     for Rearm(arms) in rearms.read() {
-        debug!(
-            "arsenal: the hero's arms made anew, {} items shown",
-            arms.held.len()
+        apply_rearm(
+            arms,
+            &mut commands,
+            arsenal.as_deref_mut(),
+            (&mut hero, forms.as_deref_mut()),
+            &assets,
+            (&experience, &rules, &speed),
+            &mut bodies,
         );
-        if let Some(arsenal) = arsenal.as_deref_mut() {
-            arsenal.own = arms.clone();
-            if arsenal.borne.is_some() {
-                continue;
-            }
-        }
-        // The Vampiress's day's form takes the new arms, and by night she keeps her night's
-        // model and claws (#2532).
-        let put_on = match forms.as_deref_mut() {
-            Some(forms) => Arms {
-                form: forms.rearmed(arms.form.clone()),
-                ..arms.clone()
-            },
-            None => arms.clone(),
-        };
-        for (body, base, effects, combat, regenerates, size, worn, holding) in &mut bodies {
-            wear(
-                put_on.clone(),
-                &mut commands,
-                &mut hero,
-                &assets,
-                (&experience, &rules, &speed),
-                (
-                    body,
-                    base,
-                    effects.unwrap_or(&none),
-                    combat,
-                    regenerates,
-                    size,
-                    worn,
-                    holding,
-                ),
-            );
-        }
     }
 }
 

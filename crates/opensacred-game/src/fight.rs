@@ -3976,6 +3976,62 @@ pub(crate) fn level_up(
     }
 }
 
+/// Recomputes and clamps a single hero's [`Health::most`] from `base` and `holding` (`0x5796A0`,
+/// #1365).
+fn refresh_health(
+    experience: &Experience,
+    rules: &Rules,
+    base: &Base,
+    holding: &Holding,
+    health: &mut Health,
+    saddle: Option<&crate::riding::Saddle>,
+) {
+    let level = experience.level;
+    let skills = hero_skills(base, level, &holding.0);
+    let most = crate::riding::Saddle::raise(
+        saddle,
+        hero_health_held(base, level, &holding.0, &skills, rules),
+        level,
+    );
+    if most != health.most {
+        debug!(
+            "fight: the hero's most health {} becomes {most}",
+            health.most
+        );
+        health.most = most;
+        health.current = health.current.min(most);
+    }
+}
+
+/// Synchronously refreshes the hero's most health after [`Holding`] changed ([`keep_health`]),
+/// so [`crate::equipment::refit_now`] reports updated max health on the same frame (#7240).
+pub(crate) fn keep_health_now(world: &mut World) -> Result<(), String> {
+    if !world.contains_resource::<Experience>() || !world.contains_resource::<Rules>() {
+        return Ok(());
+    }
+    world
+        .run_system_cached(keep_health_all)
+        .map_err(|e| e.to_string())
+}
+
+/// Unfiltered system backing [`keep_health_now`].
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
+fn keep_health_all(
+    experience: Res<Experience>,
+    rules: Res<Rules>,
+    mut heroes: Query<
+        (&Base, &Holding, &mut Health, Option<&crate::riding::Saddle>),
+        (With<Body>, Without<Dies>),
+    >,
+) {
+    for (base, holding, mut health, saddle) in &mut heroes {
+        refresh_health(&experience, &rules, base, holding, &mut health, saddle);
+    }
+}
+
 /// The hero's most health made anew as what it holds and wears changes (`0x5796A0`, #1365): its
 /// items' and sets' bonuses to the attributes `a0` and `a3` and to its skill 10 raise it, and its
 /// health stays, held at the most (docs/re/character.md: the stats made anew keep the current
@@ -3993,21 +4049,7 @@ fn keep_health(
     >,
 ) {
     for (base, holding, mut health, saddle) in &mut heroes {
-        let level = experience.level;
-        let skills = hero_skills(base, level, &holding.0);
-        let most = crate::riding::Saddle::raise(
-            saddle,
-            hero_health_held(base, level, &holding.0, &skills, &rules),
-            level,
-        );
-        if most != health.most {
-            debug!(
-                "fight: the hero's most health {} becomes {most}",
-                health.most
-            );
-            health.most = most;
-            health.current = health.current.min(most);
-        }
+        refresh_health(&experience, &rules, base, holding, &mut health, saddle);
     }
 }
 
