@@ -462,6 +462,30 @@ class GameSession:
             if r.get('level') == 'ERROR' and r.get('target') != 'opensacred_game::command'
         ]
 
+    def save_and_wait(self, name, timeout=30.0):
+        """Issues `save <name>` and waits for the `saved in` log record (docs/12 §2)."""
+        seq = self.last_log_seq
+        try:
+            res = remote.call(self.port, 'opensacred/logs', {'after': seq})
+            recs = res if isinstance(res, list) else (res.get('records', []) if isinstance(res, dict) else [])
+            if recs:
+                seq = max(r.get('sequence', seq) for r in recs) + 1
+        except Exception:
+            pass
+        self.exec(f'save {name}')
+        needle = f'{name} saved in'
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            res = remote.call(self.port, 'opensacred/logs', {'after': seq})
+            recs = res if isinstance(res, list) else (res.get('records', []) if isinstance(res, dict) else [])
+            for rec in recs:
+                seq = max(seq, rec.get('sequence', seq) + 1)
+                msg = str(rec.get('message', ''))
+                if needle in msg or (rec.get('target') == 'opensacred_game::saves' and 'saved in' in msg):
+                    return rec
+            time.sleep(0.05)
+        raise TimeoutError(f'timed out waiting for save {name!r} to complete')
+
 
 def unsaved_leaks(payload):
     """Returns creatures from `unsaved` JSON that actually carry non-empty unsaved component lists."""
@@ -815,8 +839,7 @@ def run_sets_sweep(session, item_sets, classes):
             before_tip = session.exec_json('tooltip sets')
             before_st = session.exec_json('stats')
             save_name = f'sweep-set-{slot}'
-            session.exec(f'save {save_name}')
-            time.sleep(0.35)
+            session.save_and_wait(save_name)
             session.exec(f'load {save_name}')
             session.wait_ready(timeout=120)
             after_tip = session.exec_json('tooltip sets')
@@ -998,8 +1021,7 @@ def run_arts_sweep(session, arts_table, classes):
 
             # Periodic active-effect / summon / form save/load persistence check.
             if not fail_reason and (idx % 5 == 0):
-                session.exec(f'save sweep-art-{aid}')
-                time.sleep(0.3)
+                session.save_and_wait(f'sweep-art-{aid}')
                 session.exec(f'load sweep-art-{aid}')
                 session.wait_ready(timeout=120)
                 unsaved = session.exec_json('unsaved 30')
@@ -1314,8 +1336,7 @@ def run_saves_sweep(session):
     unsaved = session.exec_json('unsaved 30')
     leaked = unsaved_leaks(unsaved)
 
-    session.exec('save sweep-dirty')
-    time.sleep(0.4)
+    session.save_and_wait('sweep-dirty')
     session.exec('load sweep-dirty')
     session.wait_ready(timeout=120)
 

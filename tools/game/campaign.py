@@ -515,6 +515,30 @@ class GameSession:
             time.sleep(0.25)
         raise TimeoutError('timed out waiting for ready')
 
+    def save_and_wait(self, name, timeout=30.0):
+        """Issues `save <name>` and waits for the `saved in` log record (docs/12 §2)."""
+        seq = self.log_cursor
+        try:
+            res = self.call('opensacred/logs', {'after': seq})
+            recs = res if isinstance(res, list) else (res.get('records', []) if isinstance(res, dict) else [])
+            if recs:
+                seq = max(r.get('sequence', seq) for r in recs) + 1
+        except Exception:
+            pass
+        self.exec(f'save {name}')
+        needle = f'{name} saved in'
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            res = self.call('opensacred/logs', {'after': seq})
+            recs = res if isinstance(res, list) else (res.get('records', []) if isinstance(res, dict) else [])
+            for rec in recs:
+                seq = max(seq, rec.get('sequence', seq) + 1)
+                msg = str(rec.get('message', ''))
+                if needle in msg or (rec.get('target') == 'opensacred_game::saves' and 'saved in' in msg):
+                    return rec
+            time.sleep(0.05)
+        raise TimeoutError(f'timed out waiting for save {name!r} to complete')
+
     def drain_new_errors(self):
         """Returns any new `ERROR` log records from `opensacred/logs` since the last check."""
         try:
@@ -545,8 +569,7 @@ def check_save_load_checkpoint(session, name, quest_id):
     unsaved = session.exec_json('unsaved 30')
     raw_creatures = unsaved.get('creatures', []) if isinstance(unsaved, dict) else []
     leaked = [c for c in raw_creatures if c.get('components')]
-    session.exec(f'save {name}')
-    time.sleep(0.4)
+    session.save_and_wait(name)
     session.exec(f'load {name}')
     session.wait_ready(timeout=120)
     after_q, _ = quest_snapshot(session, quest_id)
