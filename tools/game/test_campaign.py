@@ -74,7 +74,7 @@ class FakeSession:
         self.creatures = list(creatures or [])
         self.unsaved = list(unsaved or [])
         self.log_errors = list(log_errors or [])
-        self.compass = list(compass or [])
+        self.compass = compass if compass is not None else {'main': None, 'side': None}
         self.ran = []
         self._drains = 0
 
@@ -195,7 +195,10 @@ class SolverTests(unittest.TestCase):
         sess = FakeSession(
             seq,
             answers=[{'buttons': [{'index': 1, 'label': 'Accept', 'function': 'accept151'}]}],
-            creatures=[{'id': '10v0', 'dialogue': True, 'hostile': False}],
+            creatures=[
+                {'id': '10v0', 'dialogue': True, 'hostile': False, 'health': None},
+            ],
+            compass={'main': {'quest': 151, 'cell': [3200, 2500]}, 'side': None},
         )
         res = campaign.drive_quest(sess, self.meta_151(), max_steps=6, save_load=True)
         self.assertEqual(res['status'], campaign.PASS)

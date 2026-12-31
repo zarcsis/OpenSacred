@@ -598,6 +598,7 @@ def drive_quest(session, meta, max_steps=12, save_load=False, allow_setup=True):
             snap, timers = quest_snapshot(session, qid)
 
         visited_cells = set()
+        talked_ids = set()
         for step in range(max_steps):
             snap, timers = quest_snapshot(session, qid)
             if snap and snap.get('lost'):
@@ -629,7 +630,14 @@ def drive_quest(session, meta, max_steps=12, save_load=False, allow_setup=True):
             # 2. Gather target cell from live compass first, then static metadata.
             st = session.state()
             target_cell = None
-            for entry in st.get('compass') or []:
+            compass_raw = st.get('compass')
+            if isinstance(compass_raw, dict):
+                compass_entries = [v for v in compass_raw.values() if isinstance(v, dict)]
+            elif isinstance(compass_raw, list):
+                compass_entries = [v for v in compass_raw if isinstance(v, dict)]
+            else:
+                compass_entries = []
+            for entry in compass_entries:
                 if entry.get('quest') == qid and entry.get('cell'):
                     c = tuple(entry['cell'][:2])
                     if c != (0, 0):
@@ -655,11 +663,12 @@ def drive_quest(session, meta, max_steps=12, save_load=False, allow_setup=True):
             for c in creatures:
                 if c.get('dialogue') and not c.get('hostile'):
                     cid = c.get('id')
-                    if cid:
+                    if cid and cid not in talked_ids:
+                        talked_ids.add(cid)
                         try:
                             session.exec(f'talk {cid}')
                             actions.append(f'talk {cid}')
-                            time.sleep(0.2)
+                            time.sleep(0.6)
                             talked = True
                             break
                         except Exception:
@@ -667,7 +676,7 @@ def drive_quest(session, meta, max_steps=12, save_load=False, allow_setup=True):
             if talked:
                 continue
 
-            hostiles = [c for c in creatures if c.get('hostile') and c.get('health', [0])[0] > 0]
+            hostiles = [c for c in creatures if c.get('hostile') and (c.get('health') or [0])[0] > 0]
             if hostiles and ('kill' in meta.archetypes or 'escort' in meta.archetypes or 'collect' in meta.archetypes):
                 session.exec_batch(['god on', 'kill 25'], stop_on_error=False)
                 actions.append('kill 25')
@@ -682,10 +691,13 @@ def drive_quest(session, meta, max_steps=12, save_load=False, allow_setup=True):
 
             # 5. Advance game clock if quest registered an active timer.
             if timers:
-                due = min((t.get('due_minutes', 0) for t in timers), default=0)
-                if 0 < due <= 120:
-                    session.exec(f'time +{due + 1}')
-                    actions.append(f'time +{due + 1}')
+                due = min((t.get('due_minutes', 0) for t in timers if isinstance(t, dict)), default=0)
+                clock = st.get('clock')
+                if 0 < due <= 120 and isinstance(clock, list) and clock and ':' in str(clock[0]):
+                    hh, mm = (int(x) for x in str(clock[0]).split(':', 1))
+                    total = (hh * 60 + mm + int(due) + 1) % (24 * 60)
+                    session.exec(f'time {total // 60:02d}:{total % 60:02d}')
+                    actions.append(f'time {total // 60:02d}:{total % 60:02d}')
                     time.sleep(0.2)
                     continue
 
