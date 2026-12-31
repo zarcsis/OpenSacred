@@ -99,11 +99,19 @@ SYNTHETIC_ARTS = """(
     spells: [(
         id: 1,
         launch: 3,
+        effects: ((0, 0), (15, 5), (0, 0)),
+        values: ((80, 10), (0, 0)),
         classes: 4,
+    ), (
+        id: 2,
+        launch: 2,
+        effects: ((0, 0), (10, 15)),
+        classes: 1,
     )],
     weapon_arts: [(
         id: 1070,
         launch: 1,
+        factor: (1.0, 0.2),
         classes: 1,
     )],
 )
@@ -323,8 +331,8 @@ class ParserAndHelperTests(unittest.TestCase):
             self.assertEqual(len(creatures), 3)
             self.assertEqual(creatures[1]['skills'], [14, 2])
             arts = sweep.parse_arts(tmp)
-            self.assertEqual([s['id'] for s in arts['spells']], [1])
-            self.assertEqual([a['id'] for a in arts['arts']], [1070])
+            self.assertEqual([(s['id'], s['classes']) for s in arts['spells']], [(1, 4), (2, 1)])
+            self.assertEqual([(a['id'], a['classes']) for a in arts['arts']], [(1070, 1)])
 
             sectors = sweep.parse_world_sectors(tmp)
             self.assertEqual(len(sectors), 7)
