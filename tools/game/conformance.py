@@ -162,7 +162,29 @@ def experience_suite(game, original, report):
                          f'type 76 level {level}, hero {heroes[0]}/{heroes[1]}: +{gained[0]} / +{gained[1]}')
 
 
+SKILL_LINE = re.compile(r'^slot \d+:\s*skill (\d+)\s+base (\d+)')
+
+
+def skills_of(lines):
+    """Held `(skill, base)` pairs parsed from `skills` output, in slot order."""
+    out = []
+    for line in lines or ():
+        m = SKILL_LINE.match(line.strip())
+        if m:
+            out.append((int(m[1]), int(m[2])))
+    return out
+
+
+def mirror_skills(game, original):
+    """Mirrors the original save's starting skills onto the game hero (`docs/decisions/saves.md`)."""
+    held = dict(skills_of(game.exec('skills')))
+    for skill, base in skills_of(original.exec('skills')):
+        if held.get(skill) != base:
+            game.exec(f'skills learn {skill} {base}')
+
+
 def hero_suite(game, original, report):
+    mirror_skills(game, original)
     for level in (1, 10, 30):
         for endpoint in (game, original):
             endpoint.exec(f'level {level}')
