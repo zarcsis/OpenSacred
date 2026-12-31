@@ -934,10 +934,16 @@ fn dressed(pack: &Pack, weapon_sets: Option<&crate::sets::WeaponSets>) -> Vec<Dr
         .collect()
 }
 
-/// Makes the hero's fight anew at once with the items it wears ([`refit`]), as the next frame
-/// would, so that a command's `stats` tell them (#4110).
+/// Makes the hero's fight anew at once with the items in its hands and worn in the window
+/// ([`crate::sets::arm_now`], [`crate::arsenal::rearm_now`], [`refit`],
+/// [`crate::fight::keep_health_now`]), as the next frame would, so that a command's `stats` tell
+/// hand-slot, socket and armour changes immediately (#4110, #7240).
 pub(crate) fn refit_now(world: &mut World) -> Result<(), String> {
-    world.run_system_cached(refit).map_err(|e| e.to_string())
+    if let Some(arms) = crate::sets::arm_now(world)? {
+        crate::arsenal::rearm_now(world, arms)?;
+    }
+    world.run_system_cached(refit).map_err(|e| e.to_string())?;
+    crate::fight::keep_health_now(world)
 }
 
 /// The values of the items that the hero wears in the window (#1290), the last of its
@@ -2018,5 +2024,170 @@ mod tests {
             .unwrap()
             .last_changed();
         assert_ne!(after_second, after_reset);
+    }
+
+    #[test]
+    fn refit_now_syncs_hand_slot_weapons_and_sockets_immediately() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<Image>()
+            .init_asset::<AnimationGraph>()
+            .add_plugins(crate::sets::SetsPlugin)
+            .insert_resource(Pack::default())
+            .insert_resource(crate::sets::WeaponSets::default())
+            .insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO))
+            .insert_resource(crate::hero::GameSpeed::default())
+            .insert_resource(Rules::default())
+            .insert_resource(Experience::default())
+            .insert_resource(crate::npcs::Npcs::with_test_weapons(&[(
+                7901,
+                1,
+                "models/sword.glb",
+            )]))
+            .insert_resource(crate::arsenal::Maker {
+                assets: std::path::PathBuf::new(),
+                model: String::new(),
+                presets: ["", "", ""],
+                kind: 1,
+                record: opensacred_data::tables::Creature {
+                    id: 1,
+                    class: 1,
+                    flags: 0,
+                    experience: [0, 0],
+                    base: [20, 20, 20, 20, 20, 20],
+                    skills: [0; 2],
+                    skills_extra: [0; 16],
+                    speed: [100, 200],
+                    bonus: [[0; 2]; 6],
+                    bonus_value: [0; 6],
+                    bonus_class: [0; 6],
+                    damping: [[0; 5]; 4],
+                },
+                hits: Default::default(),
+                points: Default::default(),
+                worn: Vec::new(),
+                words: Default::default(),
+            });
+
+        let mut sword_vals = opensacred_rules::fight::ItemValues {
+            attack: 40.0,
+            damage: [[25.0, 35.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]],
+            sockets: [1, 0, 0, 0, 0, 0, 0, 0],
+            ..Default::default()
+        };
+        // Effect 815 adds flat Strength (`a0`), raising both `Combat` attack and `Health::most`.
+        sword_vals.bonuses[0] = opensacred_rules::fight::Bonus {
+            condition: 0,
+            effect: 815,
+            value: 20,
+        };
+        let ring_vals = opensacred_rules::fight::ItemValues {
+            attack: 15.0,
+            defence: 12.0,
+            ..Default::default()
+        };
+        app.insert_resource(
+            Tables::of_items(&[(7901, 5, 0), (4864, 8, 0)])
+                .with_record_values(&[(7901, sword_vals), (4864, ring_vals)]),
+        );
+
+        let base = opensacred_rules::fight::Base {
+            id: 1,
+            attributes: [20, 20, 20, 20, 20, 20],
+            ..Default::default()
+        };
+        let rules = opensacred_rules::fight::Rules::default();
+        let initial_health = opensacred_rules::fight::hero_health_held(
+            &base,
+            1,
+            &opensacred_rules::fight::Holds::default(),
+            &[],
+            &rules,
+        );
+        let hero = app
+            .world_mut()
+            .spawn((
+                Body::standing(),
+                Base(base),
+                Holding::default(),
+                Combat(opensacred_rules::fight::combat(
+                    &base,
+                    1,
+                    opensacred_rules::fight::Holds::default(),
+                    &[],
+                    &rules,
+                )),
+                Regenerates(opensacred_rules::fight::Regenerates::new(0.0)),
+                crate::fight::Health {
+                    current: initial_health,
+                    most: initial_health,
+                    level: 1,
+                },
+            ))
+            .id();
+
+        // Capture empty-hand baseline via `refit_now` without running an `Update` frame.
+        refit_now(app.world_mut()).unwrap();
+        let base_combat = app.world().get::<Combat>(hero).unwrap().0;
+        let base_most = app.world().get::<crate::fight::Health>(hero).unwrap().most;
+
+        // Equip sword into right hand (slot 13, half 1) as `Command::Wear` does.
+        let mut sword = plain(7901);
+        sword.values = Some(sword_vals);
+        app.world_mut()
+            .resource_mut::<crate::sets::WeaponSets>()
+            .halves[0][1] = Some(sword);
+        refit_now(app.world_mut()).unwrap();
+        let armed_combat = app.world().get::<Combat>(hero).unwrap().0;
+        let armed_most = app.world().get::<crate::fight::Health>(hero).unwrap().most;
+        assert!(
+            armed_combat.attack > base_combat.attack + 30.0,
+            "expected hand sword attack immediately after refit_now: {} vs {}",
+            armed_combat.attack,
+            base_combat.attack
+        );
+        assert!(
+            armed_combat.damage[0][0] > base_combat.damage[0][0],
+            "expected hand sword damage immediately after refit_now"
+        );
+        assert!(
+            armed_most > base_most,
+            "expected Strength bonus on hand sword to raise Health::most immediately: {armed_most} vs {base_most}"
+        );
+
+        // Socket ring into the hand sword as `Command::Socket` does.
+        app.world_mut()
+            .resource_mut::<crate::sets::WeaponSets>()
+            .halves[0][1]
+            .as_mut()
+            .unwrap()
+            .socketed
+            .push(opensacred_rules::smith::Socketed {
+                item: plain(4864),
+                values: ring_vals,
+                tier: 1,
+            });
+        refit_now(app.world_mut()).unwrap();
+        let socketed_combat = app.world().get::<Combat>(hero).unwrap().0;
+        assert!(
+            socketed_combat.attack > armed_combat.attack + 10.0
+                && socketed_combat.defence > armed_combat.defence + 5.0,
+            "expected socketed ring stats immediately after refit_now: {:?} vs {:?}",
+            (socketed_combat.attack, socketed_combat.defence),
+            (armed_combat.attack, armed_combat.defence)
+        );
+
+        // Unequip the hand sword (`wear --off 13`) and confirm baseline is restored immediately.
+        app.world_mut()
+            .resource_mut::<crate::sets::WeaponSets>()
+            .halves[0][1] = None;
+        refit_now(app.world_mut()).unwrap();
+        let off_combat = app.world().get::<Combat>(hero).unwrap().0;
+        let off_most = app.world().get::<crate::fight::Health>(hero).unwrap().most;
+        assert_eq!(off_combat.attributes, base_combat.attributes);
+        assert!((off_combat.attack - base_combat.attack).abs() < 1e-3);
+        assert!((off_combat.defence - base_combat.defence).abs() < 1e-3);
+        assert_eq!(off_most, base_most);
     }
 }

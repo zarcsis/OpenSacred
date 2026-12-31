@@ -908,6 +908,109 @@ fn put_sound() -> crate::sfx::Play {
     }
 }
 
+/// Builds the `(class, Arms)` pair for the selected weapon set's `hands`, including socketed item
+/// values (`tables.values`) and socket bonus slots (`opensacred_rules::smith::bonuses`,
+/// `0x5796A0`).
+fn make_arms(
+    maker: &crate::arsenal::Maker,
+    npcs: &crate::npcs::Npcs,
+    hands: &[Option<Dropped>; HALVES],
+    tables: Option<&Tables>,
+) -> (u8, crate::arsenal::Arms) {
+    let items: Vec<(u8, u32, Option<fight::ItemValues>)> = hands
+        .iter()
+        .zip(0u8..)
+        .filter_map(|(item, half)| Some((half, item.as_ref()?)))
+        .map(|(half, item)| match tables {
+            Some(tables) if !item.socketed.is_empty() => {
+                (half, item.item, Some(tables.values(item)))
+            }
+            _ => (half, item.item, item.values),
+        })
+        .collect();
+    let (now, mut arms) = maker.arms(npcs, &items);
+    // The bonus slots of the items in their sockets count after the hands' own (`0x5796A0`).
+    arms.holds.items.extend(
+        hands
+            .iter()
+            .flatten()
+            .flat_map(|item| opensacred_rules::smith::bonuses(&item.socketed)),
+    );
+    (now, arms)
+}
+
+/// Synchronously builds updated [`crate::arsenal::Arms`] from the selected [`WeaponSets`] when
+/// hand items or their sockets changed since [`ArmState`], without waiting for async glTF socket
+/// checks; when a non-ranged left-hand weapon that may move right (`0x5555D7`) is equipped, sets
+/// [`Reequip`] to [`Mode::Select`] so [`arm`] still runs the `Bone_weapon_02` swap once loaded.
+/// Used by [`crate::equipment::refit_now`] so `wear` and `socket` report fresh hand-slot stats on
+/// the same frame (#7240).
+pub(crate) fn arm_now(world: &mut World) -> Result<Option<crate::arsenal::Arms>, String> {
+    if !world.contains_resource::<WeaponSets>()
+        || !world.contains_resource::<crate::arsenal::Maker>()
+        || !world.contains_resource::<crate::npcs::Npcs>()
+        || !world.contains_resource::<ArmState>()
+    {
+        return Ok(None);
+    }
+    world
+        .run_system_cached(sync_arms)
+        .map_err(|e| e.to_string())
+}
+
+/// System backing [`arm_now`].
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments, grouped"
+)]
+fn sync_arms(
+    (sets, locked, reequip, state): (
+        Option<Res<WeaponSets>>,
+        Option<Res<Locked>>,
+        Option<ResMut<Reequip>>,
+        Option<ResMut<ArmState>>,
+    ),
+    (maker, npcs, tables): (
+        Option<Res<crate::arsenal::Maker>>,
+        Option<Res<crate::npcs::Npcs>>,
+        Option<Res<Tables>>,
+    ),
+    mut bodies: Query<&mut crate::hero::Body>,
+) -> Option<crate::arsenal::Arms> {
+    if locked.is_some_and(|locked| locked.0) {
+        return None;
+    }
+    let (Some(sets), Some(maker), Some(npcs), Some(mut state)) = (sets, maker, npcs, state) else {
+        return None;
+    };
+    let selected = sets.selected;
+    let hands = sets.halves.get(selected)?.clone();
+    if let Some((before, class, _)) = state.held.as_ref()
+        && *before == hands
+    {
+        let class = *class;
+        state.held = Some((hands, class, selected));
+        return None;
+    }
+    let previous_class = state.held.as_ref().map(|(_, class, _)| *class);
+    let (now, arms) = make_arms(&maker, &npcs, &hands, tables.as_deref());
+    if previous_class.is_some_and(|class| now != class) {
+        for mut body in &mut bodies {
+            body.halt();
+        }
+    }
+    // Preserve async `Bone_weapon_02` swap check on the next frame for left-hand melee weapons.
+    if let Some(left) = hands[0].as_ref().map(|left| left.item)
+        && npcs.moves_right(left)
+        && npcs.model_of(left).is_some()
+        && let Some(mut reequip) = reequip
+    {
+        reequip.0 = Some(Mode::Select);
+    }
+    state.held = Some((hands, now, selected));
+    Some(arms)
+}
+
 /// Puts the selected set's items into the hero's hands as they change (`sdk_EQUIP`): its arms
 /// made anew with them, the hero stopped where the class of what it holds changes (`0x54E6D0`),
 /// but by its hurled weapon ([`Hurled`]). A set chosen puts its half 0 in first, its right hand
@@ -994,33 +1097,13 @@ fn arm(
     let Some(hands) = sets.halves.get(selected).cloned() else {
         return;
     };
-    // An item with its sockets filled holds its values with theirs (#1661); each in its half's
-    // hand (#3964).
-    let items: Vec<(u8, u32, Option<fight::ItemValues>)> = hands
-        .iter()
-        .zip(0u8..)
-        .filter_map(|(item, half)| Some((half, item.as_ref()?)))
-        .map(|(half, item)| match tables.as_deref() {
-            Some(tables) if !item.socketed.is_empty() => {
-                (half, item.item, Some(tables.values(item)))
-            }
-            _ => (half, item.item, item.values),
-        })
-        .collect();
     let Some((before, class, _)) = state.held.clone() else {
+        let (now, arms) = make_arms(&maker, &npcs, &hands, tables.as_deref());
         if mode.is_none() {
             // The game's start: the hero holds its first set's items as its template does.
-            let (class, _) = maker.arms(&npcs, &items);
-            state.held = Some((hands, class, selected));
+            state.held = Some((hands, now, selected));
             return;
         }
-        let (now, mut arms) = maker.arms(&npcs, &items);
-        arms.holds.items.extend(
-            hands
-                .iter()
-                .flatten()
-                .flat_map(|item| opensacred_rules::smith::bonuses(&item.socketed)),
-        );
         rearms.write(crate::arsenal::Rearm(arms));
         state.held = Some((hands, now, selected));
         return;
@@ -1029,17 +1112,14 @@ fn arm(
         state.held = Some((hands, class, selected));
         return;
     }
-    let (now, mut arms) = maker.arms(&npcs, &items);
-    // The bonus slots of the items in their sockets count after the hands' own (`0x5796A0`).
-    arms.holds.items.extend(
+    let (now, arms) = make_arms(&maker, &npcs, &hands, tables.as_deref());
+    info!(
+        "sets: the hero's hands take {:?}, of the class {now}",
         hands
             .iter()
             .flatten()
-            .flat_map(|item| opensacred_rules::smith::bonuses(&item.socketed)),
-    );
-    info!(
-        "sets: the hero's hands take {:?}, of the class {now}",
-        items.iter().map(|&(_, item, _)| item).collect::<Vec<_>>()
+            .map(|item| item.item)
+            .collect::<Vec<_>>()
     );
     rearms.write(crate::arsenal::Rearm(arms));
     if now != class && !thrown {
