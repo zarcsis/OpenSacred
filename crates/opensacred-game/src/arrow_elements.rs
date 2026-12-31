@@ -102,7 +102,9 @@ fn wield(
         if let Some((element, share)) =
             values.and_then(|v| rules.0.weapon_element(v.damage.map(|[_, most]| most)))
         {
-            commands.entity(weapon).insert(Elemental { element, share });
+            commands
+                .entity(weapon)
+                .try_insert(Elemental { element, share });
         }
     }
 }
