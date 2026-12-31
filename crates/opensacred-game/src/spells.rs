@@ -89,6 +89,7 @@ pub(crate) use spirals::*;
 pub(crate) use teleporting::*;
 pub(crate) use thorns::*;
 pub use traps::*;
+pub(crate) use zones::Banished;
 use zones::*;
 
 /// A spell acting: its caster, the spell, its target (the caster for one on itself), the point

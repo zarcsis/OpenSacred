@@ -403,7 +403,7 @@ struct Names(HashMap<u32, String>);
 
 /// Where a walking creature's clip was at the last frame, of its loop, and which clip node played.
 #[derive(Component)]
-struct Stepped(AnimationNodeIndex, f32);
+pub(crate) struct Stepped(AnimationNodeIndex, f32);
 
 fn begin(mut commands: Commands, data: Option<Res<Data>>) {
     let mut moments = Moments::default();
