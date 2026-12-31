@@ -781,6 +781,70 @@ mod tests {
         fs::remove_dir_all(out).unwrap();
     }
 
+    /// `MEDUSA.GRN`, `WOODGOD.GRN` and `WOODGOD_CHILD.GRN` each weight 312 bones, above Bevy's
+    /// 256-joint GPU skinning limit (#7222): the converter splits each into sub-meshes whose skins
+    /// hold at most 256 joints and pass glTF-Validator with zero errors and warnings.
+    #[test]
+    #[ignore = "needs the game files in OriginalGame/ and glTF-Validator"]
+    fn medusa_and_woodgod_skins_stay_within_the_joint_limit() {
+        let game = opensacred_locate::original();
+        let out = scratch_dir("models-joint-limit");
+        let (pak, dir_name) = PAKS[0];
+        let dst = output_dir(&out, dir_name);
+        let textures = TextureIndex::read(&game).unwrap();
+        let only = [
+            "medusa.grn".to_owned(),
+            "woodgod.grn".to_owned(),
+            "woodgod_child.grn".to_owned(),
+        ];
+        let summary = convert_pak(&game.join(pak), &dst, &textures, &only).unwrap();
+        assert_eq!(summary.models, 3);
+
+        let texture_pak = read_game_file(&game.join(textures::PAKS[0].0)).unwrap();
+        let texture_pak = TexPak::parse(&texture_pak).unwrap();
+        let texture_dir = textures::output_dir(&out, textures::PAKS[0].1);
+        fs::create_dir_all(&texture_dir).unwrap();
+        let validator =
+            std::env::var("GLTF_VALIDATOR").unwrap_or_else(|_| "gltf_validator".to_owned());
+
+        for file in [
+            "1249-medusa.glb",
+            "1300-woodgod.glb",
+            "1301-woodgod_child.glb",
+        ] {
+            let path = dst.join(file);
+            let glb = fs::read(&path).unwrap();
+            let json_len =
+                usize::try_from(u32::from_le_bytes(glb[12..16].try_into().unwrap())).unwrap();
+            let json: Value = serde_json::from_slice(&glb[20..20 + json_len]).unwrap();
+            let skins = json["skins"].as_array().unwrap();
+            assert!(skins.len() >= 2, "{file}: expected split skins");
+            for (si, skin) in skins.iter().enumerate() {
+                let joints = skin["joints"].as_array().unwrap().len();
+                assert!(joints <= 256, "{file} skin {si}: {joints} joints");
+            }
+            for image in json["images"].as_array().into_iter().flatten() {
+                if let Some(uri) = image["uri"].as_str() {
+                    let index = uri.rsplit('/').next().unwrap()[..5].parse().unwrap();
+                    textures::convert_record(&texture_pak, index, &texture_dir).unwrap();
+                }
+            }
+            let output = Command::new(&validator)
+                .arg("-o")
+                .arg(&path)
+                .output()
+                .unwrap_or_else(|e| panic!("cannot run `{validator}` (set GLTF_VALIDATOR): {e}"));
+            let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+            let issues = &report["issues"];
+            assert_eq!(
+                (issues["numErrors"].as_u64(), issues["numWarnings"].as_u64()),
+                (Some(0), Some(0)),
+                "{file}: {issues:#}"
+            );
+        }
+        fs::remove_dir_all(out).unwrap();
+    }
+
     /// `cGrannyModelManager::getModel` (`0x411F50`; docs/02 §4.1; docs/re/drawing.md, "The
     /// models' scale") adds `+0.1` per axis to `RING.GRN` (entry 1143) alone while other models
     /// keep `model_scales::scale` or `own_scale`.

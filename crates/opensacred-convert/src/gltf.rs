@@ -24,6 +24,9 @@ use crate::animation::{self, Keyframes, Mat3, Shear};
 
 /// Influences per vertex in `JOINTS_0`/`WEIGHTS_0`, the most that engines such as Bevy read.
 const MAX_INFLUENCES: usize = 4;
+/// Joints per glTF skin, Bevy's GPU skinning limit (`bevy_mesh::skinning::MAX_JOINTS`,
+/// docs/decisions/models.md, "Skins over 256 joints split into sub-meshes").
+const MAX_SKIN_JOINTS: usize = 256;
 /// glTF `componentType` and `bufferView.target` codes.
 const UNSIGNED_SHORT: u32 = 5123;
 const UNSIGNED_INT: u32 = 5125;
@@ -206,11 +209,19 @@ pub fn export(
             continue;
         }
         let name = latin1(mesh.name);
-        meshes.push(gltf.mesh(&name, mesh, &drawn)?);
-        skins.push(gltf.skin(mesh, &bind, skeleton_root)?);
-        roots.push(nodes.len());
-        nodes.push(json!({"name": name, "mesh": meshes.len() - 1, "skin": skins.len() - 1}));
-        gltf.stats.meshes += 1;
+        for (part_name, mesh_json, skin_json) in
+            gltf.mesh_parts(&name, mesh, &drawn, &bind, skeleton_root)?
+        {
+            meshes.push(mesh_json);
+            skins.push(skin_json);
+            roots.push(nodes.len());
+            nodes.push(json!({
+                "name": part_name,
+                "mesh": meshes.len() - 1,
+                "skin": skins.len() - 1,
+            }));
+            gltf.stats.meshes += 1;
+        }
     }
     // Granny poses a bone that no track of a clip moves in its bind pose, and an engine keeps
     // what the last clip left: a node that one clip moves gets its bind pose in the others
@@ -612,9 +623,18 @@ impl<F: Fn(&[u8]) -> Option<String>> Builder<'_, F> {
     }
 
     /// The mesh with one primitive per pass in `passes` and attributes shared by them, its
-    /// vertices in the order of its Granny rendering state ([`State`]) and the state's count in
-    /// its extras (`state`), the other vertices after them.
-    fn mesh(&mut self, name: &str, mesh: &Mesh, passes: &[&Pass]) -> Result<Value> {
+    /// The glTF mesh and skin (or split sub-meshes and skins when `mesh.bones` exceeds
+    /// [`MAX_SKIN_JOINTS`]; docs/decisions/models.md, "Skins over 256 joints split into
+    /// sub-meshes") for `mesh`, with one primitive per drawn pass and its vertices in Granny
+    /// rendering-state order ([`State`], count in `extras.state`).
+    fn mesh_parts(
+        &mut self,
+        name: &str,
+        mesh: &Mesh,
+        passes: &[&Pass],
+        bind: &[Affine],
+        root: usize,
+    ) -> Result<Vec<(String, Value, Value)>> {
         let with_texcoords = passes.iter().any(|p| matches!(p.texcoords, Source::Set(_)));
         let with_colors = passes.iter().any(|p| matches!(p.color, Source::Set(_)));
         self.stats.reduced_vertices += mesh
@@ -674,18 +694,14 @@ impl<F: Fn(&[u8]) -> Option<String>> Builder<'_, F> {
                 written[corner] = u32::try_from(at).context("too many vertices")?;
             }
         }
-        let mut primitives = Vec::with_capacity(passes_drawn.len());
+        let mut ordered_passes = Vec::with_capacity(passes_drawn.len());
         for (indices, material) in passes_drawn {
             let indices: Vec<u32> = indices
                 .iter()
                 .map(|&vertex| usize::try_from(vertex).map(|vertex| written[vertex]))
                 .collect::<Result<_, _>>()?;
-            let indices = self.indices(&indices);
-            primitives.push((indices, self.material(material)));
+            ordered_passes.push((indices, material));
         }
-        self.stats.primitives += primitives.len();
-        self.stats.vertices += order.len();
-        self.stats.state_vertices += in_state;
         let unused = order
             .iter()
             .filter(|vertex| matches!(vertex, Vertex::Unused(_)))
@@ -718,32 +734,26 @@ impl<F: Fn(&[u8]) -> Option<String>> Builder<'_, F> {
                 None => [0.0, 1.0, 0.0],
             })
             .collect();
-        let mut attributes = json!({
-            "POSITION": self.vectors(&positions, true),
-            "NORMAL": self.vectors(&normals, false),
-        });
-        if with_texcoords {
-            let uv: Vec<_> = order
+        let uv = with_texcoords.then(|| {
+            order
                 .iter()
                 .map(|vertex| {
                     let [u, v, _] = corner(vertex).map_or([0.0; 3], |c| c.texcoords.value(mesh));
                     [u, v]
                 })
-                .collect();
-            attributes["TEXCOORD_0"] = json!(self.vectors(&uv, false));
-        }
-        if with_colors {
+                .collect::<Vec<_>>()
+        });
+        let rgb = with_colors.then(|| {
             // glTF colors stay in 0..=1; a set holds values such as -6e-8.
-            let rgb: Vec<_> = order
+            order
                 .iter()
                 .map(|vertex| {
                     corner(vertex)
                         .map_or([0.0; 3], |c| c.color.value(mesh))
                         .map(|v| v.clamp(0.0, 1.0))
                 })
-                .collect();
-            attributes["COLOR_0"] = json!(self.vectors(&rgb, false));
-        }
+                .collect::<Vec<_>>()
+        });
         let mut joints = Vec::with_capacity(order.len());
         let mut weights = Vec::with_capacity(order.len());
         for vertex in &order {
@@ -751,8 +761,146 @@ impl<F: Fn(&[u8]) -> Option<String>> Builder<'_, F> {
             joints.push(j);
             weights.push(w);
         }
-        attributes["JOINTS_0"] = json!(self.joints(&joints));
-        attributes["WEIGHTS_0"] = json!(self.vectors(&weights, false));
+
+        if mesh.bones.len() <= MAX_SKIN_JOINTS {
+            let mesh_json = self.write_mesh(
+                name,
+                &MeshBuffers {
+                    positions: &positions,
+                    normals: &normals,
+                    uv: uv.as_deref(),
+                    rgb: rgb.as_deref(),
+                    joints: &joints,
+                    weights: &weights,
+                },
+                &ordered_passes,
+                in_state,
+            );
+            let all_bones: Vec<usize> = (0..mesh.bones.len()).collect();
+            let skin_json = self.skin(mesh, &all_bones, bind, root)?;
+            return Ok(vec![(name.to_owned(), mesh_json, skin_json)]);
+        }
+
+        let chunks = partition_by_joints(&ordered_passes, &joints, &weights, MAX_SKIN_JOINTS)?;
+        let multi = chunks.len() > 1;
+        let mut out = Vec::with_capacity(chunks.len());
+        for (part, chunk) in chunks.into_iter().enumerate() {
+            let mut used: Vec<u32> = chunk
+                .passes
+                .iter()
+                .flat_map(|(indices, _)| indices.iter().copied())
+                .collect();
+            used.sort_unstable();
+            used.dedup();
+            let chunk_in_state =
+                used.partition_point(|&v| usize::try_from(v).is_ok_and(|i| i < in_state));
+            let mut remap = HashMap::with_capacity(used.len());
+            for (new_idx, &old_idx) in used.iter().enumerate() {
+                remap.insert(
+                    old_idx,
+                    u32::try_from(new_idx).context("too many vertices")?,
+                );
+            }
+
+            let mut part_positions = Vec::with_capacity(used.len());
+            let mut part_normals = Vec::with_capacity(used.len());
+            let mut part_uv = uv.as_ref().map(|_| Vec::with_capacity(used.len()));
+            let mut part_rgb = rgb.as_ref().map(|_| Vec::with_capacity(used.len()));
+            let mut part_joints = Vec::with_capacity(used.len());
+            let mut part_weights = Vec::with_capacity(used.len());
+            for &old_idx in &used {
+                let idx = usize::try_from(old_idx)?;
+                part_positions.push(positions[idx]);
+                part_normals.push(normals[idx]);
+                if let (Some(dst), Some(src)) = (part_uv.as_mut(), uv.as_ref()) {
+                    dst.push(src[idx]);
+                }
+                if let (Some(dst), Some(src)) = (part_rgb.as_mut(), rgb.as_ref()) {
+                    dst.push(src[idx]);
+                }
+                let mut remapped = [0_u16; MAX_INFLUENCES];
+                for k in 0..MAX_INFLUENCES {
+                    if weights[idx][k] > 0.0 {
+                        let old_bone = usize::from(joints[idx][k]);
+                        remapped[k] = *chunk
+                            .bone_map
+                            .get(&old_bone)
+                            .with_context(|| format!("missing remapped joint {old_bone}"))?;
+                    }
+                }
+                part_joints.push(remapped);
+                part_weights.push(weights[idx]);
+            }
+
+            let mut part_passes = Vec::new();
+            for (indices, material) in chunk.passes {
+                if indices.is_empty() {
+                    continue;
+                }
+                let remapped_indices: Vec<u32> = indices
+                    .iter()
+                    .map(|old| {
+                        remap
+                            .get(old)
+                            .copied()
+                            .with_context(|| format!("missing remapped vertex {old}"))
+                    })
+                    .collect::<Result<_, _>>()?;
+                part_passes.push((remapped_indices, material));
+            }
+            let part_name = if multi {
+                format!("{name} part {}", part + 1)
+            } else {
+                name.to_owned()
+            };
+            let mesh_json = self.write_mesh(
+                &part_name,
+                &MeshBuffers {
+                    positions: &part_positions,
+                    normals: &part_normals,
+                    uv: part_uv.as_deref(),
+                    rgb: part_rgb.as_deref(),
+                    joints: &part_joints,
+                    weights: &part_weights,
+                },
+                &part_passes,
+                chunk_in_state,
+            );
+            let skin_json = self.skin(mesh, &chunk.bones, bind, root)?;
+            out.push((part_name, mesh_json, skin_json));
+        }
+        Ok(out)
+    }
+
+    /// Writes one glTF mesh JSON object and its attribute/index accessors.
+    fn write_mesh(
+        &mut self,
+        name: &str,
+        buffers: &MeshBuffers<'_>,
+        passes: &[(Vec<u32>, usize)],
+        in_state: usize,
+    ) -> Value {
+        let mut primitives = Vec::with_capacity(passes.len());
+        for (indices, material) in passes {
+            let indices = self.indices(indices);
+            primitives.push((indices, self.material(*material)));
+        }
+        self.stats.primitives += primitives.len();
+        self.stats.vertices += buffers.positions.len();
+        self.stats.state_vertices += in_state;
+
+        let mut attributes = json!({
+            "POSITION": self.vectors(buffers.positions, true),
+            "NORMAL": self.vectors(buffers.normals, false),
+        });
+        if let Some(uv) = buffers.uv {
+            attributes["TEXCOORD_0"] = json!(self.vectors(uv, false));
+        }
+        if let Some(rgb) = buffers.rgb {
+            attributes["COLOR_0"] = json!(self.vectors(rgb, false));
+        }
+        attributes["JOINTS_0"] = json!(self.joints(buffers.joints));
+        attributes["WEIGHTS_0"] = json!(self.vectors(buffers.weights, false));
 
         let primitives: Vec<_> = primitives
             .into_iter()
@@ -760,20 +908,31 @@ impl<F: Fn(&[u8]) -> Option<String>> Builder<'_, F> {
                 json!({"attributes": attributes, "indices": indices, "material": material})
             })
             .collect();
-        Ok(json!({"name": name, "primitives": primitives, "extras": {"state": in_state}}))
+        json!({"name": name, "primitives": primitives, "extras": {"state": in_state}})
     }
 
-    /// The skin of `mesh`: its bones as joints, with the inverses of their bind-pose transforms;
-    /// `root` is the skeleton's top node.
-    fn skin(&mut self, mesh: &Mesh, bind: &[Affine], root: usize) -> Result<Value> {
-        let mut matrices = Vec::with_capacity(mesh.bones.len());
-        for bone in &mesh.bones {
+    /// The skin of `mesh` for the subset `bones` of `mesh.bones`, with the inverses of their
+    /// bind-pose transforms; `root` is the skeleton's top node.
+    fn skin(
+        &mut self,
+        mesh: &Mesh,
+        bones: &[usize],
+        bind: &[Affine],
+        root: usize,
+    ) -> Result<Value> {
+        let mut matrices = Vec::with_capacity(bones.len());
+        let mut joints = Vec::with_capacity(bones.len());
+        for &local in bones {
+            let bone = mesh
+                .bones
+                .get(local)
+                .with_context(|| format!("local bone {local} out of range"))?;
             let inverse = bind[bone.bone]
                 .inverse()
                 .with_context(|| format!("bone {}: singular bind pose", bone.bone))?;
             matrices.push(inverse.columns());
+            joints.push(bone.bone);
         }
-        let joints: Vec<_> = mesh.bones.iter().map(|b| b.bone).collect();
         let view = self.view(&floats_le(matrices.iter().flatten()), None);
         let count = matrices.len();
         let accessor = self.accessor(view, FLOAT, count, "MAT4", None);
@@ -1038,6 +1197,98 @@ impl<F: Fn(&[u8]) -> Option<String>> Builder<'_, F> {
         self.accessors.push(accessor);
         self.accessors.len() - 1
     }
+}
+
+/// Vertex attribute slices written into one glTF mesh by [`Builder::write_mesh`].
+struct MeshBuffers<'a> {
+    /// Vertex positions in glTF coordinates.
+    positions: &'a [[f32; 3]],
+    /// Unit vertex normals in glTF coordinates.
+    normals: &'a [[f32; 3]],
+    /// Optional primary texture coordinates.
+    uv: Option<&'a [[f32; 2]]>,
+    /// Optional clamped vertex colours.
+    rgb: Option<&'a [[f32; 3]]>,
+    /// Per-vertex skin joint indices.
+    joints: &'a [[u16; MAX_INFLUENCES]],
+    /// Per-vertex skin joint weights.
+    weights: &'a [[f32; MAX_INFLUENCES]],
+}
+
+/// One triangle partition whose active joints fit within [`MAX_SKIN_JOINTS`].
+struct SkinChunk {
+    /// Local indices into `Mesh::bones` in this skin's joint order.
+    bones: Vec<usize>,
+    /// Map from local `Mesh::bones` index to this skin's remapped joint index.
+    bone_map: HashMap<usize, u16>,
+    /// Per-pass triangle vertex indices (in the unsplit mesh's vertex order) and material index.
+    passes: Vec<(Vec<u32>, usize)>,
+}
+
+/// Partitions a mesh's triangles across passes into [`SkinChunk`]s each referencing at most
+/// `limit` distinct non-zero-weight joints (docs/decisions/models.md, "Skins over 256 joints
+/// split into sub-meshes").
+fn partition_by_joints(
+    passes: &[(Vec<u32>, usize)],
+    joints: &[[u16; MAX_INFLUENCES]],
+    weights: &[[f32; MAX_INFLUENCES]],
+    limit: usize,
+) -> Result<Vec<SkinChunk>> {
+    let mut chunks: Vec<SkinChunk> = Vec::new();
+    let mut tri_bones: Vec<usize> = Vec::with_capacity(MAX_INFLUENCES * 3);
+    for (pass_idx, (indices, _)) in passes.iter().enumerate() {
+        for tri in indices.as_chunks::<3>().0 {
+            tri_bones.clear();
+            for &v in tri {
+                let idx = usize::try_from(v)?;
+                for k in 0..MAX_INFLUENCES {
+                    if weights[idx][k] > 0.0 {
+                        tri_bones.push(usize::from(joints[idx][k]));
+                    }
+                }
+            }
+            tri_bones.sort_unstable();
+            tri_bones.dedup();
+            if tri_bones.len() > limit {
+                bail!(
+                    "triangle needs {} joints, exceeding skin limit {limit}",
+                    tri_bones.len()
+                );
+            }
+            let best = chunks
+                .iter()
+                .enumerate()
+                .filter_map(|(ci, chunk)| {
+                    let added = tri_bones
+                        .iter()
+                        .filter(|b| !chunk.bone_map.contains_key(b))
+                        .count();
+                    (chunk.bones.len() + added <= limit).then_some((added, ci))
+                })
+                .min();
+            let ci = match best {
+                Some((_, ci)) => ci,
+                None => {
+                    chunks.push(SkinChunk {
+                        bones: Vec::new(),
+                        bone_map: HashMap::new(),
+                        passes: passes.iter().map(|&(_, mat)| (Vec::new(), mat)).collect(),
+                    });
+                    chunks.len() - 1
+                }
+            };
+            let chunk = &mut chunks[ci];
+            for &bone in &tri_bones {
+                if !chunk.bone_map.contains_key(&bone) {
+                    let local = u16::try_from(chunk.bones.len()).context("too many skin joints")?;
+                    chunk.bones.push(bone);
+                    chunk.bone_map.insert(bone, local);
+                }
+            }
+            chunk.passes[pass_idx].0.extend_from_slice(tri);
+        }
+    }
+    Ok(chunks)
 }
 
 /// `JOINTS_0` and `WEIGHTS_0` of position `position`: its influences, the largest four
@@ -2073,5 +2324,178 @@ mod tests {
         // Pass 3 has a white constant color: position 0's slot and the last vertex.
         assert_near(&colors[..3], &WHITE);
         assert_near(&colors[colors.len() - 3..], &WHITE);
+    }
+
+    #[test]
+    fn a_mesh_above_the_joint_limit_splits_into_skins_within_it() {
+        let bone_count = MAX_SKIN_JOINTS + 14;
+        let bones: Vec<_> = (0..bone_count)
+            .map(|i| {
+                let name: &'static [u8] =
+                    Box::leak(format!("B{i}").into_bytes().into_boxed_slice());
+                let x = f32::from(u16::try_from(i).unwrap());
+                let mut b = bone(name, (i > 0).then_some(0), [x, 0.0, 0.0]);
+                b.channel = i;
+                b
+            })
+            .collect();
+        let skel = Skeleton { bones };
+        // One triangle per bone, alternating across two material passes.
+        let mut positions = Vec::with_capacity(bone_count * 3);
+        let mut vert_weights = Vec::with_capacity(bone_count * 3);
+        let mut triangles = Vec::with_capacity(bone_count);
+        let mut pass0 = Vec::new();
+        let mut pass1 = Vec::new();
+        for b in 0..bone_count {
+            let base = b * 3;
+            let x = f32::from(u16::try_from(b).unwrap());
+            positions.push([x, 0.0, 0.0]);
+            positions.push([x + 1.0, 0.0, 0.0]);
+            positions.push([x, 1.0, 0.0]);
+            for _ in 0..3 {
+                vert_weights.push(weights(&[(b, 1.0)]));
+            }
+            triangles.push(Triangle {
+                positions: [base, base + 1, base + 2],
+                normals: [0, 0, 0],
+            });
+            let d = drawn(b, None);
+            if b % 2 == 0 {
+                pass0.push(d);
+            } else {
+                pass1.push(d);
+            }
+        }
+        let model = Model {
+            meshes: vec![Mesh {
+                name: b"BigRig",
+                positions,
+                normals: vec![[0.0, 0.0, 1.0]],
+                texcoord_sets: Vec::new(),
+                triangles,
+                weights: vert_weights,
+                bones: (0..bone_count).map(entry).collect(),
+            }],
+            materials: vec![
+                Material {
+                    name: Some(b"m0"),
+                    surface: Surface::Color([1.0, 0.0, 0.0, 1.0]),
+                },
+                Material {
+                    name: Some(b"m1"),
+                    surface: Surface::Color([0.0, 1.0, 0.0, 1.0]),
+                },
+            ],
+            textures: Vec::new(),
+            passes: vec![
+                Pass {
+                    mesh: 0,
+                    material: 0,
+                    texcoords: Source::Constant([0.0; 3]),
+                    color: Source::Constant(WHITE),
+                    triangles: pass0,
+                },
+                Pass {
+                    mesh: 0,
+                    material: 1,
+                    texcoords: Source::Constant([0.0; 3]),
+                    color: Source::Constant(WHITE),
+                    triangles: pass1,
+                },
+            ],
+        };
+
+        let (data, stats) = export(&skel, &model, &[], &[], uri).unwrap();
+        assert_eq!(stats.meshes, 2);
+        assert_eq!(stats.triangles, bone_count);
+        let glb = Glb::read(&data);
+        let skins = glb.json["skins"].as_array().unwrap();
+        assert_eq!(skins.len(), 2);
+        let mut seen_bones = HashSet::new();
+        let mut total_tris = 0;
+        for (si, skin) in skins.iter().enumerate() {
+            let skin_joints: Vec<usize> = skin["joints"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| usize::try_from(v.as_u64().unwrap()).unwrap())
+                .collect();
+            assert!(
+                skin_joints.len() <= MAX_SKIN_JOINTS,
+                "skin {si} has {} joints",
+                skin_joints.len()
+            );
+            let ibm = glb.floats(&skin["inverseBindMatrices"]);
+            assert_eq!(ibm.len(), skin_joints.len() * 16);
+            let mesh_json = &glb.json["meshes"][si];
+            for prim in mesh_json["primitives"].as_array().unwrap() {
+                let idxs = glb.ints(&prim["indices"]);
+                total_tris += idxs.len() / 3;
+                let verts_j = glb.ints(&prim["attributes"]["JOINTS_0"]);
+                let verts_p = glb.floats(&prim["attributes"]["POSITION"]);
+                for &v in &idxs {
+                    let vi = usize::try_from(v).unwrap();
+                    let local_j = usize::try_from(verts_j[vi * 4]).unwrap();
+                    let skel_bone = skin_joints[local_j];
+                    seen_bones.insert(skel_bone);
+                    // Position X was `bone` or `bone + 1`, confirming joint remapping matches.
+                    let px = verts_p[vi * 3];
+                    let expected = f32::from(u16::try_from(skel_bone).unwrap());
+                    assert!(
+                        (px - expected).abs() <= 1.01,
+                        "vertex {v} px={px} mapped to bone {skel_bone}"
+                    );
+                }
+            }
+        }
+        assert_eq!(total_tris, bone_count);
+        assert_eq!(seen_bones.len(), bone_count);
+    }
+
+    #[test]
+    fn a_mesh_above_the_joint_limit_with_few_weighted_bones_stays_one_skin() {
+        let bone_count = MAX_SKIN_JOINTS + 20;
+        let bones: Vec<_> = (0..bone_count)
+            .map(|i| {
+                let name: &'static [u8] =
+                    Box::leak(format!("B{i}").into_bytes().into_boxed_slice());
+                let mut b = bone(name, (i > 0).then_some(0), [0.0; 3]);
+                b.channel = i;
+                b
+            })
+            .collect();
+        let skel = Skeleton { bones };
+        let model = Model {
+            meshes: vec![Mesh {
+                name: b"SparseRig",
+                positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                normals: vec![[0.0, 0.0, 1.0]],
+                texcoord_sets: Vec::new(),
+                triangles: vec![Triangle {
+                    positions: [0, 1, 2],
+                    normals: [0, 0, 0],
+                }],
+                weights: vec![weights(&[(bone_count - 1, 1.0)]); 3],
+                bones: (0..bone_count).map(entry).collect(),
+            }],
+            materials: vec![Material {
+                name: Some(b"m0"),
+                surface: Surface::Color([1.0; 4]),
+            }],
+            textures: Vec::new(),
+            passes: vec![Pass {
+                mesh: 0,
+                material: 0,
+                texcoords: Source::Constant([0.0; 3]),
+                color: Source::Constant(WHITE),
+                triangles: vec![drawn(0, None)],
+            }],
+        };
+        let (data, stats) = export(&skel, &model, &[], &[], uri).unwrap();
+        assert_eq!(stats.meshes, 1);
+        let glb = Glb::read(&data);
+        assert_eq!(glb.json["skins"].as_array().unwrap().len(), 1);
+        assert_eq!(glb.json["skins"][0]["joints"], json!([bone_count - 1]));
+        assert_eq!(glb.json["meshes"][0]["name"], "SparseRig");
     }
 }

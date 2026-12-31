@@ -14,7 +14,7 @@ pub const MARK: &str = "converted.ron";
 /// Bump this constant whenever a change in `opensacred-data` or `opensacred-convert` alters the
 /// on-disk layout or required contents of `assets/` so existing packaged installations reconvert
 /// automatically on update. Pure gameplay or UI updates leave this unchanged.
-pub const ASSET_FORMAT_VERSION: u32 = 1;
+pub const ASSET_FORMAT_VERSION: u32 = 2;
 
 /// The game's directory under the user's data directory.
 const DIRECTORY: &str = "OpenSacred";
