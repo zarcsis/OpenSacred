@@ -19,6 +19,9 @@ Take the top row.
 A subsystem's churn counts its note, its decisions' table and the sources that cite the note, since the last commit of `main` whose subject begins `Audit: <subsystem>`.
 File its issue (the type `Docs`, the earliest open milestone) and take it as the skill `pr` (`.agents/skills/pr/SKILL.md`) says.
 
+Repeat audits after fixing filed issues (`AGENTS.md`, "Work order"): a subsystem converges for version 1.0 once its latest audit — including the answers pull request for its open readings — files zero `Urgent`, `High` or `Medium` bugs or gaps and no substantial churn follows.
+Remaining `Low` defects stay filed and fixed in queue order without requiring another full audit unless their fixes introduce substantial churn or touch high-risk behaviour.
+
 ## Slice
 
 ```bash
