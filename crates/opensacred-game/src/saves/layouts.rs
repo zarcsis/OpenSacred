@@ -110,44 +110,154 @@ fn text_of(layout: &Registry) -> String {
 
 /// Every recorded layout, by its version.
 fn recorded() -> BTreeMap<u32, Registry> {
-    let mut layouts = BTreeMap::new();
-    for entry in fs::read_dir(directory()).expect("saves-layouts/ lists") {
-        let path = entry.expect("saves-layouts/ lists").path();
-        let version = path
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .and_then(|stem| stem.parse().ok())
-            .unwrap_or_else(|| panic!("{}: not named by a version", path.display()));
-        let text = fs::read_to_string(&path).expect("a layout reads");
-        let layout = ron::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        layouts.insert(version, layout);
-    }
-    layouts
+    use rayon::prelude::*;
+
+    let paths: Vec<PathBuf> = fs::read_dir(directory())
+        .expect("saves-layouts/ lists")
+        .map(|entry| entry.expect("saves-layouts/ lists").path())
+        .collect();
+    let texts: Vec<(u32, PathBuf, String)> = paths
+        .into_par_iter()
+        .map(|path| {
+            let version = path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .and_then(|stem| stem.parse().ok())
+                .unwrap_or_else(|| panic!("{}: not named by a version", path.display()));
+            let text = fs::read_to_string(&path).expect("a layout reads");
+            (version, path, text)
+        })
+        .collect();
+    texts
+        .into_iter()
+        .map(|(version, path, text)| {
+            let layout = ron::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            (version, layout)
+        })
+        .collect()
 }
 
-/// The samples of a layout's container `name`, made of the layout alone: one for each variant of
-/// its enum of the most variants, in which each enum takes its variant of that number, counted
-/// round its variants.
-fn samples(layout: &Registry, name: &str) -> Vec<String> {
-    let most = layout
-        .values()
+/// Pushes every container name referenced by `format` onto `stack`.
+fn visit_format<'a>(format: &'a Format, stack: &mut Vec<&'a str>) {
+    match format {
+        Format::TypeName(name) => stack.push(name.as_str()),
+        Format::Option(inner) | Format::Seq(inner) | Format::TupleArray { content: inner, .. } => {
+            visit_format(inner, stack)
+        }
+        Format::Map { key, value } => {
+            visit_format(key, stack);
+            visit_format(value, stack);
+        }
+        Format::Tuple(formats) => {
+            for item in formats {
+                visit_format(item, stack);
+            }
+        }
+        Format::Variable(_)
+        | Format::Unit
+        | Format::Bool
+        | Format::I8
+        | Format::I16
+        | Format::I32
+        | Format::I64
+        | Format::I128
+        | Format::U8
+        | Format::U16
+        | Format::U32
+        | Format::U64
+        | Format::U128
+        | Format::F32
+        | Format::F64
+        | Format::Char
+        | Format::Str
+        | Format::Bytes => {}
+    }
+}
+
+/// Pushes every container name referenced by `container` onto `stack`.
+fn visit_container<'a>(container: &'a ContainerFormat, stack: &mut Vec<&'a str>) {
+    match container {
+        ContainerFormat::UnitStruct => {}
+        ContainerFormat::NewTypeStruct(format) => visit_format(format, stack),
+        ContainerFormat::TupleStruct(formats) => {
+            for item in formats {
+                visit_format(item, stack);
+            }
+        }
+        ContainerFormat::Struct(fields) => {
+            for field in fields {
+                visit_format(&field.value, stack);
+            }
+        }
+        ContainerFormat::Enum(variants) => {
+            for variant in variants.values() {
+                match &variant.value {
+                    VariantFormat::Variable(_) | VariantFormat::Unit => {}
+                    VariantFormat::NewType(format) => visit_format(format, stack),
+                    VariantFormat::Tuple(formats) => {
+                        for item in formats {
+                            visit_format(item, stack);
+                        }
+                    }
+                    VariantFormat::Struct(fields) => {
+                        for field in fields {
+                            visit_format(&field.value, stack);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Every container name reachable from `root` in `layout`, sorted by name.
+fn reachable<'a>(layout: &'a Registry, root: &'a str) -> BTreeSet<&'a str> {
+    let mut seen = BTreeSet::new();
+    let mut stack = vec![root];
+    while let Some(name) = stack.pop() {
+        if !seen.insert(name) {
+            continue;
+        }
+        if let Some(container) = layout.get(name) {
+            visit_container(container, &mut stack);
+        }
+    }
+    seen
+}
+
+/// The most variants of any enum among `names` in `layout` (at least 1).
+fn most_variants(layout: &Registry, names: &BTreeSet<&str>) -> usize {
+    names
+        .iter()
+        .filter_map(|name| layout.get(*name))
         .map(|container| match container {
             ContainerFormat::Enum(variants) => variants.len(),
             _ => 1,
         })
         .max()
-        .unwrap_or(1);
+        .unwrap_or(1)
+}
+
+/// One sample of `name` from `layout`, with each reachable enum taking its `variant`-th variant.
+fn sample_one(layout: &Registry, name: &str, variant: usize) -> String {
+    let mut out = String::new();
+    let mut sampler = Sampler {
+        layout,
+        variant,
+        within: Vec::new(),
+    };
+    assert!(sampler.container(name, &mut out), "{name}: no sample of it");
+    out
+}
+
+/// The samples of a layout's container `name`, made of the layout alone: one for each variant of
+/// the enum of the most variants reachable from `name`, in which each enum takes its variant of
+/// that number, counted round its variants.
+fn samples(layout: &Registry, name: &str) -> Vec<String> {
+    let names = reachable(layout, name);
+    let most = most_variants(layout, &names);
     (0..most)
-        .map(|variant| {
-            let mut sampler = Sampler {
-                layout,
-                variant,
-                within: Vec::new(),
-            };
-            sampler
-                .container(name)
-                .unwrap_or_else(|| panic!("{name}: no sample of it"))
-        })
+        .map(|variant| sample_one(layout, name, variant))
         .collect()
 }
 
@@ -157,19 +267,21 @@ fn samples(layout: &Registry, name: &str) -> Vec<String> {
 /// [`DEPTH`] times makes none, so that the lists, maps and `Option`s about it are left empty,
 /// and an enum takes the next variant that makes one.
 struct Sampler<'a> {
+    /// The layout supplying container definitions for referenced type names.
     layout: &'a Registry,
+    /// The variant offset selected for each reachable enum.
     variant: usize,
     /// The types being made, outermost first.
     within: Vec<&'a str>,
 }
 
 impl<'a> Sampler<'a> {
-    fn format(&mut self, format: &'a Format) -> Option<String> {
-        Some(match format {
-            Format::Variable(_) => return None,
-            Format::TypeName(name) => return self.container(name),
-            Format::Unit => "()".to_owned(),
-            Format::Bool => "true".to_owned(),
+    fn format(&mut self, format: &'a Format, out: &mut String) -> bool {
+        match format {
+            Format::Variable(_) => return false,
+            Format::TypeName(name) => return self.container(name, out),
+            Format::Unit => out.push_str("()"),
+            Format::Bool => out.push_str("true"),
             Format::I8
             | Format::I16
             | Format::I32
@@ -179,161 +291,328 @@ impl<'a> Sampler<'a> {
             | Format::U16
             | Format::U32
             | Format::U64
-            | Format::U128 => "1".to_owned(),
-            Format::F32 | Format::F64 => "1.0".to_owned(),
-            Format::Char => "'a'".to_owned(),
-            Format::Str => "\"a\"".to_owned(),
-            Format::Bytes => "b\"a\"".to_owned(),
-            Format::Option(inner) => self
-                .format(inner)
-                .map_or_else(|| "None".to_owned(), |value| format!("Some({value})")),
-            Format::Seq(inner) => format!("[{}]", self.format(inner).unwrap_or_default()),
-            Format::Map { key, value } => match (self.format(key), self.format(value)) {
-                (Some(key), Some(value)) => format!("{{{key}: {value}}}"),
-                _ => "{}".to_owned(),
-            },
-            Format::Tuple(formats) => format!("({})", self.all(formats)?),
-            Format::TupleArray { content, size } => {
-                let value = self.format(content)?;
-                format!("({})", vec![value; *size].join(", "))
+            | Format::U128 => out.push('1'),
+            Format::F32 | Format::F64 => out.push_str("1.0"),
+            Format::Char => out.push_str("'a'"),
+            Format::Str => out.push_str("\"a\""),
+            Format::Bytes => out.push_str("b\"a\""),
+            Format::Option(inner) => {
+                let start = out.len();
+                out.push_str("Some(");
+                if self.format(inner, out) {
+                    out.push(')');
+                } else {
+                    out.truncate(start);
+                    out.push_str("None");
+                }
             }
-        })
-    }
-
-    fn all(&mut self, formats: &'a [Format]) -> Option<String> {
-        let values: Option<Vec<String>> =
-            formats.iter().map(|format| self.format(format)).collect();
-        Some(values?.join(", "))
-    }
-
-    fn fields(&mut self, fields: &'a [Named<Format>]) -> Option<String> {
-        let mut text = String::from("(\n");
-        for field in fields {
-            let value = self.format(&field.value)?;
-            writeln!(text, "{}: {value},", field.name).expect("a string takes text");
+            Format::Seq(inner) => {
+                out.push('[');
+                let inner_start = out.len();
+                if !self.format(inner, out) {
+                    out.truncate(inner_start);
+                }
+                out.push(']');
+            }
+            Format::Map { key, value } => {
+                out.push('{');
+                let inner_start = out.len();
+                if self.format(key, out) {
+                    out.push_str(": ");
+                    if !self.format(value, out) {
+                        out.truncate(inner_start);
+                    }
+                } else {
+                    out.truncate(inner_start);
+                }
+                out.push('}');
+            }
+            Format::Tuple(formats) => {
+                let start = out.len();
+                out.push('(');
+                if !self.all(formats, out) {
+                    out.truncate(start);
+                    return false;
+                }
+                out.push(')');
+            }
+            Format::TupleArray { content, size } => {
+                let start = out.len();
+                out.push('(');
+                if *size > 0 {
+                    let item_start = out.len();
+                    if !self.format(content, out) {
+                        out.truncate(start);
+                        return false;
+                    }
+                    let item_end = out.len();
+                    for _ in 1..*size {
+                        out.push_str(", ");
+                        out.extend_from_within(item_start..item_end);
+                    }
+                } else {
+                    let mut probe = String::new();
+                    if !self.format(content, &mut probe) {
+                        out.truncate(start);
+                        return false;
+                    }
+                }
+                out.push(')');
+            }
         }
-        Some(text + ")")
+        true
     }
 
-    fn container(&mut self, name: &'a str) -> Option<String> {
+    fn all(&mut self, formats: &'a [Format], out: &mut String) -> bool {
+        let start = out.len();
+        for (index, format) in formats.iter().enumerate() {
+            if index > 0 {
+                out.push_str(", ");
+            }
+            if !self.format(format, out) {
+                out.truncate(start);
+                return false;
+            }
+        }
+        true
+    }
+
+    fn fields(&mut self, fields: &'a [Named<Format>], out: &mut String) -> bool {
+        let start = out.len();
+        out.push_str("(\n");
+        for field in fields {
+            out.push_str(&field.name);
+            out.push_str(": ");
+            if !self.format(&field.value, out) {
+                out.truncate(start);
+                return false;
+            }
+            out.push_str(",\n");
+        }
+        out.push(')');
+        true
+    }
+
+    fn container(&mut self, name: &'a str, out: &mut String) -> bool {
         if self.within.iter().filter(|within| **within == name).count() >= DEPTH {
-            return None;
+            return false;
         }
         let container = self
             .layout
             .get(name)
             .unwrap_or_else(|| panic!("{name}: not in the layout"));
+        let start = out.len();
         self.within.push(name);
-        let value = match container {
-            ContainerFormat::UnitStruct => Some("()".to_owned()),
+        let ok = match container {
+            ContainerFormat::UnitStruct => {
+                out.push_str("()");
+                true
+            }
             ContainerFormat::NewTypeStruct(format) => {
-                self.format(format).map(|value| format!("({value})"))
+                out.push('(');
+                let ok = self.format(format, out);
+                if ok {
+                    out.push(')');
+                }
+                ok
             }
             ContainerFormat::TupleStruct(formats) => {
-                self.all(formats).map(|values| format!("({values})"))
+                out.push('(');
+                let ok = self.all(formats, out);
+                if ok {
+                    out.push(')');
+                }
+                ok
             }
-            ContainerFormat::Struct(fields) => self.fields(fields),
-            ContainerFormat::Enum(variants) => self.enumerated(variants),
+            ContainerFormat::Struct(fields) => self.fields(fields, out),
+            ContainerFormat::Enum(variants) => self.enumerated(variants, out),
         };
         self.within.pop();
-        value
+        if !ok {
+            out.truncate(start);
+        }
+        ok
     }
 
-    fn enumerated(&mut self, variants: &'a BTreeMap<u32, Named<VariantFormat>>) -> Option<String> {
+    fn enumerated(
+        &mut self,
+        variants: &'a BTreeMap<u32, Named<VariantFormat>>,
+        out: &mut String,
+    ) -> bool {
         let variants: Vec<&Named<VariantFormat>> = variants.values().collect();
-        (0..variants.len()).find_map(|step| {
+        let start = out.len();
+        for step in 0..variants.len() {
             let variant = variants[(self.variant + step) % variants.len()];
-            let name = &variant.name;
-            match &variant.value {
-                VariantFormat::Variable(_) => None,
-                VariantFormat::Unit => Some(name.clone()),
+            out.push_str(&variant.name);
+            let ok = match &variant.value {
+                VariantFormat::Variable(_) => false,
+                VariantFormat::Unit => true,
                 VariantFormat::NewType(format) => {
-                    self.format(format).map(|value| format!("{name}({value})"))
+                    out.push('(');
+                    let ok = self.format(format, out);
+                    if ok {
+                        out.push(')');
+                    }
+                    ok
                 }
                 VariantFormat::Tuple(formats) => {
-                    self.all(formats).map(|values| format!("{name}({values})"))
+                    out.push('(');
+                    let ok = self.all(formats, out);
+                    if ok {
+                        out.push(')');
+                    }
+                    ok
                 }
-                VariantFormat::Struct(fields) => {
-                    self.fields(fields).map(|values| format!("{name}{values}"))
-                }
+                VariantFormat::Struct(fields) => self.fields(fields, out),
+            };
+            if ok {
+                return true;
             }
-        })
+            out.truncate(start);
+        }
+        false
     }
 }
 
 /// The samples of every recorded layout that do not read with today's types: the version, the
 /// part, the sample's number and the error.
 fn unread(layouts: &BTreeMap<u32, Registry>) -> Vec<String> {
-    use std::collections::HashMap;
-
-    use rayon::prelude::*;
-
-    struct Check {
-        version: u32,
-        what: String,
-        number: usize,
-        reader: usize,
-        sample: String,
-    }
     let readers: Vec<Read> = PARTS
         .iter()
         .map(|(_, read)| *read)
         .chain(OLDER.iter().map(|(.., read)| *read))
         .collect();
-    let checks: Vec<Check> = layouts
-        .iter()
-        .flat_map(|(&version, layout)| {
-            let older = OLDER
-                .into_iter()
-                .enumerate()
-                .filter(|(_, (part, ..))| !layout.contains_key(*part))
-                .map(|(i, (part, from, _))| {
-                    (from, PARTS.len() + i, format!("{part} of its {from}"))
+    unread_with(layouts, &readers, |layout| {
+        let older = OLDER
+            .into_iter()
+            .enumerate()
+            .filter(|(_, (part, ..))| !layout.contains_key(*part))
+            .map(|(i, (part, from, _))| (from, PARTS.len() + i, format!("{part} of its {from}")));
+        let parts = PARTS
+            .into_iter()
+            .enumerate()
+            .filter(|(_, (part, _))| layout.contains_key(*part))
+            .map(|(i, (part, _))| (part, i, part.to_owned()));
+        parts.chain(older).collect()
+    })
+}
+
+/// Checks every `(part, reader, label)` produced by `parts_for` across `layouts`, deduplicating
+/// identical reachable type subgraphs before generating samples and generating and deserializing
+/// samples in parallel.
+fn unread_with<'a>(
+    layouts: &'a BTreeMap<u32, Registry>,
+    readers: &[Read],
+    parts_for: impl Fn(&'a Registry) -> Vec<(&'a str, usize, String)>,
+) -> Vec<String> {
+    use std::collections::HashMap;
+
+    use rayon::prelude::*;
+
+    struct UniquePart<'a> {
+        /// Index into `readers` that deserializes samples of this part.
+        reader: usize,
+        /// Root container name sampled from `layout`.
+        part: &'a str,
+        /// Layout holding the reachable container definitions.
+        layout: &'a Registry,
+        /// Reachable container definitions keyed by name, used to deduplicate across versions.
+        subgraph: Vec<(&'a str, Option<&'a ContainerFormat>)>,
+        /// Number of variant samples needed to cover every reachable enum.
+        most: usize,
+    }
+
+    struct VersionPart {
+        /// Save layout version number.
+        version: u32,
+        /// Human-readable part label for error messages.
+        what: String,
+        /// Index into `unique_parts`.
+        group: usize,
+    }
+
+    let mut unique_parts: Vec<UniquePart<'a>> = Vec::new();
+    let mut by_part: HashMap<(usize, &'a str), Vec<usize>> = HashMap::new();
+    let mut version_parts: Vec<VersionPart> = Vec::new();
+
+    for (&version, layout) in layouts {
+        for (part, reader, what) in parts_for(layout) {
+            let names = reachable(layout, part);
+            let subgraph: Vec<(&'a str, Option<&'a ContainerFormat>)> =
+                names.iter().map(|&name| (name, layout.get(name))).collect();
+            let bucket = by_part.entry((reader, part)).or_default();
+            let group = if let Some(&existing) = bucket
+                .iter()
+                .find(|&&index| unique_parts[index].subgraph == subgraph)
+            {
+                existing
+            } else {
+                let most = most_variants(layout, &names);
+                let index = unique_parts.len();
+                unique_parts.push(UniquePart {
+                    reader,
+                    part,
+                    layout,
+                    subgraph,
+                    most,
                 });
-            let parts = PARTS
-                .into_iter()
-                .enumerate()
-                .filter(|(_, (part, _))| layout.contains_key(*part))
-                .map(|(i, (part, _))| (part, i, part.to_owned()));
-            parts
-                .chain(older)
-                .flat_map(move |(part, reader, what)| {
-                    samples(layout, part)
-                        .into_iter()
-                        .enumerate()
-                        .map(move |(number, sample)| Check {
-                            version,
-                            what: what.clone(),
-                            number,
-                            reader,
-                            sample,
-                        })
-                })
-                .collect::<Vec<_>>()
+                bucket.push(index);
+                index
+            };
+            version_parts.push(VersionPart {
+                version,
+                what,
+                group,
+            });
+        }
+    }
+
+    // Generate samples for every distinct `(part, reachable_subgraph, variant)`.
+    // `serde_reflection::Format` holds `Rc<RefCell<_>>` and is not `Sync`, so generation runs on
+    // this thread into a reusable buffer per sample before parallel deserialization.
+    let group_samples: Vec<Vec<String>> = unique_parts
+        .iter()
+        .map(|part| {
+            (0..part.most)
+                .map(|variant| sample_one(part.layout, part.part, variant))
+                .collect()
         })
         .collect();
-    // Deduplicate identical `(reader, sample)` pairs across versions and variants so each distinct
-    // RON sample is deserialized once, in parallel.
-    let unique: Vec<(usize, &str)> = checks
+
+    // Deduplicate identical `(reader, sample)` strings across groups and deserialize in parallel.
+    let unique_samples: Vec<(usize, &str)> = unique_parts
         .iter()
-        .map(|check| (check.reader, check.sample.as_str()))
+        .enumerate()
+        .flat_map(|(group, part)| {
+            group_samples[group]
+                .iter()
+                .map(move |sample| (part.reader, sample.as_str()))
+        })
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let results: HashMap<(usize, &str), Option<String>> = unique
+    let results: HashMap<(usize, &str), Option<String>> = unique_samples
         .into_par_iter()
         .map(|(reader, sample)| ((reader, sample), (readers[reader])(sample).err()))
         .collect();
-    checks
+
+    version_parts
         .iter()
-        .filter_map(|check| {
-            let error = results
-                .get(&(check.reader, check.sample.as_str()))
-                .and_then(Option::as_ref)?;
-            Some(format!(
-                "{}.ron's {}, sample {}: {error}",
-                check.version, check.what, check.number
-            ))
+        .flat_map(|entry| {
+            let reader = unique_parts[entry.group].reader;
+            group_samples[entry.group]
+                .iter()
+                .enumerate()
+                .filter_map(|(number, sample)| {
+                    let error = results
+                        .get(&(reader, sample.as_str()))
+                        .and_then(Option::as_ref)?;
+                    Some(format!(
+                        "{}.ron's {}, sample {}: {error}",
+                        entry.version, entry.what, number
+                    ))
+                })
+                .collect::<Vec<_>>()
         })
         .collect()
 }
@@ -533,5 +812,49 @@ mod guard {
             kind: More,
         }
         assert_eq!(reads::<Added>(), Ok(()));
+    }
+
+    #[test]
+    fn unrelated_enums_do_not_multiply_samples_and_shared_subgraphs_report_every_version() {
+        #[derive(Deserialize)]
+        enum BigOther {
+            A,
+            B,
+            C,
+            D,
+            E,
+            F,
+            G,
+            H,
+        }
+        #[derive(Deserialize)]
+        struct Other {
+            big: BigOther,
+        }
+        let combined = layout_of(|trace| {
+            root::<Save>(trace)?;
+            root::<Other>(trace)
+        });
+        assert_eq!(samples(&combined, "Save").len(), 3);
+        assert_eq!(samples(&combined, "Other").len(), 8);
+
+        #[derive(Deserialize)]
+        struct Broken {
+            count: String,
+        }
+        let layouts = BTreeMap::from([(10, combined.clone()), (11, combined)]);
+        let readers: [Read; 1] = [read::<Broken>];
+        let errors = unread_with(&layouts, &readers, |_| vec![("Save", 0, "Save".to_owned())]);
+        assert_eq!(errors.len(), 6, "{errors:?}");
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.starts_with("10.ron's Save, sample 0:"))
+        );
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.starts_with("11.ron's Save, sample 2:"))
+        );
     }
 }
