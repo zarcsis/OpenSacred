@@ -49,7 +49,7 @@ pub(super) const SERAPHIMS_ATTACKE: f32 = 0.73;
 /// arts are shots, not here), nor for the Daemon's `Rundum` (she has none; the second table holds
 /// no 1090) or the generic `Rundum` 1000 (no hero class and no creature special orders it;
 /// [`style`] gives `None` for 1000). The Vampiress by night (7) plays her claws' column
-/// (**hypothesis**: her night form is the one of the flag `+0x14` bit `0x2000`).
+/// (`+0x14` bit `0x2000`).
 pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
     // A spell's clip is its slot's whatever the class and the hand, at the rate of the casts'
     // speed (`0x51E110`).

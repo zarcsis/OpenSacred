@@ -2884,6 +2884,8 @@ pub fn fall(
     for (entity, mut transform, mut body, mut dies, fallen, (health, downed, seat)) in &mut bodies {
         let player = clips.player.and_then(|player| players.get_mut(player).ok());
         let Some(mut fallen) = fallen else {
+            // Not followed (#7563): death's first run does not remove Leap or ground a dying
+            // airborne hero or key-1094 bearer.
             body.stop();
             commands
                 .entity(entity)

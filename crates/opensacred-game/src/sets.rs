@@ -90,7 +90,7 @@ impl WeaponSets {
     }
 
     /// The selected set's half whose item the Gladiator's 1013 hurls (`0x501D39`): the left
-    /// hand's, whatever it holds, a shield too, else the right's (seen 2026-12-01, #4029).
+    /// hand's, whatever it holds, a shield too, else the right's.
     fn hurled_half(&self) -> Option<usize> {
         let hands = self.halves.get(self.selected)?;
         (0..HALVES).find(|&half| hands[half].is_some())
@@ -102,7 +102,7 @@ impl WeaponSets {
         self.halves.get(self.selected)?[half].as_ref()
     }
 
-    /// Takes the item that the Gladiator's 1013 hurls out of his hand (`0x556A30`, #4029): the
+    /// Takes the item that the Gladiator's 1013 hurls out of his hand (`0x556A30`): the
     /// selected set's half left empty, as the bar's draw empties it after the hand (`0x6E29E0`).
     pub fn hurl(&mut self) -> Option<Dropped> {
         let half = self.hurled_half()?;

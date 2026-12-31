@@ -734,8 +734,8 @@ impl Rules {
         })
     }
 
-    /// The curve of the skill `skill` at `level` that the arts' tooltip reads (`0x5893B0`): the
-    /// weapon lore's (2), the damage multipliers', and the magic lore's (14); none of another.
+    /// The curve of the skill `skill` at `level` that the arts' tooltip reads (`0x5893B0`): weapon
+    /// lore (2), magic lore (14), and trap lore (26); none of another.
     pub fn lore_curve(&self, skill: u8, level: u32) -> Option<f32> {
         match skill {
             2 => Some(curve(self.curves.damage, level)),

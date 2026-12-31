@@ -775,7 +775,8 @@ pub(crate) fn refit(
 ) -> f32 {
     let (values, hits) = arms.fight_with(grade, rules, effects);
     // Keep pure computed pace (`0x585070`) separate from effect 15's time factor (`0x537160`) so
-    // `npc_time::slow` does not double-scale gait clips (#6120).
+    // `npc_time::slow` does not double-scale gait clips (docs/decisions/arts.md, "Effect 15's end
+    // restores the time factor").
     let pace = values.0.pace_factor();
     let time = opensacred_rules::fight::time_factor(effects);
     repace(mind, npc, pace, time);

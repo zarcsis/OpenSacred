@@ -545,18 +545,18 @@ mod tests {
             mind.side = side;
             mind
         };
-        // The Gladiator, the type 1, throws.
-        let at = |side: u8| struck_at(1, Some(&mind(side)), None, false);
+        // The Gladiator, the type 2, throws.
+        let at = |side: u8| struck_at(2, Some(&mind(side)), None, false);
         assert!(marks_undead(at(5), &item(5)));
-        assert!(marks_undead(at(5), &item(0x0105)));
+        assert!(marks_undead(at(5), &item(0x0205)));
         // Of the side 5 alone, whatever its class; a slot of another class or of another
         // holder's type marks nothing.
         assert!(!marks_undead(at(8), &item(5)));
         assert!(!marks_undead(at(5), &item(8)));
-        assert!(!marks_undead(at(5), &item(0x0205)));
+        assert!(!marks_undead(at(5), &item(0x0105)));
         assert!(!marks_undead(at(5), &fight::ItemValues::default()));
         // A creature of no mind is of the side 0.
-        assert!(!marks_undead(struck_at(1, None, None, false), &item(5)));
+        assert!(!marks_undead(struck_at(2, None, None, false), &item(5)));
     }
 
     #[test]

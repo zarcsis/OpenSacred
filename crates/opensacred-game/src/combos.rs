@@ -438,7 +438,8 @@ const LISTED: usize = 55;
 /// order of its art in the hero's form (`0x552370`) at its level (`0x56ABE0`), its readiness not
 /// asked; one the launch test refuses, its whole test asked at its give
 /// ([`crate::making::refused_before_cases`] among it), or at its order's first run
-/// ([`crate::making::Refused`]), passes at the next update (`0x51D6C9`, `0x4FD488`).
+/// ([`crate::making::Refused`]), passes at the next update (`0x51D6C9`, `0x4FD488`;
+/// docs/decisions/arts.md, "Refused combo weapon art passes at the next update").
 /// The combo stops where a walk or an attack takes the step ([`crate::making::Cut`]), or the
 /// hero's order ends otherwise before its art played: its AI state fallen back to 0
 /// (`0x542C6A`; docs/re/arts.md, "A step's ends").
@@ -734,7 +735,8 @@ fn steps(
         }
         current.given = true;
         // A refused step plays nothing: the next is given at the next update, as the refused
-        // spell's sub-state 5 takes it (`0x51D6C9`).
+        // spell's sub-state 5 takes it (`0x51D6C9`; docs/decisions/arts.md, "Refused combo weapon
+        // art passes at the next update").
         current.seen = refused;
         // It runs on to the runner's call after this step's art, which passes the steps left
         // without one, so that the art's use is the combo's; a fourth ends it as it is given

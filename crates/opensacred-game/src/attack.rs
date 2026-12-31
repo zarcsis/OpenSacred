@@ -816,7 +816,9 @@ fn engage(
             // The action tests its hits at its steps, the world's ticks, alone (`0x4EA1F0`); with
             // two weapons it hits twice whatever its clip, each hit of half the share (`0x4EA3F0`,
             // #2748), the hero being of the heroes' class, which takes its second hit (#3686).
-            // A railgun's second bolt once its clip's second fraction is left (`0x4DE20A`, #4398).
+            // A railgun's second bolt once its clip's second fraction is left (`0x4DE20A`).
+            // Not followed (#7562): slot 145/164 bolt shot does not cut short and stand when
+            // neither effect 16 nor 17 holds.
             let firing = striking.bolt.and(fired);
             let due = ticked
                 && !arrow

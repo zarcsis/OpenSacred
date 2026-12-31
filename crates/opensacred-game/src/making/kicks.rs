@@ -43,8 +43,8 @@ pub(super) fn backbreaker(around: &mut Around, parts: &mut Parts, act: &mut Act)
     } = *act;
     // At its point it lets its target go with its strike, thrown from his right hand
     // along the line from him to where it was taken up (`0x5014C7`–`0x501769`,
-    // `backbreaker`); the target stays held by a roll, else its timer comes back
-    // within 0.5 s (`0x4FF0B0`).
+    // `backbreaker`; docs/decisions/arts.md, "Backbreaker's throw away from him"); the target
+    // stays held by a roll, else its timer comes back within 0.5 s (`0x4FF0B0`).
     let point = playing.points.first().copied().unwrap_or(0.5);
     // Its regeneration starts at its end, whether it let its target go or found it
     // gone, with the group 0 (`0x4FFB49`–`0x4FFB5A`, #4073). After its let-go it
@@ -259,10 +259,10 @@ pub(super) fn roar(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         ..
     } = *act;
     // At its first run each hostile creature within its radius of the hero, or of
-    // the friend it is made on (`0x5490B0`, #3124), by a kick's roll, is knocked back
-    // from there and held; then its regeneration starts and its clip plays on
-    // (`0x4FF0B0` at `0x4FFB75`), that run its act (`0x50073A`), the first past its clip's
-    // blend.
+    // the friend it is made on (`0x5490B0`), by a kick's roll, is knocked back
+    // away from the Gladiator (`by: hero`) and held; then its regeneration starts and its clip
+    // plays on (`0x4FF0B0` at `0x4FFB75`), that run its act (`0x50073A`), the first past its
+    // clip's blend.
     if playing.struck == 0 && ready {
         playing.struck = 1;
         playing.act();
@@ -389,8 +389,10 @@ pub(super) fn hurl(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             // #3142).
             crate::holding_sights::burn(commands, playing.target, hold);
         }
-        // Its hit clip at the rate 1.0 (`0x5182F3`, seen, #3141), thrown and struck whether
+        // Its hit clip at the rate 1.0 (`0x5182F3`), thrown and struck whether
         // living or dead (`0x517EE2`; docs/re/arts.md, "The Dwarf's").
+        // Not followed (#7559): 1083 does not add effect 48 for bowling immunity, and bowling
+        // skips Knocked instead of effect 48.
         let mut target_commands = commands.entity(playing.target);
         if alive {
             target_commands.queue(stop);
@@ -555,6 +557,8 @@ pub(super) fn kick(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 && let Some(left) =
                     record.and_then(|record| arts::knockback(record, playing.level, mind.level))
             {
+                // Not followed (#7554): NPC knock-back sites omit the STONEWALL (861) refusal
+                // check before sliding.
                 hit_clip(commands, playing.target, to_f32(left));
                 commands.entity(playing.target).queue(stop).insert(Knocked {
                     by: hero,

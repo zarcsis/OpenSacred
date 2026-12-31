@@ -670,6 +670,8 @@ fn press_exchange(
     if let Some(k) = (0..exchange::SLOTS)
         .find(|&k| control(&images, SLOT_FILLED, slot_at(k, width)).contains(at))
     {
+        // Refuse non-rune items, arts and combos on exchange slots (docs/decisions/arts.md,
+        // "Exchange slot keeps an item that is no rune").
         if held.0.is_some() {
             return;
         }
@@ -2124,9 +2126,10 @@ mod tests {
 
     #[test]
     fn exchange_arrows_and_button_work_while_an_art_is_held_but_slots_ignore_presses() {
-        // docs/re/arts.md, "The combat master's exchange" (#5914): holding an art or combo on the
-        // cursor does not block the preview arrows or the exchange button, while the input and
-        // result slots still refuse clicks to avoid dual-cursor holds.
+        // docs/re/arts.md, "The combat master's exchange": holding an art or combo on the cursor
+        // does not block the preview arrows or the exchange button; docs/decisions/arts.md,
+        // "Exchange slot keeps an item that is no rune": the input and result slots refuse clicks
+        // while an art or combo is held.
         use bevy::ecs::system::RunSystemOnce;
         let rules = opensacred_rules::fight::Rules::of(None);
         let four = [Some(5375), Some(5375), Some(5376), Some(5377)];

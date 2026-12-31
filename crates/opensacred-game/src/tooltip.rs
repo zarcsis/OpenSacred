@@ -127,7 +127,8 @@ pub(crate) fn argb(colour: u32) -> Color {
 }
 
 /// The strike and hurled damages of the hero's weapons for 1013 and 1054 (`art::Thrown`), shared
-/// by the art's tooltip and the statistics window (`0x56ACD0`).
+/// by the art's tooltip and the statistics window (`0x56ACD0`; docs/decisions/arts.md, "Arts'
+/// tooltips' numbers from their code").
 pub(crate) fn thrown(
     holding: Option<&crate::fight::Holding>,
     combat: &crate::fight::Combat,

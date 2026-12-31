@@ -420,6 +420,8 @@ pub(super) fn act(
             spells::STONE | spells::CAGE => {
                 // A creature of no big type held for its value 0 (the effect 15, action 7): the
                 // Mage's stone, or the Wood Elf's cages about it.
+                // Not followed (#7564): action 7 effect 15 does not propagate to a mounted
+                // target's linked mount or rider.
                 let Ok((health, Some(mind), _)) = targets.get(act.target) else {
                     continue;
                 };

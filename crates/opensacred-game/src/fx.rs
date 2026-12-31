@@ -2088,6 +2088,8 @@ fn scorch(
     let dt = time.delta_secs();
     for (entity, mut step, at) in &mut fires {
         step.cooldown = (step.cooldown - dt).max(0.0);
+        // Not followed (#7565): casterless 878 (FX_SMALLFIRE) with flag 0x400 does not strike
+        // living creatures for 5 physical and 5 fire.
         let Some(caster) = step.caster else {
             continue;
         };

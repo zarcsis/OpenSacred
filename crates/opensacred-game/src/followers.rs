@@ -339,6 +339,8 @@ fn make(
 /// Makes `summoning`'s creature at `at` on its master's floor, its master's other followers of
 /// that type dying first (their health 0, `0x549480(0, 2)`), and hires it.
 fn hire_summoned(world: &mut World, summoning: Summoning, at: Vec3) {
+    // Not followed (#7558): summoned wolves omit initial fight stance sdk_STANCE(1, 3), and
+    // Vampiress form swap does not preserve mid-attack clip time.
     let mut old = world.query_filtered::<(Entity, &Follower, &Mind, &mut Health), Without<Dies>>();
     let gone: Vec<Entity> = old
         .iter_mut(world)
@@ -679,6 +681,7 @@ fn call_bat(world: &mut World, master: Entity, (bat, most): (u32, u32)) {
         }
     };
     // Its sight at its place as it comes (863, the case 1, `0x510B89`; `vamp_casts`).
+    // Not followed (#7557): 1035–1037 omit sight object 902 (batsignal) when calling bats.
     if let Some(place) = made
         .first()
         .and_then(|&bat| world.get::<Transform>(bat))

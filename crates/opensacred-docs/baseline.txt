@@ -47,7 +47,6 @@ address crates/opensacred-game/src/making/aiming.rs 1
 address crates/opensacred-game/src/making/flights.rs 1
 address crates/opensacred-game/src/making/guns.rs 2
 address crates/opensacred-game/src/making/leaps.rs 1
-address crates/opensacred-game/src/making/magic.rs 2
 address crates/opensacred-game/src/making/order.rs 4
 address crates/opensacred-game/src/making/strikes.rs 2
 address crates/opensacred-game/src/marks.rs 2
@@ -103,7 +102,7 @@ address crates/opensacred-game/src/waterfalls.rs 3
 address crates/opensacred-game/src/world_map.rs 4
 address crates/opensacred-game/src/zhadums.rs 2
 address crates/opensacred-oracle/src/machine.rs 13
-address crates/opensacred-rules/src/arts.rs 9
+address crates/opensacred-rules/src/arts.rs 7
 address crates/opensacred-rules/src/arts/clips.rs 3
 address crates/opensacred-rules/src/arts/daemon.rs 2
 address crates/opensacred-rules/src/arts/dark_elf.rs 3
@@ -182,13 +181,11 @@ phrasing crates/opensacred-game/src/foe_panel.rs 1
 phrasing crates/opensacred-game/src/hud.rs 1
 phrasing crates/opensacred-game/src/icons.rs 1
 phrasing crates/opensacred-game/src/liquids.rs 1
-phrasing crates/opensacred-game/src/making/order.rs 1
 phrasing crates/opensacred-game/src/remarks.rs 1
 phrasing crates/opensacred-game/src/saves.rs 3
 phrasing crates/opensacred-game/src/saves_window.rs 1
 phrasing crates/opensacred-game/src/scripts/tests.rs 1
 phrasing crates/opensacred-game/src/sectors.rs 2
-phrasing crates/opensacred-game/src/sets.rs 1
 phrasing crates/opensacred-game/src/sheet_pool.rs 1
 phrasing crates/opensacred-game/src/statics.rs 1
 phrasing crates/opensacred-game/src/tooltip.rs 1
@@ -202,7 +199,6 @@ phrasing crates/opensacred-rules/src/smith.rs 1
 phrasing crates/opensacred-rules/src/spells/tests.rs 1
 phrasing crates/opensacred-rules/src/trade.rs 1
 phrasing crates/opensacred-scripts/src/record.rs 1
-phrasing docs/re/arts.md 1
 header crates/opensacred-convert/src/build.rs 1
 header crates/opensacred-convert/src/ktx.rs 1
 header crates/opensacred-convert/src/luau.rs 1
@@ -290,7 +286,6 @@ header crates/opensacred-game/src/statistics.rs 1
 header crates/opensacred-game/src/steps.rs 1
 header crates/opensacred-game/src/talk.rs 1
 header crates/opensacred-game/src/tooltip.rs 1
-header crates/opensacred-game/src/tooltip/art.rs 1
 header crates/opensacred-game/src/ui_layers.rs 1
 header crates/opensacred-game/src/undead.rs 1
 header crates/opensacred-game/src/under_cursor.rs 1
@@ -310,7 +305,7 @@ header crates/opensacred-rules/src/quests.rs 1
 header crates/opensacred-rules/src/script_traps.rs 1
 header crates/opensacred-scripts/src/lib.rs 1
 line docs/re/ai.md 119
-line docs/re/arts.md 318
+line docs/re/arts.md 287
 line docs/re/effects.md 306
 line docs/re/fight.md 170
 line docs/re/horses.md 8
@@ -319,7 +314,7 @@ line docs/re/menus.md 22
 line docs/re/questbook.md 7
 line docs/re/sets.md 14
 seen docs/re/ai.md 50
-seen docs/re/arts.md 120
+seen docs/re/arts.md 111
 seen docs/re/effects.md 20
 seen docs/re/equipment.md 2
 seen docs/re/items.md 8

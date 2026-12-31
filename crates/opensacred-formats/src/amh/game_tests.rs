@@ -130,7 +130,7 @@ fn every_combat_art_matches_amh_dump_py() {
     // Two arts in each template but the Daemon's three and the Vampiress's four.
     assert_eq!(ours.len(), 19);
     // The Seraphim's: 1071 of the second table and 18 of the first, at level 1 with their
-    // records' times, the second taught by a rune (docs/re/arts.md).
+    // records' times, the second carrying `+0x08` bit 0 (new to the spells page, docs/re/arts.md).
     let amh = Amh::parse(&game_file("Templates/Hero01.ptx")).unwrap();
     let arts: Vec<_> = amh
         .arts()

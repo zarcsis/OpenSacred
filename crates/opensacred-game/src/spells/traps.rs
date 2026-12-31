@@ -57,7 +57,7 @@ pub(super) struct Confusion {
 }
 
 /// The fog's zone of the trap 1053 (the kind 4, `0xAD2530`): its cell, its level, the trap's
-/// level in play and its time left.
+/// level in play and its time left (docs/decisions/arts.md, "Spells' zones kept through a load").
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Fog {
     pub(super) cell: (i32, i32),
@@ -387,7 +387,7 @@ pub(super) fn pentagrams(
 
 /// Once a second gives each hostile creature within 160 and its size of each confusion, no boss
 /// and without the effect 13 or 14, by a coin the effect 14, which turns its sides over, or 13,
-/// under which it leaves the hero alone, for `3·min(1, 5·L/M)` s, stopping it (`0x5AD8D0`).
+/// under which it stops striking any foe, for `3·min(1, 5·L/M)` s, stopping it (`0x5AD8D0`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -467,7 +467,7 @@ pub(super) fn confusions(
 
 /// Counts each fog's zone down by the frame's time, apart from its look, and gives each hostile
 /// creature on its level that stands in it, of no boss and a level up to `5·L + 3`, the effect 13
-/// for 1 s, again while it stays, under which it leaves the hero alone (the zone's kind 4,
+/// for 1 s, again while it stays, under which it stops striking any foe (the zone's kind 4,
 /// `0x59F960`, `0x5941A0`; docs/decisions/arts.md, "Spells' zones counted by the frame's time",
 /// "Spells' zones' countdown without its double loss", "Spells' zones on their caster's floor").
 #[expect(

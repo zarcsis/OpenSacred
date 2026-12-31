@@ -152,12 +152,13 @@ fn argb(colour: u32) -> Color {
     Color::srgba_u8(red, green, blue, alpha)
 }
 
-/// The form's end, at each tick before the effects wear (`0x5635BB`, its taker `0x5881A0`): a
+/// The form's end, at each tick before the effects wear (`0x5635BB`, its taker `0x5881A0`–
+/// `0x5884B7`): a
 /// number over her counts its last seconds down ([`rules::countdown`]); as it goes where she may
 /// walk the drowning goes with it; where she may not, she is put on the first ring about her that
 /// holds a cell she may ([`rules::landing`]); with none, the form holds 1 s more and gives her,
 /// unless one holds, the drowning's effect 55 ([`rules::drowning`]), which holds while the form
-/// does (**hypothesis**: what ends it is not read). At her death both go.
+/// does. At her death both go.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"

@@ -627,7 +627,7 @@ fn fire(
             warn!("bolts: no record {} of the first table", shot.bolt.spell());
             continue;
         };
-        // The railgun's by the spells' multipliers, the BFG's by the weapons' (`0x4D2310`).
+        // The railgun's by the spells' multipliers, the BFG's by the weapons' (`0x4DDE67`).
         let multipliers = combat.map_or([1.0; 4], |combat| {
             if shot.bolt.spells() {
                 combat.spells

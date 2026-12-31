@@ -100,7 +100,7 @@ pub fn viper_stung<T: Copy + PartialEq>(
 const DARK_ELFS_RUNDUM: u16 = 1065;
 
 /// The points about which a `Rundum` looks for a creature in turn, and whether the radius of each
-/// is truncated (docs/re/arts.md, "A `Rundum`'s run", #3120): the effects' bone of the item in the
+/// is truncated (docs/re/arts.md, "An art in a strike"): the effects' bone of the item in the
 /// right hand (`right`), else the hand's own (`hand`), else its place `here`, truncated; then the
 /// bone of the item in the left hand (`left`), whole, where it has one.
 /// For [`DARK_ELFS_RUNDUM`] (1065), both passes truncate their radius, and bare-handed (`class` 0
@@ -126,9 +126,9 @@ pub fn rundum_points<P: Clone>(
 pub const BARE_ATTACKE_HOLD: f32 = 3.0;
 
 /// How long the art `art` that holds its creature in the class `class` of what its maker holds
-/// holds it at least as it strikes, if at all (the slot 210, `0x502711`): the Gladiator's `Attacke`
-/// with bare hands (the class 0, or nothing held) [`BARE_ATTACKE_HOLD`], as a knock does, without
-/// ending what the creature does.
+/// holds it at least in its first run when clip 210 starts, if at all (the slot 210, `0x502711`):
+/// the Gladiator's `Attacke` with bare hands (the class 0, or nothing held) [`BARE_ATTACKE_HOLD`],
+/// as a knock does, without ending what the creature does.
 pub fn attacke_holds(art: u16, class: Option<u8>) -> Option<f32> {
     (art == crate::casts::GLADIATORS_ATTACKE && class.is_none_or(|class| class == 0))
         .then_some(BARE_ATTACKE_HOLD)
@@ -184,15 +184,15 @@ pub struct Under<T> {
 
 /// What the order of `art`, of the launch type `launch`, aims at with `under` under the cursor
 /// (`0x51D840`), its launch test skipped by Ctrl (`skipped`, [`super::launch_skipped`]): the type 3
-/// at a creature under the cursor (living or dead) else at the ground (`0x51D850`–`0x51D8B3`); the
-/// type 4 at a corpse; a spell of the type 5 on its caster toward the point; the type 2 on the
+/// at a creature under the cursor (living or dead) else at the ground; the type 4 at a corpse; a
+/// spell of the type 5 on its caster toward the point (`0x51D850`–`0x51D8B3`); the type 2 on the
 /// maker picked, on a creature alive for the Daemon's forms ([`super::forms`],
 /// [`super::mount_turn`]), on a friend, refused on another creature, and on the maker over the
-/// ground (seen, #4046); the boons, frenzies, bolts and glance on the maker picked; the dash at the
-/// ground (seen, #4124); an art of the type 5 on the maker over any creature (living or dead),
-/// toward the point over empty ground; the type 0 at a creature under the cursor (living or dead)
-/// else at the ground (`0x61762A`; seen, #4046); any other at the hostile creature; a skipped test
-/// at the ground (docs/re/arts.md, "An art in a strike").
+/// ground; the boons, frenzies, bolts and glance on the maker picked; the dash at the ground; an
+/// art of the type 5 on the maker over any creature (living or dead), toward the point over empty
+/// ground (`0x51D850`–`0x51D8B3`); the type 0 at a creature under the cursor (living or dead) else
+/// at the ground (`0x51D850`–`0x51D8B3`, with self-pick dropped to 0 at `0x61762A`); any other at
+/// the hostile creature; a skipped test at the ground (docs/re/arts.md, "An art in a strike").
 pub fn aim<T>(art: u16, launch: Option<u8>, skipped: bool, under: Under<T>) -> Aim<T> {
     use super::Style;
     let spell = art < 1000;
@@ -278,8 +278,9 @@ pub fn backbreaker_flight((from, to): (Spot, Spot), speed: f32, height: f32) -> 
 }
 
 impl super::Speeds {
-    /// The speed that the art `art` regenerates at as its tooltip tells it (`0x582A20`): the
-    /// spells', for a spell and the Seraphim's 1019, else the weapon arts'.
+    /// The speed that the art `art` regenerates at as its tooltip and regeneration read it
+    /// (`0x5893B0`, `0x562730`): the spells' (`+0xEE`), for a spell and the Seraphim's 1019, else
+    /// the weapon arts' (`+0xF2`).
     pub fn of_art(self, art: u16) -> f32 {
         if art < 1000 || art == 1019 {
             self.spells

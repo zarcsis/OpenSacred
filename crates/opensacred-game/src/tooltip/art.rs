@@ -1,22 +1,15 @@
 //! The lines of a combat art's tooltip (#1694; docs/re/arts.md, "The art's tooltip"), as the
-//! bar's art slot asks for them (`0x5893B0` with the flags 0): its name in the hero's class's
-//! colour (grey where the hero does not hold it, which colours the rest grey too), red lines
-//! where it has mount, bow, cannon, weapon or two-handed restrictions, its short description, its
-//! level, its regeneration time over the hero's speed, then its own lines by its id, of its
-//! records' values at its level.
+//! bar's art slot (`0x5893B0`, flags 0), the spells page (flags 1) and the statistics window
+//! (`window_damage`) ask for them: name, restrictions, description, level, regeneration time and
+//! per-id lines.
 //!
-//! The spells page asks for them with the flags 1 (#1696): a held art's lines end with the next
-//! level's line and its block, its time the entry's scaled by the record's growth.
-//!
-//! The statistics window's line of the selected art's damage takes its ends from the same values
-//! (`window_damage`, #1545).
-//!
-//! The bow arts' tooltips (docs/decisions/arts.md, "Bow art tooltips match bow execution",
-//! "Bow arts' tooltips tell the times they start"), the Dwarf's gun arts (docs/decisions/arts.md,
-//! "Dwarf gun arts keep their own tooltips"), the difficulty's scaling of 66, 1003 and 1091
-//! (docs/decisions/arts.md, "Arts' tooltips' numbers from their code"), set 42's flag `0x400000`
-//! (docs/decisions/arts.md, "Vampiress's form's time with set 42 told as applied") and 1011's
-//! value (docs/decisions/interface.md, "Art tooltip's 1011 value whole") depart by their rows.
+//! Departs by docs/decisions/arts.md, "Arts' tooltips tell every effect", "Arts' tooltips'
+//! numbers from their code"; docs/decisions/arts.md, "Bow art tooltips match bow execution",
+//! "Bow arts' tooltips tell the times they start"; docs/decisions/arts.md, "Daemon's 1094
+//! tooltip tells set 59's factor", "Daemon's forms' tooltip tells the rise";
+//! docs/decisions/arts.md, "Dwarf gun arts keep their own tooltips", "Ten-thousandths of
+//! nothing shown as 0"; docs/decisions/arts.md, "Vampiress's form's time with set 42 told as
+//! applied"; and docs/decisions/interface.md, "Art tooltip's 1011 value whole".
 
 use opensacred_data::tables::{Arts as Tables, Spell, WeaponArt};
 use opensacred_rules::arts::{self, Arts, Speeds};
@@ -240,8 +233,8 @@ impl Values<'_> {
 
     /// The factor that the art's strike carries (`opensacred_rules::arts::strike_factor`): its
     /// `W50`, 1003's `W58`, halved where the hero holds two weapons but 1013's, where the
-    /// original's lines take `W50` whole (docs/decisions/arts.md, "Arts' tooltips tell every
-    /// effect").
+    /// original's lines take `W50` whole (`W58` for 1003, `0.1f·L + 1.5` for 1041;
+    /// docs/decisions/arts.md, "Arts' tooltips tell every effect").
     fn strike(&self) -> f64 {
         self.weapon.map_or(0.0, |w| {
             f64::from(arts::strike_factor(
@@ -464,6 +457,7 @@ pub(crate) fn lines(
     if held == 0 {
         lines.extend(wrapped(&format!("{}: 1", words.n(1072)), 0, base));
     } else {
+        // Not followed (#5892): Spanish (LANGUAGE = SP) level line uses K(AKTUELLE_STUFE) : L.
         let level = format!("{} {}: {held}", words.n(1109), words.n(1070));
         lines.extend(wrapped(&level, CODE, LEVEL));
     }
@@ -874,6 +868,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 * float((v.v(0) - 1).max(0)),
         )],
         3 => vec![whole(n(1070), v.v(0))],
+        // Water Form duration includes `WATER_AFTER` (docs/decisions/arts.md, "Arts' tooltips'
+        // numbers from their code").
         4 => vec![seconds(
             n(1097),
             v.v(0) + ftol(f64::from(opensacred_rules::spells::WATER_AFTER)),
@@ -899,6 +895,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 whole(n(1105), v.v(0)),
             ]
         }
+        // Damage radius in metres and affected classes from `spells::area`
+        // (docs/decisions/arts.md, "Arts' tooltips' numbers from their code").
         20 => {
             let mut lines = vec![dmg(v.damages(false)), duration()];
             if let Some(area) = opensacred_rules::spells::area(id) {
@@ -940,6 +938,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         26 => vec![dmg(v.damages(false)), whole(n(1105), v.r(0, 1))],
         33 => vec![dmg(v.damages(false)), whole(n(1105), v.v(0))],
         2 | 27 | 31 | 37 => [vec![duration()], effect_lines(id == 37)].concat(),
+        // Gust disarm chance against the hero's level (docs/decisions/arts.md, "Arts' tooltips
+        // tell every effect").
         28 => {
             let level = v.hero.level;
             let chance = if v.level == 0 || v.level > level + 3 {
@@ -958,6 +958,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 )),
             ]
         }
+        // Knock-back distance scaled to metres (docs/decisions/arts.md, "Arts' tooltips' numbers
+        // from their code").
         29 => vec![
             dmg(v.damages(false)),
             whole(n(1106), v.v(0)),
@@ -974,6 +976,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         32 => vec![duration(), signed_pc(n(1093), v.e(12))],
         34 => vec![whole(n(1106), v.r(0, 1)), dmg(v.damages(false))],
         35 => vec![duration(), dmg(v.damages(false))],
+        // Thorn lifetime from `spells::thorn_seconds` (docs/decisions/arts.md, "Arts' tooltips'
+        // numbers from their code").
         39 => {
             let s = v.spell?;
             vec![
@@ -998,6 +1002,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             duration(),
         ],
         56 if spell => vec![whole(n(1105), v.r(0, 1)), dmg(v.damages(true))],
+        // Resistance lines from the applied effects (docs/decisions/arts.md, "Arts' tooltips tell
+        // every effect").
         57 if spell => {
             let r = [v.e(6), v.e(7), v.e(8), v.e(9)];
             vec![
@@ -1047,6 +1053,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 duration(),
             ]
         }
+        // Tentacle duration from `spells::tentacle_seconds` (docs/decisions/arts.md, "Arts'
+        // tooltips' numbers from their code").
         65 if spell => {
             let s = v.spell?;
             vec![
@@ -1080,6 +1088,9 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 duration(),
             ]
         }
+        // Ten-thousandths of 0 shown as 0 and total fear duration from constants
+        // (docs/decisions/arts.md, "Ten-thousandths of nothing shown as 0", "Arts' tooltips'
+        // numbers from their code").
         67 if spell => {
             let secs = f64::from(
                 opensacred_rules::spells::FEAR_LIFE + opensacred_rules::spells::FEAR_FADES,
@@ -1124,6 +1135,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             lines.push(signed_pc(n(1074), v.attack()));
             lines
         }
+        // Jump quake radius, stun chance and duration from execution (docs/decisions/arts.md,
+        // "Arts' tooltips' numbers from their code", "Arts' tooltips tell every effect").
         1003 => {
             let w = v.weapon?;
             let level = v.hero.level;
@@ -1146,6 +1159,9 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 )),
             ]
         }
+        // Daemon charge blast radius, damage and knock-back from `arts::Blast`
+        // (docs/decisions/arts.md, "Arts' tooltips' numbers from their code", "Arts' tooltips tell
+        // every effect").
         1091 => {
             let w = v.weapon?;
             let level = v.hero.level;
@@ -1171,6 +1187,9 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 )),
             ]
         }
+        // Wood Elf special arrows, jump 1017 and backbreaker 1010 tell their execution formulas
+        // and metres (docs/decisions/arts.md, "Arts' tooltips' numbers from their code", "Arts'
+        // tooltips tell every effect").
         1004 => {
             let w = v.weapon?;
             vec![
@@ -1239,6 +1258,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 signed_pc(n(1074), v.attack()),
             ]
         }
+        // Backbreaker's execution strike factor (docs/decisions/arts.md, "Arts' tooltips' numbers
+        // from their code").
         1010 => vec![
             signed_pc(
                 n(1116),
@@ -1270,7 +1291,11 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 signed_pc(n(1074), v.attack()),
             ]
         }
+        // 1021, 1023 (changeling end) and 1064 (no strike point) omit empty/unused lines
+        // (docs/decisions/arts.md, "Arts' tooltips tell every effect").
         1021 | 1023 | 1064 => vec![],
+        // Roar radius and knock-back scaled to metres, hold from `arts::roar_hold`
+        // (docs/decisions/arts.md, "Arts' tooltips' numbers from their code").
         1014 => {
             let w = v.weapon?;
             let radius = f64::from(UNIT_METRES) * f64::from(arts::roar_radius(w, v.level));
@@ -1305,11 +1330,15 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             ]
         }
         1018 => vec![dmg(v.damages(true)), seconds(n(1097), ftol(v.w58()))],
+        // Railgun bolt count from `arts::Bolt::Railgun` (docs/decisions/arts.md, "Arts' tooltips'
+        // numbers from their code").
         1019 => vec![
             dmg(v.damages(false)),
             whole(n(1105), i64::from(arts::Bolt::Railgun.count())),
             seconds(n(1097), ftol(v.w58())),
         ],
+        // Whirl knock-back scaled to metres (docs/decisions/arts.md, "Arts' tooltips' numbers from
+        // their code").
         1020 => vec![
             signed_pc(n(1116), per_cent(v.strike())),
             signed_pc(n(1074), v.attack()),
@@ -1349,6 +1378,9 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             vec![whole(n(1070), ftol(per * v.l() + level))]
         }
         1028 | 1029 => vec![metres(n(1083), f64::from(UNIT_METRES) * float(v.w60()))],
+        // Bite freeze duration, claw jump stun/damage and awakening level/duration from execution
+        // (docs/decisions/arts.md, "Arts' tooltips' numbers from their code", "Arts' tooltips tell
+        // every effect").
         1030 => {
             let w = v.weapon?;
             vec![
@@ -1459,6 +1491,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 seconds(n(1097), ftol(v.w50())),
             ]
         }
+        // Dwarf hurl and sweep factors/radius from execution (docs/decisions/arts.md, "Arts'
+        // tooltips' numbers from their code", "Arts' tooltips tell every effect").
         1083 if weapon => {
             let w = v.weapon?;
             vec![

@@ -189,11 +189,10 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
         ..
     } = *act;
     // Below 0.3 of its clip, once: the ring of poison burns every hostile creature
-    // alive within its reach and the creature's size (`0x5192E0` at `0x51A9B7`), or
-    // the fan of bolts leaves her toward her target, else her point (at `0x51AD88`);
-    // its regeneration starts, and the art plays on to its end after the stance, as
-    // the original's AI state 11 holds, which keeps her health ring (`0x599A04`,
-    // #4239).
+    // alive within its reach and the creature's size (`0x5192E0` at `0x51A7EC`), her breath
+    // flames forward (`0x51A9B7`), or the fan of bolts leaves her toward her target, else her
+    // point (`0x51AD88`); its regeneration starts, and the art plays on to its end after the
+    // stance, as the original's AI state 11 holds, which keeps her health ring (`0x599A04`).
     if playing.struck > 0 || !due(1.0 - arts::DAEMON_ACTS, done) {
         if finished {
             end(commands);
@@ -248,7 +247,7 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
                 making.art,
                 burned.len()
             );
-            // Its look, the object 1008 at him (`0x51B46E`).
+            // Its look, the object 1008 at her (`0x51A97D`).
             rings.write(crate::poison_rings::Made {
                 at: here,
                 kind: crate::poison_rings::Kind::Poison,

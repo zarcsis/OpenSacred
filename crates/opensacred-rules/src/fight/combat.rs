@@ -222,7 +222,8 @@ pub fn refused_first(id: u32, seconds: f32) -> bool {
 
 /// An NPC's time's factor by its effects `effects` (`0x537160`): the value of the last effect 15
 /// that holds, 0 made 1e-4 so that 0 all but freezes it, else 1.0; its walk and run and their
-/// clips go at its pace times it (`Combat::pace_factor`).
+/// clips go at its pace times it (`Combat::pace_factor`; docs/decisions/arts.md, "Effect 15's end
+/// restores the time factor").
 pub fn time_factor(effects: &[Effect]) -> f32 {
     effects
         .iter()

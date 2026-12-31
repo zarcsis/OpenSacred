@@ -1292,7 +1292,7 @@ fn maybe_melee_disarm(
 
 /// What a hit reads of its target's query before it takes the target's health: the attacker's
 /// own health, which its wounds' damage takes (`0x549460`); and the struck one's guarding bats
-/// and their healths, in her list's order (`0x54E350`, #4103; **hypothesis** for the order: the entities' order is the hires').
+/// and their healths, in her list's order (`0x54E350`).
 #[expect(
     clippy::type_complexity,
     reason = "the guarding bats' query with its components"

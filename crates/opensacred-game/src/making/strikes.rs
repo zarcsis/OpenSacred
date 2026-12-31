@@ -34,7 +34,7 @@ pub(super) fn sweep(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         ref mut playing,
         ..
     } = *act;
-    // Once what is left of its clip is below its first hit point: its target alive and
+    // Once what is left of its clip is below its first hit point: its target living or dead and
     // every hostile creature alive about it, those at a part of its factor; then its
     // regeneration starts, with a target or without, and it ends at the next tick, its
     // clip playing on until the stance comes over it (`0x514790` at `0x517BB5`,
@@ -724,7 +724,7 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     };
     // About the effects' bone of the item in the right hand, else the hand's own,
     // its radius truncated; then about the bone of the item in the left hand, its
-    // radius whole (docs/re/arts.md, "A `Rundum`'s run", #3120).
+    // radius whole (docs/re/arts.md, "An art in a strike").
     let held_bone = |half: usize| {
         wielded
             .iter()

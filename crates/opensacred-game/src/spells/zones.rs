@@ -4,7 +4,8 @@
 //! ring of frost", "The banishing circle's runes"). A zone counts on apart from its look, by the
 //! frame's time, on its caster's floor alone, and a save keeps it (docs/decisions/arts.md,
 //! "Spells' zones counted by the frame's time", "Spells' zones on their caster's floor",
-//! "Spells' zones' countdown without its double loss", "Spells' zones kept through a load").
+//! "Spells' zones' countdown without its double loss"; docs/decisions/arts.md, "Spells' zones kept
+//! through a load").
 
 use super::*;
 
@@ -43,8 +44,8 @@ pub(super) fn inside(zone: &Banishing, at: Vec3, level: Level) -> bool {
 
 /// Counts each banishing circle down, and sends away anew each hostile creature on its level at
 /// each cell it steps onto within one, whatever its level or rank (a creature's step, `0x5941A0`,
-/// `0x597D73`); each banished creature leaves its fight and runs 700 beyond its place away from
-/// the circle's centre (`0x539F60`, `opensacred_rules::spells::banished_to`;
+/// `0x597D73`); each banished creature enters AI state 4 sub-state 3 and runs 700 beyond its place
+/// away from the circle's centre (`0x539F60`, `opensacred_rules::spells::banished_to`;
 /// docs/decisions/arts.md, "Banished run away from the circle's centre"), where it comes on again
 /// as it will.
 #[expect(

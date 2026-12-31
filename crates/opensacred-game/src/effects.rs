@@ -7,7 +7,7 @@
 //! module follows the poison's merging (30, #1354) and its cure, the potions' 33 held alone
 //! (#1353), the ids held alone, renewed or refused (`opensacred_rules::fight::alone`), and the
 //! conversion's turn of sides (14); the
-//! others are followed where a feature reads them. At each tick an NPC's bleeding (23), a
+//! others are followed where a feature reads them. At each tick a creature's bleeding (23), a
 //! creature's poison (30) and sets 27 and 31's burn (38) strike their bearer, and an NPC whose
 //! time (29) is out dies.
 
