@@ -880,6 +880,7 @@ pub fn stream(
             statics::Common {
                 fade: &fade,
                 shadows: shadows.as_deref(),
+                drained: liquids.is_drained(),
             },
         ));
         entities.extend(lights.into_iter().map(|source| {

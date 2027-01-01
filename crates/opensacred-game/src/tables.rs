@@ -33,9 +33,12 @@ type Parsed<T> = OnceLock<Result<T, String>>;
 /// when present on disk but unreadable or malformed.
 type Optional<T> = OnceLock<Result<Option<T>, String>>;
 
+/// Key of `stairs.ron` (`bin/treppe.bin`): `(x, y, floor)`.
+type StairKey = (u16, u16, u8);
+
 /// One `stairs.ron` (`bin/treppe.bin`) entry for tests: `((x, y, floor), [to_x, to_y])`.
 #[cfg(test)]
-pub(crate) type StairMapping = ((u16, u16, u8), [u16; 2]);
+pub(crate) type StairMapping = (StairKey, [u16; 2]);
 
 /// The tables, parsed when first asked for: none of their files changes while the game runs.
 pub struct Tables {
@@ -68,7 +71,11 @@ pub struct Tables {
     figures: Parsed<Vec<Figure>>,
     weather_rolls: Optional<Vec<u8>>,
     /// `stairs.ron` by its cells and floors.
-    stairs_by_cell: OnceLock<HashMap<(u16, u16, u8), [u16; 2]>>,
+    stairs_by_cell: OnceLock<HashMap<StairKey, [u16; 2]>>,
+    /// `stairs.ron` keys grouped by `(to_x, to_y, floor)` so entrance picking can check whether a
+    /// target has any walkable key (docs/decisions/movement.md, "Entrance hitboxes cover
+    /// unwalkable stair keys and small pits").
+    stairs_by_target: OnceLock<HashMap<StairKey, Vec<[u16; 2]>>>,
 }
 
 impl Tables {
@@ -103,6 +110,7 @@ impl Tables {
             figures: OnceLock::new(),
             weather_rolls: OnceLock::new(),
             stairs_by_cell: OnceLock::new(),
+            stairs_by_target: OnceLock::new(),
         }
     }
 
@@ -273,6 +281,35 @@ impl Tables {
             .map(|&[x, y]| (i32::from(x), i32::from(y)))
     }
 
+    /// All `stairs.ron` (`bin/treppe.bin`) key cells on `floor` that map to target `to`, empty
+    /// where none do or the table cannot be read.
+    pub fn stair_keys_for(&self, (x, y): (i32, i32), floor: usize) -> &[[u16; 2]] {
+        let by_target = self.stairs_by_target.get_or_init(|| match self.stairs() {
+            Ok(stairs) => {
+                let mut map: HashMap<(u16, u16, u8), Vec<[u16; 2]>> = HashMap::new();
+                for stair in stairs {
+                    map.entry((stair.to[0], stair.to[1], stair.floor))
+                        .or_default()
+                        .push(stair.cell);
+                }
+                map
+            }
+            Err(e) => {
+                bevy::log::warn!("tables: no stairs' targets: {e}");
+                HashMap::new()
+            }
+        });
+        let Some(key) = u16::try_from(x)
+            .ok()
+            .zip(u16::try_from(y).ok())
+            .zip(u8::try_from(floor).ok())
+            .map(|((x, y), floor)| (x, y, floor))
+        else {
+            return &[];
+        };
+        by_target.get(&key).map_or(&[], Vec::as_slice)
+    }
+
     /// `figures.ron`, the hero-choice showcase figures (`0x9E3248`).
     pub fn figures(&self) -> Result<&[Figure]> {
         self.parsed(&self.figures, FIGURES).map(Vec::as_slice)
@@ -315,6 +352,14 @@ impl Tables {
     pub(crate) fn with_stairs(entries: &[StairMapping]) -> Self {
         let tables = Self::new(Path::new(""));
         let _ = tables.stairs_by_cell.set(entries.iter().copied().collect());
+        let mut by_target: HashMap<(u16, u16, u8), Vec<[u16; 2]>> = HashMap::new();
+        for &((kx, ky, floor), to) in entries {
+            by_target
+                .entry((to[0], to[1], floor))
+                .or_default()
+                .push([kx, ky]);
+        }
+        let _ = tables.stairs_by_target.set(by_target);
         tables
     }
 

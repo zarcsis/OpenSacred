@@ -742,13 +742,20 @@ fn choose(
                     let (heights, buildings) = (heights.as_deref()?, buildings.as_deref()?);
                     let (_, transform, body, ..) = hero;
                     let height = transform.translation.y;
-                    let picked = pick::pick(ray, heights, buildings, (height, body.level()))?;
+                    let tables = data.as_deref().map(|data| &data.0.tables);
+                    // Expanded unwalkable entrance/pit/stair hitboxes show the hand cursor too
+                    // (docs/decisions/movement.md, "Entrance hitboxes cover unwalkable stair keys
+                    // and small pits").
+                    let picked = pick::pick_with_tables(
+                        ray,
+                        heights,
+                        buildings,
+                        tables,
+                        (height, body.level()),
+                    )?;
                     let cell = paths::cell_of(picked.point.x, picked.point.z);
-                    let floor = heights.floor_number(picked.level);
-                    let sends = data
-                        .as_deref()
-                        .is_some_and(|data| data.0.tables.stair_to(cell, floor).is_some());
-                    (sends || heights.beckons(cell, picked.level)).then_some(Look::Hand)
+                    (picked.entrance.is_some() || heights.beckons(cell, picked.level))
+                        .then_some(Look::Hand)
                 })
                 .unwrap_or_default()
         }
