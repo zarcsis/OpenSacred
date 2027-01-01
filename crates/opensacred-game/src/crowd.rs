@@ -17,6 +17,12 @@ use crate::npcs::{Dies, Object};
 use crate::paths::Cell;
 use crate::terrain::Level;
 
+/// Marks a creature whose `Creature.pak` constructor sets [`ways::CRITTER`] (`0x52DE40`), kept
+/// across `CreateNPC`'s flags overwrite so peaceful critters never block steps while hostile ones
+/// still do (docs/decisions/movement.md, "Peaceful critters do not block steps").
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Critter;
+
 /// How a creature stands in the others' way (`opensacred_rules::ways::InTheWay`), and the level
 /// it stands on.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Deref)]
@@ -262,7 +268,9 @@ impl Crowd {
 
 /// Takes the cells the creatures stand on, the hero's at its level of now, and an object's its
 /// logical position's, its `0x04` cell, wherever its model is drawn (`npcs::Object`); a creature
-/// that another carries or holds stands on none (`0x5FC8B0`, `carried`, `backbreaker`).
+/// that another carries or holds stands on none (`0x5FC8B0`, `carried`, `backbreaker`). Peaceful
+/// critters do not stop steps, while `ANIMALS_FOE` (`mind.foe_of_bearer`) makes animals hostile
+/// and solid again (docs/decisions/movement.md, "Peaceful critters do not block steps").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -276,7 +284,9 @@ pub fn gather(
             &mut InTheWay,
             Option<&Body>,
             Option<&Object>,
-            Option<(&crate::followers::Follower, &crate::ai::Mind)>,
+            Option<&crate::followers::Follower>,
+            Option<&crate::ai::Mind>,
+            Has<Critter>,
         ),
         (
             Without<crate::carried::Carried>,
@@ -288,15 +298,27 @@ pub fn gather(
     crowd.heads.clear();
     crowd.entries.clear();
     crowd.own.clear();
-    for (entity, transform, mut way, body, object, follower) in &mut creatures {
+    for (entity, transform, mut way, body, object, follower, mind, critter) in &mut creatures {
         if let Some(body) = body {
             way.level = body.level();
         }
-        let way = *way;
+        let mut way = *way;
+        if let Some(mind) = mind {
+            let is_critter = critter || ways::constructed(mind.creature, 0) & ways::CRITTER != 0;
+            if mind.foe_of_bearer {
+                way.stands.hostile = true;
+                if is_critter {
+                    way.stands.stops = true;
+                }
+            } else if is_critter && !mind.hostile() {
+                way.stands.stops = false;
+            }
+        }
         let p = object.map_or(transform.translation, |object| object.at);
         // A follower does not stop its master's steps, its master the hero, unless it is hostile
         // to it, a soldier or a guard.
         let spares = follower
+            .zip(mind)
             .filter(|(_, mind)| !ways::stops_its_master(mind.hostile(), mind.class, mind.flags))
             .map(|(follower, _)| follower.master);
         crowd.spare(crate::paths::cell_of(p.x, p.z), entity, way, spares);
@@ -1007,5 +1029,82 @@ mod tests {
             .id();
         app.update();
         assert_eq!(app.world().get::<InTheWay>(hero).unwrap().level, floor);
+    }
+
+    #[test]
+    fn peaceful_critters_do_not_block_while_animals_foe_restores_solidity() {
+        // docs/decisions/movement.md, "Peaceful critters do not block steps" (#7599, #7610):
+        // scripted (`CreateNPC`) critters whose mode overwrote `CRITTER` still pass without
+        // blocking while peaceful, and become hostile and solid when `ANIMALS_FOE` (`foe_of_bearer`)
+        // turns them hostile.
+        let mut app = App::new();
+        app.init_resource::<Crowd>().add_systems(Update, gather);
+        let hero = app.world_mut().spawn_empty().id();
+        let npc = app.world_mut().spawn_empty().id();
+        let mut chicken_mind = crate::ai::Mind::new(
+            Vec3::ZERO,
+            0x20,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (516, 6),
+        );
+        chicken_mind.side = 6;
+        let chicken = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(crate::iso::ground(5.5, 5.5)),
+                InTheWay::of(0, 0x20, None),
+                chicken_mind,
+                Critter,
+            ))
+            .id();
+        let mut flagged_mind = crate::ai::Mind::new(
+            Vec3::ZERO,
+            0x20,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (100, 6),
+        );
+        flagged_mind.side = 6;
+        let _flagged = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(crate::iso::ground(6.5, 5.5)),
+                InTheWay::of(0, 0x20, None),
+                flagged_mind,
+                Critter,
+            ))
+            .id();
+
+        app.update();
+        let crowd = app.world().resource::<Crowd>();
+        assert!(!crowd.stops_hero((5, 5), None, hero, false));
+        assert!(!crowd.stops_hero((5, 5), None, hero, true));
+        assert!(!crowd.stops((5, 5), None, npc, false));
+        assert!(!crowd.stops_hero((6, 5), None, hero, true));
+        assert!(!crowd.stops((6, 5), None, npc, false));
+
+        // `ANIMALS_FOE` (bonus 864) marks the animal hostile and solid dynamically.
+        app.world_mut()
+            .get_mut::<crate::ai::Mind>(chicken)
+            .unwrap()
+            .foe_of_bearer = true;
+        app.update();
+        let crowd = app.world().resource::<Crowd>();
+        assert!(crowd.stops_hero((5, 5), None, hero, false));
+        assert!(crowd.stops_hero((5, 5), None, hero, true));
+        assert!(crowd.stops((5, 5), None, npc, false));
+
+        // Removing `ANIMALS_FOE` restores pass-through on the next gather.
+        app.world_mut()
+            .get_mut::<crate::ai::Mind>(chicken)
+            .unwrap()
+            .foe_of_bearer = false;
+        app.update();
+        let crowd = app.world().resource::<Crowd>();
+        assert!(!crowd.stops_hero((5, 5), None, hero, true));
+        assert!(!crowd.stops((5, 5), None, npc, false));
     }
 }

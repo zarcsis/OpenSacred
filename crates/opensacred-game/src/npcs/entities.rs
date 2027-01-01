@@ -580,6 +580,9 @@ pub(super) fn spawn(
             arrows::Size(placement.size),
             models::Unposed,
         ));
+        if crowd::constructed(creature, record_flags) & opensacred_rules::ways::CRITTER != 0 {
+            entity.insert(crowd::Critter);
+        }
         // A horse, of its class (`+0x400`, 1 where none, #2299), or boat 1879 (`horses::BOAT`;
         // docs/re/horses.md, "The types and the links", `0x4EBCA0`, `0x54FC20`).
         if placement.class == HORSES_CLASS || creature == opensacred_rules::horses::BOAT {

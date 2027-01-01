@@ -1200,6 +1200,7 @@ fn keep(
     mut dice: ResMut<Dice>,
     heights: Res<Heights>,
     nearest: Res<Nearest>,
+    crowd: Option<Res<crate::crowd::Crowd>>,
     cameras: Query<&Projection, crate::iso::Eye>,
     masters: Query<
         (
@@ -1209,9 +1210,11 @@ fn keep(
             Option<&crate::making::Making>,
             Option<&crate::making::Playing>,
             Option<&Health>,
+            Option<&crate::riding::Seat>,
         ),
         Without<Follower>,
     >,
+    doors: Query<(&crate::npcs::Object, &crate::npcs::Door), Without<Mind>>,
     others: Query<(Entity, &GlobalTransform, &Mind), (Without<Follower>, Without<Dies>)>,
     list: Res<List>,
     mut followers: Query<
@@ -1275,8 +1278,11 @@ fn keep(
                 .is_some_and(|((_, _, _, mind, ..), (_, _, comer))| mind.hates(comer))
         },
     );
+    let empty_crowd = crate::crowd::Crowd::default();
+    let crowd = crowd.as_deref().unwrap_or(&empty_crowd);
     for (entity, transform, way, mut mind, mut follower, walk, (casting, seat)) in &mut followers {
-        let Ok((master_at, body, attack, making, playing, wounds)) = masters.get(follower.master)
+        let Ok((master_at, body, attack, making, playing, wounds, master_seat)) =
+            masters.get(follower.master)
         else {
             continue;
         };
@@ -1524,6 +1530,51 @@ fn keep(
             continue;
         }
         let flees = minds::escort_flees(spot(here), spot(master), danger);
+        // An idle non-bat follower standing directly ahead of a moving mounted master steps 1 to 2
+        // cells perpendicular off the mount's path before blocking the horse
+        // (docs/decisions/ai.md, "Peaceful bystanders and followers step aside from doorways and
+        // mounted hero").
+        let master_mounted = master_seat.and_then(crate::riding::Seat::ridden).is_some();
+        if master_mounted
+            && body.moving().is_some()
+            && same_floor
+            && !BATS.contains(&mind.creature)
+            && keeps != Keeps::PutNear
+        {
+            let master_dir = crate::ai::hero_travel_dir(master_at, body);
+            if crate::ai::is_ahead_of_mount((here - master).xz(), master_dir) {
+                let door_cells: Vec<crate::paths::Cell> = doors
+                    .iter()
+                    .filter(|(object, _)| {
+                        object.level == master_level && (object.at - master).xz().length() <= 600.0
+                    })
+                    .map(|(object, _)| crate::paths::cell_of(object.at.x, object.at.z))
+                    .collect();
+                let cell = crate::paths::cell_of(here.x, here.z);
+                if let Some(target) = crate::ai::step_aside_target(
+                    cell,
+                    way.level,
+                    (master, Some(master_dir)),
+                    &heights,
+                    crowd,
+                    entity,
+                    &door_cells,
+                ) {
+                    let walk = if runs {
+                        Walk::run(target, way.level, mind.run)
+                    } else {
+                        Walk::to(target, way.level, mind.speed)
+                    };
+                    follower.stepping_off = true;
+                    debug!(
+                        "followers: {entity} steps aside from mounted {} to {:.0},{:.0}",
+                        follower.master, target.x, target.z
+                    );
+                    commands.entity(entity).insert(walk);
+                    continue;
+                }
+            }
+        }
         match keeps {
             // A child escort of the flag 4 goes dormant farther than 1,500 instead of being put
             // near the hero (`0x4EF3BC`–`0x4EF448`; docs/re/ai.md, "The scripts' hired followers").
@@ -3398,5 +3449,113 @@ mod tests {
         }
         app.update();
         assert!(app.world().get_entity(victim).is_err());
+    }
+
+    #[test]
+    fn idle_follower_steps_aside_from_moving_mounted_master_while_bat_stays() {
+        // docs/decisions/ai.md, "Peaceful bystanders and followers step aside from doorways and
+        // mounted hero" (#7599, #7610).
+        use opensacred_data::world::{Cell, SIDE, Sector};
+
+        let flat = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![flat; SIDE * SIDE],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        let at_cell =
+            |cx: i16, cy: i16| crate::iso::ground(f32::from(cx) + 0.5, f32::from(cy) + 0.5);
+
+        let mut app = App::new();
+        app.add_plugins(bevy::prelude::MinimalPlugins)
+            .insert_resource(Dice(Rng::of(0, 0, 1)))
+            .insert_resource(heights)
+            .init_resource::<Nearest>()
+            .init_resource::<List>()
+            .init_resource::<crate::crowd::Crowd>()
+            .add_systems(Update, (crate::crowd::gather, keep).chain());
+
+        let horse = app.world_mut().spawn_empty().id();
+        let mut body = Body::moving_with(Gait::Run);
+        body.send_to(at_cell(30, 20), None);
+        let master_pos = at_cell(20, 20);
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(master_pos)
+                    .with_rotation(crate::hero::facing(at_cell(30, 20) - master_pos)),
+                body,
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [110.0, 220.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        // Distance ~161 (3 cells * 53.66): inside `Keeps::Stands` (150..=240), directly ahead of
+        // the moving mount.
+        let wolf = app
+            .world_mut()
+            .spawn((
+                Mind::new(
+                    at_cell(23, 20),
+                    0x100,
+                    (false, false),
+                    None,
+                    [110.0, 220.0],
+                    (73, 2),
+                ),
+                Follower::of(hero),
+                Transform::from_translation(at_cell(23, 20)),
+                InTheWay::of(0, 0x100, None),
+            ))
+            .id();
+        let bat = app
+            .world_mut()
+            .spawn((
+                Mind::new(
+                    at_cell(22, 20),
+                    0x100,
+                    (false, false),
+                    None,
+                    [110.0, 220.0],
+                    (594, 2),
+                ),
+                Follower::of(hero),
+                Transform::from_translation(at_cell(22, 20)),
+                InTheWay::of(0, 0x100, None),
+            ))
+            .id();
+
+        app.update();
+        let walk = app
+            .world()
+            .get::<Walk>(wolf)
+            .expect("idle follower ahead of moving mount steps aside");
+        let to_cell = crate::paths::cell_of(walk.target().x, walk.target().z);
+        assert_ne!(
+            to_cell.1, 20,
+            "follower should clear the mount's travel row 20, got {to_cell:?}"
+        );
+        assert!(app.world().get::<Follower>(wolf).unwrap().stepping_off);
+        assert!(
+            app.world().get::<Walk>(bat).is_none(),
+            "bats do not step aside"
+        );
     }
 }

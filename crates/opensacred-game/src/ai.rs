@@ -2003,6 +2003,240 @@ fn aside(
     }
 }
 
+/// Distance from the hero within which a standing generic peaceful bystander on a doorway or
+/// entrance cell steps aside (docs/decisions/ai.md, "Peaceful bystanders and followers step aside
+/// from doorways and mounted hero").
+const YIELD_DOOR_WITHIN: f32 = 220.0;
+/// Distance ahead of a moving mounted hero within which a standing generic bystander or follower
+/// steps perpendicular off the mount's travel line.
+const YIELD_MOUNT_WITHIN: f32 = 180.0;
+/// Half-width of the travel corridor ahead of a moving mounted hero in world units.
+const YIELD_MOUNT_CORRIDOR: f32 = 80.0;
+/// Minimum forward projection along the mount's heading (slight negative margin handles a
+/// bystander already brushed beside the horse).
+const YIELD_MOUNT_BEHIND: f32 = -20.0;
+/// Preferred lateral clearance from a moving mounted hero's travel line when choosing a step-aside
+/// cell.
+const YIELD_CLEAR_LATERAL: f32 = 70.0;
+
+/// Whether a cell `(cell, level)` is a doorway, door-adjacent threshold, teleport, stair, or
+/// building entrance/exit cell that bystanders should not block.
+pub(crate) fn is_chokepoint(
+    cell: paths::Cell,
+    level: Level,
+    heights: &Heights,
+    door_cells: &[paths::Cell],
+) -> bool {
+    let near_door = door_cells
+        .iter()
+        .any(|&(dx, dy)| (cell.0 - dx).abs() + (cell.1 - dy).abs() <= 1);
+    near_door
+        || heights
+            .nibble(cell, level)
+            .is_some_and(|nibble| matches!(nibble, 3 | 5..=10))
+}
+
+/// Whether a creature at horizontal offset `delta` from a moving mounted hero heading along unit
+/// vector `heading` lies in the mount's path corridor.
+pub(crate) fn is_ahead_of_mount(delta: Vec2, heading: Vec2) -> bool {
+    if heading.length_squared() < 0.25 {
+        return false;
+    }
+    let dist = delta.length();
+    let forward = delta.dot(heading);
+    let lateral = (delta.x * heading.y - delta.y * heading.x).abs();
+    dist <= YIELD_MOUNT_WITHIN && forward >= YIELD_MOUNT_BEHIND && lateral <= YIELD_MOUNT_CORRIDOR
+}
+
+/// Unit horizontal travel direction of the hero at `transform` with `body`.
+pub(crate) fn hero_travel_dir(transform: &Transform, body: &Body) -> Vec2 {
+    body.target()
+        .map(|to| (to - transform.translation).xz())
+        .filter(|delta| delta.length_squared() > 1.0)
+        .map(Vec2::normalize)
+        .unwrap_or_else(|| (transform.rotation * Vec3::X).xz().normalize_or_zero())
+}
+
+/// Chooses a reachable free walkable cell 1 to 2 cells from `from` on `level` that is not a
+/// doorway, entrance, or stair chokepoint, moving perpendicular off `hero_dir` when yielding to a
+/// moving mounted hero (docs/decisions/ai.md, "Peaceful bystanders and followers step aside from
+/// doorways and mounted hero").
+pub(crate) fn step_aside_target(
+    from: paths::Cell,
+    level: Level,
+    (hero_at, hero_dir): (Vec3, Option<Vec2>),
+    heights: &Heights,
+    crowd: &Crowd,
+    entity: Entity,
+    door_cells: &[paths::Cell],
+) -> Option<Vec3> {
+    let passable = |cell: paths::Cell| {
+        heights.walkable_on(cell, level) && !crowd.stops(cell, level, entity, false)
+    };
+    let step_open = |a: paths::Cell, b: paths::Cell| {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        if dx.abs() > 1 || dy.abs() > 1 || (dx == 0 && dy == 0) {
+            return false;
+        }
+        if !passable(b) {
+            return false;
+        }
+        dx == 0 || dy == 0 || (passable((a.0 + dx, a.1)) && passable((a.0, a.1 + dy)))
+    };
+    let reachable = |to: paths::Cell| {
+        if (to.0 - from.0).abs().max((to.1 - from.1).abs()) == 1 {
+            return step_open(from, to);
+        }
+        (-1..=1).any(|ix| {
+            (-1..=1).any(|iy| {
+                let mid = (from.0 + ix, from.1 + iy);
+                mid != from && step_open(from, mid) && step_open(mid, to)
+            })
+        })
+    };
+    let hero_xz = hero_at.xz();
+    let mut best: Option<(f32, Vec3)> = None;
+    for dx in -2..=2_i32 {
+        for dy in -2..=2_i32 {
+            if dx == 0 && dy == 0 {
+                continue;
+            }
+            let cell = (from.0 + dx, from.1 + dy);
+            if heights.nibble(cell, level) != Some(0)
+                || is_chokepoint(cell, level, heights, door_cells)
+                || crowd.crowded(cell, level, entity)
+                || !reachable(cell)
+            {
+                continue;
+            }
+            let Some(world_pos) = centre(cell) else {
+                continue;
+            };
+            let pos = world_pos.with_y(
+                heights
+                    .standing(world_pos.x, world_pos.z, level)
+                    .unwrap_or(hero_at.y),
+            );
+            let step_dist = f32::from(u8::try_from(dx * dx + dy * dy).unwrap_or(8));
+            let score = if let Some(dir) = hero_dir {
+                let rel = pos.xz() - hero_xz;
+                let lateral = (rel.x * dir.y - rel.y * dir.x).abs();
+                let dist_from_hero = rel.length();
+                let clear_bonus = if lateral >= YIELD_CLEAR_LATERAL {
+                    1_000.0
+                } else {
+                    0.0
+                };
+                clear_bonus + lateral * 4.0 + dist_from_hero * 0.25 - step_dist * 10.0
+            } else {
+                let min_door_dist = door_cells
+                    .iter()
+                    .map(|&(tx, ty)| {
+                        let d2 = (cell.0 - tx)
+                            .saturating_pow(2)
+                            .saturating_add((cell.1 - ty).saturating_pow(2))
+                            .min(16);
+                        f32::from(u16::try_from(d2).unwrap_or(16))
+                    })
+                    .fold(16.0_f32, f32::min);
+                min_door_dist * 20.0 - step_dist * 5.0
+            };
+            if best.is_none_or(|(prev, _)| score > prev) {
+                best = Some((score, pos));
+            }
+        }
+    }
+    best.map(|(_, pos)| pos)
+}
+
+/// Steps standing generic peaceful townsfolk and children 1 to 2 cells aside when they block a
+/// doorway/entrance near the hero or stand ahead of a moving mounted hero (docs/decisions/ai.md,
+/// "Peaceful bystanders and followers step aside from doorways and mounted hero").
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
+fn yield_way(
+    mut commands: Commands,
+    heights: Res<Heights>,
+    crowd: Res<Crowd>,
+    hero: Query<(&Transform, &Body, Option<&crate::riding::Seat>), With<Body>>,
+    doors: Query<(&Object, &Door), Without<Mind>>,
+    bystanders: Query<
+        (Entity, &Transform, &InTheWay, &Mind),
+        (
+            Without<Body>,
+            Without<Walk>,
+            Without<crate::npcs::Dies>,
+            Without<crate::sectors::OffTimer>,
+            Without<crate::npcs::ScriptQueue>,
+            Without<crate::npcs::ScriptClip>,
+            Without<Talks>,
+            Without<crate::npcs::Talk>,
+            Without<crate::npcs::Trades>,
+            Without<crate::riding::Ridden>,
+            Without<crate::followers::Follower>,
+            Without<crate::creature_casts::Casting>,
+            Without<crate::creature_arts::Makes>,
+            Without<Strikes>,
+        ),
+    >,
+) {
+    let Some((hero_tf, body, seat)) = hero.iter().next() else {
+        return;
+    };
+    let hero_at = hero_tf.translation;
+    let hero_level = body.level();
+    let mounted_moving =
+        seat.and_then(crate::riding::Seat::ridden).is_some() && body.moving().is_some();
+    let hero_dir = hero_travel_dir(hero_tf, body);
+    let door_cells: Vec<paths::Cell> = doors
+        .iter()
+        .filter(|(object, _)| {
+            object.level == hero_level && (object.at - hero_at).xz().length() <= 600.0
+        })
+        .map(|(object, _)| paths::cell_of(object.at.x, object.at.z))
+        .collect();
+    for (entity, transform, way, mind) in &bystanders {
+        if way.level != hero_level
+            || mind.hostile()
+            || mind.thinks.deaf()
+            || mind.stands_by_flags()
+            || !(mind.is_townsperson() || mind.is_child())
+        {
+            continue;
+        }
+        let here = transform.translation;
+        let delta = (here - hero_at).xz();
+        let cell = paths::cell_of(here.x, here.z);
+        let blocks_mount = mounted_moving && is_ahead_of_mount(delta, hero_dir);
+        let blocks_door = delta.length() <= YIELD_DOOR_WITHIN
+            && is_chokepoint(cell, way.level, &heights, &door_cells);
+        if !blocks_mount && !blocks_door {
+            continue;
+        }
+        let dir = blocks_mount.then_some(hero_dir);
+        let Some(target) = step_aside_target(
+            cell,
+            way.level,
+            (hero_at, dir),
+            &heights,
+            &crowd,
+            entity,
+            &door_cells,
+        ) else {
+            continue;
+        };
+        debug!(
+            "ai: {entity} yields way from {:.0},{:.0} to {:.0},{:.0}",
+            here.x, here.z, target.x, target.z
+        );
+        commands
+            .entity(entity)
+            .insert(Walk::to(target, way.level, mind.speed));
+    }
+}
+
 /// The hero's stance's bit of a shoo (`0x4F2C8C`; docs/re/ai.md, "Children and jugglers",
 /// #3150): it faces the child that it shooed last, `toward`, at once (`0x44DD90`), and its stance
 /// and ring hold until the hero's next look clears it (`crowd::look`).
@@ -2780,7 +3014,7 @@ impl Plugin for AiPlugin {
                 // A guard woken mid-strike runs behave in this tick (docs/decisions/ai.md,
                 // "A guard woken mid-strike runs behave in that tick").
                 (
-                    open, names, sight, think, aside, gaits, behave, reaim, pursue, face,
+                    open, names, sight, think, aside, gaits, behave, yield_way, reaim, pursue, face,
                 )
                     .chain()
                     .in_set(Thinks)

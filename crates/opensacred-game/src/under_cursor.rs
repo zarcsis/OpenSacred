@@ -207,7 +207,8 @@ type Place = (
 );
 
 /// The creatures as the pick takes them: their place, their mind, their health, whether they
-/// die and whether they carry a rider.
+/// die, whether they carry a rider, whether they are a dryad dummy, their riding seat, and
+/// whether they carry scripted dialogue, trade, stable ownership, or follower status.
 type Creatures<'w, 's> = Query<
     'w,
     's,
@@ -219,6 +220,12 @@ type Creatures<'w, 's> = Query<
         Has<crate::riding::Ridden>,
         Has<crate::dryad_ghosts::Dummy>,
         Option<&'static crate::riding::Seat>,
+        (
+            Option<&'static crate::npcs::Talk>,
+            Option<&'static crate::npcs::Trades>,
+            Has<crate::stables::Stabled>,
+            Has<crate::followers::Follower>,
+        ),
     ),
     Without<crate::hero::Body>,
 >;
@@ -281,7 +288,19 @@ fn choose(
     let model =
         |entity: Entity, at: Vec3| view.model_with(at, || points.bounds_points(entity, &meshes));
     let mut drawn: Vec<(Entity, Class, Rect)> = Vec::new();
-    for ((entity, at, visibility), mind, health, dies, ridden, dummy, seat) in &creatures {
+    let mut generic_bystanders: Vec<Entity> = Vec::new();
+    let mut door_drawn: Vec<(Entity, Class, Rect)> = Vec::new();
+    for (
+        (entity, at, visibility),
+        mind,
+        health,
+        dies,
+        ridden,
+        dummy,
+        seat,
+        (talk, trades, stabled, follower),
+    ) in &creatures
+    {
         // A mounted rider has no pick box of its own: only its halved horse is picked (`0x44CF20`,
         // `0x44D3FF`; docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)").
         if seat.is_some_and(|seat| seat.ridden().is_some()) {
@@ -298,6 +317,16 @@ fn choose(
         } else {
             Class::Other
         };
+        if alive
+            && !mind.hostile()
+            && talk.is_none()
+            && trades.is_none()
+            && !stabled
+            && !follower
+            && (mind.is_townsperson() || mind.is_child())
+        {
+            generic_bystanders.push(entity);
+        }
         // A dying creature's box of its model as it falls (`+0xB0` bit 2, `0x44D08A`).
         let rect = if alive {
             view.creature(at, mind.creature, ridden)
@@ -330,7 +359,10 @@ fn choose(
         drawn.extend(rect.map(|rect| (entity, Class::Other, rect)));
     }
     for (entity, at, _) in doors.iter().filter(|&(.., visibility)| shown(visibility)) {
-        drawn.extend(model(entity, at.translation()).map(|rect| (entity, Class::Other, rect)));
+        if let Some(rect) = model(entity, at.translation()) {
+            drawn.push((entity, Class::Other, rect));
+            door_drawn.push((entity, Class::Other, rect));
+        }
     }
     // Specials (`cSpecial3D`, category 15) inherit `cItemBase::0x5C70C0` (`query(1) == 2`), so
     // they pick in `Class::Item` alongside ground items (`0x626C50`; docs/re/cursor.md,
@@ -365,7 +397,17 @@ fn choose(
         drawn.extend(rect.map(|rect| (entity, Class::Item, rect)));
     }
     let alt = crate::labels::held(&keys);
-    let mut under = pick::choose(&drawn, view.pixels(cursor).to_array(), alt);
+    let cursor_px = view.pixels(cursor).to_array();
+    let mut under = pick::choose(&drawn, cursor_px, alt);
+    // Doors take priority over generic peaceful bystanders standing in front of them
+    // (docs/decisions/interface.md, "Doors take cursor priority over generic peaceful bystanders").
+    if let Some(chosen) = under
+        && generic_bystanders.contains(&chosen)
+        && !door_drawn.is_empty()
+        && let Some(door) = pick::choose(&door_drawn, cursor_px, alt)
+    {
+        under = Some(door);
+    }
     let rect = under.and_then(|entity| {
         drawn
             .iter()
@@ -742,5 +784,123 @@ mod tests {
             .press(KeyCode::AltLeft);
         app.update();
         assert_eq!(app.world().resource::<UnderCursor>().0, Some(sign));
+    }
+
+    #[test]
+    fn door_wins_over_generic_peaceful_bystander_but_not_talk_trader_follower_or_foe() {
+        // docs/decisions/interface.md, "Doors take cursor priority over generic peaceful
+        // bystanders" (#7599, #7610).
+        use bevy::camera::CameraProjection as _;
+        use bevy::mesh::{PrimitiveTopology, VertexAttributeValues};
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .init_resource::<UnderCursor>()
+            .init_resource::<UnderCursorRect>()
+            .init_resource::<crate::hud::Pointer>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<UiScale>()
+            .init_resource::<crate::labels::Shown>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
+            .add_systems(Update, choose);
+
+        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, default());
+        mesh.insert_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            VertexAttributeValues::Float32x3(vec![[-30.0, 0.0, -30.0], [30.0, 120.0, 30.0]]),
+        );
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh);
+
+        let world = app.world_mut();
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(1024.0, 768.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(1024, 768),
+            scale_factor: 1.0,
+        });
+        let eye = GlobalTransform::from(
+            Transform::from_xyz(0.0, 0.0, 500.0).looking_at(Vec3::ZERO, Vec3::Y),
+        );
+        world.spawn((camera, eye, Projection::Orthographic(projection)));
+
+        // Door sits slightly offset so the bystander's rect centre is closer to the cursor at
+        // screen centre `(512, 384)`.
+        let door = world
+            .spawn((
+                GlobalTransform::from(Transform::from_xyz(15.0, -40.0, 0.0)),
+                Mesh3d(mesh),
+                crate::npcs::Door::for_test(false),
+            ))
+            .id();
+        let mut mind = crate::ai::Mind::new(
+            Vec3::ZERO,
+            0x8,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (323, 3),
+        );
+        mind.side = 7;
+        let villager = world
+            .spawn((
+                GlobalTransform::from(Transform::from_xyz(0.0, -60.0, 0.0)),
+                mind,
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        let hero = world.spawn_empty().id();
+
+        app.world_mut().resource_mut::<crate::hud::Pointer>().0 = Some(Vec2::new(512.0, 384.0));
+        app.update();
+        assert_eq!(
+            app.world().resource::<UnderCursor>().0,
+            Some(door),
+            "door wins over generic peaceful townsperson"
+        );
+
+        // Scripted `Talk` NPC keeps priority over the overlapping door.
+        app.world_mut()
+            .entity_mut(villager)
+            .insert(crate::npcs::Talk("quest_npc".into()));
+        app.update();
+        assert_eq!(app.world().resource::<UnderCursor>().0, Some(villager));
+
+        // Trader (`Trades`) keeps priority over the overlapping door.
+        app.world_mut()
+            .entity_mut(villager)
+            .remove::<crate::npcs::Talk>()
+            .insert(crate::npcs::Trades(1));
+        app.update();
+        assert_eq!(app.world().resource::<UnderCursor>().0, Some(villager));
+
+        // Follower keeps priority over the overlapping door.
+        app.world_mut()
+            .entity_mut(villager)
+            .remove::<crate::npcs::Trades>()
+            .insert(crate::followers::Follower::of(hero));
+        app.update();
+        assert_eq!(app.world().resource::<UnderCursor>().0, Some(villager));
+
+        // Hostile foe keeps `Class::Foe` priority over the overlapping door.
+        app.world_mut()
+            .entity_mut(villager)
+            .remove::<crate::followers::Follower>();
+        app.world_mut()
+            .get_mut::<crate::ai::Mind>(villager)
+            .unwrap()
+            .provoked = true;
+        app.update();
+        assert_eq!(app.world().resource::<UnderCursor>().0, Some(villager));
     }
 }

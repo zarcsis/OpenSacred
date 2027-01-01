@@ -3166,6 +3166,153 @@ fn dryads_leap_spares_only_target_entity_not_co_located_creature() {
     assert_eq!(with_bystander, Some(first));
 }
 
+#[test]
+fn yield_way_steps_generic_bystanders_from_doorways_and_moving_mounts_while_sparing_pinned_and_scripted()
+ {
+    // docs/decisions/ai.md, "Peaceful bystanders and followers step aside from doorways and
+    // mounted hero" (#7599, #7610).
+    use opensacred_data::world::{Cell, SIDE, Sector};
+
+    let flat = Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let make_heights = || {
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![flat.clone(); SIDE * SIDE],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        heights
+    };
+    let at_cell = |cx: i32, cy: i32| centre((cx, cy)).unwrap();
+    let town_mind = |flags: u32, pos: Vec3| {
+        let mut mind = Mind::new(pos, flags, (false, true), None, [70.0, 180.0], (323, 3));
+        mind.side = 7;
+        mind
+    };
+
+    // Case A: doorway chokepoint near hero -> generic villager steps off doorway; pinned (`0x800`)
+    // and scripted `Talk` villagers stay put.
+    let mut app = App::new();
+    app.insert_resource(make_heights())
+        .init_resource::<Crowd>()
+        .add_systems(Update, (crate::crowd::gather, yield_way).chain());
+    app.world_mut().spawn((
+        Transform::from_translation(at_cell(10, 12)),
+        Body::standing(),
+    ));
+    app.world_mut().spawn((
+        Object {
+            at: at_cell(10, 10),
+            level: None,
+        },
+        Door::for_test(false),
+    ));
+    let generic = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(at_cell(10, 10)),
+            InTheWay::of(0, 0x8, None),
+            town_mind(0x8, at_cell(10, 10)),
+        ))
+        .id();
+    let pinned = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(at_cell(10, 11)),
+            InTheWay::of(0, 0x800, None),
+            town_mind(0x800, at_cell(10, 11)),
+        ))
+        .id();
+    let quest = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(at_cell(11, 10)),
+            InTheWay::of(0, 0x8, None),
+            town_mind(0x8, at_cell(11, 10)),
+            crate::npcs::Talk("quest_giver".into()),
+        ))
+        .id();
+    app.update();
+    let walked = app
+        .world()
+        .get::<Walk>(generic)
+        .expect("generic bystander on doorway steps aside");
+    let to_cell = paths::cell_of(walked.target().x, walked.target().z);
+    assert!(
+        (to_cell.0 - 10).abs() + (to_cell.1 - 10).abs() > 1,
+        "step-aside target {to_cell:?} must clear the doorway"
+    );
+    assert!(app.world().get::<Walk>(pinned).is_none());
+    assert!(app.world().get::<Walk>(quest).is_none());
+
+    // Case B: moving mounted hero -> generic villager ahead steps laterally off the travel line;
+    // on-foot hero in open ground does not nudge an open-ground bystander.
+    let mut app_mount = App::new();
+    app_mount
+        .insert_resource(make_heights())
+        .init_resource::<Crowd>()
+        .add_systems(Update, (crate::crowd::gather, yield_way).chain());
+    let horse = app_mount.world_mut().spawn_empty().id();
+    let mut body = Body::moving_with(crate::hero::Gait::Run);
+    body.send_to(at_cell(30, 20), None);
+    let hero_pos = at_cell(20, 20);
+    let hero_ent = app_mount
+        .world_mut()
+        .spawn((
+            Transform::from_translation(hero_pos)
+                .with_rotation(crate::hero::facing(at_cell(30, 20) - hero_pos)),
+            body,
+            crate::riding::Seat::Riding {
+                horse,
+                speeds: [110.0, 220.0],
+                offset: Vec3::ZERO,
+            },
+        ))
+        .id();
+    let ahead = app_mount
+        .world_mut()
+        .spawn((
+            Transform::from_translation(at_cell(22, 20)),
+            InTheWay::of(0, 0x8, None),
+            town_mind(0x8, at_cell(22, 20)),
+        ))
+        .id();
+    app_mount.update();
+    let mount_walk = app_mount
+        .world()
+        .get::<Walk>(ahead)
+        .expect("bystander ahead of moving mount steps aside");
+    let mount_to = paths::cell_of(mount_walk.target().x, mount_walk.target().z);
+    assert_ne!(
+        mount_to.1, 20,
+        "bystander should step laterally off the mount's row 20, got {mount_to:?}"
+    );
+
+    // Dismounted hero standing in open ground leaves an open-ground bystander undisturbed.
+    app_mount
+        .world_mut()
+        .entity_mut(hero_ent)
+        .remove::<crate::riding::Seat>()
+        .insert(Body::standing());
+    app_mount.world_mut().entity_mut(ahead).remove::<Walk>();
+    app_mount.update();
+    assert!(app_mount.world().get::<Walk>(ahead).is_none());
+}
+
 mod disarm;
 
 mod combat;
