@@ -25,6 +25,11 @@ pub struct Combat {
     /// attributes' part, the weapon lore's and the items' bonuses of the condition's bit 14,
     /// #1712); those of the bit 13 are the spells' alone ([`Self::spells`]).
     pub multipliers: [f32; KINDS],
+    /// Each kind's base damage multiplier `P_k` alone (the stats' floats `+0x96`, `+0x9A`, …
+    /// without `+0xA6`'s weapon/attribute/lore/form part `W_k`; docs/re/fight.md, "An NPC's
+    /// attack, defence and damage"), which small fire steps read (`0x5AE436`,
+    /// [`small_fire_damages`]).
+    pub base_multipliers: [f32; KINDS],
     /// Each kind's factor of its resistance (the stats' floats `+0xD6`), by which `0x568D70` scales
     /// the resistance's own value (`+0x66`): 1, the items' bonuses 805 to 808 of the condition's
     /// bit 15 (#1712), the resistance skill's curves over 100 and the attributes' part; the
@@ -958,6 +963,7 @@ pub fn combat_with(
         speed: bounded(speed - slows, base.id, (faster, false)).min(SPEED_MOST),
         pace,
         multipliers,
+        base_multipliers: p,
         resistance_factors,
         spells,
         cast: bounded(cast - slows, base.id, (faster, false)),

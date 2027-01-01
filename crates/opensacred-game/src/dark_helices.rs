@@ -44,8 +44,20 @@ struct Helix {
     mesh: Handle<Mesh>,
 }
 
+/// A saved helix waiting to spawn on its caster without waiting for `Added<Playing>` (#7343).
+#[derive(Component)]
+struct Unmade {
+    caster: Entity,
+    look: DarkHelix,
+}
+
+/// Marks a caster whose saved helix was queued on load while `Playing` was also restored, so
+/// [`start`] does not spawn a duplicate on the first frame.
+#[derive(Component)]
+struct JustResumed;
+
 /// A helix as a save keeps it (#3776): its caster by its name and its look; a load gives it to
-/// its caster, whose art its doing gives back, and it goes on as it went.
+/// its caster immediately on the next frame, whether or not its clip is still playing.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedHelix {
     #[serde(with = "crate::names::required")]
@@ -71,35 +83,95 @@ pub(crate) fn saved(world: &mut World) -> Vec<SavedHelix> {
         .collect()
 }
 
-/// Gives a loaded save's helices to their casters (#3776).
+/// Resumes a loaded save's helices on their casters (#3776, #7343) without waiting for
+/// `Added<Playing>`.
 pub(crate) fn again(world: &mut World, helices: Vec<SavedHelix>) {
+    let any_playing = world.query::<&Playing>().iter(world).next().is_some();
     for saved in helices {
         let Some(caster) = crate::names::found(Some(saved.caster)) else {
             continue;
         };
-        if let Ok(mut caster) = world.get_entity_mut(caster) {
-            caster.insert(crate::fx::Resumes(saved.look));
+        if world.get_entity(caster).is_err() {
+            continue;
         }
+        world.spawn((
+            Unmade {
+                caster,
+                look: saved.look,
+            },
+            DespawnOnExit(AppState::InGame),
+        ));
+        if any_playing && let Ok(mut caster) = world.get_entity_mut(caster) {
+            caster.insert(JustResumed);
+        }
+    }
+}
+
+/// Spawns one helix entity for `caster` at `place` with `look`.
+fn spawn_helix(
+    commands: &mut Commands,
+    (caster, place, look): (Entity, Vec3, DarkHelix),
+    (data, assets, looks): (Option<&Data>, &AssetServer, &mut Looks),
+    (effects, meshes): (&mut Assets<Effect>, &mut Assets<Mesh>),
+) {
+    let material = looks
+        .0
+        .get_or_insert_with(|| {
+            let image =
+                data.and_then(|data| particle_texture(&data.0.assets, assets, HELIX_TEXTURE));
+            if image.is_none() {
+                warn!("dark helices: no texture {HELIX_TEXTURE}; the helices are not drawn");
+            }
+            image.map(|image| effects.add(particle_material(image, AlphaMode::Add)))
+        })
+        .clone();
+    let mesh = meshes.add(empty());
+    let mut helix = commands.spawn((
+        Transform::from_translation(place),
+        Visibility::default(),
+        DespawnOnExit(AppState::InGame),
+    ));
+    if let Some(material) = material {
+        helix.with_child((
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(material),
+            Transform::IDENTITY,
+            NoFrustumCulling,
+            RenderLayers::layer(iso::UNTINTED),
+            BoneMesh,
+        ));
+    }
+    helix.insert(Helix { caster, look, mesh });
+}
+
+/// Spawns loaded helices queued by [`again`] immediately on their casters.
+fn resume(
+    mut commands: Commands,
+    unmade: Query<(Entity, &Unmade)>,
+    places: Query<&GlobalTransform>,
+    (data, assets, mut looks): (Option<Res<Data>>, Res<AssetServer>, ResMut<Looks>),
+    (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
+) {
+    for (entity, unmade) in &unmade {
+        commands.entity(entity).despawn();
+        let Ok(at) = places.get(unmade.caster) else {
+            continue;
+        };
+        spawn_helix(
+            &mut commands,
+            (unmade.caster, at.translation(), unmade.look),
+            (data.as_deref(), &assets, &mut looks),
+            (&mut effects, &mut meshes),
+        );
     }
 }
 
 /// Makes the helix of each testosterone and adrenaline whose clip starts (`0x50A986`, `0x50AA4A`:
 /// the event `0x58` at his root).
-#[expect(
-    clippy::type_complexity,
-    reason = "a Bevy system takes its resources and queries as arguments"
-)]
 fn start(
     mut commands: Commands,
-    started: Query<
-        (
-            Entity,
-            &Making,
-            &GlobalTransform,
-            Option<&crate::fx::Resumes<DarkHelix>>,
-        ),
-        Added<Playing>,
-    >,
+    started: Query<(Entity, &Making, &GlobalTransform, Has<JustResumed>), Added<Playing>>,
+    resumed: Query<Entity, With<JustResumed>>,
     (data, assets, mut looks, mut dice): (
         Option<Res<Data>>,
         Res<AssetServer>,
@@ -108,52 +180,23 @@ fn start(
     ),
     (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
 ) {
-    for (caster, making, at, resumed) in &started {
-        // A loaded helix goes on as it went (#3776).
-        let look = match resumed {
-            Some(crate::fx::Resumes(look)) => {
-                commands
-                    .entity(caster)
-                    .remove::<crate::fx::Resumes<DarkHelix>>();
-                *look
-            }
-            None => {
-                let roll = dice.0.unit();
-                let Some(look) = DarkHelix::new(making.art, roll * std::f32::consts::TAU) else {
-                    continue;
-                };
-                look
-            }
-        };
-        let material = looks
-            .0
-            .get_or_insert_with(|| {
-                let image = data
-                    .as_deref()
-                    .and_then(|data| particle_texture(&data.0.assets, &assets, HELIX_TEXTURE));
-                if image.is_none() {
-                    warn!("dark helices: no texture {HELIX_TEXTURE}; the helices are not drawn");
-                }
-                image.map(|image| effects.add(particle_material(image, AlphaMode::Add)))
-            })
-            .clone();
-        let mesh = meshes.add(empty());
-        let mut helix = commands.spawn((
-            Transform::from_translation(at.translation()),
-            Visibility::default(),
-            DespawnOnExit(AppState::InGame),
-        ));
-        if let Some(material) = material {
-            helix.with_child((
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(material),
-                Transform::IDENTITY,
-                NoFrustumCulling,
-                RenderLayers::layer(iso::UNTINTED),
-                BoneMesh,
-            ));
+    for (caster, making, at, skip) in &started {
+        if skip {
+            continue;
         }
-        helix.insert(Helix { caster, look, mesh });
+        let roll = dice.0.unit();
+        let Some(look) = DarkHelix::new(making.art, roll * std::f32::consts::TAU) else {
+            continue;
+        };
+        spawn_helix(
+            &mut commands,
+            (caster, at.translation(), look),
+            (data.as_deref(), &assets, &mut looks),
+            (&mut effects, &mut meshes),
+        );
+    }
+    for entity in &resumed {
+        commands.entity(entity).remove::<JustResumed>();
     }
 }
 
@@ -211,7 +254,8 @@ impl Plugin for DarkHelicesPlugin {
             .init_resource::<Dice>()
             .add_systems(
                 Update,
-                start
+                (resume, start)
+                    .chain()
                     .in_set(Running)
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
@@ -224,5 +268,77 @@ impl Plugin for DarkHelicesPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_helix_resumes_without_playing_and_later_cast_starts_fresh() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_resource::<Looks>()
+            .init_resource::<Dice>()
+            .add_systems(Update, (resume, start).chain());
+
+        let caster = app
+            .world_mut()
+            .spawn((
+                Transform::from_xyz(5.0, 0.0, 7.0),
+                GlobalTransform::from_translation(Vec3::new(5.0, 0.0, 7.0)),
+            ))
+            .id();
+        let mut look = DarkHelix::new(1047, 1.0).expect("testosterone helix");
+        look.update(1.5);
+        app.world_mut().spawn(Helix {
+            caster,
+            look,
+            mesh: Handle::default(),
+        });
+        let kept = saved(app.world_mut());
+        assert_eq!(kept.len(), 1);
+        for entity in app
+            .world_mut()
+            .query_filtered::<Entity, With<Helix>>()
+            .iter(app.world())
+            .collect::<Vec<_>>()
+        {
+            app.world_mut().entity_mut(entity).despawn();
+        }
+
+        // Reload into a world with no `Playing` component: helix must resume on the very next update.
+        again(app.world_mut(), kept);
+        app.update();
+        let resumed: Vec<_> = app
+            .world_mut()
+            .query::<&Helix>()
+            .iter(app.world())
+            .map(|h| (h.caster, h.look))
+            .collect();
+        assert_eq!(resumed, vec![(caster, look)]);
+
+        // A later cast of 1048 (adrenaline) starts fresh rather than being hijacked by stale state.
+        app.world_mut().entity_mut(caster).insert((
+            Making {
+                art: 1048,
+                target: caster,
+                point: None,
+                level: None,
+            },
+            Playing::stand_in(caster),
+        ));
+        app.update();
+        let all: Vec<_> = app
+            .world_mut()
+            .query::<&Helix>()
+            .iter(app.world())
+            .map(|h| h.look)
+            .collect();
+        assert_eq!(all.len(), 2);
+        assert!(all.iter().any(|l| *l != look));
     }
 }

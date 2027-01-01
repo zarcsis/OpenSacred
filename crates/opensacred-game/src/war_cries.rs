@@ -101,19 +101,172 @@ pub(crate) fn saved(world: &mut World) -> Vec<SavedCry> {
         .collect()
 }
 
-/// Gives a loaded save's war cries to their bearers (#3777).
+/// A saved war cry waiting to spawn on its bearer without waiting for `Added<Playing>` (#7343).
+#[derive(Component)]
+struct Unmade {
+    bearer: Entity,
+    look: WarCry,
+    facing: Quat,
+    burst_at: Option<Vec3>,
+}
+
+/// Marks a bearer whose saved war cry was queued on load while `Playing` was also restored, so
+/// [`start`] does not spawn a duplicate on the first frame.
+#[derive(Component)]
+struct JustResumed;
+
+/// Resumes a loaded save's war cries on their bearers (#3777, #7343) without waiting for
+/// `Added<Playing>`.
 pub(crate) fn again(world: &mut World, cries: Vec<SavedCry>) {
+    let any_playing = world
+        .query::<&crate::making::Playing>()
+        .iter(world)
+        .next()
+        .is_some();
     for saved in cries {
         let Some(bearer) = crate::names::found(Some(saved.bearer)) else {
             continue;
         };
-        if let Ok(mut bearer) = world.get_entity_mut(bearer) {
-            bearer.insert(crate::fx::Resumes((
-                saved.look,
-                saved.facing,
-                saved.burst_at,
-            )));
+        if world.get_entity(bearer).is_err() {
+            continue;
         }
+        world.spawn((
+            Unmade {
+                bearer,
+                look: saved.look,
+                facing: saved.facing,
+                burst_at: saved.burst_at,
+            },
+            DespawnOnExit(AppState::InGame),
+        ));
+        if any_playing && let Ok(mut entity) = world.get_entity_mut(bearer) {
+            entity.insert(JustResumed);
+        }
+    }
+}
+
+/// Spawns one war cry (`Shown` + its ghost models and particle meshes) for `bearer`.
+fn spawn_cry(
+    commands: &mut Commands,
+    (bearer, place, facing): (Entity, Vec3, Quat),
+    (look, burst_at): (WarCry, Option<Vec3>),
+    (data, assets, looks): (Option<&Data>, &AssetServer, &mut Looks),
+    (effects, meshes, anchors, materials): (
+        &mut Assets<Effect>,
+        &mut Assets<Mesh>,
+        &Anchors,
+        &mut Assets<ModelMaterial>,
+    ),
+) {
+    if !looks.made {
+        looks.made = true;
+        if let Some(data) = data {
+            looks.model = crate::npcs::model_files(&data.0.assets)
+                .ok()
+                .and_then(|files| files.get(WAR_CRY_MODEL).cloned());
+            if looks.model.is_none() {
+                warn!("war cries: no {WAR_CRY_MODEL}; their ghosts are not drawn");
+            }
+            let [ghost, spark, glow] = WAR_CRY_TEXTURES.map(|name| {
+                let image = particle_texture(&data.0.assets, assets, name);
+                if image.is_none() {
+                    warn!("war cries: no texture {name}; its part is not drawn");
+                }
+                image
+            });
+            looks.ghost = ghost;
+            looks.materials =
+                [glow, spark].map(|image| image.map(|image| effects.add(whole_material(image))));
+        }
+    }
+    let ghosts = looks
+        .model
+        .as_ref()
+        .map(|model| {
+            (0..3)
+                .map(|_| Ghost {
+                    model: commands
+                        .spawn((
+                            model_looks::scene(assets, model),
+                            Transform::from_translation(place).with_rotation(facing),
+                            Visibility::Hidden,
+                            model_looks::Ordered::default(),
+                            GhostModel,
+                            DespawnOnExit(AppState::InGame),
+                        ))
+                        .id(),
+                    material: materials.add(in_order(
+                        StandardMaterial {
+                            base_color: Color::BLACK,
+                            base_color_texture: looks.ghost.clone(),
+                            unlit: true,
+                            ..default()
+                        },
+                        anchors,
+                        Pass::Added(Layer::Objects),
+                    )),
+                    dressed: false,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let parts: [Handle<Mesh>; 2] = std::array::from_fn(|_| meshes.add(empty()));
+    let mut shown = commands.spawn((
+        Shown {
+            bearer,
+            look,
+            facing,
+            ghosts,
+            burst_at,
+            meshes: parts.clone(),
+        },
+        Transform::from_translation(place),
+        Visibility::default(),
+        DespawnOnExit(AppState::InGame),
+    ));
+    for (mesh, material) in parts.into_iter().zip(looks.materials.clone()) {
+        if let Some(material) = material {
+            shown.with_child((
+                Mesh3d(mesh),
+                MeshMaterial3d(material),
+                Transform::IDENTITY,
+                NoFrustumCulling,
+                RenderLayers::layer(iso::UNTINTED),
+                BoneMesh,
+            ));
+        }
+    }
+}
+
+/// Spawns loaded war cries queued by [`again`] immediately on their bearers.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments, grouped"
+)]
+fn resume(
+    mut commands: Commands,
+    unmade: Query<(Entity, &Unmade)>,
+    places: Query<&GlobalTransform>,
+    (data, assets, mut looks): (Option<Res<Data>>, Res<AssetServer>, ResMut<Looks>),
+    (mut effects, mut meshes, anchors, mut materials): (
+        ResMut<Assets<Effect>>,
+        ResMut<Assets<Mesh>>,
+        Res<Anchors>,
+        ResMut<Assets<ModelMaterial>>,
+    ),
+) {
+    for (entity, unmade) in &unmade {
+        commands.entity(entity).despawn();
+        let Ok(at) = places.get(unmade.bearer) else {
+            continue;
+        };
+        spawn_cry(
+            &mut commands,
+            (unmade.bearer, at.translation(), unmade.facing),
+            (unmade.look.clone(), unmade.burst_at),
+            (data.as_deref(), &assets, &mut looks),
+            (&mut effects, &mut meshes, &anchors, &mut materials),
+        );
     }
 }
 
@@ -131,10 +284,11 @@ fn start(
             &Making,
             &GlobalTransform,
             Option<&crate::fight::Combat>,
-            Option<&crate::fx::Resumes<(WarCry, Quat, Option<Vec3>)>>,
+            Has<JustResumed>,
         ),
         Added<crate::making::Playing>,
     >,
+    resumed: Query<Entity, With<JustResumed>>,
     (data, assets, mut looks): (Option<Res<Data>>, Res<AssetServer>, ResMut<Looks>),
     (mut effects, mut meshes, anchors, mut materials): (
         ResMut<Assets<Effect>>,
@@ -143,100 +297,23 @@ fn start(
         ResMut<Assets<ModelMaterial>>,
     ),
 ) {
-    for (bearer, making, at, combat, resumed) in &started {
-        if making.art != opensacred_rules::arts::WAR_CRY {
+    for (bearer, making, at, combat, skip) in &started {
+        if making.art != opensacred_rules::arts::WAR_CRY || skip {
             continue;
         }
-        if !looks.made {
-            looks.made = true;
-            if let Some(data) = data.as_deref() {
-                looks.model = crate::npcs::model_files(&data.0.assets)
-                    .ok()
-                    .and_then(|files| files.get(WAR_CRY_MODEL).cloned());
-                if looks.model.is_none() {
-                    warn!("war cries: no {WAR_CRY_MODEL}; their ghosts are not drawn");
-                }
-                let [ghost, spark, glow] = WAR_CRY_TEXTURES.map(|name| {
-                    let image = particle_texture(&data.0.assets, &assets, name);
-                    if image.is_none() {
-                        warn!("war cries: no texture {name}; its part is not drawn");
-                    }
-                    image
-                });
-                looks.ghost = ghost;
-                looks.materials = [glow, spark]
-                    .map(|image| image.map(|image| effects.add(whole_material(image))));
-            }
-        }
-        let place = at.translation();
-        let facing = at.rotation();
-        let ghosts = looks
-            .model
-            .as_ref()
-            .map(|model| {
-                (0..3)
-                    .map(|_| Ghost {
-                        model: commands
-                            .spawn((
-                                model_looks::scene(&assets, model),
-                                Transform::from_translation(place).with_rotation(facing),
-                                Visibility::Hidden,
-                                model_looks::Ordered::default(),
-                                GhostModel,
-                                DespawnOnExit(AppState::InGame),
-                            ))
-                            .id(),
-                        material: materials.add(in_order(
-                            StandardMaterial {
-                                base_color: Color::BLACK,
-                                base_color_texture: looks.ghost.clone(),
-                                unlit: true,
-                                ..default()
-                            },
-                            &anchors,
-                            Pass::Added(Layer::Objects),
-                        )),
-                        dressed: false,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let parts: [Handle<Mesh>; 2] = std::array::from_fn(|_| meshes.add(empty()));
-        let mut shown = commands.spawn((
-            Shown {
-                bearer,
-                // A loaded cry goes on as it went (#3777).
-                look: resumed.map_or_else(
-                    || {
-                        WarCry::new(opensacred_rules::arts::cast_rate(
-                            combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| {
-                                combat.0.cast
-                            }),
-                        ))
-                    },
-                    |crate::fx::Resumes((look, _, _))| look.clone(),
-                ),
-                facing: resumed.map_or(facing, |crate::fx::Resumes((_, facing, _))| *facing),
-                ghosts,
-                burst_at: resumed.and_then(|crate::fx::Resumes((_, _, burst_at))| *burst_at),
-                meshes: parts.clone(),
-            },
-            Transform::from_translation(place),
-            Visibility::default(),
-            DespawnOnExit(AppState::InGame),
+        let look = WarCry::new(opensacred_rules::arts::cast_rate(
+            combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.0.cast),
         ));
-        for (mesh, material) in parts.into_iter().zip(looks.materials.clone()) {
-            if let Some(material) = material {
-                shown.with_child((
-                    Mesh3d(mesh),
-                    MeshMaterial3d(material),
-                    Transform::IDENTITY,
-                    NoFrustumCulling,
-                    RenderLayers::layer(iso::UNTINTED),
-                    BoneMesh,
-                ));
-            }
-        }
+        spawn_cry(
+            &mut commands,
+            (bearer, at.translation(), at.rotation()),
+            (look, None),
+            (data.as_deref(), &assets, &mut looks),
+            (&mut effects, &mut meshes, &anchors, &mut materials),
+        );
+    }
+    for entity in &resumed {
+        commands.entity(entity).remove::<JustResumed>();
     }
 }
 
@@ -391,7 +468,7 @@ impl Plugin for WarCriesPlugin {
             .init_resource::<Dice>()
             .add_systems(
                 Update,
-                (start, dress, run)
+                (resume, start, dress, run)
                     .chain()
                     .after(Step::Models)
                     .in_set(Playing)
@@ -468,6 +545,88 @@ mod tests {
                 .get::<MeshMaterial3d<ModelMaterial>>(ghost_mesh)
                 .map(|m| &m.0),
             Some(&ghost_mat)
+        );
+    }
+
+    #[test]
+    fn saved_war_cry_resumes_without_playing_and_later_cast_starts_fresh() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_asset::<ModelMaterial>()
+            .init_resource::<Anchors>()
+            .init_resource::<Looks>()
+            .init_resource::<Dice>()
+            .add_systems(Update, (resume, start).chain());
+
+        let bearer = app
+            .world_mut()
+            .spawn((
+                Transform::from_xyz(12.0, 0.0, 4.0),
+                GlobalTransform::from_translation(Vec3::new(12.0, 0.0, 4.0)),
+            ))
+            .id();
+        let mut saved_cry = WarCry::new(1.5);
+        saved_cry.update(0.7, &mut Rng::of(1, 2, 3));
+        let saved_facing = Quat::from_rotation_y(1.0);
+        let saved_burst = Some(Vec3::new(1.0, 2.0, 3.0));
+        app.world_mut().spawn(Shown {
+            bearer,
+            look: saved_cry.clone(),
+            facing: saved_facing,
+            ghosts: Vec::new(),
+            burst_at: saved_burst,
+            meshes: [Handle::default(), Handle::default()],
+        });
+
+        let kept = saved(app.world_mut());
+        assert_eq!(kept.len(), 1);
+        for entity in app
+            .world_mut()
+            .query_filtered::<Entity, With<Shown>>()
+            .iter(app.world())
+            .collect::<Vec<_>>()
+        {
+            app.world_mut().entity_mut(entity).despawn();
+        }
+
+        // Reload without `Playing`: war cry must resume immediately on its bearer.
+        again(app.world_mut(), kept);
+        app.update();
+        let resumed: Vec<_> = app
+            .world_mut()
+            .query::<&Shown>()
+            .iter(app.world())
+            .map(|s| (s.bearer, s.look.clone(), s.facing, s.burst_at))
+            .collect();
+        assert_eq!(
+            resumed,
+            vec![(bearer, saved_cry.clone(), saved_facing, saved_burst)]
+        );
+
+        // A later cast of WAR_CRY starts fresh rather than replaying the saved cry.
+        app.world_mut().entity_mut(bearer).insert((
+            Making {
+                art: opensacred_rules::arts::WAR_CRY,
+                target: bearer,
+                point: None,
+                level: None,
+            },
+            crate::making::Playing::stand_in(bearer),
+        ));
+        app.update();
+        let all: Vec<_> = app
+            .world_mut()
+            .query::<&Shown>()
+            .iter(app.world())
+            .map(|s| (s.look.clone(), s.burst_at))
+            .collect();
+        assert_eq!(all.len(), 2);
+        assert!(
+            all.iter()
+                .any(|(look, burst)| *look != saved_cry && burst.is_none())
         );
     }
 }

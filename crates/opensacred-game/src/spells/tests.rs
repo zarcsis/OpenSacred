@@ -3655,3 +3655,109 @@ fn banishing_circle_flight_resets_creatures_shots_chain() {
     assert_eq!(app.world().get::<ai::Mind>(archer).unwrap().chain(), 1.0);
     assert!(app.world().get::<crate::npcs::Walk>(archer).is_some());
 }
+
+#[test]
+fn overlapping_delayed_buff_shields_both_fire_and_keep_distinct_effects_and_skins() {
+    // #7337 (`0x522CDD`, `0x524C8C`): STONE_SKIN followed by QUICKENING within `SHIELD_TIME`
+    // (1.6 s) must queue both pending shields rather than overwriting STONE_SKIN.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .insert_resource(crate::arts::HeroArts {
+            tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: vec![
+                    spell_record(spells::STONE_SKIN, [[300, 10], [20, 5], [0, 0]]),
+                    spell_record(spells::QUICKENING, [[300, 10], [15, 5], [0, 0]]),
+                ],
+                weapon_arts: Vec::new(),
+            }),
+            ..default()
+        })
+        .init_resource::<fight::Rules>()
+        .init_resource::<fight::Experience>()
+        .insert_resource(Dice(crate::seed::dice(1)))
+        .insert_resource(ground(None))
+        .add_message::<Acts>()
+        .add_message::<crate::bolts::Launch>()
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_message::<fight::Hit>()
+        .add_systems(Update, (act, shield).chain());
+
+    let hero = app
+        .world_mut()
+        .spawn((Transform::IDENTITY, Body::standing()))
+        .id();
+
+    // At t = 0.0 s: cast STONE_SKIN (`SHIELD_TIME = 1.6 s` at default cast speed -> fires at 1.6 s).
+    app.world_mut().write_message(Acts {
+        caster: hero,
+        target: hero,
+        spell: spells::STONE_SKIN,
+        level: 1,
+        point: Vec3::ZERO,
+    });
+    app.update();
+    assert_eq!(app.world().get::<Shielding>(hero).unwrap().0.len(), 1);
+
+    // Advance 1.0 s (10 ticks of 0.1 s), then cast QUICKENING (fires at t = 2.6 s).
+    for _ in 0..10 {
+        app.update();
+    }
+    app.world_mut().write_message(Acts {
+        caster: hero,
+        target: hero,
+        spell: spells::QUICKENING,
+        level: 1,
+        point: Vec3::ZERO,
+    });
+    app.update();
+    assert_eq!(app.world().get::<Shielding>(hero).unwrap().0.len(), 2);
+
+    // Advance 0.7 s more (total ~1.7 s since STONE_SKIN): STONE_SKIN fires, QUICKENING still waits.
+    for _ in 0..7 {
+        app.update();
+    }
+    assert_eq!(app.world().get::<Shielding>(hero).unwrap().0.len(), 1);
+    assert_eq!(
+        app.world().get::<crate::skins::Asked>(hero).map(|a| a.0),
+        Some(crate::skins::Overlay::Glow)
+    );
+    let effects_after_stone = app
+        .world()
+        .get::<Effects>(hero)
+        .expect("STONE_SKIN effects")
+        .list();
+    assert!(
+        effects_after_stone
+            .iter()
+            .any(|e| e.art == u32::from(spells::STONE_SKIN)),
+        "expected STONE_SKIN effects: {effects_after_stone:?}"
+    );
+
+    // Advance 1.1 s more (past t = 2.6 s): QUICKENING fires too and `Shielding` is removed.
+    for _ in 0..11 {
+        app.update();
+    }
+    assert!(app.world().get::<Shielding>(hero).is_none());
+    assert_eq!(
+        app.world().get::<crate::skins::Asked>(hero).map(|a| a.0),
+        Some(crate::skins::Overlay::Speed)
+    );
+    let all_effects = app
+        .world()
+        .get::<Effects>(hero)
+        .expect("both buffs' effects")
+        .list();
+    assert!(
+        all_effects
+            .iter()
+            .any(|e| e.art == u32::from(spells::STONE_SKIN))
+            && all_effects
+                .iter()
+                .any(|e| e.art == u32::from(spells::QUICKENING)),
+        "expected both STONE_SKIN and QUICKENING effects: {all_effects:?}"
+    );
+}

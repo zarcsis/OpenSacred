@@ -843,14 +843,18 @@ pub(super) fn act(
                 let rate = opensacred_rules::arts::cast_rate(
                     combat.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast),
                 );
-                commands.entity(act.target).insert(Shielding {
-                    left: SHIELD_TIME / rate.max(f32::EPSILON),
-                    effects: spells::effects(record, act.level),
-                    skin: Some((
-                        crate::skins::Overlay::Speed,
-                        fight_seconds(spells::value(record, 0, act.level)),
-                    )),
-                });
+                queue_shield(
+                    &mut commands,
+                    act.target,
+                    PendingShield {
+                        left: SHIELD_TIME / rate.max(f32::EPSILON),
+                        effects: spells::effects(record, act.level),
+                        skin: Some((
+                            crate::skins::Overlay::Speed,
+                            fight_seconds(spells::value(record, 0, act.level)),
+                        )),
+                    },
+                );
                 // Its strike follows its caster, its object at his place (825, `0x524C8C`).
                 crate::light_strikes::strike(
                     &mut commands,
@@ -861,11 +865,15 @@ pub(super) fn act(
             }
             SHIELD_WALL => {
                 given.extend(spells::turning(record, act.level));
-                commands.entity(act.target).insert(Shielding {
-                    left: WALL_TIME,
-                    effects: spells::effects(record, act.level),
-                    skin: None,
-                });
+                queue_shield(
+                    &mut commands,
+                    act.target,
+                    PendingShield {
+                        left: WALL_TIME,
+                        effects: spells::effects(record, act.level),
+                        skin: None,
+                    },
+                );
             }
             HOLY_SHIELD => given.push(spells::holy_shield(record, act.level)),
             IRRITATION | CONVERSION => {
@@ -901,14 +909,18 @@ pub(super) fn act(
                 }
             }
             CRUSADERS_STRENGTH => {
-                commands.entity(act.target).insert(Shielding {
-                    left: STRENGTH_TIME,
-                    effects: spells::effects(record, act.level),
-                    skin: Some((
-                        crate::skins::Overlay::Cross,
-                        fight_seconds(spells::value(record, 0, act.level)),
-                    )),
-                });
+                queue_shield(
+                    &mut commands,
+                    act.target,
+                    PendingShield {
+                        left: STRENGTH_TIME,
+                        effects: spells::effects(record, act.level),
+                        skin: Some((
+                            crate::skins::Overlay::Cross,
+                            fight_seconds(spells::value(record, 0, act.level)),
+                        )),
+                    },
+                );
                 // Its strike follows its target, its object at its caster's place, at the
                 // world's time (818, `0x5244EF`).
                 crate::light_strikes::strike(
@@ -923,14 +935,18 @@ pub(super) fn act(
                 let rate = opensacred_rules::arts::cast_rate(
                     combat.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast),
                 );
-                commands.entity(act.target).insert(Shielding {
-                    left: SHIELD_TIME / rate.max(f32::EPSILON),
-                    effects: spells::effects(record, act.level),
-                    skin: Some((
-                        crate::skins::Overlay::Glow,
-                        fight_seconds(spells::value(record, 0, act.level)),
-                    )),
-                });
+                queue_shield(
+                    &mut commands,
+                    act.target,
+                    PendingShield {
+                        left: SHIELD_TIME / rate.max(f32::EPSILON),
+                        effects: spells::effects(record, act.level),
+                        skin: Some((
+                            crate::skins::Overlay::Glow,
+                            fight_seconds(spells::value(record, 0, act.level)),
+                        )),
+                    },
+                );
                 // Its strike follows its bearer, its object at its place (769, `0x522CDD`).
                 crate::light_strikes::strike(
                     &mut commands,

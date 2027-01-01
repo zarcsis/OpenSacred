@@ -224,11 +224,15 @@ fn dress(
             Pass::Added(Layer::Objects),
         );
         let made = [materials.add(lit), materials.add(added)];
-        for (meshes, material) in parts.iter().zip(&made) {
+        for (index, (meshes, material)) in parts.iter().zip(&made).enumerate() {
             for &mesh in meshes {
-                commands
-                    .entity(mesh)
-                    .insert(MeshMaterial3d(material.clone()));
+                let mut entity = commands.entity(mesh);
+                entity.insert(MeshMaterial3d(material.clone()));
+                // The outer sphere is unlit and added (`Pass::Added(Layer::Objects)`), so it sits
+                // on `iso::UNTINTED` above `night.wesl` (`0x7B2DF0`).
+                if index == 1 {
+                    entity.insert(RenderLayers::layer(iso::UNTINTED));
+                }
             }
         }
         shown.materials = Some(made);
@@ -397,6 +401,56 @@ mod tests {
             app.world()
                 .get::<crate::shadows::AtEveryDetail>(outer)
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn dress_puts_untinted_render_layer_on_outer_added_sphere_only() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_asset::<ModelMaterial>()
+            .init_asset::<Image>()
+            .init_resource::<Anchors>()
+            .insert_resource(Looks {
+                made: true,
+                model: None,
+                frames: vec![Handle::default()],
+                rays: None,
+            })
+            .add_systems(Update, dress);
+        let plain_mat = app
+            .world_mut()
+            .resource_scope(|world, anchors: Mut<Anchors>| {
+                let mut mats = world.resource_mut::<Assets<ModelMaterial>>();
+                mats.add(in_order(
+                    StandardMaterial::default(),
+                    &anchors,
+                    Pass::Added(Layer::Objects),
+                ))
+            });
+        let inner_root = app.world_mut().spawn_empty().id();
+        let outer_root = app.world_mut().spawn_empty().id();
+        let inner_mesh = app
+            .world_mut()
+            .spawn((ChildOf(inner_root), MeshMaterial3d(plain_mat.clone())))
+            .id();
+        let outer_mesh = app
+            .world_mut()
+            .spawn((ChildOf(outer_root), MeshMaterial3d(plain_mat)))
+            .id();
+        app.world_mut().spawn(Shown {
+            fire: DemonFire::new((1.5, 4.0)),
+            spheres: [Some(inner_root), Some(outer_root)],
+            materials: None,
+            mesh: Handle::default(),
+        });
+
+        app.update();
+        assert_eq!(app.world().get::<RenderLayers>(inner_mesh), None);
+        assert_eq!(
+            app.world().get::<RenderLayers>(outer_mesh),
+            Some(&RenderLayers::layer(iso::UNTINTED))
         );
     }
 }

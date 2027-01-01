@@ -303,6 +303,7 @@ fn dress(
                 Mesh3d(mesh.0.clone()),
                 MeshMaterial3d(made[1].clone()),
                 tag.clone(),
+                RenderLayers::layer(iso::UNTINTED),
                 ChildOf(entity),
             ));
             if let Some(skinned) = skinned {
@@ -473,5 +474,76 @@ mod tests {
                 .get::<crate::shadows::AtEveryDetail>(model)
                 .is_some()
         );
+    }
+
+    #[test]
+    fn dress_puts_untinted_render_layer_on_added_overlay_copy() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Gltf>()
+            .init_asset::<AnimationGraph>()
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_asset::<ModelMaterial>()
+            .init_asset::<Mesh>()
+            .init_asset::<Image>()
+            .init_resource::<Anchors>()
+            .insert_resource(Looks {
+                made: true,
+                model: None,
+                frames: vec![Handle::default()],
+                glow: None,
+                trail: None,
+            })
+            .add_systems(Update, dress);
+        let plain_mat = app
+            .world_mut()
+            .resource_scope(|world, anchors: Mut<Anchors>| {
+                let mut mats = world.resource_mut::<Assets<ModelMaterial>>();
+                mats.add(in_order(
+                    StandardMaterial::default(),
+                    &anchors,
+                    Pass::Added(Layer::Objects),
+                ))
+            });
+        let disk_root = app.world_mut().spawn_empty().id();
+        let mesh_handle = app
+            .world_mut()
+            .resource_mut::<Assets<Mesh>>()
+            .add(Mesh::new(
+                bevy::mesh::PrimitiveTopology::TriangleList,
+                Default::default(),
+            ));
+        let base_mesh = app
+            .world_mut()
+            .spawn((
+                ChildOf(disk_root),
+                Mesh3d(mesh_handle),
+                MeshMaterial3d(plain_mat),
+                MeshTag::new(0),
+            ))
+            .id();
+        app.world_mut().spawn(Shown {
+            disk: None,
+            place: Vec3::ZERO,
+            lamp: disk_root,
+            look: HellDisk::new(),
+            model: Some(disk_root),
+            materials: None,
+            playing: false,
+            visible: false,
+            meshes: [Handle::default(), Handle::default()],
+        });
+
+        app.update();
+        assert_eq!(app.world().get::<RenderLayers>(base_mesh), None);
+        let mut q = app
+            .world_mut()
+            .query::<(Entity, &ChildOf, Option<&RenderLayers>)>();
+        let copies: Vec<_> = q
+            .iter(app.world())
+            .filter(|(_, parent, _)| parent.parent() == base_mesh)
+            .map(|(_, _, layers)| layers.cloned())
+            .collect();
+        assert_eq!(copies, vec![Some(RenderLayers::layer(iso::UNTINTED))]);
     }
 }

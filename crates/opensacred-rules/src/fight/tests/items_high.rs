@@ -16,6 +16,7 @@ fn striking_with_and_struck_with_keep_fractional_at_unity_and_use_pre_multiplier
         speed: 100.0,
         pace: 100.0,
         multipliers: [1.0; KINDS],
+        base_multipliers: [1.0; KINDS],
         resistance_factors: [1.0; KINDS],
         spells: [1.0; KINDS],
         cast: CAST_SPEED,

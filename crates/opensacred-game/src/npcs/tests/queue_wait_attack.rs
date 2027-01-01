@@ -488,6 +488,7 @@ fn set_cv_caps_sector_highest_horse_250_and_spares_big_boss() {
                     speed: 100.0,
                     pace: 100.0,
                     multipliers: [1.0; 4],
+                    base_multipliers: [1.0; 4],
                     resistance_factors: [1.0; 4],
                     spells: [1.0; 4],
                     cast: opensacred_rules::fight::CAST_SPEED,

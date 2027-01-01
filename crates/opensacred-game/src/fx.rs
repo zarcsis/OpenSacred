@@ -2112,7 +2112,7 @@ fn scorch(
         let damages = opensacred_rules::fight::small_fire_damages(
             combat.attributes[0],
             combat.attributes[2],
-            [combat.multipliers[0], combat.multipliers[1]],
+            [combat.base_multipliers[0], combat.base_multipliers[1]],
         );
         let here = step.object.unwrap_or(at.translation.xz());
         let within = |place: &Transform, size: Option<&crate::arrows::Size>| {

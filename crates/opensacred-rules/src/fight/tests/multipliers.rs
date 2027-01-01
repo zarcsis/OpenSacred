@@ -428,6 +428,7 @@ fn the_multipliers_are_the_originals_four_arrays_built_step_by_step() {
     });
     let sums = |second: [f32; KINDS]| std::array::from_fn(|k| p[k] + second[k]);
     assert_eq!(values.multipliers, sums(w));
+    assert_eq!(values.base_multipliers, p);
     assert_eq!(values.spells, sums(s));
     assert_eq!(values.resistance_factors, r);
     // A set's attribute raises the attribute and no multiplier: `g` is the items' alone.
@@ -486,4 +487,49 @@ fn the_sets_adds_join_the_first_second_and_spells_multipliers() {
     assert!((raised_by(0) - 0.25).abs() < 1e-6);
     assert_eq!(set.spells[1..3], plain.spells[1..3]);
     assert!((raised_by(3) - 0.15).abs() < 1e-6);
+}
+
+#[test]
+fn base_multipliers_expose_p_alone_without_weapon_lore_or_bit_14_for_small_fire() {
+    // `Combat::base_multipliers` holds `P_k` (`+0x96`, `+0x9A`, …) without weapon `W_k`
+    // (`+0xA6`), so `small_fire_damages` scales by `p` alone rather than `p + w`.
+    let rules = Rules::default();
+    let hero = Base {
+        id: 1,
+        attributes: [25, 15, 25, 15, 10, 15],
+        ..Base::default()
+    };
+    let mut item = ItemValues::default();
+    // Bit 14 (`0x4000`) adds to `w[0]` (not `p[0]`); plain condition `0` adds to `p[1]`.
+    item.bonuses[0] = Bonus {
+        condition: 0x4000,
+        effect: 805,
+        value: 80,
+    };
+    item.bonuses[1] = Bonus {
+        condition: 0,
+        effect: 806,
+        value: 50,
+    };
+    let holds = Holds {
+        weapon: true,
+        items: vec![item],
+        ..Holds::default()
+    };
+    let c = combat(&hero, 20, holds, &[(2, 20)], &rules);
+    assert!((c.base_multipliers[0] - 1.0).abs() < 1e-6);
+    assert!((c.base_multipliers[1] - 1.5).abs() < 1e-6);
+    assert!(c.multipliers[0] > c.base_multipliers[0] + 1.0);
+    assert!(c.multipliers[1] > c.base_multipliers[1] + 0.5);
+    let p_dmg = small_fire_damages(
+        c.attributes[0],
+        c.attributes[2],
+        [c.base_multipliers[0], c.base_multipliers[1]],
+    );
+    let pw_dmg = small_fire_damages(
+        c.attributes[0],
+        c.attributes[2],
+        [c.multipliers[0], c.multipliers[1]],
+    );
+    assert!(pw_dmg[0] > p_dmg[0] && pw_dmg[1] > p_dmg[1]);
 }
