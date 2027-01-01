@@ -3,7 +3,7 @@
 The heroes' horses: the stables and their traders, buying, riding, fighting from the saddle and the horse left alone.
 Every claim is **confirmed** by code unless marked **seen** or **hypothesis**.
 Field offsets are of a `cCreature` unless said otherwise; "the horse" is a creature of `Creature.pak` class 4 (`0x4266F0`), "the rider" the creature on it.
-Implemented in `opensacred-data` (`tables`), `opensacred-formats` (`bin_tables`), `opensacred-game` (`ai/tests/combat`, `attack`, `combos`, `exports`, `floops`, `followers`, `game`, `hero`, `making/aiming`, `making/order`, `npcs/animating`, `npcs/entities`, `npcs/makers`, `npcs/queue`, `npcs/records`, `npcs/riders`, `npcs/running`, `npcs/saves`, `npcs/states`, `npcs/striking`, `npcs/tests/queue_wait_attack`, `npcs/walking`, `riding`, `saves`, `stables`, `terrain`, `trample`) and `opensacred-rules` (`arts`, `fight/combat`, `horses`, `minds/idle`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-data` (`tables`), `opensacred-formats` (`bin_tables`), `opensacred-game` (`ai/tests/combat`, `attack`, `combos`, `exports`, `floops`, `followers`, `game`, `hero`, `making/aiming`, `making/order`, `npcs/animating`, `npcs/entities`, `npcs/makers`, `npcs/queue`, `npcs/records`, `npcs/riders`, `npcs/running`, `npcs/saves`, `npcs/states`, `npcs/striking`, `npcs/tests/queue_wait_attack`, `npcs/tests/walking`, `npcs/walking`, `riding`, `saves`, `stables`, `terrain`, `trample`) and `opensacred-rules` (`arts`, `fight/combat`, `horses`, `minds/idle`, `ways`) (generated from the code's citations of this note).
 
 ## The types and the links
 
@@ -182,8 +182,13 @@ Implemented in `opensacred-data` (`tables`), `opensacred-formats` (`bin_tables`)
 ## The cells and the buildings
 
 - The cell test `0x4EBCA0` has no case for a horse.
-- The step test `0x4F7E10`: a ridden horse, any horse of an NPC's id, or a creature of `+0x1F4` bits `0xF0` may not step onto a cell of the nibbles 3 (a teleport) and 5 to 8 (stairs).
-- The put-in `0x5FCCB0` moves no horse between floors: an entrance (the nibble 9) takes in no horse, a teleport moves none, and the stairs' change of floor passes over it; so a rider stays on the ground and enters no building.
+- The step test `0x4F7E10` (`0x4F7E4C`–`0x4F7E97`): a ridden horse, any horse of an NPC's id, or a creature of `+0x1F4` bits `0xF0` may not step onto a cell of the nibbles 3 (a teleport) and 5 to 8 (stairs), leaving nibbles 9 (entrances) and 10 (exits) open (`0x4F83FC`).
+  The path search `0x4F8AF0` and its floor-change helper `0x4F87C0` have no horse check, so a horse inside a building routes out to the ground through an exit.
+- The put-in `0x5FCCB0` blocks class-4 horses (`0x4266F0`) on entrances (nibble 9: `0x5FD187`–`0x5FD198`, `0x5FD370`–`0x5FD381`), teleports (nibble 3: `0x5FD647`–`0x5FD658`) and stairs (nibbles 5 to 8: `0x5FDAA5`–`0x5FDAB6`), so a horse on the ground enters no building by an entrance and climbs no stair.
+  It does not block class-4 horses on exits (nibble 10: `0x5FD518`–`0x5FD638`), stepping off a building's footprint onto the ground (`0x5FCF5E`–`0x5FCF7B` to `0x5FD14A`), cross-building transfers (`0x5FCF81`–`0x5FD102`), explicit `floor > 0` placement (`0x5FCEAE`–`0x5FCEE2`) or ground mass lift (`0x5FCEE9`–`0x5FCF5E`).
+  On an exit (`0x5FD5B8`–`0x5FD5FC`) or a cross-building transfer (`0x5FD063`–`0x5FD090`), a class-4 horse ridden by the local player (`+0x1EC` naming the local player, `0x7D84A0`) updates the building's trigger state just as the local hero does, resetting the exited building to state 1 (the exterior).
+  On a cross-building transfer it also sets the new building's trigger state to `1 << floor` (`0x5FD0CB`–`0x5FD0FD`).
+  On an exit `0x5FCCB0` clears the horse's layer `+0x2C` (`0x5FD600`) and floor byte `+0x24` (`0x5FDE26`–`0x5FDE32`), and `0x5941A0` copies the horse's position (`+0x18` to `+0x24`, including `+0x24`, though not `+0x2C`) into its rider (`0x596D7D`–`0x596E24`, `0x59879F`–`0x5987E8`).
 - A ridden horse has an id above 16, so every living creature in its way stops it, the townsfolk and the soldiers too, but while it tramples.
   The step test `0x4F7E10` and the unseen check `0x54A6D0` both inspect the stepping horse's own id (`+0x0C` above 16), flags and state rather than its rider (`+0x1EC`), with no exception for a player rider (**confirmed** by code).
 - `sdk_ENGINE_TP` and `Teleport` (`0x54D9D0`, `0x491D40`) move the horse, which carries its rider, and refuse a dungeon's sector.

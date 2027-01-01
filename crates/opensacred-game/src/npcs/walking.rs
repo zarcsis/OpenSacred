@@ -531,13 +531,16 @@ pub fn walk(
         }
         // Taken in or out by an entrance or an exit, or up or down a stair, it was put there
         // (`0x5FCCB0`), its next step tested, in this frame or a later one; horses and mounted
-        // creatures never transition between floors (`0x5FCCB0`; docs/re/horses.md, "The cells
-        // and the buildings").
+        // creatures take exits onto the ground (`0x5FD518`) while entering no building at an
+        // entrance (`0x5FD187`, `0x5FD370`) and climbing no stair (`0x5FDAA5`; docs/re/horses.md,
+        // "The cells and the buildings").
         let mut placed = marked;
-        if !(is_horse || mounted) {
+        if !(is_horse || mounted) || walk.level.is_some() {
             let lifted = walk.level;
             walk.level = heights.transition(cell, walk.level);
             placed |= walk.level != lifted;
+        }
+        if !(is_horse || mounted) {
             // Up or down a stair it stepped onto from off the stairs (`0x5FCCB0`).
             if !heights.on_stairs(cell, walk.level) {
                 walk.climbed = false;
@@ -566,13 +569,14 @@ pub fn walk(
         let mut target = walk.target;
         // The level it walks onto, as it will stand on it: on the ground of an entrance, the
         // building's inside, and on an exit, the ground, which the cell takes it onto as it
-        // steps there (`0x5FCCB0`); horses and mounted creatures never transition floors. Sent
-        // onto the ground of the chapel's door, the novice had stepped onto it, inside, and gone
-        // back out through the exit before it, round at every frame (#1438).
+        // steps there (`0x5FCCB0`); horses and mounted creatures take exits onto the ground
+        // (`0x5FD518`) but not entrances (`0x5FD187`, `0x5FD370`). Sent onto the ground of the
+        // chapel's door, the novice had stepped onto it, inside, and gone back out through the
+        // exit before it, round at every frame (#1438).
         let target_cell = paths::cell_of(target.x, target.z);
         let mut onto = walk.onto.map(|onto| {
-            if is_horse || mounted {
-                return onto;
+            if (is_horse || mounted) && onto.is_none() {
+                return None;
             }
             let at = heights.transition(target_cell, onto);
             if heights.floor(at).is_some() {
@@ -939,10 +943,27 @@ pub fn walk(
         }
         let (from, toward) = match step {
             Some(paths::Step::Through((next, ..))) => {
+                // Horses and mounted creatures refuse entrances onto a building floor
+                // (`0x5FD187`, `0x5FD370`), while exits onto the ground (`0x5FD518`) proceed.
+                if (is_horse || mounted) && walk.level.is_none() && next.is_some() {
+                    commands.entity(entity).remove::<Walk>();
+                    if !flies {
+                        stand(
+                            npc,
+                            &mut players,
+                            speed.0,
+                            graphs.as_deref(),
+                            factors.as_deref(),
+                        );
+                    }
+                    continue;
+                }
                 if next != walk.level && !placed {
                     commands.entity(entity).insert(JustPlaced);
                 }
                 walk.level = next;
+                way.level = next;
+                layered.set_if_neq(buildings::Layered::at(&heights, here.x, here.z, next));
                 continue;
             }
             Some(paths::Step::Toward(from, point)) => (from, point),

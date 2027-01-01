@@ -623,6 +623,14 @@ impl Ridden {
     pub(crate) fn way(&self) -> Option<&InTheWay> {
         self.way.as_ref()
     }
+
+    /// Updates the level of its kept place in the way while ridden so dismounts and saves
+    /// reflect the floor it moved onto (`0x5FCCB0`, `0x5FD518`).
+    pub(crate) fn set_level(&mut self, level: crate::terrain::Level) {
+        if let Some(way) = &mut self.way {
+            way.level = level;
+        }
+    }
 }
 
 pub struct RidingPlugin;
@@ -885,6 +893,7 @@ fn pick(
             &Health,
             Option<&Ridden>,
             Option<&Mind>,
+            Option<&InTheWay>,
         ),
         (Without<Dies>, Without<crate::stables::Stabled>),
     >,
@@ -914,8 +923,8 @@ fn pick(
     if pointer.0.is_none() {
         return;
     }
-    let Some((horse, at, class, ridden, flags)) = under.0.and_then(|entity| {
-        let (_, at, horse, health, ridden, mind) = horses.get(entity).ok()?;
+    let Some((horse, at, class, ridden, flags, way)) = under.0.and_then(|entity| {
+        let (_, at, horse, health, ridden, mind, way) = horses.get(entity).ok()?;
         (health.current > 0).then(|| {
             (
                 entity,
@@ -923,6 +932,7 @@ fn pick(
                 horse.class,
                 ridden.map(|r| r.rider),
                 mind.map_or(0, |mind| mind.flags),
+                way.copied(),
             )
         })
     }) else {
@@ -970,13 +980,14 @@ fn pick(
                 let Ok((_, horse_at, ..)) = horses.get(horse) else {
                     continue;
                 };
+                let horse_level = way.map_or(body.level(), |way| way.level);
                 let (point, heading) = place_by(&hero, horse, horse_at, &bones, false);
-                if mount_point_barred(heights.as_deref(), point, body.level()) {
+                if mount_point_barred(heights.as_deref(), point, horse_level) {
                     debug!("riding: mount point for {horse} lies on a blocked cell");
                     continue;
                 }
                 debug!("riding: the hero goes to mount {horse}");
-                body.send_onto(point, None);
+                body.send_onto(point, horse_level);
                 commands.entity(me).insert(Seat::Approaching {
                     horse,
                     point,
@@ -1109,9 +1120,10 @@ fn approach(
             continue;
         }
         if !near {
+            let horse_level = horse_way.map_or(body.level(), |way| way.level);
             if (now - point).xz().length() > FOLLOWS_BY {
                 // The horse moved: the hero goes after its new point and resets stuck tries.
-                body.send_onto(now, None);
+                body.send_onto(now, horse_level);
                 *seat = Seat::Approaching {
                     horse,
                     point: now,
@@ -1121,7 +1133,7 @@ fn approach(
             } else if stopped && !horse_walking {
                 let next_tries = tries.saturating_add(1);
                 if next_tries <= APPROACH_NUDGE_AFTER {
-                    body.send_onto(now, None);
+                    body.send_onto(now, horse_level);
                     *seat = Seat::Approaching {
                         horse,
                         point: now,
@@ -1129,7 +1141,6 @@ fn approach(
                         tries: next_tries,
                     };
                 } else {
-                    let horse_level = horse_way.and_then(|way| way.level);
                     if let Some(target) = heights.as_deref().and_then(|heights| {
                         nudge_target(at.translation(), horse_level, heights, dice.as_deref_mut())
                     }) {
@@ -1191,19 +1202,32 @@ const FOLLOWS_BY: f32 = 10.0;
 /// and heading, the horse, held out of the way since the clip's start ([`hold`]), becomes the
 /// hero's own ([`own`]), and the hero goes at the horse's live speeds (`hero::run`), playing its
 /// ride (`0x5467A0`).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
 fn mount(
     mut commands: Commands,
     time: Res<Time>,
     (npcs, speed): (Option<Res<Npcs>>, Res<GameSpeed>),
     (clips, factors): (Option<Res<Clips>>, Option<Res<crate::motions::Factors>>),
-    mut heroes: Query<(Entity, &mut Transform, &mut Seat), Without<Horse>>,
-    horses: Query<(&Transform, &Horse, &Mind, Option<&crate::fight::Combat>), Without<Dies>>,
+    mut heroes: Query<(Entity, &mut Transform, Option<&mut Body>, &mut Seat), Without<Horse>>,
+    horses: Query<
+        (
+            &Transform,
+            &Horse,
+            &Mind,
+            Option<&crate::fight::Combat>,
+            Option<&Ridden>,
+        ),
+        Without<Dies>,
+    >,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
     let Some(npcs) = npcs else {
         return;
     };
-    for (me, mut transform, mut seat) in &mut heroes {
+    for (me, mut transform, mut body, mut seat) in &mut heroes {
         let Seat::Mounting { horse, left } = *seat else {
             continue;
         };
@@ -1212,7 +1236,7 @@ fn mount(
             *seat = Seat::Mounting { horse, left };
             continue;
         }
-        let Ok((at, class, mind, combat)) = horses.get(horse) else {
+        let Ok((at, class, mind, combat, ridden)) = horses.get(horse) else {
             commands.entity(me).remove::<Seat>();
             continue;
         };
@@ -1224,6 +1248,9 @@ fn mount(
         };
         transform.translation = at.translation;
         transform.rotation = at.rotation;
+        if let (Some(body), Some(way)) = (body.as_deref_mut(), ridden.and_then(Ridden::way)) {
+            body.set_level(way.level);
+        }
         *seat = Seat::Riding {
             horse,
             speeds,
@@ -1285,8 +1312,18 @@ pub(crate) struct CarryMount;
 fn carry(
     mut commands: Commands,
     mut owned: ResMut<Owned>,
+    heights: Option<Res<crate::terrain::Heights>>,
     heroes: Query<(Entity, &Transform, &Body, &Seat, Has<Dies>, Has<CarryMount>), Without<Horse>>,
-    mut horses: Query<(&mut Transform, &mut Steered, Has<Dies>), With<Horse>>,
+    mut horses: Query<
+        (
+            &mut Transform,
+            &mut Steered,
+            Option<&mut crate::buildings::Layered>,
+            Option<&mut Ridden>,
+            Has<Dies>,
+        ),
+        With<Horse>,
+    >,
 ) {
     for (me, transform, body, seat, dying, carry_mount) in &heroes {
         let Some(horse) = seat.ridden() else {
@@ -1301,9 +1338,21 @@ fn carry(
             commands.entity(me).remove::<CarryMount>();
         }
         match horses.get_mut(horse) {
-            Ok((mut at, mut steered, false)) if !dying => {
+            Ok((mut at, mut steered, layered, ridden, false)) if !dying => {
                 at.translation = transform.translation;
                 at.rotation = transform.rotation;
+                let level = body.level();
+                if let Some(mut ridden) = ridden {
+                    ridden.set_level(level);
+                }
+                if let (Some(mut layered), Some(heights)) = (layered, heights.as_deref()) {
+                    layered.set_if_neq(crate::buildings::Layered::at(
+                        heights,
+                        transform.translation.x,
+                        transform.translation.z,
+                        level,
+                    ));
+                }
                 let gait = body.moving().map(|gait| gait == hero::Gait::Run);
                 if steered.0 != gait {
                     steered.0 = gait;
@@ -1312,7 +1361,7 @@ fn carry(
             found => {
                 // A ridden horse dead or gone is lost, its owner's link with it (`0x5375C0`); the
                 // hero's own death keeps it (`0x552050`).
-                if !matches!(found, Ok((_, _, false))) && owned.0 == Some(horse) {
+                if !matches!(found, Ok((.., false))) && owned.0 == Some(horse) {
                     owned.0 = None;
                     commands.entity(horse).try_remove::<OwnHorse>();
                     info!("riding: the hero loses {horse}");
@@ -1630,11 +1679,32 @@ pub(crate) fn get_off(world: &mut World, me: Entity, (clip, by_horse): (bool, bo
     let Some(Seat::Riding { horse, .. }) = world.get::<Seat>(me).copied() else {
         return;
     };
+    let hero_level = world.get::<Body>(me).and_then(Body::level);
+    let horse_level = if by_horse {
+        hero_level
+    } else {
+        world
+            .get::<Ridden>(horse)
+            .and_then(|ridden| ridden.way)
+            .and_then(|way| way.level)
+    };
+    let horse_layered = world
+        .get::<Transform>(horse)
+        .map(|at| at.translation)
+        .zip(world.get_resource::<crate::terrain::Heights>())
+        .map(|(at, heights)| crate::buildings::Layered::at(heights, at.x, at.z, horse_level));
     if let Ok(mut horse_entity) = world.get_entity_mut(horse) {
         let way = horse_entity.get::<Ridden>().and_then(|ridden| ridden.way);
         horse_entity.remove::<(Ridden, Steered)>();
-        if let Some(way) = way {
+        if let Some(mut way) = way {
+            way.level = horse_level;
             horse_entity.insert(way);
+        }
+        if let (Some(next), Some(mut layered)) = (
+            horse_layered,
+            horse_entity.get_mut::<crate::buildings::Layered>(),
+        ) {
+            layered.set_if_neq(next);
         }
     }
     let speed = world.get_resource::<GameSpeed>().map_or(1.0, |s| s.0);
@@ -1798,18 +1868,21 @@ pub fn ride(world: &mut World, id: Option<Entity>) -> Result<String, String> {
             row.riding
         ));
     }
+    let horse_level = world
+        .get::<InTheWay>(horse)
+        .map_or(hero_level, |way| way.level);
     let (point, heading) = place(world, horse, false).ok_or("the horse has no place yet")?;
     if mount_point_barred(
         world.get_resource::<crate::terrain::Heights>(),
         point,
-        hero_level,
+        horse_level,
     ) {
         return Err(format!(
             "the mount point for {horse} lies on a blocked cell"
         ));
     }
     if let Some(mut body) = world.get_mut::<Body>(me) {
-        body.send_onto(point, None);
+        body.send_onto(point, horse_level);
     }
     world.entity_mut(me).insert(Seat::Approaching {
         horse,
@@ -1835,9 +1908,25 @@ pub fn seat_again(world: &mut World, me: Entity, horse: Entity) {
     let Some(at) = world.get::<Transform>(me).copied() else {
         return;
     };
-    if let Some(mut transform) = world.get_mut::<Transform>(horse) {
-        transform.translation = at.translation;
-        transform.rotation = at.rotation;
+    let level = world.get::<Body>(me).and_then(Body::level);
+    let layered = world
+        .get_resource::<crate::terrain::Heights>()
+        .map(|heights| {
+            crate::buildings::Layered::at(heights, at.translation.x, at.translation.z, level)
+        });
+    if let Ok(mut entity) = world.get_entity_mut(horse) {
+        if let Some(mut transform) = entity.get_mut::<Transform>() {
+            transform.translation = at.translation;
+            transform.rotation = at.rotation;
+        }
+        if let Some(mut way) = entity.get_mut::<InTheWay>() {
+            way.level = level;
+        }
+        if let (Some(next), Some(mut current)) =
+            (layered, entity.get_mut::<crate::buildings::Layered>())
+        {
+            current.set_if_neq(next);
+        }
     }
     hold(world, horse, me);
     if let Ok(mut entity) = world.get_entity_mut(me) {
@@ -3599,5 +3688,229 @@ mod tests {
         }
         assert!(run_left(|_| {}));
         assert!(run_right(|_| {}));
+    }
+
+    #[test]
+    fn riding_out_of_a_building_updates_horse_layer_visibility_and_dismount_level() {
+        let heights = crate::terrain::Heights::built_house();
+        let floor1 = Some((0, 0, 1));
+        let inside = crate::iso::ground(5.5, 5.5);
+        let outside = crate::iso::ground(5.5, 9.5);
+        let mut world = World::new();
+        world.init_resource::<Owned>();
+        world.insert_resource(crate::buildings::Buildings::inside((4, 4), 1));
+        let horse_inside = crate::buildings::Layered::at(&heights, inside.x, inside.z, floor1);
+        assert_eq!(horse_inside.layer, 1);
+        world.insert_resource(heights);
+
+        let horse = world
+            .spawn((
+                Transform::from_translation(inside),
+                Horse { class: 4 },
+                Steered::default(),
+                horse_inside,
+                Visibility::Inherited,
+            ))
+            .id();
+        let me = world
+            .spawn((
+                Transform::from_translation(inside),
+                Body::standing_on(floor1),
+                Seat::Riding {
+                    horse,
+                    speeds: [154.0, 440.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        world
+            .entity_mut(horse)
+            .insert(Ridden::by(me, Some(InTheWay::of(0, 0, floor1))));
+
+        // Hero rides outside onto ground: `carry` updates the horse's `Layered` and kept
+        // `InTheWay.level` before `buildings::enter` closes the roof, keeping the horse visible.
+        {
+            let mut hero = world.entity_mut(me);
+            hero.get_mut::<Transform>().unwrap().translation = outside;
+            hero.get_mut::<Body>().unwrap().set_level(None);
+        }
+        world.run_system_cached(carry).unwrap();
+        world.flush();
+        world.run_system_cached(crate::buildings::enter).unwrap();
+
+        assert_eq!(
+            world
+                .resource::<crate::buildings::Buildings>()
+                .state((4, 4)),
+            crate::buildings::OUTSIDE
+        );
+        let layered = *world.get::<crate::buildings::Layered>(horse).unwrap();
+        assert_eq!(layered.layer, 0);
+        assert_eq!(layered.building, None);
+        assert_eq!(world.get::<Visibility>(horse), Some(&Visibility::Inherited));
+        assert_eq!(
+            world.get::<Ridden>(horse).unwrap().way().unwrap().level,
+            None
+        );
+
+        // Dismounting outside restores `InTheWay` on ground (`None`) and keeps the horse visible.
+        get_off(&mut world, me, (false, true));
+        world.run_system_cached(crate::buildings::enter).unwrap();
+        assert_eq!(world.get::<InTheWay>(horse).unwrap().level, None);
+        assert_eq!(
+            world.get::<crate::buildings::Layered>(horse).unwrap().layer,
+            0
+        );
+        assert_eq!(world.get::<Visibility>(horse), Some(&Visibility::Inherited));
+    }
+
+    #[test]
+    fn get_off_syncs_horse_layer_while_teleport_leave_keeps_left_behind_level() {
+        let heights = crate::terrain::Heights::built_house();
+        let floor1 = Some((0, 0, 1));
+        let inside = crate::iso::ground(5.5, 5.5);
+        let outside = crate::iso::ground(5.5, 9.5);
+
+        // Direct `get_off` (`by_horse = true`) syncs stale `Layered` and `Ridden.way.level` even
+        // if invoked before `carry` runs.
+        let mut world = World::new();
+        let horse_inside = crate::buildings::Layered::at(&heights, inside.x, inside.z, floor1);
+        world.insert_resource(heights);
+        let horse = world
+            .spawn((
+                Transform::from_translation(outside),
+                Horse { class: 4 },
+                Steered::default(),
+                horse_inside,
+            ))
+            .id();
+        let me = world
+            .spawn((
+                Transform::from_translation(outside),
+                Body::standing_on(None),
+                Seat::Riding {
+                    horse,
+                    speeds: [154.0, 440.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        world
+            .entity_mut(horse)
+            .insert(Ridden::by(me, Some(InTheWay::of(0, 0, floor1))));
+        get_off(&mut world, me, (false, true));
+        assert_eq!(world.get::<InTheWay>(horse).unwrap().level, None);
+        assert_eq!(
+            world.get::<crate::buildings::Layered>(horse).unwrap().layer,
+            0
+        );
+
+        // Teleport `leave` (`by_horse = false`) leaves the horse behind on its own floor rather
+        // than overwriting it with the teleported hero's destination level.
+        let mut tp_world = World::new();
+        tp_world.insert_resource(crate::terrain::Heights::built_house());
+        let tp_horse = tp_world
+            .spawn((
+                Transform::from_translation(inside),
+                Horse { class: 4 },
+                Steered::default(),
+                horse_inside,
+            ))
+            .id();
+        let tp_hero = tp_world
+            .spawn((
+                Transform::from_translation(outside),
+                Body::standing_on(None),
+                Seat::Riding {
+                    horse: tp_horse,
+                    speeds: [154.0, 440.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        tp_world
+            .entity_mut(tp_horse)
+            .insert(Ridden::by(tp_hero, Some(InTheWay::of(0, 0, floor1))));
+        leave(&mut tp_world, tp_hero);
+        assert_eq!(tp_world.get::<InTheWay>(tp_horse).unwrap().level, floor1);
+        assert_eq!(
+            tp_world
+                .get::<crate::buildings::Layered>(tp_horse)
+                .unwrap()
+                .layer,
+            1
+        );
+    }
+
+    #[test]
+    fn seat_again_heals_stale_horse_layer_and_level_to_loaded_hero() {
+        let heights = crate::terrain::Heights::built_house();
+        let floor1 = Some((0, 0, 1));
+        let inside = crate::iso::ground(5.5, 5.5);
+        let outside = crate::iso::ground(5.5, 9.5);
+        let mut world = World::new();
+        let stale_layer = crate::buildings::Layered::at(&heights, inside.x, inside.z, floor1);
+        world.insert_resource(heights);
+        let me = world
+            .spawn((
+                Transform::from_translation(outside),
+                Body::standing_on(None),
+            ))
+            .id();
+        let horse = world
+            .spawn((
+                Transform::from_translation(inside),
+                Horse { class: 4 },
+                InTheWay::of(0, 0, floor1),
+                stale_layer,
+            ))
+            .id();
+        seat_again(&mut world, me, horse);
+        assert_eq!(world.get::<Transform>(horse).unwrap().translation, outside);
+        assert_eq!(
+            world.get::<crate::buildings::Layered>(horse).unwrap().layer,
+            0
+        );
+        assert_eq!(
+            world.get::<Ridden>(horse).unwrap().way().unwrap().level,
+            None
+        );
+    }
+
+    #[test]
+    fn ride_targets_the_horses_floor_inside_a_building() {
+        let heights = crate::terrain::Heights::built_house();
+        let floor1 = Some((0, 0, 1));
+        let hero_pos = crate::iso::ground(5.5, 5.5);
+        let horse_pos = crate::iso::ground(6.5, 5.5);
+        let mut world = World::new();
+        let mut hero_res = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+        hero_res.creature = 6;
+        world.insert_resource(hero_res);
+        world.insert_resource(heights);
+        world.init_resource::<crate::frame::WorldTick>();
+        let me = world
+            .spawn((
+                Transform::from_translation(hero_pos),
+                Body::standing_on(floor1),
+            ))
+            .id();
+        let horse = world
+            .spawn((
+                Transform::from_translation(horse_pos),
+                GlobalTransform::from_translation(horse_pos),
+                Horse { class: 4 },
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 8,
+                },
+                InTheWay::of(0, 0, floor1),
+            ))
+            .id();
+        ride(&mut world, Some(horse)).expect("ride starts approaching");
+        world.resource_mut::<crate::frame::WorldTick>().seconds = Some(0.1);
+        world.run_system_cached(hero::take_orders).unwrap();
+        assert_eq!(world.get::<Body>(me).unwrap().onto(), Some(floor1));
     }
 }

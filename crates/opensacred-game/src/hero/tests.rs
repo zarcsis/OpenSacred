@@ -1889,3 +1889,83 @@ fn hero_animate_and_fall_scale_idle_and_dying_clips_by_motions_factors() {
         .speed();
     assert!((respawn_speed - 1.25 * 1.5).abs() < 1e-4, "{respawn_speed}");
 }
+
+#[test]
+fn mounted_hero_exits_building_onto_ground_and_refuses_entrance_from_ground() {
+    // docs/re/horses.md, "The cells and the buildings" (`0x5FD518`, `0x5FD187`, `0x5FD370`):
+    // a mounted hero inside a building exits onto ground (including untargeted `onto = None`,
+    // `onto = Some(floor1)`, and `onto = Some(None)`), while on ground it never enters a building
+    // at an entrance.
+    use bevy::ecs::system::RunSystemOnce;
+
+    let floor1 = Some((0, 0, 1));
+    let inside = iso::ground(5.5, 5.5);
+    let entrance = iso::ground(5.5, 6.5);
+    let outside = iso::ground(5.5, 9.5);
+
+    let run_mounted = |start: Vec3, start_level: Level, dest: Vec3, onto: Option<Level>| {
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_millis(50));
+        world.insert_resource(time);
+        world.init_resource::<crate::frame::WorldTick>();
+        let mut hero = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+        hero.speeds = [180.0, 260.0];
+        world.insert_resource(hero);
+        world.insert_resource(Heights::built_house());
+        world.init_resource::<crate::crowd::Crowd>();
+        world.init_resource::<crate::crowd::Nearest>();
+        world.insert_resource(GameSpeed(1.0));
+        world.init_resource::<crate::doors::ClosedDoors>();
+        let horse = world.spawn_empty().id();
+        let mut body = Body::standing();
+        body.level = start_level;
+        body.target = Some(dest);
+        body.onto = onto;
+        body.unplaced = false;
+        let entity = world
+            .spawn((
+                Transform::from_translation(start),
+                body,
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [154.0, 300.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        for _ in 0..80 {
+            world.run_system_once(run).unwrap();
+            if world.get::<Body>(entity).unwrap().target.is_none() {
+                break;
+            }
+        }
+        (
+            world.get::<Body>(entity).unwrap().level(),
+            world.get::<Transform>(entity).unwrap().translation,
+        )
+    };
+
+    // Riding out from floor 1 exits cleanly onto ground regardless of `onto`.
+    for onto in [None, Some(None), Some(floor1)] {
+        let (level, at) = run_mounted(inside, floor1, outside, onto);
+        assert_eq!(level, None, "exiting mounted hero onto={onto:?}");
+        assert!(
+            (at - outside).xz().length() <= ARRIVED,
+            "at={at} onto={onto:?}"
+        );
+    }
+
+    // Riding from ground onto the entrance or targeting floor 1 never enters the building.
+    for (dest, onto) in [
+        (entrance, None),
+        (entrance, Some(None)),
+        (inside, Some(floor1)),
+    ] {
+        let (level, _) = run_mounted(outside, None, dest, onto);
+        assert_eq!(
+            level, None,
+            "mounted hero on ground must not enter building: dest={dest} onto={onto:?}"
+        );
+    }
+}
