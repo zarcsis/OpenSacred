@@ -160,6 +160,16 @@ pub struct Spawn {
 }
 
 impl Npcs {
+    /// Whether `creature` has a template or type entry so [`spawn_creatures`] can instantiate it.
+    pub(crate) fn has_creature(&self, creature: u32) -> bool {
+        self.templates.contains_key(&creature) || self.types.contains_key(&creature)
+    }
+
+    /// The fight rules held by the NPC tables, for computing health and combat values.
+    pub(crate) fn fight_rules(&self) -> &fight::Rules {
+        &self.fight
+    }
+
     /// What a creature of type `creature` is placed as: the fills' template, else one made of
     /// its kind, its model's clips read from `assets` once.
     pub(super) fn template(&mut self, creature: u32, assets: &Path) -> Result<Placement, String> {

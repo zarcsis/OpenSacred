@@ -907,7 +907,7 @@ mod tests {
             seconds: 12.0,
             gathered: 3,
         };
-        effects.poison(poison, spider);
+        effects.poison(poison, Some(spider));
         saved.world_mut().spawn((
             Named(Id::Placed(30)),
             mind(),

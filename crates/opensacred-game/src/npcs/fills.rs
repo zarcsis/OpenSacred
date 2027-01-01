@@ -774,6 +774,27 @@ impl Npcs {
         npcs
     }
 
+    /// The tables of no placement and no record of the tests with one creature template of type
+    /// `creature`, `class` and `base`, for split and spawn tests.
+    pub(crate) fn with_creature_template(
+        creature: u32,
+        class: u8,
+        base: opensacred_rules::fight::Base,
+    ) -> Self {
+        let mut npcs = super::tests::bare_npcs();
+        npcs.classes.insert(creature, class);
+        npcs.templates.insert(
+            creature,
+            Placement {
+                creature: (creature, 0, 0),
+                class,
+                base: fight::Base(base),
+                ..Placement::default()
+            },
+        );
+        npcs
+    }
+
     /// The tables of no placement and no record of the tests with one horse template of type
     /// `creature` (`HORSES_CLASS`), for `stables::restock` tests.
     pub(crate) fn with_horse_template(creature: u32) -> Self {

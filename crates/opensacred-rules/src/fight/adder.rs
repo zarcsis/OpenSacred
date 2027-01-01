@@ -65,12 +65,17 @@ pub fn add_effect<E: TimedEffect>(
     }
 }
 
-/// Adds a strike's poison from `source` as `0x582D50` adds the effect 30 (`0x583E40`): to the
-/// first effect 30 that holds, unless `source` gave it, both doses spread over the longer time and
-/// the source the larger dose's, its whole value as it was ([`poison_added`],
-/// [`poison_outweighs`]); else at the list's end, slowing by its whole value and gathering from
-/// its key (`Effect::art`, `+0x1C`). Whether it changed the list.
-pub fn add_poison<E: TimedEffect>(list: &mut Vec<E>, poison: Poison, source: E::Source) -> bool {
+/// Adds a strike's poison from `source` (`None` for a strike from nobody, attacker id `0`) as
+/// `0x582D50` adds the effect 30 (`0x583E40`): to the first effect 30 that holds, unless `source`
+/// gave it, both doses spread over the longer time and the source the larger dose's, its whole
+/// value as it was ([`poison_added`], [`poison_outweighs`]); else at the list's end, slowing by
+/// its whole value and gathering from its key (`Effect::art`, `+0x1C`). Whether it changed the
+/// list.
+pub fn add_poison<E: TimedEffect>(
+    list: &mut Vec<E>,
+    poison: Poison,
+    source: Option<E::Source>,
+) -> bool {
     let held = list
         .iter_mut()
         .find(|timed| timed.effect().id == effects::SLOWS);
@@ -82,17 +87,17 @@ pub fn add_poison<E: TimedEffect>(list: &mut Vec<E>, poison: Poison, source: E::
                 ..Effect::new(effects::SLOWS, poison.value)
             },
             poison.seconds,
-            Some(source),
+            source,
         ));
         return true;
     };
-    if timed.source() == Some(source) {
+    if timed.source() == source {
         return false;
     }
     let was = (timed.effect().value, timed.left());
     let added = (poison.value, poison.seconds);
     if poison_outweighs(was, added) {
-        *timed.source_mut() = Some(source);
+        *timed.source_mut() = source;
     }
     let (value, left) = poison_added(was, added);
     timed.effect_mut().value = value;
@@ -315,7 +320,7 @@ mod tests {
         let mut list: Vec<Entry> = Vec::new();
         // Other effects before poison stay untouched.
         add_effect(&mut list, Effect::new(effects::ATTACK, 0.1), 5.0, None);
-        assert!(add_poison(&mut list, poison(10, 2.0, 3.0, 7), 1));
+        assert!(add_poison(&mut list, poison(10, 2.0, 3.0, 7), Some(1)));
         assert_eq!(list.len(), 2);
         assert_eq!(
             (
@@ -327,17 +332,30 @@ mod tests {
             (effects::SLOWS, 10, 7, Some(1))
         );
         // Same source adds nothing.
-        assert!(!add_poison(&mut list, poison(20, 9.0, 9.0, 0), 1));
+        assert!(!add_poison(&mut list, poison(20, 9.0, 9.0, 0), Some(1)));
         assert_eq!((list[1].effect.value, list[1].left), (2.0, 3.0));
         // Smaller dose from another source merges without taking over the source.
-        assert!(add_poison(&mut list, poison(99, 1.0, 2.0, 0), 2));
+        assert!(add_poison(&mut list, poison(99, 1.0, 2.0, 0), Some(2)));
         assert_eq!(list[1].source, Some(1));
         assert_eq!(list[1].effect.whole, 10);
         // Larger dose from another source takes over the source.
-        assert!(add_poison(&mut list, poison(99, 5.0, 6.0, 0), 3));
+        assert!(add_poison(&mut list, poison(99, 5.0, 6.0, 0), Some(3)));
         assert_eq!(list[1].source, Some(3));
         assert_eq!(list[1].left, 6.0);
         assert_eq!(list.len(), 2);
+        // Sourceless (`None`, nobody) poisons deduplicate against `None` and merge with creature
+        // sources, taking over `source` when their dose outweighs the existing one.
+        let mut nobody: Vec<Entry> = Vec::new();
+        assert!(add_poison(&mut nobody, poison(5, 2.0, 4.0, 1), None));
+        assert_eq!(nobody[0].source, None);
+        assert!(!add_poison(&mut nobody, poison(5, 9.0, 9.0, 1), None));
+        assert_eq!((nobody[0].effect.value, nobody[0].left), (2.0, 4.0));
+        assert!(add_poison(&mut nobody, poison(5, 1.0, 2.0, 1), Some(4)));
+        assert_eq!(nobody[0].source, None);
+        assert!(add_poison(&mut nobody, poison(5, 6.0, 8.0, 1), Some(4)));
+        assert_eq!(nobody[0].source, Some(4));
+        assert!(add_poison(&mut nobody, poison(5, 20.0, 10.0, 1), None));
+        assert_eq!(nobody[0].source, None);
     }
 
     #[test]

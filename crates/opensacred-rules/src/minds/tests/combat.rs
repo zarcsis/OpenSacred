@@ -1277,8 +1277,11 @@ fn the_hero_of_set_58_strikes_down_a_creature_that_would_flee_it() {
         mind.pursue(&sight(true), || true, &mut rolls),
         Some(Pursues::StruckDown)
     );
-    // Struck down, it has not fled, and so may flee or be struck down again.
+    // Struck down, it stops fighting (`0x54E6D0(1, 0)`) and has not fled, so if it survives
+    // and fights again it may still flee or be struck down.
+    assert!(!mind.fighting());
     assert!(!mind.fled);
+    mind.fighting = true;
     let mut rolls = crate::spawning::Script::new(vec![0; 4]);
     assert!(matches!(
         mind.pursue(&sight(false), || true, &mut rolls),

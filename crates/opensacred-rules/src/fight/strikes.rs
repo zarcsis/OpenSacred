@@ -86,6 +86,17 @@ pub enum Landing {
     Art(u32),
 }
 
+/// Whether a strike carries both [`Kind::StruckDown`] and [`Word::StruckDown`] (`+0x14 == 0xFF`
+/// and `+0x18 == 0xFF`), by which set 58's blow overrides its pre-factor sum to
+/// [`STRUCK_DOWN_DAMAGE`] (`0x56D0A3`–`0x56D0B9`; docs/re/fight.md, "A strike's resolution").
+pub fn is_struck_down(kind: Kind, word: Word) -> bool {
+    kind == Kind::StruckDown && word == Word::StruckDown
+}
+
+/// The damage sum set when a strike carries both [`Kind::StruckDown`] and [`Word::StruckDown`]
+/// (`0x56D0A3`–`0x56D0B9`; docs/re/fight.md, "A strike's resolution").
+pub const STRUCK_DOWN_DAMAGE: f32 = 100_000.0;
+
 /// Fixed damages of a strike where at least one truncated component is non-zero (`0x56B939`):
 /// fixed damages that all truncate to 0 resolve as the attacker's own strike (`0x56B1B9`, #1856).
 pub fn fixed_damages(fixed: Option<[f32; 4]>) -> Option<[f32; 4]> {
@@ -244,6 +255,10 @@ pub struct Blow {
     /// strike stuns ([`stuns`], M18): none where the strike rolls none, not a weapon's or an art's
     /// shot.
     pub stun: Option<(f32, [f32; 3])>,
+    /// Whether the strike carries both [`Kind::StruckDown`] and [`Word::StruckDown`]
+    /// ([`is_struck_down`]), overriding the pre-factor damage sum to [`STRUCK_DOWN_DAMAGE`]
+    /// (`0x56D0A3`–`0x56D0B9`).
+    pub struck_down: bool,
 }
 
 impl Default for Blow {
@@ -264,6 +279,7 @@ impl Default for Blow {
             physical_cut: 1.0,
             gold: None,
             stun: None,
+            struck_down: false,
         }
     }
 }
@@ -936,7 +952,11 @@ pub fn poison_tick(gathered: u32, value: f32, dt: f32) -> (u32, Option<u32>) {
 /// half up, as the resolution adds a half before it truncates (`0x56DAA1`). The
 /// damage, the gold that paid it, and whether the strike stunned.
 pub(super) fn taken(sum: f32, blow: Blow, rng: &mut impl Dice) -> (u32, u32, bool) {
-    let sum = stored(blow.weapons * f64::from(sum));
+    let sum = if blow.struck_down {
+        STRUCK_DOWN_DAMAGE
+    } else {
+        stored(blow.weapons * f64::from(sum))
+    };
     let held = scaled(sum, blow.share).max(1.0);
     let mut damage = stored(f64::from(held) * f64::from(blow.doom.max(1.0)));
     for falloff in blow.falloff {
@@ -1166,11 +1186,24 @@ pub fn nobodys_strike(
     rules: &Rules,
     rng: &mut impl Dice,
 ) -> Landed {
+    nobodys_strike_with(defender, damages, None, rules, rng)
+}
+
+/// [`nobodys_strike`] with the struck defender's optional effect 866 gold-for-health `(value, gold)`
+/// (`0x56D805`, [`Blow::gold`]).
+pub fn nobodys_strike_with(
+    defender: Combat,
+    damages: [f32; KINDS],
+    gold: Option<(f32, u32)>,
+    rules: &Rules,
+    rng: &mut impl Dice,
+) -> Landed {
     let attacker = Combat {
         damage: damages.map(|damage| [damage; 2]),
         ..defender
     };
-    let (attacker, defender, blow) = weighed(attacker, defender, (None, true), (0, 0), rules);
+    let (attacker, defender, mut blow) = weighed(attacker, defender, (None, true), (0, 0), rules);
+    blow.gold = gold;
     sure_landed(&attacker, &defender, blow, rng)
 }
 
@@ -1659,5 +1692,78 @@ mod tests {
         assert!(object_strikes((true, None), (false, Some(&enemy))));
         assert!(!object_strikes((true, None), (false, Some(&ally))));
         assert!(!object_strikes((false, None), (false, Some(&enemy))));
+    }
+
+    #[test]
+    fn is_struck_down_and_taken_override_pre_factor_sum_to_100_000() {
+        assert!(is_struck_down(Kind::StruckDown, Word::StruckDown));
+        assert!(!is_struck_down(Kind::StruckDown, Word::None));
+        assert!(!is_struck_down(Kind::Plain, Word::StruckDown));
+        assert!(!is_struck_down(Kind::Plain, Word::None));
+
+        let rules = Rules::default();
+        let blank = combat(&Base::default(), 1, Holds::default(), &[], &rules);
+        let attacker = Combat {
+            damage: [[1.0, 1.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]],
+            ..blank
+        };
+        let defender = Combat {
+            resistance: [1_000_000.0; KINDS],
+            ..blank
+        };
+        let mut rng = crate::spawning::Rng::of(1, 2, 3);
+        let plain = sure_landed(&attacker, &defender, Blow::default(), &mut rng);
+        assert_eq!(plain.damage, 1);
+
+        let struck = sure_landed(
+            &attacker,
+            &defender,
+            Blow {
+                struck_down: true,
+                ..Blow::default()
+            },
+            &mut rng,
+        );
+        assert_eq!(struck.damage, 100_000);
+
+        let scaled = sure_landed(
+            &attacker,
+            &defender,
+            Blow {
+                struck_down: true,
+                share: 0.5,
+                ..Blow::default()
+            },
+            &mut rng,
+        );
+        assert_eq!(scaled.damage, 50_000);
+    }
+
+    #[test]
+    fn nobodys_strike_with_applies_optional_gold_for_health() {
+        let rules = Rules::default();
+        let defender = Combat {
+            resistance: [0.0; KINDS],
+            damping: [0; KINDS],
+            ..combat(&Base::default(), 1, Holds::default(), &[], &rules)
+        };
+        let damages = [50.0, 0.0, 0.0, 0.0];
+        let mut rng = crate::spawning::Rng::of(0, 0, 0);
+        let plain = nobodys_strike(defender, damages, &rules, &mut rng);
+        let mut rng = crate::spawning::Rng::of(0, 0, 0);
+        let none = nobodys_strike_with(defender, damages, None, &rules, &mut rng);
+        assert_eq!((none.damage, none.paid), (plain.damage, 0));
+
+        // 100% 866 chance with 30 gold pays 30 gold and takes the remainder off health.
+        let mut rng = crate::spawning::Rng::of(0, 0, 0);
+        let partial = nobodys_strike_with(defender, damages, Some((100.0, 30)), &rules, &mut rng);
+        assert_eq!(partial.paid, 30);
+        assert_eq!(partial.damage, plain.damage - 30);
+
+        // Full gold coverage pays the truncated float damage (49.995 -> 49) and leaves 0 health loss.
+        let mut rng = crate::spawning::Rng::of(0, 0, 0);
+        let covered = nobodys_strike_with(defender, damages, Some((100.0, 200)), &rules, &mut rng);
+        assert_eq!(covered.paid, whole_part(plain.through[0]));
+        assert_eq!(covered.damage, 0);
     }
 }
