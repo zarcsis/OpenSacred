@@ -3150,4 +3150,22 @@ fn launch_type_2_and_4_clicks_walk_when_unready_stop_when_ready_and_refuse_cross
     assert!(made.is_none() && !attacking && walk_order.is_some());
 }
 
+#[test]
+fn right_click_art_order_is_accepted_while_hero_is_pushed() {
+    // #7424 (`0x531AF7`): right-click art orders are accepted during a knock-back slide
+    // (`fight::Pushed`), never dropped by `making::aiming::aim`.
+    let here = crate::iso::ground(5.5, 5.5);
+    let over = crate::iso::ground(6.5, 5.5);
+    let (mut app, hero) = right_button(here, over, crate::terrain::Heights::row(&[0x40; 32]));
+    let foe = goblin_under_cursor(&mut app, over, None);
+    app.world_mut().entity_mut(hero).insert(fight::Pushed {
+        by: foe,
+        left: 60.0,
+    });
+    let (made, attacking, _) = press_right(&mut app, hero, (true, false), None);
+    assert!(!attacking);
+    let making = made.expect("art order must be accepted while Pushed");
+    assert_eq!((making.art, making.target), (1059, foe));
+}
+
 mod effects;

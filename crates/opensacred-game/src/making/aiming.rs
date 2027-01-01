@@ -121,7 +121,6 @@ pub(crate) fn aim(
         (
             Without<Dies>,
             Without<fight::Downed>,
-            Without<fight::Pushed>,
             Without<crate::hero_held::HeroHeld>,
         ),
     >,

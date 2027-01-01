@@ -1810,7 +1810,7 @@ fn a_wake_by_a_call_starts_the_timers_period_again() {
     member.clock = 1.0;
     assert!(member.wakes(7, false) && member.awake && member.clock == PERIOD);
     member.clock = 1.0;
-    assert!(member.wakes(7, false) && member.clock == 1.0);
+    assert!(!member.wakes(7, false) && member.clock == 1.0);
 }
 
 #[test]

@@ -181,13 +181,17 @@ impl Mind {
         self.called(false);
     }
 
-    /// Woken by `sdk_WAKE` (`0x59F580`) where it is dormant ([`Self::dormant`]), its timer's
-    /// count set to its period (`0x59F5AC`–`0x59F5CF`), so that its timer's next firing wakes
-    /// nothing and starts its period again (#4561).
-    fn called(&mut self, striking: bool) {
-        if self.dormant(striking) {
+    /// Woken by `sdk_WAKE` (`0x59F580`) where it is neither held (`+0x200` bit `0x40000`,
+    /// `0x59F59C`) nor already awake, in the AI's state 0 sub-state 0 ([`Self::dormant`]), its
+    /// timer's count set to its period (`0x59F5AC`–`0x59F5CF`), so that its timer's next firing
+    /// wakes nothing and starts its period again (#4561). Whether it woke.
+    fn called(&mut self, striking: bool) -> bool {
+        if !self.held && self.dormant(striking) {
             self.awake = true;
             self.clock = self.period;
+            true
+        } else {
+            false
         }
     }
 
@@ -288,14 +292,12 @@ impl Mind {
         // waking it not and giving it nothing, while the hero's AI's state is not 0 (`0x547905`).
         if seen && distance < RANGE && !self.on_guard() {
             if !self.hostile() {
-                if hero_idle && !self.held {
+                if hero_idle {
                     self.called(striking);
                 }
             } else if !striking {
                 if self.flags & 0x1 != 0 && passes_gate(distance, hero_moves, looked_held) {
-                    if !self.held {
-                        self.called(striking);
-                    }
+                    self.called(striking);
                 } else {
                     idle = true;
                 }
@@ -684,14 +686,10 @@ impl Mind {
 
     /// The alarm of its group `group` raised by a member that was struck and fights no one, alive
     /// (`0x46AE70`, `sdk_WAKE`): a member that it reaches ([`Self::reached_by_alarm`], its strike
-    /// or shot playing where `striking`) wakes where it is dormant, its timer's period started
-    /// again ([`Self::called`]), and decides at its next tick; whether it hears the alarm.
+    /// or shot playing where `striking`) wakes where it is dormant and not held, its timer's
+    /// period started again ([`Self::called`]), and decides at its next tick; whether it woke.
     pub fn wakes(&mut self, group: u32, striking: bool) -> bool {
-        if !self.reached_by_alarm(group, striking) {
-            return false;
-        }
-        self.called(striking);
-        true
+        self.reached_by_alarm(group, striking) && self.called(striking)
     }
 
     /// Whether it goes for a door in its way (`0x4D4800`): not of the classes 2, 5 and 6

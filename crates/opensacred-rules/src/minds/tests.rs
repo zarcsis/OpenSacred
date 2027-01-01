@@ -3390,6 +3390,62 @@ fn ranged_guard_mid_shot_alarm_guards_turns_on_mid_shot_and_flight_chain_resets(
     assert_eq!(runner.chain(), 1.0);
 }
 
+#[test]
+fn sdk_wake_skips_held_and_already_awake_minds() {
+    // `0x59F580` (`0x59F59C`): `sdk_WAKE` skips held creatures (`+0x200` bit `0x40000`) and wakes
+    // only AI state 0 sub-state 0 (`!awake`), leaving an active hold's timer untouched.
+    let mut held = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, false),
+        Some(10),
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    held.held_at_least(3.0);
+    let clock_before = held.clock;
+    assert!(clock_before < held.period);
+    held.wake();
+    assert!(!held.awake());
+    assert_eq!(held.clock, clock_before);
+    assert!(!held.wakes(10, false));
+    assert!(!held.awake());
+    assert_eq!(held.clock, clock_before);
+
+    // An unheld dormant member in the right group wakes and resets its timer to `period`; a
+    // second `wakes` while already awake returns `false` and wrong groups return `false`.
+    let mut idle = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, false),
+        Some(10),
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    idle.clock = 1.0;
+    assert!(!idle.wakes(11, false));
+    assert!(!idle.awake());
+    assert_eq!(idle.clock, 1.0);
+    assert!(idle.wakes(10, false));
+    assert!(idle.awake());
+    assert_eq!(idle.clock, idle.period);
+    assert!(!idle.wakes(10, false));
+
+    // `wake` on an unheld dormant mind wakes it and sets `clock = period`.
+    let mut follower = Mind::new(
+        Spot::default(),
+        0x4,
+        (false, false),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    follower.clock = 0.5;
+    follower.wake();
+    assert!(follower.awake());
+    assert_eq!(follower.clock, follower.period);
+}
+
 mod behaviour;
 mod casters;
 mod combat;

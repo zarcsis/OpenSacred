@@ -3277,7 +3277,7 @@ fn refuses_poison(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
 )]
-fn burn(
+pub(crate) fn burn(
     mut commands: Commands,
     mut burns: MessageReader<Burn>,
     mut dice: ResMut<Dice>,

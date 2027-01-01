@@ -521,7 +521,10 @@ mod tests {
             let zone1 = [
                 find("::fight::terrify"),
                 find("::npcs::levels::first_fight"),
+                find("::ai::note_hits"),
                 find("::fight::resolve"),
+                find("::fight::burn"),
+                find("::ai::raise_alarms"),
                 find("::fight::keep_health"),
                 find("::fight::vanish"),
                 find("::npcs::levels::earn"),
@@ -535,6 +538,12 @@ mod tests {
                 assert!(reaches(making_make, sys), "making::make -> {sys:?}");
                 assert!(reaches(sys, sectors_stream), "{sys:?} -> sectors::stream");
             }
+            assert!(reaches(find("::ai::note_hits"), find("::fight::resolve")));
+            assert!(reaches(find("::fight::burn"), find("::ai::raise_alarms")));
+            assert!(reaches(
+                find("::ai::raise_alarms"),
+                find("::ai::dash_knocks")
+            ));
 
             // Zone 2: post-Npcs creature despawners and corpse-mutating systems chain strictly
             // after Step::Npcs and before Step::Models: spells -> followers -> bodies -> undead.
