@@ -1463,9 +1463,10 @@ fn think(
             With<Strikes>,
             With<crate::creature_casts::Casting>,
             With<crate::creature_arts::Ordered>,
+            With<crate::creature_arts::Makes>,
         )>,
     >,
-    (queued, npcs, mut shots, heroes, mut waits): (
+    (queued, npcs, mut shots, heroes, mut waits, ridden): (
         Query<
             Option<&crate::npcs::ScriptClip>,
             Or<(
@@ -1477,6 +1478,7 @@ fn think(
         Query<&mut Strikes>,
         Query<Entity, With<Body>>,
         Query<&mut crate::npcs::ShotEnded>,
+        Query<&crate::riding::Ridden>,
     ),
 ) {
     let Some((
@@ -1515,27 +1517,27 @@ fn think(
             follower.is_some_and(|follower| heroes.contains(follower.master))
                 && minds::stops_looks(mind.flags)
         });
-    // As the look weighs it: it fights in the AI's state 4 or 8, with its strike or its shot
-    // playing, or in a cast or a weapon art that a special orders (the AI's states 6 and 11),
-    // its target any (`0x5434C2`–`0x543508`).
+    // Whether a creature counts as fighting for the sector look (`0x5434C2`–`0x543508`) and for
+    // group fellow checks (`0x46B370`): AI state 4 or 8 (excluding dormant post-shot AI state 0),
+    // or a strike/shot/cast/art action (`Strikes`, `Casting`, `Ordered`, `Makes`).
+    let is_fighting = |entity: Entity, fighting: bool| {
+        (fighting && !waits.get(entity).is_ok_and(crate::npcs::ShotEnded::dormant))
+            || acting.contains(entity)
+    };
     let looked = |other: &Other, takes_on| Foe {
         at: spot(other.at),
         takes_on,
         size: other.size,
         creature: other.creature,
         side: other.side,
-        fights: other.fighting || acting.contains(other.entity),
+        fights: is_fighting(other.entity, other.fighting),
         marked: other.tagged || other.turned,
         hero: false,
     };
-    // The creatures that fight, with their current groups: in the AI's state 4 or 8, or their
-    // strike or shot playing, but none dormant after its shot's end, which stands in the AI's
-    // state 0 and its action 0 (`0x46B370`).
+    // The creatures that fight, with their current groups (`0x46B370`).
     let fighters: Vec<(Option<u32>, Entity)> = creatures
         .iter()
-        .filter(|&(entity, _, _, mind, ..)| {
-            mind.fighting() && !waits.get(entity).is_ok_and(crate::npcs::ShotEnded::dormant)
-        })
+        .filter(|&(entity, _, _, mind, ..)| is_fighting(entity, mind.fighting()))
         .map(|(entity, _, _, mind, ..)| (mind.group, entity))
         .collect();
     // The hero's list of hostiles, nearest first, among which the Underworld's pairs look for
@@ -1698,10 +1700,11 @@ fn think(
             fellow_fights: mind.group.is_some_and(|group| {
                 fighters.iter().any(|&(fellow_group, fellow)| {
                     fellow != entity
-                        && (lists
+                        && lists
                             .as_deref()
-                            .is_some_and(|lists| lists.holds(group, fellow))
-                            || fellow_group == Some(group))
+                            .map_or(fellow_group == Some(group), |lists| {
+                                lists.holds(group, fellow)
+                            })
                 })
             }),
             followed,
@@ -1896,23 +1899,34 @@ fn think(
     // plays takes the target as its strike goes on.
     let the_hero = heroes.iter().next();
     for (raiser, group, foe) in alarms {
+        let mut forwarded: Vec<(Entity, Option<Entity>)> = Vec::new();
         for (entity, _, _, mut mind, ..) in &mut creatures {
             if entity == raiser || !in_group(lists.as_deref(), group, entity, &mind) {
                 continue;
             }
-            let member = mind.group.unwrap_or(group);
             let striking = shots.contains(entity);
             if let Ok(mut strikes) = shots.get_mut(entity)
                 && strikes.is_shot()
             {
                 if let Some(target) = foe.or(the_hero).filter(|&target| target != entity)
-                    && mind.called_mid_shot(member, foe.is_none())
+                    && mind.called_mid_shot_listed(foe.is_none())
                 {
                     debug!(
                         "ai: {entity} is called in mid-shot at {target}, its chain {}",
                         mind.chain()
                     );
                     strikes.retarget(target);
+                }
+            } else if let Ok(ridden) = ridden.get(entity)
+                && mind.idle()
+            {
+                let hero = Some(ridden.rider) == the_hero;
+                if !mind.thinks.deaf()
+                    && !hero
+                    && ridden.rider != raiser
+                    && foe != Some(ridden.rider)
+                {
+                    forwarded.push((ridden.rider, foe));
                 }
             } else if (!mind.fighting()
                 || striking
@@ -1922,11 +1936,27 @@ fn think(
                 && sent_by_alarm(
                     &mut mind,
                     entity,
-                    (member, foe, striking),
+                    (None, foe, striking),
                     (Entry::Sent, true),
                 )
             {
                 commands.entity(entity).remove::<crate::npcs::ShotEnded>();
+            }
+        }
+        for (rider, foe) in forwarded {
+            if let Ok((_, _, _, mut mind, ..)) = creatures.get_mut(rider) {
+                let goes = match foe {
+                    Some(foe) => mind.send_at(foe),
+                    None => mind.hostile() && mind.send_at_hero(),
+                };
+                if goes {
+                    if !(shots.contains(rider) && !mind.ranged) {
+                        mind.enters(Entry::Sent, true);
+                    }
+                    debug!(
+                        "ai: {rider}'s horse sends it its group {group}'s alarm against {foe:?}"
+                    );
+                }
             }
         }
     }
@@ -1937,14 +1967,13 @@ fn think(
         let mut woken = 0;
         for (entity, _, _, mut mind, ..) in &mut creatures {
             if entity != raiser && in_group(lists.as_deref(), group, entity, &mind) {
-                let member = mind.group.unwrap_or(group);
                 let wait = waits.get_mut(entity).ok();
                 woken += usize::from(woken_by_alarm(
                     &mut commands,
                     entity,
                     &mut mind,
                     wait,
-                    (member, shots.contains(entity)),
+                    (None, shots.contains(entity)),
                 ));
             }
         }
@@ -2301,45 +2330,55 @@ fn face_shooed(mut heroes: Query<(&mut Transform, Ref<Shoos>), With<Body>>) {
 fn sent_by_alarm(
     mind: &mut Mind,
     entity: Entity,
-    (group, foe, striking): (u32, Option<Entity>, bool),
+    (group, foe, striking): (Option<u32>, Option<Entity>, bool),
     (entry, before): (Entry, bool),
 ) -> bool {
-    let sent = match foe {
-        Some(foe) if foe == entity => false,
-        Some(_) => mind.joins(group, striking),
-        None => mind.hears_alarm(group, striking),
+    let sent = match (group, foe) {
+        (_, Some(foe)) if foe == entity => false,
+        (Some(group), Some(_)) => mind.joins(group, striking),
+        (Some(group), None) => mind.hears_alarm(group, striking),
+        (None, Some(_)) => mind.joins_listed(striking),
+        (None, None) => mind.hears_alarm_listed(striking),
     };
     if sent {
         mind.foe = foe;
-        mind.enters(entry, before);
+        // A mid-strike melee member enters AI state 4.0 immediately (`mid_strike_4`, `0x4E0300`)
+        // without standing in `TakeUp::Decides` on tick 0.
+        if !(striking && !mind.ranged) {
+            mind.enters(entry, before);
+        }
     }
     sent
 }
 
-/// The member `entity` of the group `group`, its strike or shot playing where `striking`, that
-/// the group's alarm reaches from a raiser that fights no one and lives (`0x46AE70`, `sdk_WAKE`
-/// from `0x46B336`): one dormant after its shot (`wait`) is roused, to take its target up at the
-/// next tick as the hero's look does; one that has taken its target up again after its shot is
-/// passed by; any other wakes where the alarm reaches it ([`minds::Mind::wakes`]), its sight
-/// running where it sees the hero ([`Woken`], #3149). Whether it hears the alarm.
+/// The member `entity` of the group `group` (or already matched via [`in_group`] when `group` is
+/// `None`), its strike or shot playing where `striking`, that the group's alarm reaches from a
+/// raiser that fights no one and lives (`0x46AE70`, `sdk_WAKE` from `0x46B336`): one dormant
+/// after its shot (`wait`) is roused, to take its target up at the next tick as the hero's look
+/// does; one that has taken its target up again after its shot is passed by; any other wakes
+/// where the alarm reaches it ([`minds::Mind::wakes`]), its sight running where it sees the hero
+/// ([`Woken`], #3149). Whether it hears the alarm.
 fn woken_by_alarm(
     commands: &mut Commands,
     entity: Entity,
     mind: &mut Mind,
     wait: Option<Mut<crate::npcs::ShotEnded>>,
-    (group, striking): (u32, bool),
+    (group, striking): (Option<u32>, bool),
 ) -> bool {
     if mind.held() {
         return false;
     }
     match wait {
         Some(wait) if !wait.dormant() => false,
-        Some(mut wait) if mind.group == Some(group) => {
+        Some(mut wait) if group.is_none_or(|group| mind.group == Some(group)) => {
             wait.roused = true;
             true
         }
         _ => {
-            let wakes = mind.wakes(group, striking);
+            let wakes = match group {
+                Some(group) => mind.wakes(group, striking),
+                None => mind.wakes_listed(striking),
+            };
             if wakes {
                 commands.entity(entity).insert(Woken);
             }
@@ -2380,16 +2419,14 @@ const ALARM_WAITS: u8 = 4;
 /// in `0x535DA6`–`0x535DD3`).
 const TAIL_ALARM: (u32, u32) = (3, 2);
 
-/// Whom the death of `mind`, its strike or shot playing where `striking`, sends its group's
-/// members at (`0x5337CE`, its raiser dead in the AI's state 9; docs/re/ai.md, "Groups"): the
-/// target of the strike or shot it was killed in, a creature or the hero (none), else the hero
-/// (`0x549080` finding its fight lost).
-fn death_alarm_foe(mind: &Mind, striking: bool) -> Option<Entity> {
-    if striking && mind.fighting() {
-        mind.foe()
-    } else {
-        None
-    }
+/// Whom the death of a creature playing `strikes` sends its group's members at (`0x5337CE`, its
+/// raiser dead in the AI's state 9; docs/re/ai.md, "Groups"): the action target (`+0x158`) of the
+/// strike or shot it was killed in (a creature, or `None` when targeting `the_hero`), else `None`
+/// for the hero (`0x549080` finding its fight lost).
+fn death_alarm_foe(strikes: Option<&Strikes>, the_hero: Option<Entity>) -> Option<Entity> {
+    strikes
+        .map(Strikes::target)
+        .filter(|&target| target != Entity::PLACEHOLDER && Some(target) != the_hero)
 }
 
 /// A group's alarm: its raiser, the group, whom the raiser fights (a creature, the hero, or no
@@ -2407,10 +2444,12 @@ struct Alarm {
 }
 
 /// Whether `entity` belongs to `group`'s list (`0xAB4490`, `0x4A9EF0`, `0x4629EF`), keeping a
-/// creature moved to another group in its old list, or falls back to `mind.group` where `Lists`
-/// is absent.
+/// creature moved to another group in its old list and honoring removals from `Lists`, falling
+/// back to `mind.group` only when `Lists` is absent.
 fn in_group(lists: Option<&crate::groups::Lists>, group: u32, entity: Entity, mind: &Mind) -> bool {
-    lists.is_some_and(|lists| lists.holds(group, entity)) || mind.group == Some(group)
+    lists.map_or(mind.group == Some(group), |lists| {
+        lists.holds(group, entity)
+    })
 }
 
 /// What a group's alarm reaches (`0x46AE70`): the creatures, the ridden horses, the strikes that
@@ -2462,13 +2501,12 @@ impl Members<'_, '_> {
             if entity == struck || !in_group(self.lists.as_deref(), group, entity, &mind) {
                 continue;
             }
-            let member = mind.group.unwrap_or(group);
             let striking = self.shots.contains(entity);
             if let (Some(foe), Ok(mut strikes)) = (fights, self.shots.get_mut(entity))
                 && strikes.is_shot()
             {
                 if let Some(target) = foe.or(the_hero).filter(|&target| target != entity)
-                    && mind.called_mid_shot(member, foe.is_none())
+                    && mind.called_mid_shot_listed(foe.is_none())
                 {
                     debug!(
                         "ai: {entity} is called in mid-shot, its chain {}",
@@ -2479,15 +2517,20 @@ impl Members<'_, '_> {
                 continue;
             }
             // A ridden horse in the world sends the event `0x100` on to its rider, a creature
-            // that is no horse (`0x52FA63`), which takes it as any creature does; but to the
-            // player's hero (docs/decisions/ai.md, "A ridden horse's alarm passes the player's
-            // hero by"), the raiser and the alarm's foe (docs/decisions/ai.md, "No alarm sends a
-            // member, nor a ridden horse its rider, at itself").
+            // that is no horse (`0x52FA63`), unless deaf (`+0x200` bit `0x10`), which takes it as
+            // any creature does; but to the player's hero (docs/decisions/ai.md, "A ridden horse's
+            // alarm passes the player's hero by"), the raiser and the alarm's foe
+            // (docs/decisions/ai.md, "No alarm sends a member, nor a ridden horse its rider, at
+            // itself").
             if let (Some(foe), Ok(ridden)) = (fights, self.ridden.get(entity))
                 && mind.idle()
             {
                 let hero = Some(ridden.rider) == the_hero;
-                if !hero && ridden.rider != struck && foe != Some(ridden.rider) {
+                if !mind.thinks.deaf()
+                    && !hero
+                    && ridden.rider != struck
+                    && foe != Some(ridden.rider)
+                {
                     forwarded.push((ridden.rider, foe));
                 }
                 continue;
@@ -2501,7 +2544,7 @@ impl Members<'_, '_> {
             let heard = match (fights, wait) {
                 (Some(foe), wait) => {
                     let sent =
-                        sent_by_alarm(&mut mind, entity, (member, foe, striking), (entry, false));
+                        sent_by_alarm(&mut mind, entity, (None, foe, striking), (entry, false));
                     if sent && wait.is_some() {
                         self.commands
                             .entity(entity)
@@ -2514,7 +2557,7 @@ impl Members<'_, '_> {
                     entity,
                     &mut mind,
                     wait,
-                    (member, striking),
+                    (None, striking),
                 ),
             };
             woken += usize::from(heard);
@@ -2523,10 +2566,12 @@ impl Members<'_, '_> {
             if let Ok((_, mut mind)) = self.creatures.get_mut(rider) {
                 let goes = match foe {
                     Some(foe) => mind.send_at(foe),
-                    None => mind.send_at_hero(),
+                    None => mind.hostile() && mind.send_at_hero(),
                 };
                 if goes {
-                    mind.enters(entry, false);
+                    if !(self.shots.contains(rider) && !mind.ranged) {
+                        mind.enters(entry, false);
+                    }
                     debug!(
                         "ai: {rider}'s horse sends it its group {group}'s alarm against {foe:?}"
                     );
@@ -2545,12 +2590,13 @@ impl Members<'_, '_> {
 fn note_hits(
     mut hits: MessageReader<crate::fight::Hit>,
     mut burns: MessageReader<crate::fight::Burn>,
-    creatures: Query<(&Mind, Has<Strikes>)>,
-    heroes: Query<Option<&crate::fight::Holding>, With<Body>>,
+    creatures: Query<(&Mind, Option<&Strikes>)>,
+    heroes: Query<(Entity, Option<&crate::fight::Holding>), With<Body>>,
     mut waiting: ResMut<Alarmings>,
 ) {
+    let the_hero = heroes.iter().next().map(|(entity, _)| entity);
     for hit in hits.read() {
-        let Ok((mind, striking)) = creatures.get(hit.target) else {
+        let Ok((mind, strikes)) = creatures.get(hit.target) else {
             continue;
         };
         let Some(group) = mind.group else {
@@ -2558,18 +2604,18 @@ fn note_hits(
         };
         let gun = heroes
             .get(hit.attacker)
-            .is_ok_and(|holding| holding.is_some_and(|holding| holding.0.gun));
+            .is_ok_and(|(_, holding)| holding.is_some_and(|holding| holding.0.gun));
         waiting.0.push(Alarming {
             struck: hit.target,
             group,
             attacker: Some(hit.attacker),
             entry: hit_entry(hit, gun),
-            dying: death_alarm_foe(mind, striking),
+            dying: death_alarm_foe(strikes, the_hero),
             frames: 0,
         });
     }
     for burn in burns.read() {
-        let Ok((mind, striking)) = creatures.get(burn.target) else {
+        let Ok((mind, strikes)) = creatures.get(burn.target) else {
             continue;
         };
         let Some(group) = mind.group else {
@@ -2580,7 +2626,7 @@ fn note_hits(
             group,
             attacker: None,
             entry: Entry::Sent,
-            dying: death_alarm_foe(mind, striking),
+            dying: death_alarm_foe(strikes, the_hero),
             frames: 0,
         });
     }
@@ -2606,12 +2652,17 @@ fn raise_alarms(
             Has<crate::riding::Horse>,
             Has<crate::creature_casts::Casting>,
             Option<&crate::creature_arts::Makes>,
+            Option<&crate::creature_arts::Ordered>,
         ),
         Without<crate::npcs::Dies>,
     >,
     mut members: Members,
 ) {
     let mut alarms: Vec<Alarm> = Vec::new();
+    let the_hero = members.heroes.iter().next();
+    let action_foe = |target: Entity| {
+        (target != Entity::PLACEHOLDER).then(|| (Some(target) != the_hero).then_some(target))
+    };
     for resolved in struck.read() {
         let Some(at) = waiting.0.iter().position(|noted| {
             noted.struck == resolved.target && noted.attacker == resolved.attacker
@@ -2625,7 +2676,7 @@ fn raise_alarms(
             let Ok((_, mind)) = members.creatures.get(noted.struck) else {
                 continue;
             };
-            let Ok((follower, horse, casting, makes)) = tails.get(noted.struck) else {
+            let Ok((follower, horse, casting, makes, ordered)) = tails.get(noted.struck) else {
                 continue;
             };
             let follows_hero =
@@ -2646,7 +2697,21 @@ fn raise_alarms(
                     .waits
                     .get(noted.struck)
                     .is_ok_and(crate::npcs::ShotEnded::dormant);
-            active_fight.then(|| mind.foe())
+            // `0x46AE70` reads `+0x104` in AI states 4/8, else `+0x158` in actions 3/5 and AI
+            // states 6/11 (docs/re/ai.md, "Groups").
+            if let Some(makes) = makes {
+                action_foe(makes.target())
+            } else if let Some(ordered) = ordered {
+                action_foe(ordered.target)
+            } else if let Ok(strikes) = members.shots.get(noted.struck) {
+                if active_fight && mind.deciding() {
+                    Some(mind.foe())
+                } else {
+                    action_foe(strikes.target())
+                }
+            } else {
+                active_fight.then(|| mind.foe())
+            }
         };
         alarms.push(Alarm {
             struck: noted.struck,
@@ -2859,7 +2924,8 @@ fn sight(
             && shot_ended.is_none_or(crate::npcs::ShotEnded::dormant);
         let fighting = (mind.fighting() && !after_shot_dormant) || striking;
         let here = spot(transform.translation);
-        let hostile = mind.hostile();
+        // Turned creatures (`0x40000`) enter the hostile look branch (`0x5472FB`).
+        let hostile = mind.hostile() || mind.turned;
         // The look's wake (passing over any creature with a script order queued, `0x5478E0`–
         // `0x5478FF`), or another's of one that fights no one (`0x59F580`).
         let looks = nearest.looked

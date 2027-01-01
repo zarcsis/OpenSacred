@@ -138,6 +138,7 @@ fn attack(
     mut commands: Commands,
     mut attacks: ResMut<ScriptAttacks>,
     mut dice: ResMut<Dice>,
+    lists: Option<Res<crate::groups::Lists>>,
     heroes: Query<Entity, With<Body>>,
     mut creatures: Creatures,
 ) {
@@ -155,11 +156,22 @@ fn attack(
             match party {
                 Party::Hero => Vec::new(),
                 Party::Named(name) => named(name).into_iter().collect(),
-                Party::Group(group) => creatures
-                    .iter()
-                    .filter(|(.., mind)| mind.group == Some(SCRIPT_GROUP | group))
-                    .map(|(entity, ..)| entity)
-                    .collect(),
+                Party::Group(group) => {
+                    let target_group = SCRIPT_GROUP | group;
+                    match lists.as_deref() {
+                        Some(lists) => lists
+                            .members(target_group)
+                            .iter()
+                            .copied()
+                            .filter(|&entity| creatures.contains(entity))
+                            .collect(),
+                        None => creatures
+                            .iter()
+                            .filter(|(.., mind)| mind.group == Some(target_group))
+                            .map(|(entity, ..)| entity)
+                            .collect(),
+                    }
+                }
             }
         };
         let attackers = party(&attack.attacker);
@@ -1010,5 +1022,54 @@ mod tests {
                 .get::<crate::npcs::ScriptQueue>(target)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn group_attack_follows_groups_lists_across_set_npc_state_moves() {
+        // #7432 (f): script `Attack` (`0x4A2B40`) resolves `Party::Group` through `groups::Lists`
+        // so members moved by `SetNPCState` (`0x4629EF`) remain attackable/attackers in their old
+        // group.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, crate::groups::GroupsPlugin))
+            .init_resource::<crate::frame::WorldTick>()
+            .init_resource::<ScriptAttacks>()
+            .init_resource::<Dice>()
+            .add_systems(Update, attack);
+        let old_group = SCRIPT_GROUP | 20;
+        let new_group = SCRIPT_GROUP | 21;
+        let attacker = app
+            .world_mut()
+            .spawn((
+                Mind::new(
+                    Vec3::ZERO,
+                    0x1,
+                    (false, true),
+                    Some(old_group),
+                    [70.0, 180.0],
+                    (76, 2),
+                ),
+                crate::groups::Listed::default(),
+            ))
+            .id();
+        app.world_mut().get_mut::<Mind>(attacker).unwrap().group = Some(new_group);
+        app.world_mut().trigger(crate::groups::Joins(attacker));
+        let target = app
+            .world_mut()
+            .spawn((
+                ScriptName("target".into()),
+                Mind::new(Vec3::ZERO, 0x1, (false, true), None, [70.0, 180.0], (76, 3)),
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<ScriptAttacks>()
+            .0
+            .push(crate::npcs::ScriptAttack {
+                attacker: Party::Group(20),
+                target: Party::Named("target".into()),
+            });
+        app.update();
+        let mind = app.world().get::<Mind>(attacker).unwrap();
+        assert!(mind.fighting());
+        assert_eq!(mind.foe(), Some(target));
     }
 }

@@ -1043,10 +1043,10 @@ fn a_hostile_guard_of_bit_0_woken_before_a_fallen_hero_loses_the_bit_for_good_an
     let mut guard = Mind::new(at(0.0, 0.0), 0x4001, (false, true), None, SPEEDS, (32, 2));
     let thought = guard.think(&senses(true), |_| true, || true, |_| true, &mut rng);
     assert!(!thought.attacks && guard.flags == 0x4000 && guard.on_guard());
-    // A plain hostile one keeps its bit and its way.
+    // A plain hostile one keeps its bit without attacking the fallen hero (`0x543091`–`0x54310E`).
     let mut plain = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (32, 2));
     let thought = plain.think(&senses(true), |_| true, || true, |_| true, &mut rng);
-    assert!(thought.attacks && plain.flags == 0x1);
+    assert!(!thought.attacks && plain.flags == 0x1);
     // Beyond the hero's bounds along either axis it goes dormant, its bit kept; at them it loses
     // the bit.
     for (hero, kept) in [

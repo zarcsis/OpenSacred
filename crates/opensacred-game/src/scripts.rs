@@ -2766,7 +2766,7 @@ fn step_on(
     (state, vm): (Option<ResMut<ScriptState>>, Option<NonSend<ScriptVm>>),
     mut heroes: Query<(Entity, &mut Transform, &mut Body)>,
     mut queues: Queues,
-    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
+    (living, spots): (LiveGroups, Spots),
     cell_triggers: Option<bevy::prelude::MessageReader<CellTrigger>>,
 ) {
     let (Some(mut state), Some(vm), Some(heights)) = (state, vm, spots.heights.as_deref()) else {
@@ -2781,7 +2781,7 @@ fn step_on(
             .iter()
             .any(|trigger| state.has_trigger(trigger.cell, trigger.layer))
         {
-            state.living = living_groups(npcs.as_deref(), minds.iter());
+            state.living = living.gather();
             state.spots = spots.gather(Some((hero_entity, transform.translation, body.level())));
             for CellTrigger { cell, layer } in queued {
                 if !state.has_trigger(cell, layer) {
@@ -2804,7 +2804,7 @@ fn step_on(
     if !state.has_trigger(cell, layer) {
         return;
     }
-    state.living = living_groups(npcs.as_deref(), minds.iter());
+    state.living = living.gather();
     state.spots = spots.gather(Some((hero_entity, transform.translation, body.level())));
     let effects = state.step_on(&vm, cell, layer);
     put(&mut state, &effects.teleports, &mut transform, &mut body);
@@ -2819,7 +2819,7 @@ fn walk(
     streamer: Res<crate::sectors::Streamer>,
     mut heroes: Query<(Entity, &mut Transform, &mut Body)>,
     mut queues: Queues,
-    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
+    (living, spots): (LiveGroups, Spots),
 ) {
     let (Some(mut state), Some(vm)) = (state, vm) else {
         return;
@@ -2833,7 +2833,7 @@ fn walk(
     }
     let region = quests::region(streamer.area(sector).unwrap_or(0));
     if !(state.sector.is_none() && state.resumed) {
-        state.living = living_groups(npcs.as_deref(), minds.iter());
+        state.living = living.gather();
         state.spots = spots.gather(Some((hero_entity, transform.translation, body.level())));
     }
     let effects = state.walk(&vm, sector, region);
@@ -2848,7 +2848,7 @@ fn timers(
     clock: Option<Res<Clock>>,
     mut heroes: Query<(Entity, &mut Transform, &mut Body)>,
     mut queues: Queues,
-    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
+    (living, spots): (LiveGroups, Spots),
 ) {
     let (Some(mut state), Some(vm), Some(clock)) = (state, vm, clock) else {
         return;
@@ -2858,7 +2858,7 @@ fn timers(
         return;
     }
     if state.has_due_timer(minute) {
-        state.living = living_groups(npcs.as_deref(), minds.iter());
+        state.living = living.gather();
         let hero = heroes
             .iter()
             .next()
@@ -3104,9 +3104,16 @@ fn carry_out_json(
 
 /// The scripts' groups that hold a living creature, of the world `world` ([`living_groups`]).
 fn living_in(world: &mut World) -> HashSet<u32> {
-    let mut minds = world.query_filtered::<&Mind, Without<Dies>>();
-    let minds: Vec<Mind> = minds.iter(world).cloned().collect();
-    living_groups(world.get_resource::<npcs::Npcs>(), minds.iter())
+    let mut minds = world.query_filtered::<(Entity, &Mind), Without<Dies>>();
+    let minds: Vec<(Entity, Mind)> = minds
+        .iter(world)
+        .map(|(entity, mind)| (entity, mind.clone()))
+        .collect();
+    living_groups(
+        world.get_resource::<npcs::Npcs>(),
+        world.get_resource::<crate::groups::Lists>(),
+        minds.iter().map(|(entity, mind)| (*entity, mind)),
+    )
 }
 
 /// The current world cells and floors of `"hero"`, named creatures (`ScriptName`), and named
@@ -3454,20 +3461,53 @@ pub(crate) fn count_line(key: &str, texts: &crate::lines::Texts) -> Option<Strin
     Some(format!("{name}:{counted} {middle} {asked}"))
 }
 
+/// Resources and query gathered for [`living_groups`] before a script run.
+#[derive(SystemParam)]
+struct LiveGroups<'w, 's> {
+    /// Placements living away from the world.
+    npcs: Option<Res<'w, npcs::Npcs>>,
+    /// The groups' lists (`0xAB4490`), keeping moved members in their old groups.
+    lists: Option<Res<'w, crate::groups::Lists>>,
+    /// Living creatures in the world.
+    minds: Query<'w, 's, (Entity, &'static Mind), Without<Dies>>,
+}
+
+impl LiveGroups<'_, '_> {
+    /// Collects the groups that currently hold a living non-raised member.
+    fn gather(&self) -> HashSet<u32> {
+        living_groups(
+            self.npcs.as_deref(),
+            self.lists.as_deref(),
+            self.minds.iter(),
+        )
+    }
+}
+
 /// The scripts' groups that hold a living creature, wherever it stands (`GroupIsDead`,
-/// `0x48C860`): the world's creatures alive, but the raised dead (`+0x1F4` bit `0x2000000`), and
-/// those that live away from it (`npcs::Npcs::living_groups`); `groups::prune` trims each asked
-/// group's list and clears the removed members' group (`0x48CAE8`, `0x48CB10`).
+/// `0x48C860`): checks [`crate::groups::Lists`] when present so members moved by `SetNPCState`
+/// (`0x4629EF`) keep their old groups alive, excluding the raised dead (`+0x1F4` bit
+/// `0x2000000`), alongside those living away from the world (`npcs::Npcs::living_groups`);
+/// `groups::prune` trims each asked group's list and clears the removed members' group
+/// (`0x48CAE8`, `0x48CB10`).
 fn living_groups<'a>(
     npcs: Option<&npcs::Npcs>,
-    minds: impl Iterator<Item = &'a Mind>,
+    lists: Option<&crate::groups::Lists>,
+    minds: impl Iterator<Item = (Entity, &'a Mind)>,
 ) -> HashSet<u32> {
     let mut living = npcs.map(npcs::Npcs::living_groups).unwrap_or_default();
-    living.extend(
-        minds
-            .filter(|mind| mind.flags & crate::followers::RAISED == 0)
-            .filter_map(|mind| mind.group),
-    );
+    if let Some(lists) = lists {
+        let alive: HashSet<Entity> = minds
+            .filter(|(_, mind)| mind.flags & crate::followers::RAISED == 0)
+            .map(|(entity, _)| entity)
+            .collect();
+        living.extend(lists.living_groups(|entity| alive.contains(&entity)));
+    } else {
+        living.extend(
+            minds
+                .filter(|(_, mind)| mind.flags & crate::followers::RAISED == 0)
+                .filter_map(|(_, mind)| mind.group),
+        );
+    }
     living
 }
 
@@ -3726,7 +3766,7 @@ fn deaths(
     >,
     mut heroes: Query<(Entity, &mut Transform, &mut Body), With<Body>>,
     mut queues: Queues,
-    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
+    (living, spots): (LiveGroups, Spots),
 ) {
     let (Some(mut state), Some(vm)) = (state, vm) else {
         return;
@@ -3738,7 +3778,7 @@ fn deaths(
             continue;
         }
         if !taken {
-            state.living = living_groups(npcs.as_deref(), minds.iter());
+            state.living = living.gather();
             let hero = heroes
                 .iter()
                 .next()
@@ -3818,7 +3858,7 @@ fn collect(
     mut taken: MessageReader<crate::pickup::TakenForCollect>,
     mut heroes: Query<(Entity, &mut Transform, &mut Body)>,
     mut queues: Queues,
-    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
+    (living, spots): (LiveGroups, Spots),
 ) {
     let (Some(state), Some(vm)) = (state.as_deref_mut(), vm) else {
         return;
@@ -3826,7 +3866,7 @@ fn collect(
     let mut ran = false;
     for crate::pickup::TakenForCollect { item, name, take } in taken.read() {
         ran = true;
-        state.living = living_groups(npcs.as_deref(), minds.iter());
+        state.living = living.gather();
         let hero = heroes
             .iter()
             .next()
@@ -3863,7 +3903,7 @@ fn take_for_quest(
     mut taken: MessageReader<crate::pickup::TakenForQuest>,
     mut heroes: Query<(Entity, &mut Transform, &mut Body)>,
     mut queues: Queues,
-    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
+    (living, spots): (LiveGroups, Spots),
 ) {
     let (Some(state), Some(vm)) = (state.as_deref_mut(), vm) else {
         return;
@@ -3877,7 +3917,7 @@ fn take_for_quest(
         let key = name.as_deref().unwrap_or("-1");
         let added = state.state.items.add(*item, key);
         bevy::log::debug!("scripts: {item} of the key {key} into the hero's list: {added}");
-        state.living = living_groups(npcs.as_deref(), minds.iter());
+        state.living = living.gather();
         let hero = heroes
             .iter()
             .next()
@@ -3903,14 +3943,14 @@ fn take_items(
     mut taken: MessageReader<crate::pickup::TakenToRun>,
     mut heroes: Query<(Entity, &mut Transform, &mut Body)>,
     mut queues: Queues,
-    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
+    (living, spots): (LiveGroups, Spots),
 ) {
     let (Some(state), Some(vm)) = (state.as_deref_mut(), vm) else {
         return;
     };
     for crate::pickup::TakenToRun(take) in taken.read() {
         bevy::log::info!("scripts: the hero takes an item and runs {take}");
-        state.living = living_groups(npcs.as_deref(), minds.iter());
+        state.living = living.gather();
         let hero = heroes
             .iter()
             .next()
@@ -3931,14 +3971,14 @@ fn use_items(
     mut used: MessageReader<crate::runes::Used>,
     mut heroes: Query<(Entity, &mut Transform, &mut Body)>,
     mut queues: Queues,
-    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
+    (living, spots): (LiveGroups, Spots),
 ) {
     let (Some(state), Some(vm)) = (state.as_deref_mut(), vm) else {
         return;
     };
     for crate::runes::Used(function) in used.read() {
         bevy::log::info!("scripts: the hero uses an item, which runs {function}");
-        state.living = living_groups(npcs.as_deref(), minds.iter());
+        state.living = living.gather();
         let hero = heroes
             .iter()
             .next()

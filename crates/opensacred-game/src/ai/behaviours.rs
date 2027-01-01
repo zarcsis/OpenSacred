@@ -359,7 +359,7 @@ pub(super) fn behave(
         // (`0x4EFB03`, `0x4F46C9`).
         if mind.active && mind.is_guard() {
             mind.activity = activity::GUARDS;
-        } else if mind.stands_by_flags() {
+        } else if mind.active && mind.stands_by_flags() {
             mind.activity = activity::STANDS;
         }
         if let Some(walk) = walk {

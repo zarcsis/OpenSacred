@@ -2630,9 +2630,9 @@ fn a_follower_leaves_combat_when_its_foe_turns_peaceful_and_joins_the_party() {
 
 #[test]
 fn a_creature_fighting_the_hero_leaves_combat_when_it_turns_peaceful() {
-    // `0x4E0A06`, `0x4DC3D3`, `0x4E8505`: melee and ranged creatures fighting the hero leave
-    // combat when they turn peaceful or when a hostile is turned by effect 14, while a turned
-    // peaceful creature stays hostile to the hero.
+    // `0x4E0A06`, `0x4DC3D3`, `0x4E8505`, `0x4E0515`: melee and ranged creatures fighting the
+    // hero leave combat when they turn peaceful or when any creature fighting the hero is turned
+    // by effect 14 (including a turned peaceful creature).
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .add_message::<crate::voices::Speak>()
@@ -2754,7 +2754,7 @@ fn a_creature_fighting_the_hero_leaves_combat_when_it_turns_peaceful() {
     assert!(!world.get::<Mind>(ranged).unwrap().fighting());
     assert!(world.get::<crate::npcs::ShotEnded>(ranged).is_none());
     assert!(!world.get::<Mind>(turned_hostile).unwrap().fighting());
-    assert!(world.get::<Mind>(turned_peaceful).unwrap().fighting());
+    assert!(!world.get::<Mind>(turned_peaceful).unwrap().fighting());
 }
 
 #[test]
@@ -3862,7 +3862,7 @@ fn woken_by_alarm_skips_held_and_sight_guards_held_on_guard_acting_queue_and_aft
                 let mut count = 0;
                 for (entity, mut mind) in &mut minds {
                     let wait = waits.get_mut(entity).ok();
-                    if woken_by_alarm(&mut commands, entity, &mut mind, wait, (10, false)) {
+                    if woken_by_alarm(&mut commands, entity, &mut mind, wait, (Some(10), false)) {
                         count += 1;
                     }
                 }
@@ -4001,4 +4001,491 @@ fn woken_by_alarm_skips_held_and_sight_guards_held_on_guard_acting_queue_and_aft
         "dormant after_shot() archer must run sight on hero look"
     );
     assert!(!has_sight(plain_e), "plain idle hostile must run sight");
+}
+
+#[test]
+fn turned_sight_and_dormant_standing_activity_follow_original() {
+    // #7427 (a), (d): `ai::sight` routes turned hostiles into the hostile look branch (`0x5472FB`),
+    // and `behaviours::behave` writes `activity::STANDS` only when `mind.active` (`0x4F46C9`).
+    let mut nearest = Nearest::default();
+    nearest.looked = true;
+    nearest.hero_idle = true;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(nearest)
+        .insert_resource(open_field())
+        .insert_resource(Npcs::bare(&[]))
+        .add_systems(Update, sight);
+    let hero_at = at_cell(10.5, 10.5);
+    app.world_mut()
+        .spawn((Transform::from_translation(hero_at), Body::standing()));
+
+    let spawn = |app: &mut App, side: u8, flags: u32, turned: bool| {
+        let mut mind = Mind::new(
+            at_cell(12.5, 10.5),
+            flags | minds::SIGHT,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, side),
+        );
+        mind.side = side;
+        mind.turned = turned;
+        app.world_mut()
+            .spawn((
+                mind,
+                Transform::from_translation(at_cell(12.5, 10.5))
+                    .with_rotation(crate::hero::facing(Vec3::NEG_X)),
+                InTheWay::of(0, 0, None),
+            ))
+            .id()
+    };
+    // Turned hostile without bit 0: hostile look branch skips it despite `hero_idle: true`.
+    let turned_no_bit0 = spawn(&mut app, 2, 0, true);
+    // Unturned peaceful without bit 0: peaceful look branch wakes it and clears `SIGHT`.
+    let peaceful = spawn(&mut app, 3, 0, false);
+    // Turned hostile with bit 0 within 800: hostile look branch wakes it and clears `SIGHT`.
+    let turned_bit0 = spawn(&mut app, 2, 0x1, true);
+    app.update();
+    let has_sight = |e| app.world().get::<Mind>(e).unwrap().flags & minds::SIGHT != 0;
+    assert!(has_sight(turned_no_bit0));
+    assert!(!has_sight(peaceful));
+    assert!(!has_sight(turned_bit0));
+
+    // Dormant standing creature (`0x800`, `!mind.active`) must not write `activity::STANDS`;
+    // awake standing creature (`mind.active`) writes `activity::STANDS`.
+    let mut behave_app = App::new();
+    behave_app
+        .add_plugins(MinimalPlugins)
+        .add_message::<crate::voices::Speak>()
+        .init_resource::<Minds>()
+        .init_resource::<Nearest>()
+        .init_resource::<Crowd>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Clock>()
+        .init_resource::<Daemon>()
+        .insert_resource(open_field())
+        .add_systems(Update, behave);
+    behave_app
+        .world_mut()
+        .spawn((Transform::from_translation(hero_at), Body::standing()));
+    let layered = crate::buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+    let dormant = behave_app
+        .world_mut()
+        .spawn((
+            Mind::new(
+                at_cell(12.5, 10.5),
+                0x800,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (32, 3),
+            ),
+            Transform::from_translation(at_cell(12.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    let mut awake_mind = Mind::new(
+        at_cell(13.5, 10.5),
+        0x800,
+        (false, false),
+        None,
+        [70.0, 180.0],
+        (32, 3),
+    );
+    awake_mind.active = true;
+    let awake = behave_app
+        .world_mut()
+        .spawn((
+            awake_mind,
+            Transform::from_translation(at_cell(13.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    behave_app.update();
+    assert_eq!(
+        behave_app.world().get::<Mind>(dormant).unwrap().activity,
+        activity::NONE
+    );
+    assert_eq!(
+        behave_app.world().get::<Mind>(awake).unwrap().activity,
+        activity::STANDS
+    );
+}
+
+#[test]
+fn group_alarms_and_lists_follow_original() {
+    // #7432 (a)-(e): ridden-horse forwarding in `think` & `Members::raise` (skipping deaf horses
+    // and peaceful riders on hero alarms), mid-strike melee take-up skipping `TakeUp::Decides`,
+    // `in_group` honoring `Lists` without `mind.group` fallback, `GroupIsDead`-pruned moved
+    // members receiving remaining-group alarms, `fighters`/`looked` counting `Casting`/`Makes` and
+    // excluding dormant `ShotEnded`, and `note_hits`/`raise_alarms` reading action target `+0x158`.
+    let mut world = World::new();
+    let hero = world.spawn(Body::standing()).id();
+    let foe = world.spawn_empty().id();
+    let raiser = world.spawn_empty().id();
+
+    let mk = |side: u8, group: Option<u32>| {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            group,
+            [70.0, 180.0],
+            (76, side),
+        );
+        mind.side = side;
+        mind
+    };
+
+    // 1. `Members::raise`: deaf horse does not forward; peaceful rider ignores hero alarm but
+    //    joins creature alarm; hostile rider answers hero alarm.
+    let hostile_rider = world.spawn(mk(2, None)).id();
+    let peaceful_rider = world.spawn(mk(7, None)).id();
+    let deaf_rider = world.spawn(mk(2, None)).id();
+    world.spawn((
+        mk(2, Some(20)),
+        crate::riding::Ridden::by(hostile_rider, None),
+    ));
+    world.spawn((
+        mk(2, Some(20)),
+        crate::riding::Ridden::by(peaceful_rider, None),
+    ));
+    let mut deaf_horse_mind = mk(2, Some(20));
+    deaf_horse_mind.emerges();
+    world.spawn((deaf_horse_mind, crate::riding::Ridden::by(deaf_rider, None)));
+    bevy::ecs::system::RunSystemOnce::run_system_once(&mut world, move |mut members: Members| {
+        members.raise(Alarm {
+            struck: raiser,
+            group: 20,
+            fights: Some(None),
+            entry: Entry::Sent,
+        });
+    })
+    .unwrap();
+    assert!(world.get::<Mind>(hostile_rider).unwrap().fighting());
+    assert!(!world.get::<Mind>(peaceful_rider).unwrap().fighting());
+    assert!(!world.get::<Mind>(deaf_rider).unwrap().fighting());
+
+    // Creature-target alarm reaches peaceful rider via non-deaf horse, still skipped by deaf horse.
+    bevy::ecs::system::RunSystemOnce::run_system_once(&mut world, move |mut members: Members| {
+        members.raise(Alarm {
+            struck: raiser,
+            group: 20,
+            fights: Some(Some(foe)),
+            entry: Entry::Sent,
+        });
+    })
+    .unwrap();
+    assert_eq!(world.get::<Mind>(peaceful_rider).unwrap().foe(), Some(foe));
+    assert!(!world.get::<Mind>(deaf_rider).unwrap().fighting());
+
+    // 2. `in_group` with `Lists` present does not fall back to `mind.group`, and a moved member
+    //    whose `mind.group` was cleared to `None` by `GroupIsDead` still answers its old group's
+    //    alarm.
+    let mut list_app = App::new();
+    list_app
+        .add_plugins((MinimalPlugins, crate::groups::GroupsPlugin))
+        .init_resource::<crate::frame::WorldTick>();
+    let group_a = crate::npcs::SCRIPT_GROUP | 71;
+    let group_b = crate::npcs::SCRIPT_GROUP | 72;
+    let moved = list_app
+        .world_mut()
+        .spawn((mk(2, Some(group_a)), crate::groups::Listed::default()))
+        .id();
+    // Move `moved` to `group_b`, then mark it raised and prune `group_b` via `GroupAsked`.
+    {
+        let mut mind = list_app.world_mut().get_mut::<Mind>(moved).unwrap();
+        mind.group = Some(group_b);
+        mind.flags |= crate::followers::RAISED;
+    }
+    list_app.world_mut().trigger(crate::groups::Joins(moved));
+    list_app
+        .world_mut()
+        .write_message(crate::compass::GroupAsked {
+            group: group_b,
+            dead: false,
+        });
+    list_app.update();
+    assert_eq!(list_app.world().get::<Mind>(moved).unwrap().group, None);
+    assert!(
+        list_app
+            .world()
+            .resource::<crate::groups::Lists>()
+            .holds(group_a, moved)
+    );
+    assert!(
+        !list_app
+            .world()
+            .resource::<crate::groups::Lists>()
+            .holds(group_b, moved)
+    );
+    let list_raiser = list_app.world_mut().spawn_empty().id();
+    // Member with `mind.group == Some(group_b)` NOT in `Lists[group_b]` is skipped when `Lists`
+    // is `Some`.
+    let orphan = list_app.world_mut().spawn(mk(2, Some(group_b))).id();
+    list_app
+        .world_mut()
+        .resource_mut::<crate::groups::Lists>()
+        .clear(group_b);
+    bevy::ecs::system::RunSystemOnce::run_system_once(
+        list_app.world_mut(),
+        move |mut members: Members| {
+            members.raise(Alarm {
+                struck: list_raiser,
+                group: group_b,
+                fights: Some(None),
+                entry: Entry::Sent,
+            });
+            members.raise(Alarm {
+                struck: list_raiser,
+                group: group_a,
+                fights: Some(None),
+                entry: Entry::Sent,
+            });
+        },
+    )
+    .unwrap();
+    assert!(!list_app.world().get::<Mind>(orphan).unwrap().fighting());
+    assert!(list_app.world().get::<Mind>(moved).unwrap().fighting());
+
+    // 3. `ai::think` take-up alarm: forwards ridden horse to hostile rider, and lets a mid-strike
+    //    melee member reach `TakeUp::Acts` immediately on tick 0 (`mid_strike_4`).
+    let alarm_seed = (0_u32..200)
+        .find(|&s| {
+            let mut rng = Rng::of(s, 0, 0);
+            let mut m = Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, true),
+                Some(30),
+                [70.0, 180.0],
+                (76, 2),
+            );
+            let s = Senses {
+                dt: 0.1,
+                seen: true,
+                here: Spot::default(),
+                hero: Spot::new(200.0, 0.0),
+                hero_moves: false,
+                hero_held: false,
+                looked_held: false,
+                hero_idle: true,
+                takes_on: true,
+                walking: false,
+                striking: false,
+                hero_down: false,
+                sliding: false,
+                flight: false,
+                hero_size: 20,
+                foes: &[],
+                listed: &[],
+                own: 0.0,
+                ranked: false,
+                fellow_fights: false,
+                followed: false,
+                settled: Settled::default(),
+            };
+            m.think(&s, |_| true, || true, |_| true, &mut rng).alarm
+        })
+        .expect("seed raising take-up alarm");
+    let mut think_nearest = Nearest::default();
+    think_nearest.looked = true;
+    think_nearest.hero_idle = true;
+    let mut think_app = App::new();
+    think_app
+        .add_plugins(MinimalPlugins)
+        .insert_resource(Minds {
+            rng: Rng::of(alarm_seed, 0, 0),
+            ..Default::default()
+        })
+        .insert_resource(think_nearest)
+        .insert_resource(FightRules::default())
+        .insert_resource(crate::fight::Experience::default())
+        .insert_resource(open_field())
+        .init_resource::<crate::frame::WorldTick>()
+        .add_systems(Update, think);
+    think_app
+        .world_mut()
+        .resource_mut::<crate::frame::WorldTick>()
+        .seconds = Some(0.1);
+    let layered = crate::buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+    let hero_at = at_cell(10.5, 10.5);
+    let think_hero = think_app
+        .world_mut()
+        .spawn((Transform::from_translation(hero_at), Body::standing()))
+        .id();
+    let mut caller_mind = Mind::new(
+        at_cell(12.5, 10.5),
+        0x1,
+        (false, true),
+        Some(30),
+        [70.0, 180.0],
+        (76, 2),
+    );
+    caller_mind.side = 2;
+    think_app.world_mut().spawn((
+        caller_mind,
+        Transform::from_translation(at_cell(12.5, 10.5)),
+        InTheWay::of(0, 0, None),
+        layered,
+    ));
+    let mounted_rider = think_app
+        .world_mut()
+        .spawn((
+            mk(2, None),
+            Transform::from_translation(at_cell(15.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    think_app.world_mut().spawn((
+        mk(2, Some(30)),
+        crate::riding::Ridden::by(mounted_rider, None),
+        Transform::from_translation(at_cell(15.5, 10.5)),
+        InTheWay::of(0, 0, None),
+        layered,
+    ));
+    let mut mid_strike_mind = mk(2, Some(30));
+    mid_strike_mind.flags = 0;
+    let mid_strike = think_app
+        .world_mut()
+        .spawn((
+            mid_strike_mind,
+            Strikes::for_test(think_hero),
+            Transform::from_translation(at_cell(14.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    // 4. `fighters` includes `Casting`/`Makes` (waking a standing fellow via idle action alarm).
+    let mut caster_mind = mk(2, Some(40));
+    caster_mind.flags = 0;
+    think_app.world_mut().spawn((
+        caster_mind,
+        crate::creature_casts::Casting::new(1, 0, think_hero, hero_at),
+        Transform::from_translation(at_cell(12.5, 12.5)),
+        InTheWay::of(0, 0, None),
+        layered,
+    ));
+    let mut waiter_mind = mk(2, Some(40));
+    waiter_mind.flags = 0;
+    think_app.world_mut().spawn((
+        waiter_mind,
+        Transform::from_translation(at_cell(12.5, 13.5)),
+        InTheWay::of(0, 0, None),
+        layered,
+    ));
+    let sleeper = think_app
+        .world_mut()
+        .spawn((
+            mk(2, Some(40)),
+            Transform::from_translation(at_cell(28.5, 13.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    think_app.update();
+    assert!(
+        think_app
+            .world()
+            .get::<Mind>(mounted_rider)
+            .unwrap()
+            .fighting()
+    );
+    let mut mid_after = think_app.world_mut().get_mut::<Mind>(mid_strike).unwrap();
+    assert!(mid_after.fighting());
+    assert_eq!(mid_after.takes_up(), TakeUp::Acts);
+    assert!(
+        think_app.world().get::<Mind>(sleeper).unwrap().awake(),
+        "Casting fellow must count in `fighters` and wake dormant group mate"
+    );
+
+    // 5. `note_hits` / `raise_alarms`: action target `+0x158` (`Strikes` on death, `Makes` on live
+    //    tail) takes precedence over `+0x104`.
+    let tail_seed = (0_u32..500)
+        .find(|&s| Rng::of(s, 0, 0).below(TAIL_ALARM.0) == TAIL_ALARM.1)
+        .expect("seed hitting TAIL_ALARM");
+    let mut alarm_app = App::new();
+    alarm_app
+        .add_plugins(MinimalPlugins)
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::fight::Burn>()
+        .add_message::<crate::fight::Struck>()
+        .insert_resource(Minds {
+            rng: Rng::of(tail_seed, 0, 0),
+            ..Default::default()
+        })
+        .init_resource::<Alarmings>()
+        .add_systems(Update, (note_hits, raise_alarms).chain());
+    let alarm_hero = alarm_app.world_mut().spawn(Body::standing()).id();
+    let other_foe = alarm_app.world_mut().spawn_empty().id();
+    // Killed while striking `other_foe` (`+0x158`), with `mind.foe() == None` (`!fighting`).
+    let dying_striker = alarm_app
+        .world_mut()
+        .spawn((mk(2, Some(50)), Strikes::for_test(other_foe)))
+        .id();
+    let mate_dead = alarm_app.world_mut().spawn(mk(2, Some(50))).id();
+    // Living creature making an art (`Makes`, non-walk-barring) targeting `other_foe` (`+0x158`).
+    let living_maker = alarm_app
+        .world_mut()
+        .spawn((
+            mk(2, Some(51)),
+            crate::creature_arts::Makes::for_test(1058, other_foe, false),
+        ))
+        .id();
+    let mate_live = alarm_app.world_mut().spawn(mk(2, Some(51))).id();
+    for target in [dying_striker, living_maker] {
+        alarm_app.world_mut().write_message(crate::fight::Hit {
+            attacker: alarm_hero,
+            target,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: None,
+            kind: crate::fight::Kind::Plain,
+            word: crate::fight::Word::None,
+            ward: false,
+            object: false,
+            weapon: None,
+        });
+    }
+    alarm_app.world_mut().write_message(crate::fight::Struck {
+        attacker: Some(alarm_hero),
+        target: dying_striker,
+        damage: 100,
+        health: 0,
+        most: 100,
+        shooter: None,
+        through: None,
+    });
+    alarm_app.world_mut().write_message(crate::fight::Struck {
+        attacker: Some(alarm_hero),
+        target: living_maker,
+        damage: 10,
+        health: 90,
+        most: 100,
+        shooter: None,
+        through: None,
+    });
+    alarm_app.update();
+    assert_eq!(
+        alarm_app.world().get::<Mind>(mate_dead).unwrap().foe(),
+        Some(other_foe)
+    );
+    assert_eq!(
+        alarm_app.world().get::<Mind>(mate_live).unwrap().foe(),
+        Some(other_foe)
+    );
+    let _ = hero;
 }

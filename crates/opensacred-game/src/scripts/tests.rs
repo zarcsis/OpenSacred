@@ -4353,3 +4353,40 @@ fn add_gold_resolves_named_0b_variables_and_load_time_has_gold_is_false() {
         .collect();
     assert_eq!(amounts, [Value::I32(800), Value::I32(0), Value::I32(0)]);
 }
+
+#[test]
+fn living_groups_follows_groups_lists_across_set_npc_state_moves() {
+    // #7432 (f): `GroupIsDead` (`0x48C860`) checks `groups::Lists` so a living creature moved by
+    // `SetNPCState` (`0x4629EF`) keeps both its old and new groups alive, while a raised creature
+    // keeps neither alive.
+    let mut app = App::new();
+    app.add_plugins((bevy::prelude::MinimalPlugins, crate::groups::GroupsPlugin))
+        .init_resource::<crate::frame::WorldTick>();
+    let old_group = npcs::SCRIPT_GROUP | 501;
+    let new_group = npcs::SCRIPT_GROUP | 502;
+    let moved = app
+        .world_mut()
+        .spawn((
+            Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, true),
+                Some(old_group),
+                [70.0, 180.0],
+                (76, 2),
+            ),
+            crate::groups::Listed::default(),
+        ))
+        .id();
+    app.world_mut().get_mut::<Mind>(moved).unwrap().group = Some(new_group);
+    app.world_mut().trigger(crate::groups::Joins(moved));
+
+    let living = living_in(app.world_mut());
+    assert!(living.contains(&old_group));
+    assert!(living.contains(&new_group));
+
+    app.world_mut().get_mut::<Mind>(moved).unwrap().flags |= crate::followers::RAISED;
+    let living = living_in(app.world_mut());
+    assert!(!living.contains(&old_group));
+    assert!(!living.contains(&new_group));
+}

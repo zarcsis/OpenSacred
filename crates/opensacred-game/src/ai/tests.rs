@@ -53,7 +53,7 @@ fn an_alarm_sends_its_idle_members_at_the_raisers_target() {
     assert!(sent_by_alarm(
         &mut hostile,
         wolf,
-        (10, Some(bear), false),
+        (Some(10), Some(bear), false),
         (Entry::Sent, true)
     ));
     assert!(hostile.fighting());
@@ -63,14 +63,14 @@ fn an_alarm_sends_its_idle_members_at_the_raisers_target() {
     assert!(!sent_by_alarm(
         &mut peaceful,
         wolf,
-        (10, None, false),
+        (Some(10), None, false),
         (Entry::Sent, true)
     ));
     assert!(!peaceful.fighting());
     assert!(sent_by_alarm(
         &mut peaceful,
         wolf,
-        (10, Some(bear), false),
+        (Some(10), Some(bear), false),
         (Entry::Sent, true)
     ));
     assert_eq!(peaceful.foe(), Some(bear));
@@ -79,13 +79,13 @@ fn an_alarm_sends_its_idle_members_at_the_raisers_target() {
     assert!(!sent_by_alarm(
         &mut target,
         bear,
-        (10, Some(bear), false),
+        (Some(10), Some(bear), false),
         (Entry::Sent, true)
     ));
     assert!(!sent_by_alarm(
         &mut target,
         wolf,
-        (11, Some(bear), false),
+        (Some(11), Some(bear), false),
         (Entry::Sent, true)
     ));
     assert!(!target.fighting());
@@ -93,7 +93,7 @@ fn an_alarm_sends_its_idle_members_at_the_raisers_target() {
     assert!(sent_by_alarm(
         &mut target,
         wolf,
-        (10, None, false),
+        (Some(10), None, false),
         (Entry::Sent, true)
     ));
     assert!(target.fighting() && target.foe().is_none());
@@ -913,20 +913,14 @@ fn a_struck_member_raises_its_alarm_after_its_turn_in_one_strike_of_three_and_at
 
 #[test]
 fn a_member_killed_in_its_strike_sends_its_fellows_at_its_target_else_at_the_hero() {
-    // docs/re/ai.md, "Groups", "The strikes' alarms" (`0x5337CE`).
-    let mut mind = Mind::new(
-        Vec3::ZERO,
-        0x1,
-        (false, true),
-        Some(10),
-        [70.0, 180.0],
-        (567, 2),
-    );
+    // docs/re/ai.md, "Groups", "The strikes' alarms" (`0x5337CE`, action target `+0x158`).
+    let hero = Entity::from_raw_u32(1).unwrap();
     let foe = Entity::from_raw_u32(7).unwrap();
-    assert_eq!(death_alarm_foe(&mind, true), None);
-    assert!(mind.send_at(foe));
-    assert_eq!(death_alarm_foe(&mind, true), Some(foe));
-    assert_eq!(death_alarm_foe(&mind, false), None);
+    let at_foe = Strikes::for_test(foe);
+    let at_hero = Strikes::for_test(hero);
+    assert_eq!(death_alarm_foe(Some(&at_foe), Some(hero)), Some(foe));
+    assert_eq!(death_alarm_foe(Some(&at_hero), Some(hero)), None);
+    assert_eq!(death_alarm_foe(None, Some(hero)), None);
 }
 
 /// The group's alarm of each struck creature of a group, raised at once by whom it fights, as
@@ -1244,7 +1238,7 @@ fn a_standing_members_alarm_wakes_its_groups_idle_members_alone() {
                 let mut heard = Vec::new();
                 for (entity, mut mind) in &mut minds {
                     let wait = waits.get_mut(entity).ok();
-                    if woken_by_alarm(&mut commands, entity, &mut mind, wait, (10, false)) {
+                    if woken_by_alarm(&mut commands, entity, &mut mind, wait, (Some(10), false)) {
                         heard.push(entity);
                     }
                 }

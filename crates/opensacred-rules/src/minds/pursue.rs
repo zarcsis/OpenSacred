@@ -887,10 +887,10 @@ impl Mind {
 
     /// Where it steps aside to, walking at `here` under an order of its own (its AI's state and
     /// its action other than 0, which the caller tells), at the hero's look from `hero`, the
-    /// hero's AI in its state 0 (`0x547070`): not hostile and within 90 of the hero, to the first
-    /// of 10 points within 200 of itself that it `reaches`, where the original's look finds the
-    /// point and stops the creature (docs/decisions/ai.md, "Creature walking by the standing hero
-    /// steps aside").
+    /// hero's AI in its state 0 (`0x547070`): not hostile and not turned (`0x5472FB`) and within
+    /// 90 of the hero, to the first of 10 points within 200 of itself that it `reaches`, where the
+    /// original's look finds the point and stops the creature (docs/decisions/ai.md, "Creature
+    /// walking by the standing hero steps aside").
     pub fn steps_aside(
         &self,
         here: Spot,
@@ -898,7 +898,7 @@ impl Mind {
         rng: &mut impl Dice,
         mut reaches: impl FnMut(Spot) -> bool,
     ) -> Option<Spot> {
-        if self.hostile() || (here - hero).length().round() >= ASIDE_WITHIN {
+        if self.hostile() || self.turned || (here - hero).length().round() >= ASIDE_WITHIN {
             return None;
         }
         (0..ASIDE_TRIES)
