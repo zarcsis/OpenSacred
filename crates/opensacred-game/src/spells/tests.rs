@@ -3624,3 +3624,34 @@ fn teleport_spell_preserves_caster_floor_two_through_arrival() {
     assert_eq!(body.level(), floor2);
     assert!(!body.just_placed());
 }
+
+#[test]
+fn banishing_circle_flight_resets_creatures_shots_chain() {
+    // #7301 (`0x539F60` at `0x53A159`): banishing flight resets `+0x210` shots' chain to 1.0.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_systems(Update, zones::banish);
+    let mut mind = ai::Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (307, 2),
+    );
+    mind.ranged = true;
+    mind.struck_mid_shot();
+    assert!(mind.chain() > 1.0);
+    let archer = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(Vec3::new(100.0, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+            mind,
+            Banished { from: Vec3::ZERO },
+        ))
+        .id();
+    app.update();
+    assert_eq!(app.world().get::<ai::Mind>(archer).unwrap().chain(), 1.0);
+    assert!(app.world().get::<crate::npcs::Walk>(archer).is_some());
+}

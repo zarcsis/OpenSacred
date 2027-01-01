@@ -148,7 +148,7 @@ impl Mind {
                 | Pursues::ThrowsDaggers { .. }
                 | Pursues::KeepsBand(_)
                 | Pursues::Hops { .. }
-                | Pursues::Flees(_)
+                | Pursues::Flees { .. }
                 | Pursues::Strikes(_)
                 | Pursues::GivesUp
                 | Pursues::Idles,
@@ -196,15 +196,17 @@ impl Mind {
             return None;
         }
         // The ranged state calls the specials of the marks that cast nothing, a dryad's
-        // (`0x4DC465`, #2566).
+        // (`0x4DC465`, #2566). Sub-state 3 (`in_flight`, `0x4E14FE`–`0x4E151D`) casts nothing
+        // while the flight walk goes on.
         let ranged = self.ranged && own != Some(casts::OwnMark::Dryad);
-        if !self.fighting || ranged || sight.striking {
+        if !self.fighting || ranged || sight.striking || (self.in_flight && sight.walk.is_some()) {
             return None;
         }
         let d = (sight.hero - sight.here).length().round();
-        // A big demon casts as it comes on too (`0x4E1F73`), and a dragon breathes its fire so.
+        // A big demon casts as it comes on too (`0x4E1F73`), and a dragon breathes its fire so,
+        // both requiring the target on the same floor/layer (`0x4E1F6A`).
         let comes_on = sight.walk.is_some_and(|walk| walk.comes_on);
-        if demon && mark_4 && comes_on {
+        if demon && mark_4 && comes_on && sight.levels_meet {
             let roll = rng.below(101);
             let spell = casts::big_demon_approaches(d, roll, rng.below(5))?;
             // Its order sets the step's counters as a special's (`0x4E1FD2`, `0x4E203C`).
@@ -213,7 +215,7 @@ impl Mind {
             return Some(Pursues::Casts { spell, variant: 0 });
         }
         if let Some(spell) = shot {
-            if comes_on && casts::approaches(d, rng.below(101)) {
+            if comes_on && sight.levels_meet && casts::approaches(d, rng.below(101)) {
                 return Some(Pursues::Casts { spell, variant: 0 });
             }
             // The medium spider shoots at each decision of its melee where it has no group, else
@@ -1158,9 +1160,16 @@ impl Mind {
             && cast.target_level >= self.level + STAND_FLEES_ABOVE
             && !sight.target_makes;
         if (may_flee && rng.below(2) == 1) || self.creature == casts::SHARIFO {
+            self.decides_in_melee(sight);
             self.fled = true;
+            if sight.takes_wing() {
+                self.flying = true;
+            }
             self.in_flight = true;
-            return Pursues::Flees(runs_off(here, target, rng));
+            return Pursues::Flees {
+                to: runs_off(here, target, rng),
+                runs: self.class != 5,
+            };
         }
         let lo = reach_f32(self.size(), sight.hero_size) - BAND;
         let near = self.class != HEROES_CLASS && (target - here).length().round() < lo;

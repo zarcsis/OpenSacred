@@ -134,6 +134,9 @@ pub struct Mind {
     /// The creature it fights, its target (`+0x104`), while it fights one rather than the hero
     /// (#630).
     foe: Option<Entity>,
+    /// The building floor of its home (`+0x2C5`), when resolved from placement or `SetNPCState`;
+    /// `None` resolves via [`Heights::lifted_onto`].
+    pub(crate) home_level: Option<Level>,
     /// Its script's spell (`+0x2B6`, its `CreateNPC`'s `0x67`), which a magician's chooser takes
     /// first (`0x4D31C0`, #1869); 0 for none.
     pub spell: u8,
@@ -163,6 +166,8 @@ pub struct SavedMind {
     entering: Option<SavedEntering>,
     #[serde(with = "crate::names::optional")]
     foe: Option<Entity>,
+    #[serde(default)]
+    home_level: Option<Level>,
     spell: u8,
     chains: bool,
 }
@@ -216,6 +221,7 @@ impl crate::doings::Saves for Mind {
                 inner,
             }),
             foe: self.foe,
+            home_level: self.home_level,
             spell: self.spell,
             chains: self.chains,
         })
@@ -237,6 +243,7 @@ impl crate::doings::Saves for Mind {
                 .filter(|entering| entering.door != Entity::PLACEHOLDER)
                 .map(|entering| (entering.door, entering.outer, entering.inner)),
             foe: found(saved.foe),
+            home_level: saved.home_level,
             spell: saved.spell,
             chains: saved.chains,
         })
@@ -263,6 +270,7 @@ impl Mind {
             opening: None,
             entering: None,
             foe: None,
+            home_level: None,
             spell: 0,
             chains: false,
         }
@@ -315,6 +323,13 @@ impl Mind {
         goes
     }
 
+    /// The building floor of its home (`+0x2C5`), falling back to [`Heights::lifted_onto`] when
+    /// no explicit home floor was recorded.
+    pub fn home_level(&self, heights: &Heights) -> Level {
+        self.home_level
+            .unwrap_or_else(|| heights.lifted_onto(paths::cell_of(self.home.x, self.home.y)))
+    }
+
     /// A creature struck turns on its attacker, the hero where `attacker` is none, unless it is
     /// held or `flying` in a throw's flight (`minds::Mind::turns_on`, #3470, #3622); whether it
     /// does.
@@ -328,6 +343,24 @@ impl Mind {
         let turns = self
             .thinks
             .turns_on(busy || self.opening.is_some(), striking, flying);
+        if turns {
+            self.foe = attacker;
+        }
+        turns
+    }
+
+    /// A creature struck while its ranged shot plays by a mark-bit-`0x80` attacker
+    /// (`0x535AC6`–`0x535C45`, [`minds::Mind::turns_on_mid_shot`]): keeps `shot` set for the
+    /// playing shot's end while updating its target to `attacker`.
+    pub fn turns_on_mid_shot(
+        &mut self,
+        attacker: Option<Entity>,
+        busy: bool,
+        flying: bool,
+    ) -> bool {
+        let turns = self
+            .thinks
+            .turns_on_mid_shot(busy || self.opening.is_some(), flying);
         if turns {
             self.foe = attacker;
         }
@@ -1873,7 +1906,7 @@ fn think(
                 && strikes.is_shot()
             {
                 if let Some(target) = foe.or(the_hero).filter(|&target| target != entity)
-                    && mind.called_mid_shot(member)
+                    && mind.called_mid_shot(member, foe.is_none())
                 {
                     debug!(
                         "ai: {entity} is called in mid-shot at {target}, its chain {}",
@@ -2432,7 +2465,7 @@ impl Members<'_, '_> {
                 && strikes.is_shot()
             {
                 if let Some(target) = foe.or(the_hero).filter(|&target| target != entity)
-                    && mind.called_mid_shot(member)
+                    && mind.called_mid_shot(member, foe.is_none())
                 {
                     debug!(
                         "ai: {entity} is called in mid-shot, its chain {}",
@@ -2592,7 +2625,12 @@ fn raise_alarms(
             if rolls.rng.below(TAIL_ALARM.0) != TAIL_ALARM.1 {
                 continue;
             }
-            mind.fighting().then(|| mind.foe())
+            let active_fight = mind.fighting()
+                && !members
+                    .waits
+                    .get(noted.struck)
+                    .is_ok_and(crate::npcs::ShotEnded::dormant);
+            active_fight.then(|| mind.foe())
         };
         alarms.push(Alarm {
             struck: noted.struck,

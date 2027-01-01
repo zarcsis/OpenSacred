@@ -1326,6 +1326,7 @@ fn keep(
         // with his floor (`0x4EC21A`–`0x4EC234`).
         if carried {
             mind.home = spot(master);
+            mind.home_level = Some(level);
             if !put_near(&mut commands) {
                 debug!("followers: {entity} is put on {of}'s place");
                 commands
@@ -1351,9 +1352,11 @@ fn keep(
             continue;
         }
         // One of the flag 4 seeks no fight: within 400 of its master and standing, it runs from a
-        // creature that comes at the master as the alert reaches it (`0x4E0010`, `0x539F60`).
+        // creature that comes at the master as the alert reaches it (`0x4E0010`, `0x539F60`,
+        // `0x53A159`).
         if follower.escorted && runs.contains(&entity) {
             debug!("followers: {entity} runs from the fight");
+            mind.reset_shots();
             let walk = flight(
                 here,
                 master,
@@ -1408,7 +1411,9 @@ fn keep(
             mind.enters(entry, false);
             debug!("followers: {entity} goes at {foe} for {}", follower.master);
             follower.stepping_off = false;
-            commands.entity(entity).remove::<Walk>();
+            // Keep any ongoing walk through decision so ranged followers do not falsely set
+            // `walk_ended` and reset `+0x210` chain (`0x4DC9B6`; docs/re/fight.md, "A player's
+            // follower at range").
             continue;
         }
         // At the master's gait, its last step's as it stands, and a run before its first
@@ -1887,7 +1892,7 @@ fn answer_strikes(
                 hit.attacker, hit.target
             );
             follower.stepping_off = false;
-            commands.entity(entity).remove::<Walk>();
+            // Keep any ongoing walk through decision (`0x4DC9B6`).
         }
     }
 }
@@ -3557,5 +3562,159 @@ mod tests {
             app.world().get::<Walk>(bat).is_none(),
             "bats do not step aside"
         );
+    }
+
+    #[test]
+    fn walking_follower_keeps_walk_on_fight_entry_and_escorted_flight_resets_shots() {
+        // #7301 (`0x4DC9B6`, `0x53A159`):
+        // 1. Walking ranged follower entering a fight in `keep` or `answer_strikes` keeps `Walk`
+        //    so `begins_update` does not falsely set `walk_ended` and reset `+0x210` chain.
+        // 2. Escorted follower fleeing in `keep` resets `+0x210` chain to 1.0.
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        world.init_resource::<Heights>();
+        world.init_resource::<Nearest>();
+        world.init_resource::<List>();
+        let at = |x: f32| Transform::from_translation(Vec3::new(x, 0.0, 0.0));
+        let goblin = world
+            .spawn((
+                Mind::new(
+                    Vec3::ZERO,
+                    0x1,
+                    (false, false),
+                    None,
+                    [70.0, 180.0],
+                    (76, 2),
+                ),
+                GlobalTransform::from_translation(Vec3::new(400.0, 0.0, 0.0)),
+            ))
+            .id();
+        let hero = world
+            .spawn((
+                at(0.0),
+                GlobalTransform::from_translation(Vec3::ZERO),
+                Body::standing(),
+                crate::making::Making {
+                    art: 0,
+                    target: goblin,
+                    point: None,
+                    level: None,
+                },
+            ))
+            .id();
+        let mut archer_mind =
+            Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (307, 3));
+        archer_mind.flags = minds::FOLLOWS;
+        archer_mind.side = HIRED_SIDE;
+        archer_mind.ranged = true;
+        archer_mind.struck_mid_shot();
+        assert!(archer_mind.chain() > 1.0);
+        let archer = world
+            .spawn((
+                archer_mind,
+                Follower::of(hero),
+                at(300.0),
+                InTheWay::of(0, 0, None),
+                Walk::to(Vec3::ZERO, None, 70.0),
+            ))
+            .id();
+        world.run_system_once(keep).unwrap();
+        assert_eq!(world.get::<Mind>(archer).unwrap().foe(), Some(goblin));
+        assert!(
+            world.get::<Walk>(archer).is_some(),
+            "keep must not strip Walk on follower fight entry"
+        );
+        // On next update, Walk is still present so `begins_update` + `takes_up` keep raised chain.
+        let mut archer_after = world.get_mut::<Mind>(archer).unwrap();
+        archer_after.begins_update(true);
+        assert!(archer_after.chain() > 1.0);
+
+        // Also test `answer_strikes` keeps `Walk` on fight entry.
+        let mut world = World::new();
+        world.init_resource::<Nearest>();
+        world.init_resource::<Messages<crate::fight::Hit>>();
+        let goblin = world
+            .spawn((
+                Mind::new(
+                    Vec3::ZERO,
+                    0x1,
+                    (false, false),
+                    None,
+                    [70.0, 180.0],
+                    (76, 2),
+                ),
+                GlobalTransform::from_translation(Vec3::new(400.0, 0.0, 0.0)),
+            ))
+            .id();
+        let hero = world
+            .spawn((
+                GlobalTransform::from_translation(Vec3::ZERO),
+                Body::standing(),
+            ))
+            .id();
+        let mut archer_mind =
+            Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (307, 3));
+        archer_mind.flags = minds::FOLLOWS;
+        archer_mind.side = HIRED_SIDE;
+        archer_mind.ranged = true;
+        let archer = world
+            .spawn((
+                archer_mind,
+                Follower::of(hero),
+                GlobalTransform::from_translation(Vec3::new(100.0, 0.0, 0.0)),
+                Walk::to(Vec3::ZERO, None, 70.0),
+            ))
+            .id();
+        world.write_message(crate::fight::Hit {
+            attacker: goblin,
+            target: hero,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: None,
+            kind: crate::fight::Kind::Plain,
+            word: crate::fight::Word::None,
+            ward: false,
+            object: false,
+            weapon: None,
+        });
+        world.run_system_once(answer_strikes).unwrap();
+        assert_eq!(world.get::<Mind>(archer).unwrap().foe(), Some(goblin));
+        assert!(
+            world.get::<Walk>(archer).is_some(),
+            "answer_strikes must not strip Walk on follower fight entry"
+        );
+
+        // Escorted flight resets shots' chain to 1.0 (`0x53A159`).
+        let mut world = World::new();
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        world.init_resource::<Heights>();
+        world.init_resource::<Nearest>();
+        world.init_resource::<List>();
+        let hero = world.spawn((at(0.0), Body::standing())).id();
+        let mut attacker_mind =
+            Mind::new(Vec3::ZERO, 0x1, (true, false), None, [70.0, 180.0], (76, 2));
+        assert!(attacker_mind.send_at_hero());
+        world.spawn((
+            attacker_mind,
+            GlobalTransform::from_translation(Vec3::new(200.0, 0.0, 0.0)),
+            Walk::run(Vec3::ZERO, None, 180.0).coming_on(),
+        ));
+        let mut escort_mind =
+            Mind::new(Vec3::ZERO, 4, (false, false), None, [70.0, 180.0], (307, 3));
+        escort_mind.side = HIRED_SIDE;
+        escort_mind.ranged = true;
+        escort_mind.struck_mid_shot();
+        assert!(escort_mind.chain() > 1.0);
+        let mut escorted = Follower::of(hero);
+        escorted.escorted = true;
+        let escort = world
+            .spawn((escort_mind, escorted, at(100.0), InTheWay::of(0, 0, None)))
+            .id();
+        world.run_system_once(keep).unwrap();
+        assert!(world.get::<Walk>(escort).is_some());
+        assert_eq!(world.get::<Mind>(escort).unwrap().chain(), 1.0);
     }
 }

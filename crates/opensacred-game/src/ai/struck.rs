@@ -120,7 +120,27 @@ pub(super) fn turn_on_attackers(
         let calm = !mind.thinks.fighting() || mind.thinks.after_shot();
         // In a throw's flight: the Dwarf's 1083's or the backbreaker's (`+0x14` bit `0x100000`).
         let flying = flung || knocked.is_some_and(|knock| knock.throw.is_some());
+        let in_shot = strikes.as_deref().is_some_and(Strikes::is_shot);
         let striking = strikes.is_some();
+        // A bit-`0x80` strike in mid-shot turns the playing shot onto the attacker and raises its
+        // chain (`0x4DC51A`–`0x4DC577`) while keeping `shot = true` so `ShotEnded` still wakes
+        // once the playing shot finishes.
+        if in_shot && breaks {
+            if mind.turns_on_mid_shot(foe, busy, flying) {
+                debug!("ai: {} turns on {} in mid-shot", hit.target, hit.attacker);
+                if let Some(strikes) = strikes.as_deref_mut() {
+                    strikes.retarget(hit.attacker);
+                }
+                if mind.struck_mid_shot() {
+                    debug!(
+                        "ai: {} is struck in mid-shot, its chain {}",
+                        hit.target,
+                        mind.chain()
+                    );
+                }
+            }
+            continue;
+        }
         let turns = mind.turns_on(foe, busy, striking && !breaks, flying);
         // Turned aloft in its swoop, its blow's damage may fell it ([`super::swoop_falls`]).
         if turns && mind.swooping() {
@@ -135,20 +155,6 @@ pub(super) fn turn_on_attackers(
                 "ai: {} turns on {}, which struck it",
                 hit.target, hit.attacker
             );
-            // Its shot plays on, turned at its attacker, and the decision it is sent to raises its
-            // chain (`0x4DC51A`–`0x4DC577`; docs/re/fight.md, "The shots' chain").
-            if let Some(strikes) = strikes.as_deref_mut().filter(|strikes| strikes.is_shot())
-                && breaks
-            {
-                strikes.retarget(hit.attacker);
-                if mind.struck_mid_shot() {
-                    debug!(
-                        "ai: {} is struck in mid-shot, its chain {}",
-                        hit.target,
-                        mind.chain()
-                    );
-                }
-            }
             if calm {
                 mind.enters(hit_entry(hit, gun), false);
             }

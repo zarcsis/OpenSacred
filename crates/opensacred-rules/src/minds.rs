@@ -1727,14 +1727,29 @@ impl Mind {
     /// woken in mid-strike (docs/re/ai.md, "The guards' mode on a hostile creature", #5909); the
     /// state 8 with a ranged weapon, in which it fights at range ([`Self::at_range`], #670).
     pub fn guards(&mut self, here: Spot, foe: Spot) -> bool {
+        self.guards_in_shot(here, foe, false)
+    }
+
+    /// As [`Self::guards`], with `in_shot` telling whether the guard's ranged shot is currently
+    /// playing (`0x4DC51A`–`0x4DC577`): a ranged guard woken in mid-shot raises its shots' chain
+    /// and keeps `shot` set for the playing shot's end instead of setting melee `mid_strike_4`.
+    pub fn guards_in_shot(&mut self, here: Spot, foe: Spot, in_shot: bool) -> bool {
         if !self.active || !self.is_guard() || self.deaf || (foe - here).length() >= GUARD_ATTACKS {
             return false;
         }
-        if self.fighting {
-            self.mid_strike_4 = true;
+        if in_shot {
+            self.fighting = true;
+            self.deciding = true;
+            self.shot = true;
+            self.struck_mid_shot();
+        } else {
+            if self.fighting && !self.ranged {
+                self.mid_strike_4 = true;
+            }
+            self.fighting = true;
+            self.deciding = true;
+            self.shot = false;
         }
-        self.fighting = true;
-        self.deciding = true;
         self.active = false;
         true
     }
@@ -1764,13 +1779,21 @@ impl Mind {
     }
 
     /// Ordered off from its target, struck ([`Self::runs_off_struck`]): its fight's flight, the
-    /// AI's state 4 in its sub-state 3, its target kept and its place about it and its step back
-    /// forgotten, so that its run goes on until it ends and its fight then takes it back to its
-    /// target ([`Self::pursue`]). So is one pushed by a creature of the heroes' class (#4156),
-    /// whose order to walk (the AI's state 2) its idle state follows by taking its target again.
+    /// AI's state 4 in its sub-state 3, its target kept and its place about it, its step back and
+    /// its shots' chain forgotten (`0x539F60` at `0x53A159`), so that its run goes on until it
+    /// ends and its fight then takes it back to its target ([`Self::pursue`]). So is one pushed
+    /// by a creature of the heroes' class (#4156), whose order to walk (the AI's state 2) its
+    /// idle state follows by taking its target again.
     pub fn ordered_off(&mut self) {
         self.placing = None;
         self.stepped = false;
+        self.shots.reset();
+    }
+
+    /// Resets its shots' chain (`+0x210`) to 1.0 when a flight (`0x539F60` at `0x53A159`) sends
+    /// it running off (banishing circle, escorted flight).
+    pub fn reset_shots(&mut self) {
+        self.shots.reset();
     }
 
     /// Struck, a creature hostile to the local hero or that hero's follower takes the flags' bit 0
@@ -1810,6 +1833,22 @@ impl Mind {
             self.deciding = true;
             self.shot = false;
         }
+        self.active = false;
+        true
+    }
+
+    /// Struck while its ranged shot plays by a mark-bit-`0x80` attacker (`0x535AC6`–`0x535C45`,
+    /// `0x4DC51A`–`0x4DC577`): takes bit 0 (`struck`), keeps `shot` set so `ShotEnded` still
+    /// wakes after the playing shot ends, and raises its shots' chain (`struck_mid_shot`).
+    /// Whether it takes the attacker.
+    pub fn turns_on_mid_shot(&mut self, busy: bool, flying: bool) -> bool {
+        self.struck();
+        if self.held || flying || busy {
+            return false;
+        }
+        self.fighting = true;
+        self.deciding = true;
+        self.shot = true;
         self.active = false;
         true
     }
@@ -1984,7 +2023,7 @@ impl Mind {
     /// held target, give-up, dash, swoop, bow taken again, charge or step's counters.
     pub fn decides_first(&mut self, sight: &Pursuit, rng: &mut impl Dice) -> Option<Pursues> {
         self.asked_first = false;
-        if !self.fighting || self.ranged {
+        if !self.fighting || self.ranged || (self.in_flight && sight.walk.is_some()) {
             return None;
         }
         let d = (sight.hero - sight.here).length();
@@ -2057,14 +2096,18 @@ impl Mind {
             self.flying = true;
         }
         self.in_flight = true;
-        Some(Pursues::Flees(runs_off(sight.here, sight.hero, rng)))
+        Some(Pursues::Flees {
+            to: runs_off(sight.here, sight.hero, rng),
+            runs: self.class != 5,
+        })
     }
 
     /// What every decision of its melee does first (`0x4E05DE`–`0x4E062F`, `0x4E0E45`,
     /// `0x4E1443`): its shots' chain set back, and a flyer no flyer but in its flight from the
-    /// fight (its sub-state 3: a fled one walking) and its swoop (the sub-states 7 and 8), the
-    /// hornets taking it again at once (#2577), coming down from where it is. The decision takes
-    /// it out of its sub-state 0 ([`Self::sent_at`]), to a walk, a strike or a flight.
+    /// fight (its sub-state 3: a fleeing or dodging one walking) and its swoop (the sub-states 7
+    /// and 8), the hornets taking it again at once (#2577), coming down from where it is. The
+    /// decision takes it out of its sub-state 0 ([`Self::sent_at`]), to a walk, a strike or a
+    /// flight.
     fn decides_in_melee(&mut self, sight: &Pursuit) {
         self.deciding = false;
         self.mid_strike_4 = false;
@@ -2072,7 +2115,7 @@ impl Mind {
         self.walks_on = false;
         if self.flying
             && !casts::HORNETS.contains(&self.creature)
-            && !(self.fled && sight.walk.is_some())
+            && !((self.fled || self.in_flight) && sight.walk.is_some())
             && !self.swoops()
         {
             self.flying = false;
@@ -2133,11 +2176,15 @@ impl Mind {
 
     /// A call to fight of its group `group` that carries a foe (the event `0x100` of its group's
     /// alarm, `0x46AE70`, `0x52FA63`) reaching it while its shot plays, which sends it to the AI's
-    /// state 8's decision (`0x4DC503`–`0x4DC577`; docs/re/fight.md, "The shots' chain"): its
+    /// state 8's decision (`0x4DC503`–`0x4DC577`; docs/re/fight.md, "The shots' chain"): gated by
+    /// [`Self::reached_by_alarm`], `!deaf`, and [`Self::hostile`] on hero alarms (`at_hero`); its
     /// shots' chain 0.1 faster while below 1.7, at most once until its next update; whether it
     /// took the call, whose foe its playing shot then aims at.
-    pub fn called_mid_shot(&mut self, group: u32) -> bool {
-        self.group == Some(group) && self.struck_mid_shot()
+    pub fn called_mid_shot(&mut self, group: u32, at_hero: bool) -> bool {
+        self.reached_by_alarm(group, true)
+            && !self.deaf
+            && (!at_hero || self.hostile())
+            && self.struck_mid_shot()
     }
 
     /// Struck while its shot plays by an attacker whose mark has the bit `0x80`, which sends it to

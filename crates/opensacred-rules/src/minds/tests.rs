@@ -3067,6 +3067,329 @@ fn hero_shoots_on_decision_matches_250_to_650_band() {
     assert!(!hero_shoots_on_decision(900.0));
 }
 
+#[test]
+fn in_flight_guards_dodge_flying_cast_pursuit_leash_and_class_5_stand_flight() {
+    // #7295 (`0x4E0E83`, `0x4E115F`, `0x4E1336`, `0x4E14FE`–`0x4E151D`):
+    // 1. Dodging flyer keeps `flying == true` on walking tick 2 even though `fled == false`.
+    let mut dodger = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (186, 6));
+    dodger.fighting = true;
+    dodger.sixth = true;
+    dodger.level = 1;
+    let dodge_sight = Pursuit {
+        here: at(100.0, 0.0),
+        hero: at(0.0, 0.0),
+        target_level: 5,
+        outdoors: true,
+        fly_slot: true,
+        ghost: false,
+        ground: true,
+        health: Some((100, 100)),
+        ..hornets_sight(100.0, false)
+    };
+    let Some(Pursues::Dodges { to, .. }) =
+        dodger.decides_first(&dodge_sight, &mut crate::spawning::Script::new(vec![0, 0]))
+    else {
+        panic!("expected dodge");
+    };
+    assert!(dodger.in_flight && dodger.flying && !dodger.fled());
+    let walking_dodge = Pursuit {
+        walk: Some(Walking {
+            target: to,
+            next: to,
+            comes_on: false,
+            runs: true,
+        }),
+        // Even wounded + set-58 + far beyond GIVES_UP, sub-state 3 waits while walking.
+        here: at(3_000.0, 0.0),
+        health: Some((1, 100)),
+        strikes_down: true,
+        ..dodge_sight
+    };
+    dodger.takes_bow = true;
+    assert_eq!(
+        dodger.decides_first(
+            &walking_dodge,
+            &mut crate::spawning::Script::new(vec![0; 4])
+        ),
+        None
+    );
+    let cast_sight = CastSight {
+        now: 10.0,
+        at_hero: true,
+        target_level: 5,
+        held: false,
+        uncaged: false,
+        ranged_target: false,
+        elite: false,
+        hostiles: 0,
+        crowded: false,
+        nearest: true,
+        scripted: 0,
+        hero_low: false,
+        followers: 0,
+        friends: (false, false),
+        id: 1,
+        hornets: (0, false),
+        hornet_lives: false,
+        listed: 1,
+        difficulty: Difficulty::Bronze,
+        fetzer: false,
+        armed: false,
+        leap: None,
+        group_strike: None,
+        striker: None,
+        group_non_striker: false,
+        stare: None,
+        group: Default::default(),
+        target_led: false,
+        target_idle: false,
+    };
+    assert_eq!(
+        dodger.cast(
+            &walking_dodge,
+            &cast_sight,
+            || true,
+            &mut crate::spawning::Script::new(vec![0; 4])
+        ),
+        None
+    );
+    assert_eq!(
+        dodger.pursue(
+            &walking_dodge,
+            || true,
+            &mut crate::spawning::Script::new(vec![0; 4])
+        ),
+        None
+    );
+    assert!(dodger.flying && dodger.in_flight && dodger.walks_on && dodger.fighting);
+    assert!(!dodger.leash(
+        at(6_000.0, 0.0),
+        (1_000.0, 1),
+        (true, true),
+        Some((100, 100))
+    ));
+
+    // Also test direct `decides_in_melee` keeps `flying` while `in_flight && walk.is_some()`
+    // and that a charging black rider in `in_flight` skips `charges` while walking.
+    let mut rider = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (256, 5));
+    rider.fighting = true;
+    rider.rides = true;
+    rider.in_flight = true;
+    rider.flying = true;
+    rider.decides_in_melee(&walking_dodge);
+    assert!(rider.flying);
+    assert_eq!(
+        rider.pursue(
+            &walking_dodge,
+            || true,
+            &mut crate::spawning::Script::new(vec![0; 4])
+        ),
+        None
+    );
+    rider.walk_goes_on(false);
+    assert!(!rider.in_flight);
+
+    // 2. Class-5 mark-8 magician 143 fleeing a stand walks (`runs: false`), takes wing outdoors
+    //    when fly_slot is set, and resets shots' chain (`0x4E115F`, `0x4E1336`).
+    let mut undead_mage = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (143, 5));
+    undead_mage.fighting = true;
+    undead_mage.level = 1;
+    undead_mage.stands = 2;
+    undead_mage.shots.raise();
+    assert!(undead_mage.chain() > 1.0);
+    let stand_sight = Pursuit {
+        here: at(300.0, 0.0),
+        hero: at(0.0, 0.0),
+        targeted: true,
+        outdoors: true,
+        fly_slot: true,
+        ghost: false,
+        ground: true,
+        ..hornets_sight(300.0, true)
+    };
+    let decided = undead_mage.cast(
+        &stand_sight,
+        &cast_sight,
+        || true,
+        &mut crate::spawning::Script::new(vec![1]),
+    );
+    assert_eq!(
+        decided,
+        Some(Pursues::Flees {
+            to: at(1_000.0, 0.0),
+            runs: false,
+        })
+    );
+    assert!(undead_mage.flying && undead_mage.in_flight && undead_mage.fled());
+    assert_eq!(undead_mage.chain(), 1.0);
+}
+
+#[test]
+fn mark_4_coming_on_casts_and_shots_require_same_floor_or_layer() {
+    // #7296 (`0x4E1F6A`): mark-4 big demon and dragon/spider coming-on casts require `levels_meet`.
+    let cast_sight = CastSight {
+        now: 10.0,
+        at_hero: true,
+        target_level: 1,
+        held: false,
+        uncaged: false,
+        ranged_target: false,
+        elite: false,
+        hostiles: 0,
+        crowded: false,
+        nearest: true,
+        scripted: 0,
+        hero_low: false,
+        followers: 0,
+        friends: (false, false),
+        id: 1,
+        hornets: (0, false),
+        hornet_lives: false,
+        listed: 1,
+        difficulty: Difficulty::Bronze,
+        fetzer: false,
+        armed: false,
+        leap: None,
+        group_strike: None,
+        striker: None,
+        group_non_striker: false,
+        stare: None,
+        group: Default::default(),
+        target_led: false,
+        target_idle: false,
+    };
+    let coming = |levels_meet: bool| Pursuit {
+        here: at(550.0, 0.0),
+        hero: at(0.0, 0.0),
+        levels_meet,
+        walk: Some(Walking {
+            target: at(0.0, 0.0),
+            next: at(0.0, 0.0),
+            comes_on: true,
+            runs: true,
+        }),
+        ..hornets_sight(550.0, false)
+    };
+    for creature in [53, 75] {
+        let mut same = Mind::new(
+            Spot::default(),
+            0x1,
+            (true, false),
+            None,
+            SPEEDS,
+            (creature, 2),
+        );
+        same.fighting = true;
+        assert!(matches!(
+            same.cast(
+                &coming(true),
+                &cast_sight,
+                || true,
+                &mut crate::spawning::Script::new(vec![0, 0])
+            ),
+            Some(Pursues::Casts { .. })
+        ));
+        let mut across = Mind::new(
+            Spot::default(),
+            0x1,
+            (true, false),
+            None,
+            SPEEDS,
+            (creature, 2),
+        );
+        across.fighting = true;
+        assert_eq!(
+            across.cast(
+                &coming(false),
+                &cast_sight,
+                || true,
+                &mut crate::spawning::Script::new(vec![0, 0])
+            ),
+            None
+        );
+    }
+}
+
+#[test]
+fn ranged_guard_mid_shot_alarm_guards_turns_on_mid_shot_and_flight_chain_resets() {
+    // #7301 (`0x535AC6`–`0x535C45`, `0x4DC51A`–`0x4DC577`, `0x46B17F`, `0x53A159`):
+    // 1. Ranged guard woken mid-shot raises shots' chain, keeps `shot = true`, and does not set
+    //    melee `mid_strike_4`; non-shot ranged guard also skips `mid_strike_4`.
+    let mut ranged_guard = Mind::new(
+        Spot::default(),
+        0x4000,
+        (false, true),
+        None,
+        SPEEDS,
+        (689, 14),
+    );
+    ranged_guard.ranged = true;
+    ranged_guard.active = true;
+    ranged_guard.fighting = true;
+    assert!(ranged_guard.guards_in_shot(Spot::default(), at(100.0, 0.0), true));
+    assert!(!ranged_guard.mid_strike_4 && !ranged_guard.active);
+    assert!(ranged_guard.after_shot());
+    assert!((ranged_guard.chain() - 1.1).abs() < 1e-6);
+
+    ranged_guard.active = true;
+    assert!(ranged_guard.guards_in_shot(Spot::default(), at(100.0, 0.0), false));
+    assert!(!ranged_guard.mid_strike_4 && !ranged_guard.after_shot());
+
+    // 2. `turns_on_mid_shot` sets HOSTILE and preserves `after_shot()`, rejecting held/flying/busy.
+    let mut archer = Mind::new(Spot::default(), 0x0, (false, true), None, SPEEDS, (76, 2));
+    archer.ranged = true;
+    assert!(!archer.turns_on_mid_shot(true, false));
+    assert!(archer.flags & crate::ways::HOSTILE != 0);
+    assert!(!archer.turns_on_mid_shot(false, true));
+    archer.held = true;
+    assert!(!archer.turns_on_mid_shot(false, false));
+    archer.held = false;
+    assert!(archer.turns_on_mid_shot(false, false));
+    assert!(archer.after_shot() && archer.deciding && !archer.active);
+
+    // 3. `called_mid_shot` checks `reached_by_alarm`, `!deaf`, and `hostile()` on hero alarms.
+    let mut deaf = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, true),
+        Some(4),
+        SPEEDS,
+        (76, 2),
+    );
+    deaf.emerges();
+    assert!(!deaf.called_mid_shot(4, false));
+    deaf.cast_acts();
+    deaf.to_door = true;
+    assert!(!deaf.called_mid_shot(4, false));
+    deaf.to_door = false;
+    deaf.active = true;
+    assert!(!deaf.called_mid_shot(4, false));
+    deaf.active = false;
+    assert!(deaf.called_mid_shot(4, true));
+    let mut peaceful = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, true),
+        Some(4),
+        SPEEDS,
+        (689, 7),
+    );
+    peaceful.side = 7;
+    assert!(!peaceful.called_mid_shot(4, true));
+    assert!(peaceful.called_mid_shot(4, false));
+
+    // 4. `ordered_off` and `reset_shots` reset shots' chain back to 1.0 (`0x53A159`).
+    let mut runner = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 2));
+    runner.shots.raise();
+    assert!(runner.chain() > 1.0);
+    runner.ordered_off();
+    assert_eq!(runner.chain(), 1.0);
+    runner.shots.raise();
+    assert!(runner.chain() > 1.0);
+    runner.reset_shots();
+    assert_eq!(runner.chain(), 1.0);
+}
+
 mod behaviour;
 mod casters;
 mod combat;

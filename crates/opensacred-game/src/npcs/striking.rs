@@ -465,6 +465,7 @@ pub(super) fn strike(
                 Option<&Arms>,
                 Option<&crate::crowd::InTheWay>,
                 Option<&crate::riding::Seat>,
+                Has<crate::followers::Follower>,
             ),
         ),
         (
@@ -509,8 +510,16 @@ pub(super) fn strike(
     ),
     sight: crate::attack::GunSight,
 ) {
-    for (entity, mut npc, mut strikes, walking, transform, at, combat, (mind, arms, way, seat)) in
-        &mut strikers
+    for (
+        entity,
+        mut npc,
+        mut strikes,
+        walking,
+        transform,
+        at,
+        combat,
+        (mind, arms, way, seat, is_follower),
+    ) in &mut strikers
     {
         // A shot of bolts takes its bolt's clip, its stand-in or none ([`BoltClip`]).
         let bolt_clip = match (strikes.playing, strikes.bolt) {
@@ -590,10 +599,11 @@ pub(super) fn strike(
                 } else if struck >= count {
                     strikes.after += 1;
                     if strikes.after >= strikes.fires.unwrap_or(bolt).ends_after() {
-                        commands
-                            .entity(entity)
-                            .remove::<Strikes>()
-                            .insert(ShotEnded::default());
+                        let mut ended = commands.entity(entity);
+                        ended.remove::<Strikes>();
+                        if !is_follower {
+                            ended.insert(ShotEnded::default());
+                        }
                         if let Some(again) = transitions
                             .get_main_animation()
                             .and_then(|main| graph.again(main))
@@ -858,7 +868,11 @@ pub(super) fn strike(
             let mut ended = commands.entity(entity);
             ended.remove::<Strikes>();
             if shot {
-                ended.insert((ShotEnded::default(), ShotClipEnded));
+                if is_follower {
+                    ended.insert(ShotClipEnded);
+                } else {
+                    ended.insert((ShotEnded::default(), ShotClipEnded));
+                }
             } else {
                 ended.insert(StrikeEnded);
             }

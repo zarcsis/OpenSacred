@@ -2395,7 +2395,7 @@ fn a_melee_fighter_in_mid_strike_is_woken_into_behaviour_and_runs_state_4_0() {
     fleeing.shots.raise();
     assert!(matches!(
         fleeing.decides_first(&wounded(120.0), &mut Script::new(vec![0])),
-        Some(Pursues::Flees(_))
+        Some(Pursues::Flees { .. })
     ));
     assert!(!fleeing.mid_strike_4);
     assert_eq!((fleeing.comes, fleeing.mirrors), (0, 0));
@@ -2467,7 +2467,7 @@ fn a_melee_fighter_in_mid_strike_is_woken_into_behaviour_and_runs_state_4_0() {
     direct_flee.mid_strike_4 = true;
     assert!(matches!(
         direct_flee.pursue(&wounded(120.0), || true, &mut Script::new(vec![0])),
-        Some(Pursues::Flees(_))
+        Some(Pursues::Flees { .. })
     ));
     assert!(!direct_flee.mid_strike_4);
     // ...while if `decides_first` already ran and did not flee, `pursue` does not re-roll flight.

@@ -632,11 +632,17 @@ fn a_wounded_casters_flight_comes_before_its_specials_and_once_in_a_decision() {
         health: Some((30, 90)),
         ..target_at(at(150.0, 0.0), 3)
     };
-    let flees = |decided: Option<Pursues>| matches!(decided, Some(Pursues::Flees(_)));
+    let flees = |decided: Option<Pursues>| matches!(decided, Some(Pursues::Flees { .. }));
     // Its flight's roll of 0 of 8 flees it before its specials are asked, along its line.
     let mut fled = caster();
     let decided = fled.decides_first(&sight, &mut Script::new(vec![0]));
-    assert_eq!(decided, Some(Pursues::Flees(at(850.0, 0.0))));
+    assert_eq!(
+        decided,
+        Some(Pursues::Flees {
+            to: at(850.0, 0.0),
+            runs: true,
+        })
+    );
     assert!(fled.fled());
     // Of 1 it flees not, and the rest of its decision tests its flight no more.
     let mut stays = caster();

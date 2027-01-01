@@ -796,6 +796,7 @@ fn move_followers(
             }
             if let Some(mut mind) = entity.get_mut::<ai::Mind>() {
                 mind.home = minds::Spot::new(at.x, at.z);
+                mind.home_level = Some(dest_level);
             }
             entity.remove::<Walk>().insert(JustPlaced);
         }
