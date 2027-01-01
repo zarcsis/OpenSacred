@@ -70,6 +70,12 @@ jobs:
           shared-key: linux
           cache-on-failure: true
           save-if: false
+      - id: index-cache
+        if: needs.changes.outputs.rust == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cargo/registry/index
+          key: cargo-index-Linux-${{ hashFiles('Cargo.lock') }}
       # Restore cached system libraries so clippy/doc build scripts succeed even on a Cargo.lock bump.
       - id: image
         if: needs.changes.outputs.rust == 'true'
@@ -91,12 +97,15 @@ jobs:
       - if: needs.changes.outputs.rust == 'true'
         run: cargo fmt --all --check
       - if: needs.changes.outputs.rust == 'true'
+        env:
+          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.index-cache.outputs.cache-hit == 'true' }}
         run: cargo clippy --workspace --all-targets -- -D warnings
       # Rustdoc's warnings as errors (#2842): a doc comment's link that resolves to nothing, or to
       # two items, fails here. With the private items, which most of the comments describe.
       - if: needs.changes.outputs.rust == 'true'
         env:
           RUSTDOCFLAGS: -D warnings
+          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.index-cache.outputs.cache-hit == 'true' }}
         run: cargo doc --workspace --no-deps --document-private-items
       # Fast path for documentation-only and tools-only PRs: checks UTF-8/LF across the repository
       # and runs opensacred-docs without restoring Bevy's cache (#7589).
@@ -143,9 +152,24 @@ jobs:
           shared-key: linux
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@v2
+      - id: inc-date
+        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - id: index-cache
+        uses: actions/cache/restore@v6
         with:
-          tool: cargo-nextest
+          path: ~/.cargo/registry/index
+          key: cargo-index-Linux-${{ hashFiles('Cargo.lock') }}
+      - id: inc-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: target/debug/incremental
+          key: inc-linux-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-${{ steps.inc-date.outputs.date }}
+          restore-keys: |
+            inc-linux-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-
+      # On main, start from a fresh incremental directory whenever a new daily cache will be saved
+      # so stale sessions never accumulate across days (#7606).
+      - if: github.ref == 'refs/heads/main' && steps.inc-cache.outputs.cache-hit != 'true'
+        run: rm -rf target/debug/incremental
       # opensacred-game (Bevy): gamepad support (gilrs) links libudev, sound (Kira through cpal) ALSA; X11
       # and Vulkan load at run time, the screenshot test's on Mesa's software Vulkan (lavapipe). The
       # packages that the image lacks are cached by the image's version, so the Ubuntu mirror, minutes
@@ -171,17 +195,35 @@ jobs:
       # A package that the image holds at an older version than the set's is deconfigured while the
       # set replaces it, whatever order its archives come in (#4054).
       - run: if ls ~/apt/*.deb > /dev/null 2>&1; then sudo dpkg -i --auto-deconfigure ~/apt/*.deb; fi
-      - run: cargo nextest run --workspace
+      - env:
+          CARGO_INCREMENTAL: "1"
+          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.index-cache.outputs.cache-hit == 'true' }}
+        run: cargo test --workspace --lib --bins --tests
       # The screenshot test of opensacred-game's scene renders a synthetic world without a window, on
       # Mesa's software Vulkan (lavapipe). It runs over the whole workspace, as the step above:
       # `-p opensacred-game` alone unifies the dependencies' features differently and rebuilds Bevy.
-      - run: cargo nextest run --workspace --run-ignored only -E 'test(the_scene_matches_its_screenshot)'
+      - env:
+          CARGO_INCREMENTAL: "1"
+          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.index-cache.outputs.cache-hit == 'true' }}
+        run: cargo test --workspace --lib --bins --tests -- --ignored the_scene_matches_its_screenshot
+      - if: github.ref == 'refs/heads/main' && steps.index-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cargo/registry/index
+          key: cargo-index-Linux-${{ hashFiles('Cargo.lock') }}
+      - if: github.ref == 'refs/heads/main' && steps.inc-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: target/debug/incremental
+          key: inc-linux-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-${{ steps.inc-date.outputs.date }}
       # Before main saves a refreshed cache, prune superseded Cargo V2 `build-dir` hashes and ensure
       # clippy and rustdoc dependency artifacts are included in the shared Linux cache (#7589).
       - if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
         uses: astral-sh/setup-uv@v10.3.3
       - name: Prune stale build-dir hashes before cache save
         if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        env:
+          CARGO_INCREMENTAL: "1"
         run: |
           uv run --no-project python -I tools/ci/prune_cache.py --profile debug \
             --cmd "cargo test --workspace --no-run" \
@@ -242,16 +284,48 @@ jobs:
           shared-key: windows
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - if: needs.changes.outputs.rust == 'true'
-        uses: taiki-e/install-action@v2
+      - id: inc-date
+        if: needs.changes.outputs.rust == 'true'
+        shell: pwsh
+        run: Add-Content $env:GITHUB_OUTPUT "date=$((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd'))"
+      - id: index-cache
+        if: needs.changes.outputs.rust == 'true'
+        uses: actions/cache/restore@v6
         with:
-          tool: cargo-nextest
+          path: ~/.cargo/registry/index
+          key: cargo-index-Windows-${{ hashFiles('Cargo.lock') }}
+      - id: inc-cache
+        if: needs.changes.outputs.rust == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: target/debug/incremental
+          key: inc-windows-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-${{ steps.inc-date.outputs.date }}
+          restore-keys: |
+            inc-windows-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-
+      - if: needs.changes.outputs.rust == 'true' && github.ref == 'refs/heads/main' && steps.inc-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: if (Test-Path target/debug/incremental) { Remove-Item -Recurse -Force target/debug/incremental }
       - if: needs.changes.outputs.rust == 'true'
-        run: cargo nextest run --workspace
+        env:
+          CARGO_INCREMENTAL: "1"
+          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && steps.index-cache.outputs.cache-hit == 'true' }}
+        run: cargo test --workspace --lib --bins --tests
+      - if: needs.changes.outputs.rust == 'true' && github.ref == 'refs/heads/main' && steps.index-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cargo/registry/index
+          key: cargo-index-Windows-${{ hashFiles('Cargo.lock') }}
+      - if: needs.changes.outputs.rust == 'true' && github.ref == 'refs/heads/main' && steps.inc-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: target/debug/incremental
+          key: inc-windows-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-${{ steps.inc-date.outputs.date }}
       - if: needs.changes.outputs.rust == 'true' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
         uses: astral-sh/setup-uv@v10.3.3
       - name: Prune stale build-dir hashes before cache save
         if: needs.changes.outputs.rust == 'true' && github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        env:
+          CARGO_INCREMENTAL: "1"
         run: |
           uv run --no-project python -I tools/ci/prune_cache.py --profile debug --cmd "cargo test --workspace --no-run"
 

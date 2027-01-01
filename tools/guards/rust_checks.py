@@ -8,19 +8,20 @@
   fmt        `cargo fmt --all -- --check` when staged files hold a `.rs` file.
   push       pre-push: `check` when the push carries the commit checked out and no branch of a remote holds that commit
              yet; a push of another commit, of one pushed before or of a deletion alone passes unchecked.
-  check      `cargo clippy --all-targets -- -D warnings` and `cargo nextest run` for the crates that the branch changed
-             since it left origin/main or that hold uncommitted changes, and for the crates that depend on them: a
-             change is one of Rust sources, of the workspace configuration or of any other file under a crate's
-             directory (its manifest, its test data, a screenshot reference). A failure refuses the push. A passing state
-             is remembered in target/, so a push with no new change to those files rebuilds nothing; run by hand before
-             the push, it leaves the push nothing to wait for.
+  check      `cargo clippy --all-targets -- -D warnings` and `cargo test --lib --bins --tests` for the crates that the
+             branch changed since it left origin/main or that hold uncommitted changes, and for the crates that depend
+             on them: a change is one of Rust sources, of the workspace configuration or of any other file under a
+             crate's directory (its manifest, its test data, a screenshot reference). A failure refuses the push. A
+             passing state is remembered in target/, keyed on the effective Git blob SHA-1 of each checked file so a
+             run before `git commit` matches the push after it; `CARGO_PROFILE_DEV_DEBUG=0` is set by default to match
+             CI and avoid rebuilding debuginfo (#7606).
 
 Example
   uv run --no-project python -I tools/guards/rust_checks.py check
   uv run --no-project python -I -m unittest discover -s tools/guards -p "test_*.py"
 
 Tests on the game files (`--run-ignored all`), `cargo deny check` and the mutants of the branch's lines stay manual
-(AGENTS.md, "Before finishing a task"). Dependencies: standard library, git, cargo, cargo-nextest.
+(AGENTS.md, "Before finishing a task"). Dependencies: standard library, git, cargo.
 """
 import hashlib, json, os, subprocess, sys
 from pathlib import Path
@@ -67,11 +68,20 @@ def git(*args):
     return result.stdout if result.returncode == 0 else ''
 
 
+def cargo_env(environ, local_vars):
+    """Environment for `cargo`: strips Git's hook-injected local repo variables so tests that invoke `git` in scratch
+    directories stay isolated, and defaults `CARGO_PROFILE_DEV_DEBUG=0` to match CI and avoid redundant debuginfo
+    rebuilds (#7606)."""
+    env = {name: value for name, value in environ.items() if name not in local_vars}
+    env.setdefault('CARGO_PROFILE_DEV_DEBUG', '0')
+    return env
+
+
 def cargo(*args):
     """cargo without the variables by which Git tells a hook its repository: a build script or a test that runs git
     in another directory would work on this repository instead."""
     local = set(git('rev-parse', '--local-env-vars').split())
-    env = {name: value for name, value in os.environ.items() if name not in local}
+    env = cargo_env(os.environ, local)
     return subprocess.run(['cargo', *args], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           text=True, encoding='utf-8', errors='replace')
 
@@ -237,17 +247,38 @@ def select(paths, packages):
         selected |= dependents
 
 
-def fingerprint(checked, uncommitted, scope):
-    """What a passing state is remembered by: the scope, every committed file that `checked` tells the checks read,
-    by its blob, and each of the `uncommitted` paths by its bytes. A commit that changes none of those files keeps
-    it."""
+def git_blob_sha1(data):
+    """The SHA-1 hex digest Git stores in `ls-tree` for a blob of `data`."""
+    header = f'blob {len(data)}\0'.encode('ascii')
+    return hashlib.sha1(header + data).hexdigest()
+
+
+def fingerprint(checked, uncommitted, scope, root=ROOT, ls_tree=None):
+    """What a passing state is remembered by: the scope and the effective Git blob SHA-1 of every checked file —
+    committed blobs in `HEAD` overlaid by working-tree bytes (or removals) for `uncommitted` paths. Checking before
+    `git commit` therefore yields the same fingerprint as pushing after `git commit` (#7606)."""
+    entries = git('ls-tree', '-r', '-z', 'HEAD') if ls_tree is None else ls_tree
+    blobs = {}
+    for entry in entries.split('\0'):  # `<mode> <type> <blob>\t<path>`
+        if not entry:
+            continue
+        meta, _, path = entry.partition('\t')
+        if not checked(path):
+            continue
+        parts = meta.split()
+        if len(parts) >= 3:
+            blobs[path] = parts[2]
+    for path in uncommitted:
+        if not checked(path):
+            continue
+        file = root / path
+        if file.is_file():
+            blobs[path] = git_blob_sha1(file.read_bytes())
+        else:
+            blobs.pop(path, None)
     digest = hashlib.sha256('\0'.join(scope).encode() + b'\0')
-    for entry in git('ls-tree', '-r', '-z', 'HEAD').split('\0'):  # `<mode> <type> <blob>\t<path>`
-        if checked(entry.partition('\t')[2]):
-            digest.update(entry.encode() + b'\0')
-    for path in sorted(uncommitted):
-        file = ROOT / path
-        digest.update(path.encode() + b'\0' + (file.read_bytes() if file.is_file() else b'<deleted>') + b'\0')
+    for path in sorted(blobs):
+        digest.update(path.encode() + b'\0' + blobs[path].encode('ascii') + b'\0')
     return digest.hexdigest()
 
 
@@ -282,7 +313,7 @@ def check():
     if STAMP.is_file() and STAMP.read_text(encoding='ascii').strip() == stamp:
         return None, None
     steps = [(['clippy', '--all-targets', *scope, '--', '-D', 'warnings'], False),
-             (['nextest', 'run', '--no-tests=pass', *scope], True)]
+             (['test', '--lib', '--bins', '--tests', *scope], True)]
     for command, tail in steps:
         result = cargo(*command)
         if result.returncode != 0:
@@ -290,7 +321,7 @@ def check():
                     f'{report(result.stdout, tail)}'), None
     STAMP.parent.mkdir(parents=True, exist_ok=True)
     STAMP.write_text(stamp + '\n', encoding='ascii')
-    return None, f'clippy and nextest for {"the whole workspace" if selected is None else ", ".join(sorted(selected))}'
+    return None, f'clippy and tests for {"the whole workspace" if selected is None else ", ".join(sorted(selected))}'
 
 
 def main():

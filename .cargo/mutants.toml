@@ -1,8 +1,11 @@
 # cargo-mutants' settings (https://mutants.rs/), for CI's job on each pull request and the local full
 # runs (docs/03 §3.4, #1432).
 
-# The tests through cargo-nextest, as CI runs them.
-test_tool = "nextest"
+# In-process cargo test across unit, binary and integration tests (omitting doctests): avoids
+# spawning a process per test under cargo-nextest, cutting Windows per-mutant runtime nearly in
+# half (#7606).
+test_tool = "cargo"
+additional_cargo_test_args = ["--lib", "--bins", "--tests"]
 # The workspace's lints off in the mutants' builds: a mutant that leaves a variable unused still
 # builds.
 cap_lints = true

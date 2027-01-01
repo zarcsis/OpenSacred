@@ -89,12 +89,12 @@ cargo run -p opensacred-docs -- audit   # the subsystems by their churn since th
 
 1. `cargo fmt --all`
 2. `cargo clippy --workspace --all-targets -- -D warnings`; after doc-comment edits, `RUSTDOCFLAGS="-D warnings" cargo doc -p <changed> --no-deps --document-private-items` (CI checks `--workspace`).
-3. `cargo nextest run --workspace` (`CARGO_PROFILE_DEV_DEBUG=0` spares test links; `rust_checks.py check` covers steps 2–3 when `opensacred-game` changes), with `--run-ignored all` when touching game files.
+3. `cargo test --workspace --lib --bins --tests` (`CARGO_PROFILE_DEV_DEBUG=0` spares test links; `rust_checks.py check` covers steps 2–3), with `cargo nextest run --workspace --run-ignored all` when touching game files.
 4. After changing dependencies, `cargo deny check`.
-5. After changing `opensacred-rules`, `opensacred-data` or `opensacred-formats`, the branch's mutants, as CI tests them: `uv run python -I tools/mutants/in_diff.py origin/main --out <scratch>/branch.diff`, then `cargo mutants --in-diff <scratch>/branch.diff -p opensacred-rules -p opensacred-data -p opensacred-formats --test-package opensacred-rules,opensacred-data,opensacred-formats --output <scratch>`. Kill each missed mutant with a test, or exclude an equivalent one in `.cargo/mutants.toml` with its reason (docs/03 §3.4).
+5. After changing `opensacred-rules`, `opensacred-data` or `opensacred-formats`, the branch's mutants, as CI tests them: `uv run python -I tools/mutants/in_diff.py origin/main --out <scratch>/branch.diff`, then `cargo mutants --in-place --in-diff <scratch>/branch.diff -p opensacred-rules -p opensacred-data -p opensacred-formats --test-package opensacred-rules,opensacred-data,opensacred-formats --output <scratch>` on a clean committed worktree. Kill each missed mutant with a test, or exclude an equivalent one in `.cargo/mutants.toml` with its reason (docs/03 §3.4).
 6. `cargo run -p opensacred-docs -- impact`: read each passage it lists, bring those the change left stale in line, and name in the pull request's description what you read and what you changed.
 
-The Git hooks of `tools/githooks/` (`core.hooksPath`, set by `claim.py`) hold steps 1–3 without the game files: they refuse a commit of unformatted Rust or of a message that closes an issue in passing, and a push while clippy or nextest of the crates the branch changed fails (`tools/guards/rust_checks.py check` beforehand spares the push the wait). Fix what they refuse; never pass `--no-verify`.
+The Git hooks of `tools/githooks/` (`core.hooksPath`, set by `claim.py`) hold steps 1–3 without the game files: they refuse unformatted Rust, a message closing an issue in passing, and a push while changed-crate clippy or tests fail (`tools/guards/rust_checks.py check` beforehand stamps the push across `git commit`). Fix what they refuse; never pass `--no-verify`.
 
 ## Prohibitions
 
