@@ -1822,6 +1822,7 @@ fn animated_miniature_batches_update_material_frame_offset_and_pause_with_virtua
                                 Common {
                                     fade: &fade,
                                     shadows: None,
+                                    drained: false,
                                 },
                             );
                         });

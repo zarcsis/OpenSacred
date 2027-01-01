@@ -2275,12 +2275,16 @@ impl Fade {
     }
 }
 
-/// What every sector's sprite materials share: the fade's buffer, and the statics' shadows'
-/// materials, when there is a shadow atlas.
+/// What every sector's sprite materials share: the fade's buffer, the statics' shadows'
+/// materials when there is a shadow atlas, and whether [`liquids::DRAINED`] is currently drained.
 #[derive(Clone, Copy)]
 pub struct Common<'a> {
+    /// Per-frame tree-fade buffer shared across static sprite materials.
     pub fade: &'a Fade,
+    /// Shared shadow materials when the shadow atlas is loaded.
     pub shadows: Option<&'a StaticShadows>,
+    /// Whether liquid material [`liquids::DRAINED`] is currently drained (`liquids::Liquids::is_drained`).
+    pub drained: bool,
 }
 
 /// The shadow atlas, relative to the asset directory (`SHADOW_TREE00`).
@@ -2382,7 +2386,11 @@ pub fn spawn(
     images: &mut Assets<Image>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<SpriteMaterial>,
-    Common { shadows, fade }: Common<'_>,
+    Common {
+        shadows,
+        fade,
+        drained,
+    }: Common<'_>,
 ) -> Vec<Entity> {
     let pages: Vec<Handle<Image>> = statics
         .pages
@@ -2491,7 +2499,13 @@ pub fn spawn(
                 entity.insert(fading);
             }
             let mesh_id = entity.id();
-            entities.push(gate_entity(commands, mesh_id, batch.part, batch.drain));
+            entities.push(gate_entity(
+                commands,
+                mesh_id,
+                batch.part,
+                batch.drain,
+                drained,
+            ));
         }
     }
     for mut group in statics.animated {
@@ -2537,6 +2551,7 @@ pub fn spawn(
                 mesh_id,
                 group.batch.part,
                 group.batch.drain,
+                drained,
             ));
         }
     }
@@ -2550,6 +2565,7 @@ fn gate_entity(
     mesh_id: Entity,
     part: Option<(buildings::Anchor, u8)>,
     drain: Option<bool>,
+    drained: bool,
 ) -> Entity {
     match (part, drain) {
         (Some((building, mask)), None) => {
@@ -2564,7 +2580,7 @@ fn gate_entity(
             mesh_id
         }
         (None, Some(when_drained)) => {
-            let visibility = if liquids::is_drained() == when_drained {
+            let visibility = if drained == when_drained {
                 Visibility::Inherited
             } else {
                 Visibility::Hidden
@@ -2586,7 +2602,7 @@ fn gate_entity(
             } else {
                 Visibility::Hidden
             };
-            let drain_vis = if liquids::is_drained() == when_drained {
+            let drain_vis = if drained == when_drained {
                 Visibility::Inherited
             } else {
                 Visibility::Hidden
