@@ -3570,6 +3570,7 @@ fn bit_0x80_mid_shot_strike_hired_bow_follower_mid_shot_alarms_and_ranged_guard(
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .add_message::<crate::fight::Hit>()
+        .add_message::<crate::fight::Burn>()
         .add_message::<crate::fight::Struck>()
         .insert_resource(Minds {
             rng: Rng::of(tail_seed, 0, 0),
@@ -3687,4 +3688,317 @@ fn bit_0x80_mid_shot_strike_hired_bow_follower_mid_shot_alarms_and_ranged_guard(
     assert!((guard_after.chain() - 1.1).abs() < 1e-6);
     assert_eq!(app.world().get::<Strikes>(guard).unwrap().target(), foe);
     assert!(guard_after.after_shot());
+}
+
+#[test]
+fn lethal_hit_and_burn_raise_group_death_alarms_before_die_strips_mind() {
+    // #7420 (`0x5337CE`, `0x535DA6`–`0x535DD3`): `note_hits` runs before `fight::resolve` /
+    // `fight::burn` and `raise_alarms` runs after them before `npcs::dying::die` strips `Mind`,
+    // and both `Hit` and `Burn` (`attacker: None`) raise death and tail alarms.
+    let tail_seed = (0_u32..500)
+        .find(|&s| Rng::of(s, 0, 0).below(TAIL_ALARM.0) == TAIL_ALARM.1)
+        .expect("seed hitting TAIL_ALARM");
+    let strip_dead = |mut commands: Commands, dead: Query<Entity, With<crate::npcs::Dies>>| {
+        for entity in &dead {
+            commands.entity(entity).remove::<(Mind, Strikes)>();
+        }
+    };
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::fight::Burn>()
+        .add_message::<crate::fight::Kill>()
+        .add_message::<crate::fight::Struck>()
+        .add_message::<crate::fight::SetBlow>()
+        .add_message::<crate::voices::Speak>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<crate::remarks::Remark>()
+        .add_message::<crate::drops::PileFromHit>()
+        .add_message::<crate::sfx::Play>()
+        .insert_resource(crate::fight::Dice::fixed())
+        .init_resource::<crate::fight::Experience>()
+        .init_resource::<crate::fight::Rules>()
+        .insert_resource(Minds {
+            rng: Rng::of(tail_seed, 0, 0),
+            ..Default::default()
+        })
+        .init_resource::<Alarmings>()
+        .add_systems(
+            Update,
+            (
+                note_hits,
+                crate::fight::resolve,
+                crate::fight::burn,
+                turn_on_attackers,
+                swoop_falls,
+                raise_alarms,
+                run_off,
+                strip_dead,
+            )
+                .chain(),
+        );
+
+    let combat = crate::fight::Combat(opensacred_rules::fight::Combat {
+        attack: 200.0,
+        defence: 0.0,
+        damage: [[100.0, 100.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        base_multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attribute_blue: 0,
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 0.0,
+    });
+    let hostile = |group| {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            Some(group),
+            [70.0, 180.0],
+            (567, 2),
+        );
+        mind.side = 2;
+        mind
+    };
+    let health = |hp| crate::fight::Health {
+        current: hp,
+        most: hp,
+        level: 1,
+    };
+    let world = app.world_mut();
+    let hero = world
+        .spawn((combat, GlobalTransform::default(), Body::standing()))
+        .id();
+    // Group 20: lethal Hit kills victim_hit; mate_hit must be alarmed against hero.
+    let victim_hit = world
+        .spawn((combat, health(10), GlobalTransform::default(), hostile(20)))
+        .id();
+    let mate_hit = world.spawn(hostile(20)).id();
+    // Group 21: lethal Burn kills victim_burn; mate_burn must be alarmed against local hero.
+    let victim_burn = world
+        .spawn((combat, health(10), GlobalTransform::default(), hostile(21)))
+        .id();
+    let mate_burn = world.spawn(hostile(21)).id();
+    // Group 22: non-lethal Burn on living idle member wakes living groupmate on TAIL_ALARM.
+    let survivor_burn = world
+        .spawn((combat, health(500), GlobalTransform::default(), hostile(22)))
+        .id();
+    let mate_tail = world.spawn(hostile(22)).id();
+
+    world.write_message(crate::fight::Hit {
+        attacker: hero,
+        target: victim_hit,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: Some([100.0, 0.0, 0.0, 0.0]),
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::None,
+        ward: false,
+        object: false,
+        weapon: None,
+    });
+    world.write_message(crate::fight::Burn {
+        target: victim_burn,
+        damages: [100.0, 0.0, 0.0, 0.0],
+    });
+    world.write_message(crate::fight::Burn {
+        target: survivor_burn,
+        damages: [10.0, 0.0, 0.0, 0.0],
+    });
+
+    app.update();
+
+    // Both dead victims had Mind stripped by `strip_dead` (`npcs::dying::die`), yet their group
+    // death alarms already fired against the local hero.
+    assert!(app.world().get::<Mind>(victim_hit).is_none());
+    assert!(app.world().get::<Mind>(victim_burn).is_none());
+    let hit_mate = app.world().get::<Mind>(mate_hit).unwrap();
+    assert!(hit_mate.fighting() && hit_mate.foe().is_none());
+    let burn_mate = app.world().get::<Mind>(mate_burn).unwrap();
+    assert!(burn_mate.fighting() && burn_mate.foe().is_none());
+    assert!(app.world().get::<Mind>(mate_tail).unwrap().awake());
+}
+
+#[test]
+fn woken_by_alarm_skips_held_and_sight_guards_held_on_guard_acting_queue_and_after_shot() {
+    // #7421 (`0x59F580`, `0x59F59C`, `0x5477EF`–`0x5478FF`): `woken_by_alarm` skips held minds
+    // (including dormant `ShotEnded`), and `ai::sight` emits no `See:` while held, `on_guard()`,
+    // queued (`ScriptQueue`), or acting (`Strikes`/`Casting`/`Ordered`/`Makes`), while properly
+    // recognizing dormant `after_shot()` as AI state 0 (not fighting).
+    use bevy::ecs::system::RunSystemOnce;
+    let mut rng = Rng::of(50, 39, 12);
+    let mut world = World::new();
+    let mut held_idle = Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (false, false),
+        Some(10),
+        [70.0, 180.0],
+        (567, 2),
+    );
+    held_idle.thinks.held_at_least(3.0);
+    let held_idle = world.spawn(held_idle).id();
+    let mut held_archer = shot_archer(Some(10), &mut rng);
+    held_archer.thinks.held_at_least(3.0);
+    let held_archer = world
+        .spawn((held_archer, crate::npcs::ShotEnded::default()))
+        .id();
+    let heard = world
+        .run_system_once(
+            |mut commands: Commands,
+             mut minds: Query<(Entity, &mut Mind)>,
+             mut waits: Query<&mut crate::npcs::ShotEnded>| {
+                let mut count = 0;
+                for (entity, mut mind) in &mut minds {
+                    let wait = waits.get_mut(entity).ok();
+                    if woken_by_alarm(&mut commands, entity, &mut mind, wait, (10, false)) {
+                        count += 1;
+                    }
+                }
+                count
+            },
+        )
+        .unwrap();
+    assert_eq!(heard, 0);
+    {
+        let mut held_mind = world.get_mut::<Mind>(held_idle).unwrap();
+        assert!(!held_mind.awake());
+        // Timer must NOT have been overwritten to `period`: one 0.1 s tick keeps the 3 s hold.
+        held_mind.thinks.run_timer(0.1, (false, false), &mut rng);
+        assert!(held_mind.held());
+    }
+    assert!(world.get::<Woken>(held_idle).is_none());
+    assert!(
+        !world
+            .get::<crate::npcs::ShotEnded>(held_archer)
+            .unwrap()
+            .roused
+    );
+
+    // Test `ai::sight` across all gating states on an open field with hero 200 units ahead along +X.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<Nearest>()
+        .insert_resource(open_field())
+        .insert_resource(Npcs::bare(&[]))
+        .add_systems(Update, sight);
+    app.world_mut().resource_mut::<Nearest>().looked = true;
+    app.world_mut().resource_mut::<Nearest>().hero_idle = true;
+    let hero_pos = at_cell(14.5, 10.5);
+    let npc_pos = at_cell(10.5, 10.5);
+    app.world_mut()
+        .spawn((Transform::from_translation(hero_pos), Body::standing()));
+
+    let base_sight = |flags| {
+        let mut mind = Mind::new(
+            npc_pos,
+            flags | minds::SIGHT,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        );
+        mind.side = 2;
+        mind
+    };
+    let spawn = |app: &mut App, mind: Mind| {
+        app.world_mut()
+            .spawn((
+                mind,
+                Transform::from_translation(npc_pos),
+                InTheWay::of(0, 0, None),
+            ))
+            .id()
+    };
+
+    // 1. Held creature (both look and Woken): SIGHT stays set.
+    let mut held_m = base_sight(0x1);
+    held_m.thinks.held_at_least(3.0);
+    let held_e = spawn(&mut app, held_m);
+    app.world_mut().entity_mut(held_e).insert(Woken);
+
+    // 2. Hostile guard on guard (`mind.active == true`, both look and Woken): SIGHT stays set.
+    let mut guard_m = base_sight(0x4001);
+    assert!(guard_m.guards_instead());
+    assert!(guard_m.on_guard());
+    let guard_e = spawn(&mut app, guard_m);
+    app.world_mut().entity_mut(guard_e).insert(Woken);
+
+    // 3. Non-empty ScriptQueue on hero look: SIGHT stays set.
+    let queued_e = spawn(&mut app, base_sight(0x1));
+    app.world_mut()
+        .entity_mut(queued_e)
+        .insert(crate::npcs::ScriptQueue::non_empty());
+
+    // 4. Casting, Ordered, Makes, and mid-strike Strikes: SIGHT stays set.
+    let casting_e = spawn(&mut app, base_sight(0x1));
+    app.world_mut().entity_mut(casting_e).insert((
+        crate::creature_casts::Casting::new(1, 0, Entity::PLACEHOLDER, Vec3::ZERO),
+        Woken,
+    ));
+    let ordered_e = spawn(&mut app, base_sight(0x1));
+    app.world_mut().entity_mut(ordered_e).insert((
+        crate::creature_arts::Ordered {
+            art: 1058,
+            target: Entity::PLACEHOLDER,
+        },
+        Woken,
+    ));
+    let makes_e = spawn(&mut app, base_sight(0x1));
+    app.world_mut().entity_mut(makes_e).insert((
+        crate::creature_arts::Makes::for_test(1058, Entity::PLACEHOLDER, false),
+        Woken,
+    ));
+    let striking_e = spawn(&mut app, base_sight(0x1));
+    app.world_mut()
+        .entity_mut(striking_e)
+        .insert((Strikes::for_test(Entity::PLACEHOLDER), Woken));
+
+    // 5. Dormant `after_shot()` archer (AI state 0, no `Strikes`, `ShotEnded::default()`): SIGHT
+    //    clears on look!
+    let mut after_shot_m = shot_archer(None, &mut rng);
+    after_shot_m.flags |= minds::SIGHT;
+    let after_shot_e = spawn(&mut app, after_shot_m);
+    app.world_mut()
+        .entity_mut(after_shot_e)
+        .insert(crate::npcs::ShotEnded::default());
+
+    // 6. Taken-up `ShotEnded { woken: Some(0), roused: false }`: fighting again -> SIGHT stays.
+    let mut taken_up_m = shot_archer(None, &mut rng);
+    taken_up_m.flags |= minds::SIGHT;
+    let taken_up_e = spawn(&mut app, taken_up_m);
+    app.world_mut()
+        .entity_mut(taken_up_e)
+        .insert(crate::npcs::ShotEnded {
+            woken: Some(0),
+            roused: false,
+        });
+
+    // 7. Plain idle hostile of bit 0: SIGHT clears on look!
+    let plain_e = spawn(&mut app, base_sight(0x1));
+
+    app.update();
+
+    let has_sight = |e| app.world().get::<Mind>(e).unwrap().flags & minds::SIGHT != 0;
+    for blocked in [
+        held_e, guard_e, queued_e, casting_e, ordered_e, makes_e, striking_e, taken_up_e,
+    ] {
+        assert!(has_sight(blocked), "{blocked} must keep SIGHT pending");
+    }
+    assert!(
+        !has_sight(after_shot_e),
+        "dormant after_shot() archer must run sight on hero look"
+    );
+    assert!(!has_sight(plain_e), "plain idle hostile must run sight");
 }

@@ -2329,6 +2329,9 @@ fn woken_by_alarm(
     wait: Option<Mut<crate::npcs::ShotEnded>>,
     (group, striking): (u32, bool),
 ) -> bool {
+    if mind.held() {
+        return false;
+    }
     match wait {
         Some(wait) if !wait.dormant() => false,
         Some(mut wait) if mind.group == Some(group) => {
@@ -2353,8 +2356,8 @@ struct Alarming {
     struck: Entity,
     /// Its group.
     group: u32,
-    /// The strike's attacker.
-    attacker: Entity,
+    /// The strike's attacker, or `None` for a [`crate::fight::Burn`] strike from nobody.
+    attacker: Option<Entity>,
     /// Where in the tick the hit sends the alarm's members ([`hit_entry`]).
     entry: Entry,
     /// Whom its death's alarm sends its members at ([`death_alarm_foe`]): a creature, or the hero
@@ -2535,11 +2538,13 @@ impl Members<'_, '_> {
     }
 }
 
-/// Notes each strike at a creature of a group as its event comes, before the tail's turn, to
-/// wait for its resolution ([`raise_alarms`]): its attacker, its hit's entry and whom its death
-/// would send the members at, read from the struck one as the strike finds it.
+/// Notes each strike ([`crate::fight::Hit`] or [`crate::fight::Burn`]) at a creature of a group
+/// before [`crate::fight::resolve`] / [`crate::fight::burn`] and [`Step::Npcs`] (`npcs::dying::die`) run,
+/// capturing its attacker, hit entry and whom its death would send the members at
+/// ([`death_alarm_foe`]) while the target's [`Mind`] and [`Strikes`] are still intact.
 fn note_hits(
     mut hits: MessageReader<crate::fight::Hit>,
+    mut burns: MessageReader<crate::fight::Burn>,
     creatures: Query<(&Mind, Has<Strikes>)>,
     heroes: Query<Option<&crate::fight::Holding>, With<Body>>,
     mut waiting: ResMut<Alarmings>,
@@ -2557,8 +2562,24 @@ fn note_hits(
         waiting.0.push(Alarming {
             struck: hit.target,
             group,
-            attacker: hit.attacker,
+            attacker: Some(hit.attacker),
             entry: hit_entry(hit, gun),
+            dying: death_alarm_foe(mind, striking),
+            frames: 0,
+        });
+    }
+    for burn in burns.read() {
+        let Ok((mind, striking)) = creatures.get(burn.target) else {
+            continue;
+        };
+        let Some(group) = mind.group else {
+            continue;
+        };
+        waiting.0.push(Alarming {
+            struck: burn.target,
+            group,
+            attacker: None,
+            entry: Entry::Sent,
             dying: death_alarm_foe(mind, striking),
             frames: 0,
         });
@@ -2592,14 +2613,9 @@ fn raise_alarms(
 ) {
     let mut alarms: Vec<Alarm> = Vec::new();
     for resolved in struck.read() {
-        let Some(attacker) = resolved.attacker else {
-            continue;
-        };
-        let Some(at) = waiting
-            .0
-            .iter()
-            .position(|noted| noted.struck == resolved.target && noted.attacker == attacker)
-        else {
+        let Some(at) = waiting.0.iter().position(|noted| {
+            noted.struck == resolved.target && noted.attacker == resolved.attacker
+        }) else {
             continue;
         };
         let noted = waiting.0.remove(at);
@@ -2786,6 +2802,14 @@ fn sight(
             &InTheWay,
             (Option<&crate::npcs::OnDeath>, Option<&crate::npcs::Placed>),
             Has<Woken>,
+            (
+                Has<Strikes>,
+                Has<crate::creature_casts::Casting>,
+                Has<crate::creature_arts::Ordered>,
+                Has<crate::creature_arts::Makes>,
+                Option<&crate::npcs::ScriptQueue>,
+                Option<&crate::npcs::ShotEnded>,
+            ),
         ),
         (
             Without<crate::npcs::Dies>,
@@ -2801,17 +2825,45 @@ fn sight(
     let at = spot(hero.translation);
     // No look comes while the hero is held, and the first at its hold's end finds it held.
     let (moves, held, idle) = (nearest.hero_moves, nearest.looked_held, nearest.hero_idle);
-    for (entity, transform, mut mind, way, (on_death, placed), woken) in &mut creatures {
+    for (
+        entity,
+        transform,
+        mut mind,
+        way,
+        (on_death, placed),
+        woken,
+        (striking, casting, ordered, makes, queue, shot_ended),
+    ) in &mut creatures
+    {
         if woken {
             commands.entity(entity).remove::<Woken>();
         }
-        if mind.flags & minds::SIGHT == 0 {
+        // `sdk_WAKE` (`0x59F580`) skips held creatures (`+0x200` bit `0x40000`, `0x59F59C`),
+        // creatures in AI state 2 (`mind.active`, including `on_guard()`), and AI states 6/11
+        // (`Casting` / `Ordered` / `Makes`).
+        if mind.flags & minds::SIGHT == 0
+            || mind.held()
+            || mind.active
+            || casting
+            || ordered
+            || makes
+        {
             continue;
         }
+        let queued = queue.is_some_and(|queue| !queue.is_empty());
+        // Dormant after-shot stands in AI state 0 (`0x4DC9CD`, `ShotEnded::dormant()`) unless a
+        // shot is still playing (`Strikes`), so `0x5477EF`–`0x547831` does not treat it as
+        // fighting.
+        let after_shot_dormant = mind.after_shot()
+            && !striking
+            && shot_ended.is_none_or(crate::npcs::ShotEnded::dormant);
+        let fighting = (mind.fighting() && !after_shot_dormant) || striking;
         let here = spot(transform.translation);
-        let (hostile, fighting) = (mind.hostile(), mind.fighting());
-        // The look's wake, or another's of one that fights no one (`0x59F580`).
+        let hostile = mind.hostile();
+        // The look's wake (passing over any creature with a script order queued, `0x5478E0`–
+        // `0x5478FF`), or another's of one that fights no one (`0x59F580`).
         let looks = nearest.looked
+            && !queued
             && minds::look_wakes(
                 hostile,
                 (mind.flags, fighting),
@@ -3030,6 +3082,7 @@ fn recover_weapon(
 /// fall that the turn makes ([`swoop_falls`], `0x535C89`–`0x535D89`), the groups' alarms of the
 /// strikes resolved, the death's or the tail's ([`raise_alarms`]), and the run off
 /// ([`run_off`]).
+#[cfg(test)]
 fn struck_answers() -> bevy::ecs::schedule::ScheduleConfigs<bevy::ecs::system::ScheduleSystem> {
     (
         note_hits,
@@ -3064,10 +3117,21 @@ impl Plugin for AiPlugin {
             .add_systems(Update, recover_weapon.in_set(Step::Crowd).before(think))
             .add_systems(
                 Update,
-                struck_answers()
-                    .in_set(Step::Crowd)
-                    .in_set(crate::frame::Unpaused)
-                    .before(think),
+                note_hits
+                    .after(Step::HeroMove)
+                    .before(crate::fight::resolve)
+                    .in_set(crate::frame::Playing)
+                    .in_set(crate::frame::Unpaused),
+            )
+            .add_systems(
+                Update,
+                (turn_on_attackers, swoop_falls, raise_alarms, run_off)
+                    .chain()
+                    .after(crate::fight::burn)
+                    .before(dash_knocks)
+                    .before(Step::Sectors)
+                    .in_set(crate::frame::Playing)
+                    .in_set(crate::frame::Unpaused),
             )
             .add_message::<SwoopPassed>()
             .add_message::<Push>()

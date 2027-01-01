@@ -153,6 +153,11 @@ impl Default for Dice {
     }
 }
 
+/// Signals [`pushed`] to stop the hero's current action on each knock-back (`0x54E6D0(0, 1)`),
+/// including a re-knock while [`Pushed`] is already present.
+#[derive(Component)]
+struct StopOnKnock;
+
 /// Knocks the player's hero back `left` from `by` and holds it [`KNOCK_HOLD`], each knock anew,
 /// its slide's distance and its hold set again rather than added to, burning in the light of the
 /// holds (`0x531AF7`, `0x531BB6`; docs/re/ai.md, "The player's hero held").
@@ -162,7 +167,7 @@ pub(crate) fn hold(commands: &mut Commands, hero: Entity, by: Entity, left: f32)
     info!("knock_down: the hero is knocked back {left:.0} and held");
     commands
         .entity(hero)
-        .insert((Pushed { by, left }, KnockHeld(KNOCK_HOLD)));
+        .insert((Pushed { by, left }, KnockHeld(KNOCK_HOLD), StopOnKnock));
     crate::holding_sights::burn(commands, hero, opensacred_rules::particles::BURNING_KNOCKED);
 }
 
@@ -239,20 +244,25 @@ fn knocks(
     }
 }
 
-/// Counts the hero's knock-back hold down and ends it (its timer's firing, `0x53952A`).
-fn unhold(mut commands: Commands, time: Res<Time>, mut heroes: Query<(Entity, &mut KnockHeld)>) {
-    for (hero, mut held) in &mut heroes {
+/// Counts the hero's knock-back hold down and ends it once the timer expires and no slide
+/// ([`Pushed`]) is still active (`0x539524`–`0x53954A`; docs/re/ai.md, "A held creature").
+fn unhold(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut heroes: Query<(Entity, &mut KnockHeld, Has<Pushed>)>,
+) {
+    for (hero, mut held, pushed) in &mut heroes {
         held.0 -= time.delta_secs();
-        if held.0 <= 0.0 {
+        if held.0 <= 0.0 && !pushed {
             commands.entity(hero).remove::<KnockHeld>();
         }
     }
 }
 
-/// The hero knocked back by a whirlwind (#2901) leaves what it does as it is first knocked, its
-/// walk, its attack and its art, and lays its standing clip at once, looped (`0x54E6D0(0, 1)`):
-/// nothing where it already stands idle or its health is below 2, nor a new transition where its
-/// standing clip already plays or blends in.
+/// The hero knocked back by a whirlwind (#2901) leaves what it does at each knock (including a
+/// re-knock while [`Pushed`] is still active), its walk, its attack and its art, and lays its
+/// standing clip at once, looped (`0x54E6D0(0, 1)`): nothing where it already stands idle or its
+/// health is below 2, nor a new transition where its standing clip already plays or blends in.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's query carries the hero's optional components"
@@ -282,7 +292,7 @@ fn pushed(
                 Has<crate::making::Playing>,
             ),
         ),
-        Added<Pushed>,
+        Or<(Added<Pushed>, With<StopOnKnock>)>,
     >,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
@@ -299,6 +309,7 @@ fn pushed(
         (attack, striking, making, playing),
     ) in &mut heroes
     {
+        commands.entity(hero).try_remove::<StopOnKnock>();
         let idle = body.moving().is_none()
             && !body.ordered()
             && body.target().is_none()
@@ -307,12 +318,21 @@ fn pushed(
             continue;
         }
         body.stop();
-        commands.entity(hero).try_remove::<(
-            crate::attack::Attack,
-            crate::attack::Striking,
-            crate::making::Making,
-            crate::making::Playing,
-        )>();
+        commands
+            .entity(hero)
+            .try_remove::<(
+                crate::attack::Attack,
+                crate::attack::Striking,
+                crate::making::Making,
+                crate::making::Playing,
+            )>()
+            .try_remove::<(
+                crate::pickup::Picks,
+                crate::pickup::Picking,
+                crate::pickup::Collects,
+                crate::doors::Opens,
+                crate::signposts::Reads,
+            )>();
         if let Some(clips) = clips.as_deref()
             && let Some(player) = clips.player
             && let Ok((mut player, mut transitions)) = players.get_mut(player)
@@ -1008,5 +1028,93 @@ mod tests {
             app.world().get::<Downed>(hero).unwrap().from,
             Vec3::Z * 500.0
         );
+    }
+
+    #[test]
+    fn reknock_while_pushed_stops_hero_and_unhold_waits_for_pushed_end() {
+        // #7424 (`0x54E6D0`, `0x539524`): a re-knock while `Pushed` is already present stops
+        // ongoing hero orders, and `unhold` keeps `KnockHeld` while `Pushed` is active and clears
+        // it once `Pushed` ends.
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                100,
+            )))
+            .insert_resource(open())
+            .insert_resource(GameSpeed(1.0))
+            .init_resource::<Dice>()
+            .add_message::<Knock>()
+            .add_systems(Update, (knocks, pushed, slide, unhold).chain());
+        let start = crate::iso::ground(20.5, 20.5);
+        let sender = app
+            .world_mut()
+            .spawn(GlobalTransform::from_translation(start - Vec3::X * 10.0))
+            .id();
+        let foe = app.world_mut().spawn_empty().id();
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(start),
+                Body::standing(),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        app.update();
+
+        // First knock enters `Pushed` + `KnockHeld`.
+        app.world_mut().write_message(Knock {
+            hero,
+            by: sender,
+            left: 120.0,
+        });
+        app.update();
+        assert!(app.world().get::<Pushed>(hero).is_some());
+        assert!(app.world().get::<KnockHeld>(hero).is_some());
+
+        // While still `Pushed`, the player queues a walk, attack, and art order; a re-knock
+        // cancels all three (`0x54E6D0(0, 1)`).
+        app.world_mut()
+            .get_mut::<Body>(hero)
+            .unwrap()
+            .send(start + Vec3::Z * 200.0);
+        app.world_mut().entity_mut(hero).insert((
+            crate::attack::Attack::ordered(foe),
+            crate::making::Making {
+                art: 1059,
+                target: foe,
+                point: None,
+                level: None,
+            },
+        ));
+        app.world_mut().write_message(Knock {
+            hero,
+            by: sender,
+            left: 120.0,
+        });
+        app.update();
+        assert!(app.world().get::<Pushed>(hero).is_some());
+        assert!(!app.world().get::<Body>(hero).unwrap().ordered());
+        assert!(app.world().get::<crate::attack::Attack>(hero).is_none());
+        assert!(app.world().get::<crate::making::Making>(hero).is_none());
+
+        // Set `KnockHeld` to expire while `Pushed` still has 80 units left (2 ticks at 40 u/tick):
+        // `KnockHeld` must stay while `Pushed` is active and clear once `Pushed` ends.
+        app.world_mut().get_mut::<KnockHeld>(hero).unwrap().0 = 0.05;
+        app.update();
+        assert!(app.world().get::<Pushed>(hero).is_some());
+        assert!(
+            app.world().get::<KnockHeld>(hero).is_some(),
+            "KnockHeld must stay while Pushed is still active"
+        );
+        // Next tick exhausts the remaining 40 units of `Pushed` (removing it via deferred
+        // commands), then the following tick sees `!pushed` and clears `KnockHeld`.
+        app.update();
+        assert!(app.world().get::<Pushed>(hero).is_none());
+        app.update();
+        assert!(app.world().get::<KnockHeld>(hero).is_none());
     }
 }

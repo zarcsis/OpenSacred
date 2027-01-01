@@ -208,6 +208,7 @@ fn a_gargoyle_turned_aloft_on_the_hero_may_fall_by_her_blow_and_a_held_one_never
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .add_message::<crate::fight::Hit>()
+        .add_message::<crate::fight::Burn>()
         .add_message::<crate::fight::Struck>()
         .init_resource::<Minds>()
         .init_resource::<Alarmings>()
@@ -834,6 +835,7 @@ fn a_struck_member_raises_its_alarm_after_its_turn_in_one_strike_of_three_and_at
         });
     });
     app.add_message::<crate::fight::Hit>()
+        .add_message::<crate::fight::Burn>()
         .add_message::<crate::fight::Struck>()
         .init_resource::<Minds>()
         .init_resource::<Alarmings>()
