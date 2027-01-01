@@ -51,7 +51,7 @@ pub(crate) fn script_records(
     mut commands: Commands,
     records: Option<ResMut<crate::scripts::WorldRecords>>,
     mut npcs: ResMut<Npcs>,
-    (mut heights, heroes, mut bodies, streamer, mut changes, crowd, passes, dungeons): (
+    (mut heights, heroes, mut bodies, streamer, mut changes, crowd, passes, dungeons, lists): (
         ResMut<Heights>,
         Query<&Transform, With<hero::Body>>,
         Query<(Entity, &mut hero::Body)>,
@@ -60,6 +60,7 @@ pub(crate) fn script_records(
         Option<Res<crowd::Crowd>>,
         hero::HeroPasses,
         Option<Res<crate::daynight::Dungeons>>,
+        Option<Res<crate::groups::Lists>>,
     ),
     mut creatures: Query<
         (
@@ -567,6 +568,7 @@ pub(crate) fn script_records(
     if !values.is_empty() {
         commands.queue(move |world: &mut bevy::prelude::World| set_values(world, &values));
     }
+    let mut joined_in_batch: Vec<(u32, Entity)> = Vec::new();
     for (name, state) in npcs.restate(&records, &born) {
         // A dead creature takes its dialogue too, which holds its body to be spoken to (the dying
         // action's hold, `0x53ECA0`; #2444): Wilbur's of quest 45, given by his death's function.
@@ -698,8 +700,9 @@ pub(crate) fn script_records(
                         };
                     mind.home_level = Some(home_level);
                 }
-                if state.group.is_some() {
-                    mind.group = state.group;
+                if let Some(group) = state.group {
+                    mind.group = Some(group);
+                    joined_in_batch.push((group, entity));
                     commands.trigger(crate::groups::Joins(entity));
                 }
                 if state.stocked {
@@ -821,9 +824,14 @@ pub(crate) fn script_records(
             &mut creatures
         {
             let member = match &change {
-                Regrouped::Group(state) => {
-                    mind.as_ref().is_some_and(|mind| mind.group == state.group)
-                }
+                Regrouped::Group(state) => state.group.is_some_and(|group| {
+                    lists.as_deref().map_or_else(
+                        || mind.as_ref().is_some_and(|mind| mind.group == Some(group)),
+                        |lists| {
+                            lists.holds(group, entity) || joined_in_batch.contains(&(group, entity))
+                        },
+                    )
+                }),
                 Regrouped::Removed { name, .. } => named.is_some_and(|named| &named.0 == name),
             };
             if !member || gone.contains(&entity) {
@@ -910,7 +918,7 @@ pub(crate) fn script_records(
         // (`0x49E760`), and under `0x51` rise in the soul's sparks while keeping their bodies
         // (`0x49ED51`, #3148).
         if let Regrouped::Group(state) = &change
-            && state.group.is_some()
+            && let Some(group) = state.group
         {
             for (entity, named, _, on_death, mind, way, stashed, corpse, (_, called)) in &mut dying
             {
@@ -922,7 +930,10 @@ pub(crate) fn script_records(
                     }
                     (None, None) => continue,
                 };
-                if mind.group != state.group || gone.contains(&entity) {
+                let in_group = lists.as_deref().map_or(mind.group == Some(group), |lists| {
+                    lists.holds(group, entity) || joined_in_batch.contains(&(group, entity))
+                });
+                if !in_group || gone.contains(&entity) {
                     continue;
                 }
                 if state.removes {
@@ -1373,13 +1384,34 @@ pub(crate) fn script_records(
                 let target = match at {
                     CastAt::Hero => hero(),
                     CastAt::Named(name) => named(name),
-                    CastAt::Group(group) => creatures
-                        .iter()
-                        .find(|(_, _, _, _, mind, ..)| {
-                            mind.as_ref()
-                                .is_some_and(|mind| mind.group == Some(SCRIPT_GROUP | group))
-                        })
-                        .map(|(entity, _, _, at, ..)| (entity, at.translation)),
+                    CastAt::Group(group) => {
+                        let target_group = SCRIPT_GROUP | group;
+                        match lists.as_deref() {
+                            Some(lists) => lists
+                                .members(target_group)
+                                .iter()
+                                .copied()
+                                .chain(
+                                    joined_in_batch
+                                        .iter()
+                                        .filter(|&&(g, _)| g == target_group)
+                                        .map(|&(_, entity)| entity),
+                                )
+                                .find_map(|entity| {
+                                    creatures
+                                        .get(entity)
+                                        .ok()
+                                        .map(|(entity, _, _, at, ..)| (entity, at.translation))
+                                }),
+                            None => creatures
+                                .iter()
+                                .find(|(_, _, _, _, mind, ..)| {
+                                    mind.as_ref()
+                                        .is_some_and(|mind| mind.group == Some(target_group))
+                                })
+                                .map(|(entity, _, _, at, ..)| (entity, at.translation)),
+                        }
+                    }
                     CastAt::Place(Whither::Cell((x, y, _))) => {
                         let centre = crate::paths::centre((*x, *y));
                         let height = heights.standing(centre.x, centre.y, None).unwrap_or(0.0);
@@ -3046,5 +3078,90 @@ mod tests {
                 .is_empty()
         );
         assert!(cap_app.world().get::<Walk>(entities[0]).is_none());
+    }
+
+    #[test]
+    fn set_group_state_and_cast_at_group_follow_groups_lists() {
+        // #7432 (f): `SetGroupState` (living and dead) and `Act::Cast` (`CastAt::Group`) use
+        // `groups::Lists` so members moved by `SetNPCState` (`0x4629EF`) remain matched in their
+        // old group.
+        let mut app = App::new();
+        app.add_plugins((bevy::prelude::MinimalPlugins, crate::groups::GroupsPlugin))
+            .init_resource::<crate::scripts::WorldRecords>()
+            .init_resource::<WorldTick>()
+            .insert_resource(Npcs::bare(&[]))
+            .insert_resource(Heights::row(&[0x40; 8]))
+            .insert_resource(Streamer::empty(std::sync::Arc::new(
+                crate::sectors::Shared {
+                    assets: std::path::PathBuf::new(),
+                    world: opensacred_data::world::World {
+                        sectors: Vec::new(),
+                        sheets: Vec::new(),
+                        atlases: Vec::new(),
+                        assembled_from: Vec::new(),
+                    },
+                    sprites: opensacred_data::world::Sprites {
+                        sprites: Vec::new(),
+                    },
+                    tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
+                    shadows: None,
+                },
+            )))
+            .init_resource::<AreaChanges>()
+            .init_resource::<Morphs>()
+            .init_resource::<ScriptAttacks>()
+            .init_resource::<crate::creature_casts::PendingCasts>()
+            .init_resource::<fight::Experience>()
+            .add_message::<crate::scripts::ScriptLine>()
+            .add_message::<crate::pickup::Taken>()
+            .add_systems(Update, script_records);
+
+        let old_group = SCRIPT_GROUP | 410;
+        let new_group = SCRIPT_GROUP | 411;
+        let mut moved_mind = ai::Mind::new(
+            iso::ground(1.5, 0.5),
+            0x1,
+            (false, true),
+            Some(old_group),
+            [70.0, 180.0],
+            (76, 2),
+        );
+        moved_mind.side = 2;
+        let moved = app
+            .world_mut()
+            .spawn((
+                ScriptName("moved_npc".into()),
+                Transform::from_translation(iso::ground(1.5, 0.5)),
+                moved_mind,
+                crowd::InTheWay::object(None),
+                crate::groups::Listed::default(),
+            ))
+            .id();
+        // Move `moved` to `new_group`; `Lists` keeps it in `old_group` too.
+        app.world_mut().get_mut::<ai::Mind>(moved).unwrap().group = Some(new_group);
+        app.world_mut().trigger(crate::groups::Joins(moved));
+        assert!(
+            app.world()
+                .resource::<crate::groups::Lists>()
+                .holds(old_group, moved)
+        );
+        // `SetGroupState` on `old_group` with `0x0E` (peaceful) must still turn `moved` peaceful.
+        app.world_mut()
+            .resource_mut::<crate::scripts::WorldRecords>()
+            .0 = vec![Record {
+            kind: 73,
+            body: Body::Operands(vec![
+                Operand {
+                    tag: 0x11,
+                    value: Value::I32(410),
+                },
+                Operand {
+                    tag: 0x0E,
+                    value: Value::Marker,
+                },
+            ]),
+        }];
+        app.update();
+        assert!(!app.world().get::<ai::Mind>(moved).unwrap().hostile());
     }
 }

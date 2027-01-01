@@ -80,15 +80,20 @@ impl Mind {
         true
     }
 
-    /// Whether an awake non-guard creature of a behaviour, the hero `distance` off, stands beyond
-    /// its far-dormancy range (`0x4EFFCE`, `0x4F0645`, `0x4F0A87`; docs/re/ai.md, "A behaviour's
-    /// far dormancy"): `distance` rounded above [`Self::range`], a townsperson with a dialogue
-    /// spared.
+    /// Whether an awake animal or townsperson, the hero `distance` off, stands beyond its
+    /// far-dormancy range (`0x4EFFCE`, `0x4F0645`, `0x4F0A87`; docs/re/ai.md, "A behaviour's far
+    /// dormancy"): `distance` rounded above [`Self::range`], a townsperson with a dialogue spared.
     pub fn is_far(&self, distance: f32, zoom: f32) -> bool {
         self.active
-            && !self.is_guard()
-            && !(self.is_townsperson() && self.dialogue)
+            && (self.is_animal() || (self.is_townsperson() && !self.dialogue))
             && distance.round() > self.range(zoom)
+    }
+
+    /// Whether this creature holds any behaviour bit of [`BEHAVIOURS_BITS`] (`0x1006DCF8`,
+    /// including `confused` `0x20000` and `turned` `0x40000`; `0x542CCA`, `0x543091`, `0x544401`,
+    /// `0x54646C`).
+    fn has_behaviour(&self) -> bool {
+        self.flags & BEHAVIOURS_BITS != 0 || self.turned || self.confused
     }
 
     /// Leaves a non-guard creature of a behaviour dormant from `distance` to the hero (for a
@@ -196,11 +201,11 @@ impl Mind {
     }
 
     /// Woken by its standing action where it stands crowded and does not part, one of the
-    /// behaviours' bits ([`BEHAVIOURS_BITS`]) idle in the AI's state 0 (`0x54646C`–`0x5464BF`):
-    /// it takes its behaviour at its next tick as at any wake, its timer's count kept, which
-    /// `sdk_WAKE` sets ([`Self::called`]).
+    /// behaviours' bits ([`BEHAVIOURS_BITS`], including `turned` and `confused`) idle in the AI's
+    /// state 0 (`0x54646C`–`0x5464BF`): it takes its behaviour at its next tick as at any wake,
+    /// its timer's count kept, which `sdk_WAKE` sets ([`Self::called`]).
     pub fn wakes_crowded(&mut self) {
-        if self.flags & BEHAVIOURS_BITS != 0 && self.idle() {
+        if self.has_behaviour() && self.idle() {
             self.awake = true;
         }
     }
@@ -282,16 +287,16 @@ impl Mind {
         // (docs/decisions/ai.md, "A Fetzer's idle action at its next thought").
         let mut idle = std::mem::take(&mut self.idle_asked);
         // The hero's look, of the hero's update before the creature's (`0x53918C`), which reaches
-        // no hostile one on guard (the AI's state 2, which the look, the idle action and its
-        // group's alarm, all of the state 0, do not reach; #3073); its hostile branch skips one
-        // whose strike or shot plays (`0x54782F`), while its peaceful branch (`0x547944`,
-        // `0x547B3F`) tests `+0xFC == 0 && +0xFE == 0` alone and wakes a peaceful fighter in
-        // mid-strike (#5909). Its wake, which skips a held creature (`0x59F580`'s test of `+0x200`
-        // bit `0x40000`), restarts the timer's period, whose firing below wakes nothing (#4561),
-        // and its idle action reaches a held one too (`0x54EA30`). One not hostile it passes over,
-        // waking it not and giving it nothing, while the hero's AI's state is not 0 (`0x547905`).
-        if seen && distance < RANGE && !self.on_guard() {
-            if !self.hostile() {
+        // no creature in AI state 2 (`self.active`, #3073); its hostile branch takes creatures
+        // hostile to the hero or turned by effect 14 (`0x5472FB`) and skips one whose strike or
+        // shot plays (`0x54782F`), while its peaceful branch (`0x547944`, `0x547B3F`) tests
+        // `+0xFC == 0 && +0xFE == 0` alone and wakes a peaceful fighter in mid-strike (#5909).
+        // Its wake, which skips a held creature (`0x59F580`'s test of `+0x200` bit `0x40000`),
+        // restarts the timer's period, whose firing below wakes nothing (#4561), and its idle
+        // action reaches a held one too (`0x54EA30`). One not hostile it passes over, waking it
+        // not and giving it nothing, while the hero's AI's state is not 0 (`0x547905`).
+        if seen && distance < RANGE && !self.active {
+            if !(self.hostile() || self.turned) {
                 if hero_idle {
                     self.called(striking);
                 }
@@ -304,8 +309,28 @@ impl Mind {
             }
         }
         self.run_timer_with(dt, (sliding, flight), striking, rng);
-        if !self.turned {
+        if !self.turned && self.waits_turned {
             self.waits_turned = false;
+            if self.flags & BEHAVIOURS == 0 {
+                self.active = false;
+            }
+        }
+        // Waiting in AI state 2 for a turned foe (`0x4EFE3F`): ticks each update without a wake,
+        // skipping the idle handler (`0x542B20`) and idle action (`0x54EA30`).
+        if self.active && self.waits_turned && !self.fighting {
+            if !self.held
+                && !self.still
+                && let Some(index) = turned_foe(listed)
+            {
+                self.fighting = true;
+                self.deciding = true;
+                self.active = false;
+                self.waits_turned = false;
+                self.enters(Entry::Own, true);
+                thought.attacks = true;
+                thought.foe = Some(foes.len() + index);
+            }
+            return thought;
         }
         // Nor does a hostile one on guard think (#3073).
         if self.on_guard() {
@@ -326,8 +351,10 @@ impl Mind {
         if self.rides && self.creature == BLACK_RIDER && !walking && !striking {
             self.awake = true;
         }
-        if self.awake {
-            self.awake = false;
+        // The idle handler's awake part runs only when `+0x1F4` holds a bit of `0x1006DCFB`
+        // (`0x542CAE`–`0x542CD4`; docs/re/ai.md, "Dormant and awake").
+        let woke = std::mem::take(&mut self.awake);
+        if woke && (self.flags & 0x3 != 0 || self.has_behaviour()) {
             // Not followed (#7319): woken mode-2 (+0x1F4 bit 0x2) group members query 0x46B370 for
             // a fighting fellow to join and stay awake when none fights (0x544303–0x5443F5).
             let away = (here - hero).abs();
@@ -336,14 +363,14 @@ impl Mind {
             // keeps the hostile creatures' way only while the hero is there alive and it is
             // hostile to him; else it loses its bit 0 for good and takes its behaviour below
             // (`0x543091`–`0x5430F6`; docs/re/ai.md, "The guards' mode on a hostile creature").
-            // One without the bit loses nothing. Its sides turned over count among the original's
-            // behaviours' bits (`0x1006DCF8`), so a turned one, the hero no foe of its, loses the
-            // bit too (docs/re/ai.md, "Foes among the creatures").
+            // One without the bit loses nothing. `0x20000` (confused) and `0x40000` (turned) count
+            // among the original's behaviours' bits (`0x1006DCF8`, docs/re/ai.md, "Foes among the
+            // creatures").
             if !far
                 && !self.after_shot()
                 && !striking
                 && !self.fighting
-                && (self.flags & BEHAVIOURS != 0 || self.turned)
+                && self.has_behaviour()
                 && (hero_down || !self.hostile())
             {
                 self.flags &= !0x1;
@@ -361,8 +388,11 @@ impl Mind {
                 // (`0x543076`–`0x54308B`, `0x544401`–`0x544418`, #5909).
                 if self.flags & BEHAVIOURS != 0 && !self.still {
                     self.active = true;
+                } else if self.turned && !self.still {
+                    self.active = true;
+                    self.waits_turned = true;
                 }
-            } else if self.hostile() && !self.fighting && self.flags & 0x1 != 0 {
+            } else if self.hostile() && !self.fighting && !hero_down && self.flags & 0x1 != 0 {
                 // It and the hero in a settlement, its home none, it leaves it in one case of
                 // six, standing or walking (its strike and its shot taken above): it walks home,
                 // its walk overwritten, or within 200 of its home it stops, and takes no target
@@ -434,30 +464,28 @@ impl Mind {
                         thought.alarm = self.group.is_some() && rng.below(2) == 0;
                     }
                 }
-            } else if self.turned && !self.fighting {
+            } else if self.flags & BEHAVIOURS != 0 && !self.fighting && !self.still {
+                // All other behaviours (`0x4EE030`) dispatch ahead of `0x40000` (`0x4EFE3F`),
+                // and a guard that fights takes its behaviour again once its fight is over.
+                self.active = true;
+            } else if self.turned && !self.fighting && !self.still {
                 // Its sides turned over (the effect 14), the hero no foe of its: its behaviour of
                 // `0x40000` takes the nearest of the hero's hostiles within 1,000 and fights it,
                 // its index after the fighters' (`0x4EF150` at `0x4EFE3F`, #3976).
-                // Its idle state gives it the AI's state 2 (`0x544303`), whose behaviour sends it at
-                // its foe at the next tick, or at the tick it finds one where it waited for one.
+                // Its idle state gives it the AI's state 2 (`0x544303`), whose behaviour sends it
+                // at its foe at the next tick, or waits in AI state 2 until one arrives.
                 if let Some(index) = turned_foe(listed) {
                     self.fighting = true;
                     self.deciding = true;
-                    let entry = if self.waits_turned {
-                        Entry::Own
-                    } else {
-                        Entry::Turned
-                    };
+                    self.active = false;
                     self.waits_turned = false;
-                    self.enters(entry, true);
+                    self.enters(Entry::Turned, true);
                     thought.attacks = true;
                     thought.foe = Some(foes.len() + index);
                 } else {
+                    self.active = true;
                     self.waits_turned = true;
                 }
-            } else if self.flags & BEHAVIOURS != 0 && !self.fighting && !self.still {
-                // A guard that fights takes its behaviour again once its fight is over.
-                self.active = true;
             }
             // A hostile one of no bit 0 and of no behaviour does nothing awake: its word holds
             // none of the awake part's bits (`0x542CAE`–`0x542CD4`, `0x544418`).
@@ -586,11 +614,17 @@ impl Mind {
     }
 
     /// The alarm of the group `group` (`0x46AE70`): it sends the group's hostile members that it
-    /// reaches at the hero ([`Self::reached_by_alarm`], its strike or shot playing where
-    /// `striking`; docs/decisions/ai.md, "A group's alarm at the hero sends its hostile members
-    /// alone"); whether it sends this one, which leaves any other as it is.
+    /// reaches at the hero ([`Self::alarm_state`], its strike or shot playing where `striking`;
+    /// docs/decisions/ai.md, "A group's alarm at the hero sends its hostile members alone");
+    /// whether it sends this one, which leaves any other as it is.
     pub fn hears_alarm(&mut self, group: u32, striking: bool) -> bool {
-        if self.reached_by_alarm(group, striking) && self.hostile() && !self.deaf {
+        self.group == Some(group) && self.hears_alarm_listed(striking)
+    }
+
+    /// As [`Self::hears_alarm`], for a member already matched in a group's list (`0x46AE70`,
+    /// regardless of its current `+0x249` group field after `SetNPCState` or `GroupIsDead`).
+    pub fn hears_alarm_listed(&mut self, striking: bool) -> bool {
+        if self.alarm_state(striking) && self.hostile() && !self.deaf {
             self.answers_alarm(striking);
             true
         } else {
@@ -659,25 +693,30 @@ impl Mind {
         !self.fighting && !self.to_door && !self.active
     }
 
-    /// Whether its group `group`'s alarm reaches it, in the AI's state 0 whatever its action
-    /// (`0x46B17F`): idle ([`Self::idle`]), after its shot or in mid-shot ([`Self::after_shot`]),
+    /// Whether a group's alarm reaches it by its AI state alone (state 0, regardless of `+0x249`,
+    /// `0x46B17F`): idle ([`Self::idle`]), after its shot or in mid-shot ([`Self::after_shot`]),
     /// or its strike playing in state 0 (`striking && !self.mid_strike_4`), as a strike's order
     /// sets the AI's state 0 (`0x4E4CF0`); so not one on guard or awake in a behaviour
     /// (`self.active`, the state 2) nor one going for a door (1).
-    pub(super) fn reached_by_alarm(&self, group: u32, striking: bool) -> bool {
-        self.group == Some(group)
-            && !self.to_door
+    pub(super) fn alarm_state(&self, striking: bool) -> bool {
+        !self.to_door
             && !self.active
             && (self.idle() || self.after_shot() || (striking && !self.mid_strike_4))
     }
 
     /// The alarm of its group `group` raised by a member that was struck and fights a creature
     /// (`0x46AE70`, the event `0x100` with the member's target, `0x52FA63`): a member that it
-    /// reaches ([`Self::reached_by_alarm`], its strike or shot playing where `striking`) takes
-    /// that creature for its foe, whatever its side; whether it does. One with a ranged weapon
-    /// fights it at range (#670).
+    /// reaches ([`Self::alarm_state`], its strike or shot playing where `striking`) takes that
+    /// creature for its foe, whatever its side; whether it does. One with a ranged weapon fights
+    /// it at range (#670).
     pub fn joins(&mut self, group: u32, striking: bool) -> bool {
-        if !self.reached_by_alarm(group, striking) || self.deaf {
+        self.group == Some(group) && self.joins_listed(striking)
+    }
+
+    /// As [`Self::joins`], for a member already matched in a group's list (`0x46AE70`, regardless
+    /// of its current `+0x249` group field after `SetNPCState` or `GroupIsDead`).
+    pub fn joins_listed(&mut self, striking: bool) -> bool {
+        if !self.alarm_state(striking) || self.deaf {
             return false;
         }
         self.answers_alarm(striking);
@@ -685,11 +724,17 @@ impl Mind {
     }
 
     /// The alarm of its group `group` raised by a member that was struck and fights no one, alive
-    /// (`0x46AE70`, `sdk_WAKE`): a member that it reaches ([`Self::reached_by_alarm`], its strike
-    /// or shot playing where `striking`) wakes where it is dormant and not held, its timer's
-    /// period started again ([`Self::called`]), and decides at its next tick; whether it woke.
+    /// (`0x46AE70`, `sdk_WAKE`): a member that it reaches ([`Self::alarm_state`], its strike or
+    /// shot playing where `striking`) wakes where it is dormant and not held, its timer's period
+    /// started again ([`Self::called`]), and decides at its next tick; whether it woke.
     pub fn wakes(&mut self, group: u32, striking: bool) -> bool {
-        self.reached_by_alarm(group, striking) && self.called(striking)
+        self.group == Some(group) && self.wakes_listed(striking)
+    }
+
+    /// As [`Self::wakes`], for a member already matched in a group's list (`0x46AE70`, regardless
+    /// of its current `+0x249` group field after `SetNPCState` or `GroupIsDead`).
+    pub fn wakes_listed(&mut self, striking: bool) -> bool {
+        self.alarm_state(striking) && self.called(striking)
     }
 
     /// Whether it goes for a door in its way (`0x4D4800`): not of the classes 2, 5 and 6
@@ -1542,7 +1587,7 @@ const BEHAVIOURS_BITS: u32 = 0x1006_DCF8;
 /// class is not [`ANIMAL_CLASS`] (6, so class 4/5 farm horses and cows with farm flags still show),
 /// and the icon lies from 1 to `0x5A`; none else, and none where it shows a dialogue's or trade's.
 pub fn activity_icon(mind: &Mind) -> Option<i32> {
-    if mind.flags & BEHAVIOURS_BITS == 0 || mind.class == ANIMAL_CLASS || mind.still {
+    if !mind.has_behaviour() || mind.class == ANIMAL_CLASS || mind.still {
         return None;
     }
     let icon = *ACTIVITY_ICONS.get(usize::from(mind.activity))?;

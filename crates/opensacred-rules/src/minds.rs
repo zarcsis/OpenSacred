@@ -510,8 +510,9 @@ pub fn stated_flash(side: u8, stated: u8, hostile: bool) -> Option<u32> {
     })
 }
 
-/// The behaviours' flags: the wild animals, the farm animals, the guards, the townsfolk
-/// (`0x4EF150`); those that the game follows.
+/// The behaviours' flags: the wild animals, the farm animals, the guards, the townsfolk, and those
+/// that stand (`0x4EF150`); those that the game follows (without the effect bits `0x20000` and
+/// `0x40000`).
 const WILD: u32 = 0x40;
 const WILD_TOO: u32 = 0x80;
 const FARM: u32 = 0x10;
@@ -522,7 +523,7 @@ const CITIZEN: u32 = 0x400;
 /// `CreateNPC`'s tag `0x4C`, which the behaviours take as 8 (`0x4EE030`).
 const TOWNSFOLK_TOO: u32 = 0x8000;
 const TOWNSFOLKS: u32 = TOWNSFOLK | CITIZEN | TOWNSFOLK_TOO | JUGGLER;
-const BEHAVIOURS: u32 = WILD | WILD_TOO | FARM | FARM_LOOSE | GUARD | TOWNSFOLKS;
+const BEHAVIOURS: u32 = WILD | WILD_TOO | FARM | FARM_LOOSE | GUARD | TOWNSFOLKS | STANDING;
 /// The wild animals' flags, [`WILD`] and [`WILD_TOO`], and the farm animals', [`FARM`] and
 /// [`FARM_LOOSE`].
 const WILDS: u32 = 0xC0;
@@ -1660,6 +1661,12 @@ impl Mind {
         self.fighting
     }
 
+    /// Whether its fight stands in deciding sub-state 0 (`+0xFE == 0`, e.g. sent into AI state 4
+    /// or 8 by a turn or alarm; `0x46AE70`).
+    pub fn deciding(&self) -> bool {
+        self.deciding
+    }
+
     /// Whether it is in melee sub-state 2 (stepped back) or 3 (fleeing) (`+0xFE`,
     /// `0x4F5CFF`–`0x4F5E62`; docs/re/movement.md, "Searching again (`0x4F4770`)").
     pub fn melee_substate_2_or_3(&self) -> bool {
@@ -2177,11 +2184,17 @@ impl Mind {
     /// A call to fight of its group `group` that carries a foe (the event `0x100` of its group's
     /// alarm, `0x46AE70`, `0x52FA63`) reaching it while its shot plays, which sends it to the AI's
     /// state 8's decision (`0x4DC503`–`0x4DC577`; docs/re/fight.md, "The shots' chain"): gated by
-    /// [`Self::reached_by_alarm`], `!deaf`, and [`Self::hostile`] on hero alarms (`at_hero`); its
-    /// shots' chain 0.1 faster while below 1.7, at most once until its next update; whether it
-    /// took the call, whose foe its playing shot then aims at.
+    /// `self.group == Some(group)`, [`Self::alarm_state`], `!deaf`, and [`Self::hostile`] on hero
+    /// alarms (`at_hero`); its shots' chain 0.1 faster while below 1.7, at most once until its
+    /// next update; whether it took the call, whose foe its playing shot then aims at.
     pub fn called_mid_shot(&mut self, group: u32, at_hero: bool) -> bool {
-        self.reached_by_alarm(group, true)
+        self.group == Some(group) && self.called_mid_shot_listed(at_hero)
+    }
+
+    /// As [`Self::called_mid_shot`], for a member already matched in a group's list (`0x46AE70`,
+    /// regardless of its current `+0x249` group field after `SetNPCState` or `GroupIsDead`).
+    pub fn called_mid_shot_listed(&mut self, at_hero: bool) -> bool {
+        self.alarm_state(true)
             && !self.deaf
             && (!at_hero || self.hostile())
             && self.struck_mid_shot()

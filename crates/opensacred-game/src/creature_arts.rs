@@ -89,6 +89,13 @@ pub struct Makes {
 }
 
 impl Makes {
+    /// Its action's target (`+0x158`), read by group alarms (`0x46AE70`).
+    pub(crate) fn target(&self) -> Entity {
+        self.target
+    }
+}
+
+impl Makes {
     /// The art it makes, 0 in a save that kept none.
     pub(crate) fn art(&self) -> u16 {
         self.art

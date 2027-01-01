@@ -2,7 +2,7 @@
 //! Anducar's guard, the demon prince and the prince's guards see of them and ask of them
 //! ([`Lists`], [`Sights`], [`answer`]; docs/re/ai.md, "The group's list", "The other marks").
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 use opensacred_rules::casts::PRINCE_CALLS;
@@ -38,6 +38,17 @@ impl Lists {
     /// Empties `group`'s list (`0x6AFD20`, called by `GroupGoto` `0x49FDC8` when over cap).
     pub fn clear(&mut self, group: u32) {
         self.0.remove(&group);
+    }
+
+    /// The groups whose lists hold at least one entity accepted by `living` (`GroupIsDead`,
+    /// `0x48C860`): keeps membership across `SetNPCState` group moves (`0x4629EF`) and drops
+    /// groups cleared or pruned from the map.
+    pub fn living_groups(&self, mut living: impl FnMut(Entity) -> bool) -> HashSet<u32> {
+        self.0
+            .iter()
+            .filter(|(_, members)| members.iter().any(|&entity| living(entity)))
+            .map(|(&group, _)| group)
+            .collect()
     }
 }
 

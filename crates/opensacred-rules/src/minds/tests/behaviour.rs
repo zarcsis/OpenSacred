@@ -1935,20 +1935,37 @@ fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() 
     };
     let thought = alone.think(&far, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
     assert!(!thought.attacks && !alone.fighting);
-    // So it waits for one, and goes at the one it finds a tick sooner.
-    let thought = alone.think(&senses, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
-    assert!(thought.attacks && alone.fighting);
+    // So it waits in AI state 2 (`active`), and goes at the one it finds a tick sooner even
+    // without a new hero look (`seen: false`).
+    assert!(alone.active);
+    let unseen_near = Senses {
+        seen: false,
+        ..senses
+    };
+    let thought = alone.think(
+        &unseen_near,
+        |_| true,
+        || true,
+        |_| true,
+        &mut Rng::of(1, 2, 3),
+    );
+    assert!(thought.attacks && alone.fighting && !alone.active);
+    assert_eq!(thought.foe, Some(2));
     assert_eq!(
         up(&mut alone),
         [TakeUp::Waits, TakeUp::Decides, TakeUp::Acts]
     );
-    // Its sides turned back meanwhile, it waits for none.
-    let mut back = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
+    // Its sides turned back meanwhile, it leaves AI state 2 and waits for none; an `Enter`
+    // creature regains bit 0 via `word_zero` and is woken by the hostile look branch (`0x5472FB`)
+    // when turned again.
+    let mut back = Mind::new(at(0.0, 0.0), 0x1, (true, true), None, SPEEDS, (76, 2));
     back.turned = true;
     back.think(&far, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
+    assert!(back.active);
     back.turned = false;
     let unseen = Senses { seen: false, ..far };
     back.think(&unseen, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
+    assert!(!back.active && back.flags == 0x1);
     back.turned = true;
     let thought = back.think(&senses, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
     assert!(thought.attacks);
@@ -1956,6 +1973,17 @@ fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() 
         up(&mut back),
         [TakeUp::Waits, TakeUp::Waits, TakeUp::Decides]
     );
+    // A non-`Enter` goblin at flags 0 is routed to the hostile look branch when re-turned
+    // (`0x5472FB`), so the hero's look does not wake it without bit 0.
+    let mut non_enter = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
+    non_enter.turned = true;
+    non_enter.think(&far, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
+    non_enter.turned = false;
+    non_enter.think(&unseen, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
+    assert_eq!(non_enter.flags, 0);
+    non_enter.turned = true;
+    let thought = non_enter.think(&senses, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
+    assert!(!thought.attacks && !non_enter.fighting && !non_enter.active);
 }
 
 #[test]

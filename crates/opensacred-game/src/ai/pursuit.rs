@@ -433,7 +433,9 @@ pub(super) fn pursue(
                                     })
                                 }))
                 }),
-                None => !hero_dead && !unseen && mind.hostile() && straight_to(hero),
+                None => {
+                    !hero_dead && !unseen && mind.hostile() && !mind.turned && straight_to(hero)
+                }
             };
             if mind.ends_strike(straight_way, &mut minds.rng) {
                 mind.chains = true;
@@ -479,9 +481,9 @@ pub(super) fn pursue(
                 }
             },
             None => {
-                if hero_dead || !mind.hostile() {
+                if hero_dead || !mind.hostile() || mind.turned {
                     debug!(
-                        "ai: {entity} leaves its fight with the hero, dead or no longer hostile"
+                        "ai: {entity} leaves its fight with the hero, dead, no longer hostile, or turned"
                     );
                     mind.stop();
                     commands

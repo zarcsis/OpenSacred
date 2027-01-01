@@ -3446,6 +3446,455 @@ fn sdk_wake_skips_held_and_already_awake_minds() {
     assert_eq!(follower.clock, follower.period);
 }
 
+#[test]
+fn turned_and_behaviour_mask_rules_match_original() {
+    // #7427: `0x5472FB` hostile look routing for turned hostiles, `0x4EE030` dispatch order ahead
+    // of `0x4EFE3F`, `waits_turned` staying in AI state 2 (`active`), `0x1006DCF8` / `0x1006DCFB`
+    // behaviour mask (`STANDING`, `turned`, `confused`), `is_far`, and `*_listed` alarm helpers.
+    let mut rng = Rng::of(1, 2, 3);
+    let listed = [(
+        Foe {
+            at: at(300.0, 0.0),
+            takes_on: false,
+            size: SIZE,
+            creature: GOBLIN,
+            side: 2,
+            fights: false,
+            marked: false,
+            hero: false,
+        },
+        Listed {
+            creature: GOBLIN,
+            class: 2,
+            hostile: false,
+            distance: 300.0,
+        },
+    )];
+    let base = Senses {
+        dt: 0.1,
+        seen: true,
+        here: Spot::default(),
+        hero: at(200.0, 0.0),
+        hero_moves: false,
+        hero_held: false,
+        looked_held: false,
+        hero_idle: false,
+        takes_on: true,
+        walking: false,
+        striking: false,
+        hero_down: false,
+        sliding: false,
+        flight: false,
+        hero_size: SIZE,
+        foes: &[],
+        listed: &listed,
+        own: 0.0,
+        ranked: false,
+        fellow_fights: false,
+        followed: false,
+        settled: Settled::default(),
+    };
+
+    // 1. Turned hostile (`0x5472FB`): enters hostile look branch — wakes with bit 0 even when
+    //    `!hero_idle` within 800, does NOT wake beyond 800, and never steps aside.
+    let mut turned_near = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, false),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    turned_near.turned = true;
+    assert!(!turned_near.hostile());
+    let thought = turned_near.think(&base, |_| true, || true, |_| true, &mut rng);
+    assert!(thought.attacks && turned_near.fighting);
+
+    let mut turned_far = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, false),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    turned_far.turned = true;
+    let far_look = Senses {
+        hero: at(900.0, 0.0),
+        hero_idle: true,
+        ..base
+    };
+    let thought = turned_far.think(&far_look, |_| true, || true, |_| true, &mut rng);
+    assert!(!thought.attacks && !turned_far.fighting && !turned_far.active);
+
+    assert_eq!(
+        turned_far.steps_aside(Spot::default(), at(30.0, 0.0), &mut rng, |_| true),
+        None
+    );
+
+    // 2. `0x4EE030` dispatches `BEHAVIOURS` ahead of `0x40000` (`0x4EFE3F`), `still` skips both,
+    //    and `striking` + `turned` enters AI state 2 waiting (`active = true`, `waits_turned`).
+    let mut turned_guard = Mind::new(
+        Spot::default(),
+        0x4001,
+        (false, true),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    turned_guard.turned = true;
+    let thought = turned_guard.think(&base, |_| true, || true, |_| true, &mut rng);
+    assert!(!thought.attacks && !turned_guard.fighting && turned_guard.active);
+    assert_eq!(turned_guard.flags, 0x4000);
+
+    let mut turned_still = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, true),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    turned_still.turned = true;
+    turned_still.still = true;
+    let thought = turned_still.think(&base, |_| true, || true, |_| true, &mut rng);
+    assert!(!thought.attacks && !turned_still.fighting && !turned_still.active);
+
+    let mut turned_striking = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, true),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    turned_striking.turned = true;
+    let strike_senses = Senses {
+        striking: true,
+        listed: &[],
+        ..base
+    };
+    turned_striking.think(&strike_senses, |_| true, || true, |_| true, &mut rng);
+    assert!(turned_striking.active && !turned_striking.fighting);
+    // Held while waiting in AI state 2 skips `turned_foe`; unheld takes it without a new look.
+    turned_striking.held = true;
+    let unseen_listed = Senses {
+        seen: false,
+        ..base
+    };
+    let thought = turned_striking.think(&unseen_listed, |_| true, || true, |_| true, &mut rng);
+    assert!(!thought.attacks && turned_striking.active);
+    turned_striking.held = false;
+    let thought = turned_striking.think(&unseen_listed, |_| true, || true, |_| true, &mut rng);
+    assert!(thought.attacks && turned_striking.fighting && !turned_striking.active);
+
+    // Waiting turned whose `turned` ends while also holding a `BEHAVIOURS` flag keeps `active`.
+    let mut gained_guard = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, true),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    gained_guard.turned = true;
+    let no_foes = Senses {
+        listed: &[],
+        ..base
+    };
+    gained_guard.think(&no_foes, |_| true, || true, |_| true, &mut rng);
+    assert!(gained_guard.active);
+    gained_guard.flags |= 0x4000;
+    gained_guard.turned = false;
+    let unseen_empty = Senses {
+        seen: false,
+        listed: &[],
+        ..base
+    };
+    gained_guard.think(&unseen_empty, |_| true, || true, |_| true, &mut rng);
+    assert!(gained_guard.active);
+
+    // Active creature in AI state 2 is skipped by hero's look (no idle action on turned waiter).
+    let mut active_waiter = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, true),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    active_waiter.turned = true;
+    active_waiter.think(&no_foes, |_| true, || true, |_| true, &mut rng);
+    assert!(active_waiter.active);
+    for _ in 0..30 {
+        let thought = active_waiter.think(&no_foes, |_| true, || true, |_| true, &mut rng);
+        assert!(thought.step.is_none() && thought.fidget.is_none());
+    }
+
+    // Active creature in AI state 2 without `waits_turned` must not take a `turned_foe` attack.
+    let mut active_folk = Mind::new(Spot::default(), 0x8, (false, false), None, SPEEDS, (32, 3));
+    active_folk.active = true;
+    let thought = active_folk.think(&unseen_listed, |_| true, || true, |_| true, &mut rng);
+    assert!(!thought.attacks && !active_folk.fighting && active_folk.active);
+
+    // Every constituent behaviour flag in `BEHAVIOURS` wakes into `active = true`.
+    for flag in [
+        WILD,
+        WILD_TOO,
+        FARM,
+        FARM_LOOSE,
+        GUARD,
+        TOWNSFOLK,
+        CITIZEN,
+        TOWNSFOLK_TOO,
+        JUGGLER,
+        0x800,
+        0x1000,
+    ] {
+        let mut behaver = Mind::new(Spot::default(), flag, (false, false), None, SPEEDS, (32, 3));
+        behaver.wake();
+        behaver.think(&unseen_empty, |_| true, || true, |_| true, &mut rng);
+        assert!(behaver.active, "flag {flag:#x} must wake into active");
+    }
+
+    // 3. `BEHAVIOURS` includes `STANDING` (`0x800`/`0x1000`), `wakes_crowded` includes `turned`
+    //    and `confused`, bit-0 clear includes `confused` & `STANDING`, `0x1006DCFB` far gate,
+    //    `is_far` covers animals & non-dialogue townsfolk alone, and `activity_icon` includes
+    //    `turned`/`confused`.
+    for flag in [0x800_u32, 0x1000_u32] {
+        let mut stand = Mind::new(
+            Spot::default(),
+            flag | 0x1,
+            (false, true),
+            None,
+            SPEEDS,
+            (GOBLIN, 2),
+        );
+        let dead_hero = Senses {
+            hero_down: true,
+            ..base
+        };
+        stand.think(&dead_hero, |_| true, || true, |_| true, &mut rng);
+        assert_eq!(stand.flags, flag);
+        assert!(stand.active);
+        assert!(!stand.is_far(2_000.0, 1.0));
+    }
+
+    let mut confused_bit0 = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, true),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    confused_bit0.confused = true;
+    let dead_hero = Senses {
+        hero_down: true,
+        ..base
+    };
+    confused_bit0.think(&dead_hero, |_| true, || true, |_| true, &mut rng);
+    assert_eq!(confused_bit0.flags, 0);
+
+    let mut crowded_turned = Mind::new(
+        Spot::default(),
+        0,
+        (false, false),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    crowded_turned.turned = true;
+    crowded_turned.wakes_crowded();
+    assert!(crowded_turned.awake());
+
+    let mut crowded_confused = Mind::new(
+        Spot::default(),
+        0,
+        (false, false),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    crowded_confused.confused = true;
+    crowded_confused.wakes_crowded();
+    assert!(crowded_confused.awake());
+
+    let mut crowded_plain = Mind::new(
+        Spot::default(),
+        0,
+        (false, false),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    crowded_plain.wakes_crowded();
+    assert!(!crowded_plain.awake());
+
+    // `0x1006DCFB` far gate: flags 0 without `turned`/`confused` does not write `FAR_CLOCK`,
+    // whereas `0x2` (mode 2) and `confused`/`turned` do.
+    let far_senses = Senses {
+        seen: false,
+        hero: at(FAR_X + 100.0, 0.0),
+        ..base
+    };
+    let mut no_mask = Mind::new(
+        Spot::default(),
+        0,
+        (false, false),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    no_mask.wake();
+    no_mask.think(&far_senses, |_| true, || true, |_| true, &mut rng);
+    assert_ne!(no_mask.clock, FAR_CLOCK);
+
+    let mut mode_two = Mind::new(
+        Spot::default(),
+        0x2,
+        (false, false),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    mode_two.wake();
+    mode_two.think(&far_senses, |_| true, || true, |_| true, &mut rng);
+    assert_eq!(mode_two.clock, FAR_CLOCK);
+
+    let mut far_confused = Mind::new(
+        Spot::default(),
+        0,
+        (false, false),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    far_confused.confused = true;
+    far_confused.wake();
+    far_confused.think(&far_senses, |_| true, || true, |_| true, &mut rng);
+    assert_eq!(far_confused.clock, FAR_CLOCK);
+
+    // `is_far` accepts animals and non-dialogue townsfolk only.
+    let mut animal = Mind::new(
+        Spot::default(),
+        0x40,
+        (false, false),
+        None,
+        SPEEDS,
+        (512, 6),
+    );
+    animal.active = true;
+    assert!(animal.is_far(2_000.0, 1.0));
+    let mut folk = Mind::new(Spot::default(), 0x8, (false, false), None, SPEEDS, (32, 3));
+    folk.active = true;
+    assert!(folk.is_far(2_000.0, 1.0));
+    folk.dialogue = true;
+    assert!(!folk.is_far(2_000.0, 1.0));
+    let mut guard = Mind::new(
+        Spot::default(),
+        0x4000,
+        (false, false),
+        None,
+        SPEEDS,
+        (32, 7),
+    );
+    guard.active = true;
+    assert!(!guard.is_far(2_000.0, 1.0));
+    let mut turned_active = Mind::new(
+        Spot::default(),
+        0,
+        (false, false),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    turned_active.turned = true;
+    turned_active.active = true;
+    assert!(!turned_active.is_far(2_000.0, 1.0));
+    turned_active.activity = activity::STANDS;
+    assert!(activity_icon(&turned_active).is_some());
+    turned_active.turned = false;
+    assert!(activity_icon(&turned_active).is_none());
+
+    // 4. `*_listed` alarm helpers & `deciding()` (`#7432`) work when `mind.group == None`.
+    let mut pruned_hostile = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, false),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    pruned_hostile.side = 2;
+    assert!(pruned_hostile.wakes_listed(false));
+    assert!(!pruned_hostile.wakes_listed(false));
+    assert!(pruned_hostile.hears_alarm_listed(false));
+    assert!(pruned_hostile.fighting() && pruned_hostile.deciding());
+    let pursuit = Pursuit {
+        here: Spot::default(),
+        hero: at(50.0, 0.0),
+        walk: None,
+        striking: false,
+        health: Some((100, 100)),
+        target_makes: false,
+        listed: None,
+        targeted: false,
+        hero_size: SIZE,
+        outdoors: true,
+        fly_slot: false,
+        ghost: false,
+        ground: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: true,
+        held: None,
+        hired: false,
+        boss: false,
+        target_level: 1,
+        time: 1.0,
+    };
+    let _ = pruned_hostile.pursue(&pursuit, || true, &mut rng);
+    assert!(!pruned_hostile.deciding());
+
+    let mut pruned_peaceful =
+        Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (32, 7));
+    pruned_peaceful.side = 7;
+    assert!(!pruned_peaceful.hears_alarm_listed(false));
+    assert!(!pruned_peaceful.called_mid_shot_listed(true));
+    assert!(pruned_peaceful.called_mid_shot_listed(false));
+    assert!(pruned_peaceful.joins_listed(false));
+    assert!(pruned_peaceful.fighting());
+
+    let mut pruned_deaf = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, false),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    pruned_deaf.side = 2;
+    pruned_deaf.emerges();
+    assert!(!pruned_deaf.hears_alarm_listed(false));
+    assert!(!pruned_deaf.joins_listed(false));
+    assert!(!pruned_deaf.called_mid_shot_listed(false));
+
+    let mut pruned_active = Mind::new(
+        Spot::default(),
+        0x4000,
+        (false, false),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    pruned_active.side = 2;
+    pruned_active.active = true;
+    assert!(!pruned_active.wakes_listed(false));
+    assert!(!pruned_active.hears_alarm_listed(false));
+    assert!(!pruned_active.joins_listed(false));
+}
+
 mod behaviour;
 mod casters;
 mod combat;

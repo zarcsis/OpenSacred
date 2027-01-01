@@ -223,8 +223,7 @@ impl Strikes {
         self.target = target;
     }
 
-    /// The creature it strikes or shoots at.
-    #[cfg(test)]
+    /// The creature it strikes or shoots at (`+0x158`).
     pub(crate) fn target(&self) -> Entity {
         self.target
     }
