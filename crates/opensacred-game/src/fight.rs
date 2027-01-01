@@ -3768,19 +3768,15 @@ fn killers_bonus(
     )
 }
 
-/// The hero's state that a creature's fall to it reads ([`kill`], [`terrify`]): whether its
+/// The hero's state that a creature's fall to it reads ([`kill`]): whether its
 /// effects banish the undead, its items' and mentoring's and its sets' shares of the experience,
-/// its sets and its items' exorcism, and its fight values for the statistics; and whether the
-/// fall is a last death.
+/// its sets and its items' exorcism, and its fight values for the statistics.
 struct Slayer<'a> {
     holder: u32,
     banished: bool,
     /// Whether it holds the tentacles' effect, under which a fall is a last death
     /// ([`crate::undead::Fate::last_under_tentacles`]).
     tentacled: bool,
-    /// Whether the creatures it fells die their last death, rolling no rise: the terror's, which
-    /// sets their most health 0 (`+0x4D4`; docs/re/fight.md, "The terror (852)").
-    last: bool,
     bonus: (f32, f32),
     sets: Option<&'a opensacred_rules::set_bonuses::Stats>,
     holding: Option<&'a Holding>,
@@ -3812,7 +3808,6 @@ impl<'a> Slayer<'a> {
             holder,
             banished: potions::banishes(effects),
             tentacled: tentacled(effects),
-            last: false,
             bonus: (
                 killers_bonus(Bonus::Hero, holder, holding, attributes_of(combat), effects),
                 sets.map_or(0.0, |sets| sets.experience()),
@@ -3823,8 +3818,8 @@ impl<'a> Slayer<'a> {
         }
     }
 
-    /// Fells `entity` as the hero's kill: its health 0, its rising rolled (`undead::rolls`) but
-    /// in a last death ([`Self::last`]), and the kill's gains as the hero's ([`kills::gains`]): its experience earned but a raised
+    /// Fells `entity` as the hero's kill: its health 0, its rising rolled (`undead::rolls`),
+    /// and the kill's gains as the hero's ([`kills::gains`]): its experience earned but a raised
     /// one's (#1856), counted among the hero's kills (#1611) and in its statistics, none of them
     /// where it rises again; the experience earned.
     fn slay(
@@ -3839,25 +3834,21 @@ impl<'a> Slayer<'a> {
         (worth, rank, combat): (Option<&Worth>, Option<&Ranked>, &Combat),
     ) -> u32 {
         health.current = 0;
-        let fate = if self.last {
-            crate::undead::Fate::Dies
-        } else {
-            crate::undead::rolls(
-                &mut dice.0,
-                mind,
-                rank.map_or(Rank::Common, |rank| rank.0),
-                (true, self.banished, marked),
-                (0, 0),
+        let fate = crate::undead::rolls(
+            &mut dice.0,
+            mind,
+            rank.map_or(Rank::Common, |rank| rank.0),
+            (true, self.banished, marked),
+            (0, 0),
+            (
+                self.sets,
                 (
-                    self.sets,
-                    (
-                        exorcist(self.holder, self.holding, None, attributes_of(self.combat)),
-                        rules.rare(opensacred_rules::undead::EXORCISM),
-                    ),
+                    exorcist(self.holder, self.holding, None, attributes_of(self.combat)),
+                    rules.rare(opensacred_rules::undead::EXORCISM),
                 ),
-            )
-            .last_under_tentacles(self.tentacled)
-        };
+            ),
+        )
+        .last_under_tentacles(self.tentacled);
         if let crate::undead::Fate::Bursts = fate {
             commands.entity(entity).insert(crate::undead::Bursts);
         }
@@ -3910,9 +3901,11 @@ impl<'a> Slayer<'a> {
 /// (`opensacred_rules::fight::terrifies`: none while the hero lies `Downed`, within 800, 400
 /// while the hero walks, its level on bronze's scale at most the threshold that the effect's
 /// value and the hero's level make, of no big type, no boss nor champion by the mark, and no
-/// script holds it) falls at once as the hero's kill (#1125), its last death, from which no undead
-/// rises ([`Slayer::last`], #4395), its weapon thrown down where `R(0, 100)` falls below the
-/// levels' difference (`opensacred_rules::fight::terror_disarms`, `npcs::disarm`, #2298).
+/// script holds it) dies directly (`0x5475E7`–`0x54766E`; docs/re/fight.md, "The terror (852)"):
+/// both `health.current` and `health.most` fall to 0 (no undead rise), quests count its kill
+/// (`Dies::terror`, zero XP, zero drops, zero statistics/tally, and no death voice), and its
+/// weapon is thrown down where `R(0, 100)` falls below the levels' difference
+/// (`opensacred_rules::fight::terror_disarms`, `npcs::disarm`, #2298).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -3921,17 +3914,12 @@ pub fn terrify(
     mut commands: Commands,
     nearest: Res<crate::crowd::Nearest>,
     mut dice: ResMut<Dice>,
-    mut experience: ResMut<Experience>,
-    (rules, mut tally, mut records): (
-        Res<Rules>,
-        Option<ResMut<crate::statistics::Tally>>,
-        Option<ResMut<crate::statistics::Kills>>,
-    ),
+    experience: Res<Experience>,
+    rules: Res<Rules>,
     hero: Query<
         (
             &Transform,
             Option<&Base>,
-            Option<&crate::effects::Effects>,
             Option<&Combat>,
             Option<&Holding>,
             Has<Downed>,
@@ -3944,14 +3932,7 @@ pub fn terrify(
             &Transform,
             &mut Health,
             &crate::ai::Mind,
-            Option<&Worth>,
-            (
-                Option<&Ranked>,
-                &Combat,
-                Has<crate::undead::Marked>,
-                Option<&crate::npcs::ScriptName>,
-                Option<&crate::npcs::Called>,
-            ),
+            Option<&Ranked>,
             Option<&crate::npcs::OnDeath>,
         ),
         (Without<Dies>, Without<Body>),
@@ -3960,8 +3941,7 @@ pub fn terrify(
     if !nearest.looked || nearest.hostiles.is_empty() {
         return;
     }
-    let Some((at, base, effects, hero_combat, holding, downed, knock_held)) = hero.iter().next()
-    else {
+    let Some((at, base, hero_combat, holding, downed, knock_held)) = hero.iter().next() else {
         return;
     };
     let holder = base.map_or(0, |base| base.id);
@@ -3981,23 +3961,9 @@ pub fn terrify(
     if threshold == 0 {
         return;
     }
-    let effects = effects.map(|effects| effects.list()).unwrap_or_default();
-    // Its falls are last deaths: no undead rises from them (#4395).
-    let slayer = Slayer {
-        last: true,
-        ..Slayer::of(holder, &effects, holding, hero_combat)
-    };
     let walks = nearest.hero_moves;
     for &entity in &nearest.hostiles {
-        let Ok((
-            transform,
-            mut health,
-            mind,
-            worth,
-            (rank, combat, marked, script_name, called),
-            on_death,
-        )) = creatures.get_mut(entity)
-        else {
+        let Ok((transform, mut health, mind, rank, on_death)) = creatures.get_mut(entity) else {
             continue;
         };
         let distance = (transform.translation - at.translation).xz().length();
@@ -4021,14 +3987,9 @@ pub fn terrify(
             health.level,
             dice.0.below(101),
         );
-        let name = crate::statistics::foe_refkey(script_name, called);
-        slayer.slay(
-            &mut commands,
-            (&mut dice, &mut experience, &rules),
-            (tally.as_deref_mut(), records.as_deref_mut()),
-            (entity, &mut health, mind, marked, name),
-            (worth, rank, combat),
-        );
+        health.current = 0;
+        health.most = 0;
+        commands.entity(entity).insert(Dies::terror());
         if disarms {
             commands.queue(move |world: &mut World| crate::npcs::disarm(world, entity));
         }

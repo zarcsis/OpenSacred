@@ -343,10 +343,39 @@ pub struct Holds {
     /// `0x5C0810`), by which they lower its speeds ([`combat_with`], #3080); an item past its
     /// end, or of 0, takes the level its values work out ([`item_level`]).
     pub levels: Vec<u32>,
+    /// The ridden horse's bridle and its sockets' bonus slots (slot −1 of `0x5796A0`, kept apart
+    /// from [`Self::items`] so `0x570ED0` rare effects `840..=868` and `0x568D70` against-class
+    /// lookups read equipment slots `0..=18` alone; see [`item_effect`]).
+    pub bridle: Vec<ItemValues>,
+    /// Tooltip item levels aligned 1-to-1 with [`Self::bridle`] (`0` for socket bonus slots).
+    pub bridle_levels: Vec<u32>,
     /// The art of its bar's right selected slot, a hero's alone (`0x5D9BA0(1)`, `0x5D9460`;
     /// **hypothesis**: an NPC's id has no bar), whose arts' skills raise its casts' rate
     /// ([`arts::raises_casts`]).
     pub art: Option<u32>,
+}
+
+impl Holds {
+    /// Every item counted by the stats recomputation `0x5796A0`: the ridden horse's bridle
+    /// (slot −1, [`Self::bridle`]) followed by equipment slots `0..=18` ([`Self::items`]).
+    pub fn stat_items(&self) -> impl Iterator<Item = &ItemValues> + Clone {
+        self.bridle.iter().chain(self.items.iter())
+    }
+
+    /// Every item counted by `0x5796A0` paired with its known tooltip level (if non-zero),
+    /// bridle first then [`Self::items`].
+    pub fn stat_items_with_levels(&self) -> impl Iterator<Item = (&ItemValues, Option<u32>)> {
+        fn pair<'a>(
+            items: &'a [ItemValues],
+            levels: &'a [u32],
+        ) -> impl Iterator<Item = (&'a ItemValues, Option<u32>)> {
+            items
+                .iter()
+                .enumerate()
+                .map(move |(i, item)| (item, levels.get(i).copied().filter(|&known| known > 0)))
+        }
+        pair(&self.bridle, &self.bridle_levels).chain(pair(&self.items, &self.levels))
+    }
 }
 
 /// The class of what a creature holds with a weapon in each hand, the left no shield

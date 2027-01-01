@@ -358,7 +358,7 @@ fn rates(
                     }
                     None => (0, [0.0; 6]),
                 };
-                opensacred_rules::fight::clock_rates(&holding.0.items, holder, attributes)
+                opensacred_rules::fight::clock_rates_held(&holding.0, holder, attributes)
             })
         });
     if rates.0 != new {

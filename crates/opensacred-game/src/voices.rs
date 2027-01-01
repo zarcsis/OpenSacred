@@ -2019,12 +2019,12 @@ fn reset_clock(
     }
 }
 
-/// A creature that dies speaks its death, but a body put back lying (#2457) and a sudden death,
-/// whose case plays no line (`0x52F3C3`, #4044).
-fn dies(dying: Query<(Entity, &Dies), Added<Dies>>, mut lines: MessageWriter<Speak>) {
+/// A creature that dies speaks its death, but a body put back lying (#2457), a sudden death
+/// (`0x52F3C3`, #4044), or a terror kill (`0x5475E7`, [`Dies::silent`]) plays no line.
+pub(crate) fn dies(dying: Query<(Entity, &Dies), Added<Dies>>, mut lines: MessageWriter<Speak>) {
     for (speaker, _) in dying
         .iter()
-        .filter(|(_, dies)| !dies.fallen && !dies.sudden)
+        .filter(|(_, dies)| !dies.fallen && !dies.sudden && !dies.silent)
     {
         lines.write(Speak {
             speaker,

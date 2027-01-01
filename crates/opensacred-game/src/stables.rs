@@ -1021,8 +1021,8 @@ fn provoke(
         .any(|(effects, _, _)| effects.holds(horses::THEFT));
     let animals = heroes.iter().any(|(_, holding, base)| {
         holding.is_some_and(|holding| {
-            opensacred_rules::fight::foes_of_animals(
-                &holding.0.items,
+            opensacred_rules::fight::foes_of_animals_held(
+                &holding.0,
                 base.map_or(0, |base| base.0.id),
             )
         })

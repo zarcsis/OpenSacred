@@ -540,7 +540,7 @@ pub fn combat_with(
         )
     });
     let mut attribute_bonuses = [0.0_f32; 6];
-    for item in &holds.items {
+    for item in holds.stat_items() {
         for (ends, item) in damage.iter_mut().zip(item.damage) {
             ends[0] += item[0];
             ends[1] += item[1];
@@ -898,10 +898,8 @@ pub fn combat_with(
     // `0x57CA0A`; #844): the highest level of its weapons the attack speed, the armour's least
     // factor its pace, each item's level its game's where it knows it (#3080); not the casts'
     // speed (docs/decisions/fight.md, "Clips' rate not lowered by an item above its holder").
-    let level_of = |index: usize, item: &ItemValues| match holds.levels.get(index) {
-        Some(&known) if known > 0 => known,
-        _ => item_level(item, rules),
-    };
+    let level_of =
+        |known: Option<u32>, item: &ItemValues| known.unwrap_or_else(|| item_level(item, rules));
     let skill_level = |id: u8| {
         skills
             .iter()
@@ -911,11 +909,9 @@ pub fn combat_with(
     let v = level;
     let mut speed = (speed + weapon_speed).trunc();
     let weapons = holds
-        .items
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| slows_hands(item.class))
-        .map(|(index, item)| level_of(index, item))
+        .stat_items_with_levels()
+        .filter(|(item, _)| slows_hands(item.class))
+        .map(|(item, known)| level_of(known, item))
         .max()
         .unwrap_or(0);
     if let Some(factor) = shortfall(weapons, v, skill_level(holds.skill())) {
@@ -924,12 +920,10 @@ pub fn combat_with(
     // Evaluate armour pace slowing against the full post-loop Armor skill (docs/decisions/fight.md,
     // "Armour pace slowing reads full Armor skill").
     let armour = holds
-        .items
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| slows(item.class))
-        .filter_map(|(index, item)| {
-            armour_slowing(level_of(index, item), item.scale, v, skill_level(11))
+        .stat_items_with_levels()
+        .filter(|(item, _)| slows(item.class))
+        .filter_map(|(item, known)| {
+            armour_slowing(level_of(known, item), item.scale, v, skill_level(11))
         })
         .fold(1.0_f32, f32::min);
     if armour < 1.0 {
@@ -1210,7 +1204,7 @@ pub(super) fn regeneration_values(base: &Base, level: u32, holds: &Holds) -> ([f
         std::array::from_fn(|i| grown_by(base.attribute(i), level) + u32::from(base.extras[i]));
     let mut speeds = [1.0_f32, 1.0_f32];
     let mut attribute_bonuses = holds.sets.attributes;
-    for item in &holds.items {
+    for item in holds.stat_items() {
         for bonus in item.bonuses.iter().filter(|bonus| bonus.holds(base.id)) {
             let value = bonus.value(grown);
             match bonus.effect & 0xFFFF {

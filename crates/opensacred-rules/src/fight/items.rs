@@ -143,6 +143,14 @@ pub fn foes_of_animals(items: &[ItemValues], holder: u32) -> bool {
         .any(|bonus| bonus.effect & 0xFFFF == ANIMALS_FOE && bonus.holds(holder))
 }
 
+/// [`foes_of_animals`] across all `0x5796A0` items of `holds` (including slot −1 bridle).
+pub fn foes_of_animals_held(holds: &Holds, holder: u32) -> bool {
+    holds
+        .stat_items()
+        .flat_map(|item| item.bonuses)
+        .any(|bonus| bonus.effect & 0xFFFF == ANIMALS_FOE && bonus.holds(holder))
+}
+
 /// The items' effects that slow the clock (docs/re/daynight.md, "The clock", #3496): 850 its
 /// night's rate, 851 its day's.
 pub const NIGHT_SLOWER: u32 = 850;
@@ -177,10 +185,23 @@ pub fn clock_extension_percent(rate: f32) -> Option<f64> {
 /// [`NIGHT_SLOWER`] off the night's, each through its setter ([`clock_rate`]; `0x57ABC4`,
 /// `0x57AB65`).
 pub fn clock_rates(items: &[ItemValues], holder: u32, attributes: [f32; 6]) -> [f32; 2] {
+    clock_rates_iter(items.iter(), holder, attributes)
+}
+
+/// [`clock_rates`] across all `0x5796A0` items of `holds` (including slot −1 bridle).
+pub fn clock_rates_held(holds: &Holds, holder: u32, attributes: [f32; 6]) -> [f32; 2] {
+    clock_rates_iter(holds.stat_items(), holder, attributes)
+}
+
+fn clock_rates_iter<'a>(
+    items: impl Iterator<Item = &'a ItemValues> + Clone,
+    holder: u32,
+    attributes: [f32; 6],
+) -> [f32; 2] {
     let a = attributes.map(whole);
     let rate = |effect: u32| {
         items
-            .iter()
+            .clone()
             .flat_map(|item| item.bonuses)
             .filter(|bonus| bonus.effect & 0xFFFF == effect && bonus.holds(holder))
             .fold(1.0, |rate, bonus| clock_rate(rate - 0.1 * bonus.value(a)))
@@ -491,15 +512,41 @@ pub fn listed_bonuses(
     grown: [f32; 6],
     combat: [f32; 6],
 ) -> Vec<Listed> {
+    listed_bonuses_split(&[], items, holder, grown, combat)
+}
+
+/// [`listed_bonuses`] for a hero's [`Holds`]: counts slot −1 [`Holds::bridle`] only for
+/// unconditional `0x5796A0` bonuses (excluding `0x570ED0` rare effects `840..=868` and `0x568D70`
+/// against-opponent slots, which read only equipment slots `0..=18` in [`Holds::items`]).
+pub fn listed_bonuses_held(
+    holds: &Holds,
+    holder: u32,
+    grown: [f32; 6],
+    combat: [f32; 6],
+) -> Vec<Listed> {
+    listed_bonuses_split(&holds.bridle, &holds.items, holder, grown, combat)
+}
+
+fn listed_bonuses_split(
+    bridle: &[ItemValues],
+    items: &[ItemValues],
+    holder: u32,
+    grown: [f32; 6],
+    combat: [f32; 6],
+) -> Vec<Listed> {
     let marked = is_marked(items, holder);
     let grown = grown.map(whole);
     let combat = combat.map(whole);
     let mut list: Vec<Listed> = Vec::new();
-    for bonus in items
+    let bridle_bonuses = bridle
         .iter()
         .flat_map(|item| item.bonuses)
-        .filter(|bonus| bonus.admits(holder))
-    {
+        .filter(|bonus| bonus.holds(holder) && !is_item_effect(bonus.effect & 0xFFFF));
+    let slot_bonuses = items
+        .iter()
+        .flat_map(|item| item.bonuses)
+        .filter(|bonus| bonus.admits(holder));
+    for bonus in bridle_bonuses.chain(slot_bonuses) {
         let id = bonus.effect & 0xFFFF;
         if id == 0 || !counts_against_class(bonus.condition, bonus.effect) {
             continue;
