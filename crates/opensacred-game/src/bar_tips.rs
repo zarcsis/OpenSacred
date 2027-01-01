@@ -117,10 +117,15 @@ fn bar_control(images: &UiImages, at: Vec2) -> Option<Control> {
 }
 
 /// The control of the portraits' column under the point `at` of the original's screen, the
-/// column's places at the window's right, of `entries` shown (the hero's first): the bonuses'
+/// column's places at the window's right, for `layout` (the hero first): the bonuses'
 /// "+", the horse's button and the mount's bar while the hero owns a horse (`horse`), the hero's
 /// experience bar, else an entry's ring or picture (`0x6D7B80`'s order).
-fn column_control(images: &UiImages, at: Vec2, entries: usize, horse: bool) -> Option<Control> {
+fn column_control(
+    images: &UiImages,
+    at: Vec2,
+    layout: bar::FollowerLayout,
+    horse: bool,
+) -> Option<Control> {
     let (plus, at_plus) = bar::BONUSES;
     if Rect::from_corners(at_plus, at_plus + images.size(plus)).contains(at) {
         return Some(Control::Bonuses);
@@ -138,7 +143,7 @@ fn column_control(images: &UiImages, at: Vec2, entries: usize, horse: bool) -> O
     if Rect::from_corners(corner, corner + images.size(frame)).contains(at) {
         return Some(Control::Experience);
     }
-    bar::entry_under(at, entries).map(Control::Health)
+    bar::entry_under(at, layout).map(Control::Health)
 }
 
 /// A text of `texts` by its name, the name where it has none.
@@ -219,7 +224,9 @@ fn tips(
     mut rest: Local<Rest>,
     mut shown: Local<Option<ShownTip>>,
 ) {
-    let entries = entries.as_deref().map_or(&[][..], |entries| &entries.0[..]);
+    let layout = entries
+        .as_deref()
+        .map_or(bar::FollowerLayout::for_count(0), bar::Entries::layout);
     let over = if bars.is_empty() {
         None
     } else {
@@ -231,7 +238,7 @@ fn tips(
                     .as_ref()
                     .and_then(|owned| owned.0)
                     .is_some_and(|horse| healths.contains(horse));
-                column_control(&images, at, entries.len() + 1, horse)
+                column_control(&images, at, layout, horse)
             })
     };
     if shown
@@ -293,14 +300,14 @@ fn tips(
             let health = match k {
                 0 => heroes.iter().next().map(|(health, ..)| health),
                 k => entries
-                    .get(k - 1)
-                    .and_then(|&entity| healths.get(entity).ok()),
+                    .as_deref()
+                    .and_then(|entries| entries.follower(k))
+                    .and_then(|entity| healths.get(entity).ok()),
             };
             health.map(|health| {
-                let step = bar::ENTRY_STEP * f32::from(u8::try_from(k).unwrap_or(0));
                 (
                     ShownContent::Text(health_line(named(texts, HEALTH), health)),
-                    bar::RING_AT + Vec2::new(-HEALTH_LEFT, step),
+                    layout.ring_corner(k) + Vec2::new(-HEALTH_LEFT, 0.0),
                     Frame::Column,
                 )
             })
@@ -558,17 +565,19 @@ mod tests {
     #[test]
     fn a_portraits_ring_and_picture_go_before_the_entries_below() {
         let images = UiImages::default();
+        let none = bar::FollowerLayout::for_count(0);
+        let one = bar::FollowerLayout::for_count(1);
         // Without the images' table the experience bar has no size; the ring is the column's.
         assert_eq!(
-            column_control(&images, Vec2::new(940.0, 20.0), 1, false),
+            column_control(&images, Vec2::new(940.0, 20.0), none, false),
             Some(Control::Health(0))
         );
         assert_eq!(
-            column_control(&images, Vec2::new(940.0, 160.0), 2, false),
+            column_control(&images, Vec2::new(940.0, 160.0), one, false),
             Some(Control::Health(1))
         );
         assert_eq!(
-            column_control(&images, Vec2::new(940.0, 160.0), 1, false),
+            column_control(&images, Vec2::new(940.0, 160.0), none, false),
             None
         );
         // The horse's button over the ring while the hero owns a horse, the ring else, sized from
@@ -577,14 +586,20 @@ mod tests {
             UiImages::for_test_entry(usize::try_from(bar::HORSE_BUTTON.0).unwrap(), [52, 46]);
         let button = bar::HORSE_BUTTON.1 + Vec2::new(45.0, 40.0);
         assert_eq!(
-            column_control(&button_images, button, 1, true),
+            column_control(&button_images, button, none, true),
             Some(Control::HorseButton)
         );
-        assert_eq!(column_control(&button_images, button, 1, false), None);
+        assert_eq!(column_control(&button_images, button, none, false), None);
         let over_ring = bar::HORSE_BUTTON.1 + Vec2::splat(10.0);
         assert_eq!(
-            column_control(&button_images, over_ring, 1, false),
+            column_control(&button_images, over_ring, none, false),
             Some(Control::Health(0))
+        );
+        // A 5th scaled follower's portrait is hit-tested at its scaled rectangle.
+        let five = bar::FollowerLayout::for_count(5);
+        assert_eq!(
+            column_control(&images, five.portrait_rect(4).center(), five, false),
+            Some(Control::Health(5))
         );
     }
 

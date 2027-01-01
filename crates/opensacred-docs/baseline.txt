@@ -208,7 +208,6 @@ header crates/opensacred-game/src/ai.rs 1
 header crates/opensacred-game/src/arrows.rs 1
 header crates/opensacred-game/src/art_slots.rs 1
 header crates/opensacred-game/src/backpack.rs 1
-header crates/opensacred-game/src/bar.rs 1
 header crates/opensacred-game/src/bar_tips.rs 1
 header crates/opensacred-game/src/beams.rs 1
 header crates/opensacred-game/src/belt.rs 1

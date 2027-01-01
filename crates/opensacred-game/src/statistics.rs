@@ -1566,14 +1566,16 @@ fn show(
 ) {
     let on = shown.is_some_and(|shown| shown.0);
     // The portrait of the column under the mouse, the hero's own first (`0x75B340`, #1546).
-    let entries = entries.as_deref().map_or(&[][..], |entries| &entries.0[..]);
+    let layout = entries
+        .as_deref()
+        .map_or(bar::FollowerLayout::for_count(0), bar::Entries::layout);
     let portrait = bar::column_point(&pointer, &ui_scale, &screens)
-        .and_then(|at| bar::entry_under(at, entries.len() + 1));
+        .and_then(|at| bar::entry_under(at, layout));
     let last_foe = kills.last_foe();
     // A follower's: its own values, the player's last foe and none of the hero's own (`0x75B340`).
     let follower = portrait
-        .and_then(|k| entries.get(k.checked_sub(1)?))
-        .and_then(|&entity| followers.get(entity).ok())
+        .and_then(|k| entries.as_deref()?.follower(k))
+        .and_then(|entity| followers.get(entity).ok())
         .zip(texts.as_deref())
         .filter(|_| on)
         .and_then(
@@ -4368,7 +4370,7 @@ mod tests {
                 arms,
             ))
             .id();
-        app.insert_resource(bar::Entries(vec![follower]));
+        app.insert_resource(bar::Entries::of(vec![follower]));
         // Hover portrait slot 1 (first follower below hero portrait 0 in right column).
         let follower_portrait = bar::PORTRAIT_AT + Vec2::new(20.0, bar::ENTRY_STEP + 20.0);
         app.insert_resource(Pointer(Some(follower_portrait)));

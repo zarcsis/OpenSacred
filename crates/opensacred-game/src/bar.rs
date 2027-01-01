@@ -5,19 +5,13 @@
 //! 1024 × 768 screen, the bar centred along the bottom of a wider window and the column at its
 //! right edge.
 //!
-//! The bar: the disc of day and night turned by the clock (`0x6E3E00`) under its housing, the
-//! rail's ends and middle pieces, the weapon sets' slots at the left and the combat arts' at the
-//! right, 1 to 5 a side by the hero's level, each art slot's art's icon split by its
-//! regeneration, the inventory's, the options', the map's, the book's and the collecting's
-//! buttons, and the potions' belt. The column: the health's ring, red below and grey above as the
-//! health drains, the portrait by the hero's type, the bonuses' "+" and the experience's bar, the
-//! mount's bar and the horse's button while the hero owns a horse (#2301), and below them up to
-//! four followers' entries, each its ring and its portrait. Clicks over the bar's area and the
-//! portraits do not reach the world (`0x6E1BC0`). The low health's glow and alarm are
-//! `low_health`'s, the weapon sets' items, their choice and their edit mode `sets`', the art
-//! slots' arts and their choice `art_slots`', the buttons' windows their own modules', the
-//! controls' glow under the pointer `control_glow`'s, the tooltips `bar_tips`' and `tooltip`'s,
-//! and the points' "+" `points`'.
+//! The bar holds the day/night disc (`0x6E3E00`), rail, weapon-set and art slots (1 to 5 a side
+//! by level), buttons and potions' belt. The column holds the hero's health ring, portrait,
+//! bonuses "+", experience bar, mount bar and horse button (#2301), and below them the listed
+//! followers' entries, scaled for 5 to 8 and scrolled past 8 (docs/decisions/interface.md,
+//! "Follower portraits scale past four and scroll past eight"). Clicks over the bar and portraits
+//! do not reach the world (`0x6E1BC0`). Related modules: `low_health`, `sets`, `art_slots`,
+//! `control_glow`, `bar_tips`, `tooltip`, `points`.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -26,6 +20,7 @@ use std::time::Duration;
 use anyhow::Result;
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
+use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui_render::prelude::MaterialNode;
@@ -285,9 +280,27 @@ const EXPERIENCE_WIDTH: f32 = 73.0;
 pub(crate) const MOUNT_FRAME: (u32, Vec2) = (77, Vec2::new(940.0, 133.0));
 const MOUNT_FILL: (u32, Vec2) = (78, Vec2::new(940.0, 133.0));
 pub(crate) const HORSE_BUTTON: (u32, Vec2) = (365, Vec2::new(986.0, 86.0));
-/// The followers' entries under the hero's, 132 pixels apart, four at most (`0x6D6430`).
+/// The followers' entries under the hero's: up to four at the original's full size (`0x6D6430`,
+/// `ENTRY_STEP = 132`), scaled proportionally for 5 to 8 to fit above the taskbar (`y = 148..676`),
+/// and scrolled 8 at a time past 8 (docs/decisions/interface.md, "Follower portraits scale past
+/// four and scroll past eight").
 pub(crate) const ENTRY_STEP: f32 = 132.0;
-const MOST_FOLLOWERS: usize = 4;
+const FULL_FOLLOWERS: usize = 4;
+const MOST_SHOWN_FOLLOWERS: usize = 8;
+const FOLLOWERS_TOP: f32 = RING_AT.y + ENTRY_STEP;
+/// Horizontal centre of the hero's portrait and its offset within the ring, used to keep scaled
+/// follower entries centred directly beneath the hero's portrait.
+const PORTRAIT_AXIS_X: f32 = PORTRAIT_AT.x + PORTRAIT_SIZE.x * 0.5;
+const AXIS_IN_RING: f32 = PORTRAIT_AXIS_X - RING_AT.x;
+const PORTRAIT_IN_RING: Vec2 = Vec2::new(PORTRAIT_AT.x - RING_AT.x, PORTRAIT_AT.y - RING_AT.y);
+/// Up/down scroll arrows shown at the ends of the followers' band past 8 followers
+/// (`cUI_Scrollbar`'s arrows, images 287 and 289) and their hit/reserved band geometry.
+const SCROLL_UP: u32 = 287;
+const SCROLL_DOWN: u32 = 289;
+const SCROLL_ARROW_BAND: f32 = 24.0;
+const SCROLL_ARROW_HEIGHT: f32 = 20.0;
+const SCROLL_ARROW_HALF_WIDTH: f32 = 18.0;
+const SCROLL_ARROW_DIM: f32 = 0.35;
 /// An image read as stored, sampled without its smaller levels, as the original's interface
 /// draws its textures (one level): the disc's rings keep their runes as the ellipse shrinks them.
 fn crisp(assets: &AssetServer, path: String) -> Handle<Image> {
@@ -537,11 +550,13 @@ struct HorsePiece;
 #[derive(Component)]
 struct MountFill;
 
-/// A piece of a follower's entry in the column: the follower it shows, and for its ring's parts
-/// whether the part is the red one and the ring's top in the column; none for the portrait.
+/// A piece of a follower's entry in the column: the follower it shows, its entry's scale, and
+/// for its ring's parts whether the part is the red one and the ring's top in the column; none
+/// for the portrait.
 #[derive(Component)]
 pub(crate) struct Entry {
     follower: Entity,
+    scale: f32,
     ring: Option<(bool, f32)>,
 }
 
@@ -551,15 +566,181 @@ impl Entry {
         self.follower
     }
 
+    /// The entry's scale relative to the hero's full size (`1.0` for 1 to 4 followers).
+    pub(crate) fn scale(&self) -> f32 {
+        self.scale
+    }
+
     /// Whether it is its ring's red part, which glows at low health (`low_health`).
     pub(crate) fn red(&self) -> bool {
         matches!(self.ring, Some((true, _)))
     }
 }
 
-/// The followers whose entries the column shows, in their order.
-#[derive(Resource, Default)]
-pub(crate) struct Entries(pub Vec<Entity>);
+/// An up/down scroll arrow in the portraits' column while more than eight followers are listed.
+#[derive(Component)]
+struct ScrollArrow;
+
+/// Geometry of the followers' band in the portraits' column for a given count of listed followers
+/// (docs/decisions/interface.md, "Follower portraits scale past four and scroll past eight"):
+/// full size for 1 to 4, scaled proportionally (`4 / count`) for 5 to 8, and 8 scaled slots
+/// between up/down scroll arrows past 8.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FollowerLayout {
+    /// Scale of each follower entry relative to the hero's full size (`1.0` for 0 to 4).
+    pub(crate) scale: f32,
+    /// Vertical step between consecutive visible follower entries in original screen pixels.
+    pub(crate) step: f32,
+    /// Top y coordinate of the first visible follower ring in the 1024 × 768 screen frame.
+    pub(crate) top: f32,
+    /// Number of visible follower slots (`0..=8`).
+    pub(crate) shown: usize,
+    /// Whether the column scrolls (`total > 8`).
+    pub(crate) scrollable: bool,
+}
+
+impl FollowerLayout {
+    /// Layout for `total` listed followers.
+    pub(crate) fn for_count(total: usize) -> Self {
+        let scrollable = total > MOST_SHOWN_FOLLOWERS;
+        let shown = total.min(MOST_SHOWN_FOLLOWERS);
+        let band = COLUMN.max.y - FOLLOWERS_TOP;
+        let full = f32::from(u8::try_from(FULL_FOLLOWERS).unwrap_or(4));
+        let most_shown = f32::from(u8::try_from(MOST_SHOWN_FOLLOWERS).unwrap_or(8));
+        let (scale, step, top) = if scrollable {
+            let inner = band - 2.0 * SCROLL_ARROW_BAND;
+            let step = inner / most_shown;
+            let scale = step / ENTRY_STEP;
+            let pad = (step - RING_SIZE.y * scale) * 0.5;
+            (scale, step, FOLLOWERS_TOP + SCROLL_ARROW_BAND + pad)
+        } else if total > FULL_FOLLOWERS {
+            let count = f32::from(u8::try_from(total).unwrap_or(8));
+            let scale = full / count;
+            (scale, ENTRY_STEP * scale, FOLLOWERS_TOP)
+        } else {
+            (1.0, ENTRY_STEP, FOLLOWERS_TOP)
+        };
+        Self {
+            scale,
+            step,
+            top,
+            shown,
+            scrollable,
+        }
+    }
+
+    /// Ring rectangle for visible follower slot `slot` (`0..self.shown`) in the 1024 × 768 frame.
+    pub(crate) fn ring_rect(self, slot: usize) -> Rect {
+        let slot_f = f32::from(u8::try_from(slot).unwrap_or(0));
+        let min = Vec2::new(
+            PORTRAIT_AXIS_X - AXIS_IN_RING * self.scale,
+            self.top + self.step * slot_f,
+        );
+        Rect::from_corners(min, min + RING_SIZE * self.scale)
+    }
+
+    /// Portrait rectangle for visible follower slot `slot` (`0..self.shown`) in the 1024 × 768
+    /// frame.
+    pub(crate) fn portrait_rect(self, slot: usize) -> Rect {
+        let ring = self.ring_rect(slot);
+        let min = ring.min + PORTRAIT_IN_RING * self.scale;
+        Rect::from_corners(min, min + PORTRAIT_SIZE * self.scale)
+    }
+
+    /// Top-left corner of entry `k`'s ring (`0` the hero, `1..=self.shown` a visible follower).
+    pub(crate) fn ring_corner(self, k: usize) -> Vec2 {
+        match k.checked_sub(1) {
+            Some(slot) => self.ring_rect(slot).min,
+            None => RING_AT,
+        }
+    }
+
+    /// Hit-test rectangle of the scroll-up arrow when scrollable.
+    pub(crate) fn up_rect(self) -> Option<Rect> {
+        self.scrollable.then_some(Rect::new(
+            PORTRAIT_AXIS_X - SCROLL_ARROW_HALF_WIDTH,
+            FOLLOWERS_TOP,
+            PORTRAIT_AXIS_X + SCROLL_ARROW_HALF_WIDTH,
+            FOLLOWERS_TOP + SCROLL_ARROW_BAND,
+        ))
+    }
+
+    /// Hit-test rectangle of the scroll-down arrow when scrollable.
+    pub(crate) fn down_rect(self) -> Option<Rect> {
+        self.scrollable.then_some(Rect::new(
+            PORTRAIT_AXIS_X - SCROLL_ARROW_HALF_WIDTH,
+            COLUMN.max.y - SCROLL_ARROW_BAND,
+            PORTRAIT_AXIS_X + SCROLL_ARROW_HALF_WIDTH,
+            COLUMN.max.y,
+        ))
+    }
+
+    /// Bottom y coordinate of the active column area for click/wheel capture ([`off_the_bar`]).
+    pub(crate) fn column_bottom(self) -> f32 {
+        if self.scrollable {
+            COLUMN.max.y
+        } else if let Some(last) = self.shown.checked_sub(1) {
+            (self.ring_rect(last).max.y + 24.0 * self.scale).min(COLUMN.max.y)
+        } else {
+            RING_AT.y + RING_SIZE.y + 24.0
+        }
+    }
+}
+
+/// The followers whose entries the column shows, in their order, with the total listed count and
+/// the first shown index while scrolling past eight.
+#[derive(Resource, Default, Debug)]
+pub(crate) struct Entries {
+    /// Followers currently visible in the column (at most 8).
+    shown: Vec<Entity>,
+    /// Total listed followers in the hero's list.
+    total: usize,
+    /// First visible follower index (`0..=total.saturating_sub(8)`).
+    scroll: usize,
+}
+
+impl Entries {
+    /// Entries resource showing `shown` with no scroll, for unit tests.
+    #[cfg(test)]
+    pub(crate) fn of(shown: Vec<Entity>) -> Self {
+        let total = shown.len();
+        Self {
+            shown,
+            total,
+            scroll: 0,
+        }
+    }
+
+    /// Layout geometry for the current total listed follower count.
+    pub(crate) fn layout(&self) -> FollowerLayout {
+        FollowerLayout::for_count(self.total)
+    }
+
+    /// Visible follower at column entry `entry` (`1..=shown.len()`, `0` is the hero).
+    pub(crate) fn follower(&self, entry: usize) -> Option<Entity> {
+        entry
+            .checked_sub(1)
+            .and_then(|slot| self.shown.get(slot).copied())
+    }
+
+    /// Largest valid scroll offset for the current listed follower count.
+    pub(crate) fn max_scroll(&self) -> usize {
+        self.total.saturating_sub(MOST_SHOWN_FOLLOWERS)
+    }
+
+    /// Steps the scroll offset one follower down (`down == true`) or up (`down == false`),
+    /// returning whether it changed.
+    fn step_scroll(&mut self, down: bool) -> bool {
+        let next = if down {
+            self.scroll.saturating_add(1).min(self.max_scroll())
+        } else {
+            self.scroll.saturating_sub(1)
+        };
+        let changed = next != self.scroll;
+        self.scroll = next;
+        changed
+    }
+}
 
 /// An art slot's icon, by its slot: its grey top and its pale or vivid bottom; and its ring.
 #[derive(Component)]
@@ -1180,10 +1361,10 @@ pub(crate) fn fill(
     let grey = grey_rows(heroes.iter().next().map_or(1.0, health_share));
     let top = (RING_AT - COLUMN.min).y;
     if let Ok((mut image, mut node)) = greys.single_mut() {
-        cut_ring(&images, (false, top), grey, &mut image, &mut node);
+        cut_ring(&images, (false, top), grey, 1.0, &mut image, &mut node);
     }
     if let Ok((mut image, mut node)) = reds.single_mut() {
-        cut_ring(&images, (true, top), grey, &mut image, &mut node);
+        cut_ring(&images, (true, top), grey, 1.0, &mut image, &mut node);
     }
     let level = experience.0.level;
     let (start, end) = (
@@ -1311,11 +1492,13 @@ fn grey_rows(share: f32) -> f32 {
 }
 
 /// Cuts a health's ring's part, the red one or the grey by `(red, top)`, `top` the ring's in the
-/// column, at its `grey` rows: the grey's top rows or the red's rest below them.
+/// column, at its `grey` texel rows and entry `scale`: the grey's top rows or the red's rest
+/// below them.
 fn cut_ring(
     images: &UiImages,
     (red, top): (bool, f32),
     grey: f32,
+    scale: f32,
     image: &mut Mut<ImageNode>,
     node: &mut Mut<Node>,
 ) {
@@ -1333,8 +1516,8 @@ fn cut_ring(
         if image.rect != cut {
             image.rect = cut;
         }
-        let wanted_top = Val::Px(top + grey);
-        let wanted_height = Val::Px(RING_SIZE.y - grey);
+        let wanted_top = Val::Px(top + grey * scale);
+        let wanted_height = Val::Px((RING_SIZE.y - grey) * scale);
         if node.top != wanted_top || node.height != wanted_height {
             node.top = wanted_top;
             node.height = wanted_height;
@@ -1349,20 +1532,67 @@ fn cut_ring(
         if image.rect != cut {
             image.rect = cut;
         }
-        let wanted_height = Val::Px(grey);
+        let wanted_height = Val::Px(grey * scale);
         if node.height != wanted_height {
             node.height = wanted_height;
         }
     }
 }
 
+/// Scrolls the portraits' column by mouse wheel over the column or left clicks on its up/down
+/// scroll arrows while more than eight listed followers are active
+/// (docs/decisions/interface.md, "Follower portraits scale past four and scroll past eight").
+fn scroll_column(
+    wheel: Res<AccumulatedMouseScroll>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
+    mut entries: ResMut<Entries>,
+    (modals, cinema, console): (
+        crate::inventory::Modals,
+        Option<Res<crate::cinema::Look>>,
+        Option<Res<crate::console::Console>>,
+    ),
+) {
+    let layout = entries.layout();
+    if !layout.scrollable
+        || modals.blocks()
+        || cinema.is_some_and(|cinema| cinema.shown())
+        || console.is_some_and(|console| console.is_open())
+    {
+        return;
+    }
+    let Some(at) = column_point(&pointer, &ui_scale, &windows) else {
+        return;
+    };
+    if buttons.just_pressed(MouseButton::Left) {
+        if layout.up_rect().is_some_and(|rect| rect.contains(at)) {
+            entries.step_scroll(false);
+            return;
+        }
+        if layout.down_rect().is_some_and(|rect| rect.contains(at)) {
+            entries.step_scroll(true);
+            return;
+        }
+    }
+    let over_column = at.x >= COLUMN.min.x
+        && at.x <= COLUMN.max.x
+        && at.y >= 0.0
+        && at.y <= layout.column_bottom();
+    if over_column && wheel.delta.y != 0.0 {
+        entries.step_scroll(wheel.delta.y < 0.0);
+    }
+}
+
 /// The followers' entries under the hero's (`0x6D6430`, `0x6D8250`, `0x6D70F0`): the hero's
-/// list's followers that have an entry, in its order, four at most (`followers::List`,
-/// `Follower::listed`; #3102), each its health's ring and its portrait by its type (`0x435D30`),
-/// none for a type without one; made again as they come, die and go, a dead one that rises again
-/// kept (`npcs::RisesAgain`, #2459).
+/// list's followers that have an entry, in its order (`followers::List`, `Follower::listed`;
+/// #3102), full size for 1 to 4, scaled proportionally for 5 to 8, and scrolled 8 at a time with
+/// up/down arrows past 8 (docs/decisions/interface.md, "Follower portraits scale past four and
+/// scroll past eight"); each its health's ring and its portrait by its type (`0x435D30`), none
+/// for a type without one; made again as they come, die, go or scroll, a dead one that rises
+/// again kept (`npcs::RisesAgain`, #2459).
 #[expect(
     clippy::too_many_arguments,
+    clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments"
 )]
 fn entries(
@@ -1374,45 +1604,90 @@ fn entries(
     columns: Query<Entity, With<ColumnRoot>>,
     list: Res<crate::followers::List>,
     followers: Query<(&Follower, Option<&Mind>, Option<&Stashed>)>,
-    pieces: Query<Entity, With<Entry>>,
+    pieces: Query<Entity, Or<(With<Entry>, With<ScrollArrow>)>>,
 ) {
     let Ok(column) = columns.single() else {
         return;
     };
-    let order: Vec<Entity> = list
+    let listed: Vec<Entity> = list
         .0
         .iter()
         .copied()
         .filter(|&entity| followers.get(entity).is_ok_and(|(f, ..)| f.listed()))
-        .take(MOST_FOLLOWERS)
         .collect();
-    if order == shown.0 {
+    let total = listed.len();
+    let max_scroll = total.saturating_sub(MOST_SHOWN_FOLLOWERS);
+    let scroll = shown.scroll.min(max_scroll);
+    let visible: Vec<Entity> = listed
+        .into_iter()
+        .skip(scroll)
+        .take(MOST_SHOWN_FOLLOWERS)
+        .collect();
+    if visible == shown.shown && total == shown.total && scroll == shown.scroll {
         return;
     }
     for piece in &pieces {
         commands.entity(piece).despawn();
     }
-    for (k, &follower) in (1_u8..).zip(&order) {
-        let step = Vec2::new(0.0, ENTRY_STEP * f32::from(k));
-        let image = |index: u32, at: Vec2| piece(&images, &assets, index, at + step, COLUMN.min);
-        let top = (RING_AT + step - COLUMN.min).y;
+    let layout = FollowerLayout::for_count(total);
+    let scaled = |index: u32, rect: Rect| {
+        let (image, _) = piece(&images, &assets, index, Vec2::ZERO, Vec2::ZERO);
+        (image, placed(rect.min - COLUMN.min, rect.size()))
+    };
+    for (slot, &follower) in visible.iter().enumerate() {
+        let ring = layout.ring_rect(slot);
+        let picture = layout.portrait_rect(slot);
+        let top = (ring.min - COLUMN.min).y;
         let mut parts = vec![
-            (image(HEALTH_GREY, RING_AT), Some((false, top))),
-            (image(HEALTH_RED, RING_AT), Some((true, top))),
+            (scaled(HEALTH_GREY, ring), Some((false, top))),
+            (scaled(HEALTH_RED, ring), Some((true, top))),
         ];
         let kind = followers.get(follower).ok().and_then(|(_, mind, stashed)| {
             mind.or(stashed.map(|stashed| &stashed.mind))
                 .map(|mind| mind.creature)
         });
         if let Some(portrait) = kind.and_then(|kind| portraits.column(kind)) {
-            parts.push((stretched(image(portrait, PORTRAIT_AT)), None));
+            parts.push((scaled(portrait, picture), None));
         }
         for (bundle, ring) in parts {
-            let child = commands.spawn((Entry { follower, ring }, bundle)).id();
+            let child = commands
+                .spawn((
+                    Entry {
+                        follower,
+                        scale: layout.scale,
+                        ring,
+                    },
+                    bundle,
+                ))
+                .id();
             commands.entity(column).add_child(child);
         }
     }
-    shown.0 = order;
+    if let (Some(up), Some(down)) = (layout.up_rect(), layout.down_rect()) {
+        for (index, bounds, active) in [
+            (SCROLL_UP, up, scroll > 0),
+            (SCROLL_DOWN, down, scroll < max_scroll),
+        ] {
+            let (mut image, _) = piece(&images, &assets, index, Vec2::ZERO, Vec2::ZERO);
+            if !active {
+                image.color = Color::srgba(1.0, 1.0, 1.0, SCROLL_ARROW_DIM);
+            }
+            let raw = images.size(index);
+            let size = if raw.y > 0.0 {
+                raw * (SCROLL_ARROW_HEIGHT / raw.y)
+            } else {
+                Vec2::splat(SCROLL_ARROW_HEIGHT)
+            };
+            let at = bounds.center() - size * 0.5;
+            let child = commands
+                .spawn((ScrollArrow, image, placed(at - COLUMN.min, size)))
+                .id();
+            commands.entity(column).add_child(child);
+        }
+    }
+    shown.shown = visible;
+    shown.total = total;
+    shown.scroll = scroll;
 }
 
 /// The followers' rings split by their health as the hero's.
@@ -1426,7 +1701,14 @@ fn entry_rings(
             continue;
         };
         let share = healths.get(entry.follower).map_or(0.0, health_share);
-        cut_ring(&images, ring, grey_rows(share), &mut image, &mut node);
+        cut_ring(
+            &images,
+            ring,
+            grey_rows(share),
+            entry.scale,
+            &mut image,
+            &mut node,
+        );
     }
 }
 
@@ -1666,17 +1948,22 @@ pub(crate) fn column_point(
     Some(Vec2::new(at.x - window.width() / scale + SCREEN.x, at.y))
 }
 
-/// The entry of the portraits' column under the point `at` of its frame ([`column_point`]), of
-/// `entries` shown (the hero's first): its 96 × 108 ring (`+0x250`/`+0x254`) or its 64 × 74
-/// portrait (`+0x158`), both tested by `0x6D7B80` (docs/re/interface.md, "The portraits' column
-/// (`cUI_Mercenary`)").
-pub(crate) fn entry_under(at: Vec2, entries: usize) -> Option<usize> {
-    (0..entries).find(|&k| {
-        let step = Vec2::new(0.0, ENTRY_STEP * f32::from(u8::try_from(k).unwrap_or(0)));
-        let ring = Rect::from_corners(RING_AT + step, RING_AT + step + RING_SIZE);
-        let picture = Rect::from_corners(PORTRAIT_AT + step, PORTRAIT_AT + step + PORTRAIT_SIZE);
-        ring.contains(at) || picture.contains(at)
-    })
+/// The entry of the portraits' column under the point `at` of its frame ([`column_point`]), for
+/// `layout` (`0` the hero, `1..=layout.shown` a visible follower): its ring (`+0x250`/`+0x254`)
+/// or its portrait (`+0x158`), both tested by `0x6D7B80` (docs/re/interface.md, "The portraits'
+/// column (`cUI_Mercenary`)"; docs/decisions/interface.md, "Follower portraits scale past four
+/// and scroll past eight").
+pub(crate) fn entry_under(at: Vec2, layout: FollowerLayout) -> Option<usize> {
+    let hero_ring = Rect::from_corners(RING_AT, RING_AT + RING_SIZE);
+    let hero_picture = Rect::from_corners(PORTRAIT_AT, PORTRAIT_AT + PORTRAIT_SIZE);
+    if hero_ring.contains(at) || hero_picture.contains(at) {
+        return Some(0);
+    }
+    (0..layout.shown)
+        .find(|&slot| {
+            layout.ring_rect(slot).contains(at) || layout.portrait_rect(slot).contains(at)
+        })
+        .map(|slot| slot + 1)
 }
 
 /// Whether the pointer is off the bar's and the portraits' areas, where the original's windows
@@ -1713,9 +2000,10 @@ fn off_the_bar(
     let over_bar = bar.y >= BAR.min.y && bar.x >= 384.0 - 80.0 * n && bar.x <= 640.0 + 80.0 * n
         || belt_slot(bar).is_some();
     let column = Vec2::new(at.x - (width - COLUMN.width()), at.y);
-    let followers = entries.map_or(0, |entries| entries.0.len());
-    let below = ENTRY_STEP * f32::from(u8::try_from(followers).unwrap_or(0));
-    let over_portrait = column.x >= 0.0 && column.y <= RING_AT.y + below + RING_SIZE.y + 24.0;
+    let bottom = entries.map_or(RING_AT.y + RING_SIZE.y + 24.0, |entries| {
+        entries.layout().column_bottom()
+    });
+    let over_portrait = column.x >= 0.0 && column.y <= bottom;
     let over_plus = plus.is_some_and(|plus| plus.shown)
         && crate::points::plus_rect(&images).contains(column + COLUMN.min);
     !(over_bar || over_portrait || over_plus)
@@ -1748,6 +2036,7 @@ impl Plugin for BarPlugin {
                     experience_flash,
                     mount_pieces,
                     art_icon,
+                    scroll_column,
                     entries.after(crate::followers::keep_list),
                     entry_rings,
                     damage_icons,
@@ -2250,6 +2539,257 @@ mod tests {
         assert_eq!(
             world.get::<ImageNode>(fill).unwrap().rect,
             Some(Rect::new(0.0, 0.0, 54.0, 15.0))
+        );
+    }
+
+    #[test]
+    fn follower_layout_keeps_original_up_to_four_scales_five_to_eight_and_scrolls_past_eight() {
+        // 0 to 4 followers match the original's unscaled column exactly.
+        let four = FollowerLayout::for_count(4);
+        assert_eq!(four.shown, 4);
+        assert!(!four.scrollable);
+        assert!((four.scale - 1.0).abs() < 1e-6);
+        assert!((four.step - ENTRY_STEP).abs() < 1e-6);
+        assert_eq!(four.up_rect(), None);
+        assert_eq!(four.down_rect(), None);
+        assert_eq!(
+            four.ring_rect(0),
+            Rect::from_corners(
+                RING_AT + Vec2::new(0.0, ENTRY_STEP),
+                RING_AT + Vec2::new(0.0, ENTRY_STEP) + RING_SIZE,
+            )
+        );
+        assert_eq!(
+            four.portrait_rect(3),
+            Rect::from_corners(
+                PORTRAIT_AT + Vec2::new(0.0, ENTRY_STEP * 4.0),
+                PORTRAIT_AT + Vec2::new(0.0, ENTRY_STEP * 4.0) + PORTRAIT_SIZE,
+            )
+        );
+        assert!((four.column_bottom() - COLUMN.max.y).abs() < 1e-5);
+
+        // 5 to 8 followers scale proportionally, stay centred on hero portrait axis, and fit above
+        // the taskbar without scroll arrows.
+        for count in 5..=8 {
+            let layout = FollowerLayout::for_count(count);
+            assert_eq!(layout.shown, count);
+            assert!(!layout.scrollable);
+            let expected_scale = 4.0 / f32::from(u8::try_from(count).unwrap());
+            assert!((layout.scale - expected_scale).abs() < 1e-6);
+            assert_eq!(layout.up_rect(), None);
+            assert_eq!(layout.down_rect(), None);
+            for slot in 0..count {
+                let ring = layout.ring_rect(slot);
+                let portrait = layout.portrait_rect(slot);
+                assert!(ring.min.y >= FOLLOWERS_TOP - 1e-5);
+                assert!(ring.max.y <= COLUMN.max.y + 1e-5);
+                assert!((portrait.center().x - PORTRAIT_AXIS_X).abs() < 1e-4);
+                assert_eq!(entry_under(portrait.center(), layout), Some(slot + 1));
+            }
+            assert_eq!(
+                entry_under(PORTRAIT_AT + Vec2::splat(10.0), layout),
+                Some(0)
+            );
+            assert!((layout.column_bottom() - COLUMN.max.y).abs() < 1e-4);
+        }
+
+        // Past 8 followers: 8 visible slots centred symmetrically between up and down arrows.
+        let ten = FollowerLayout::for_count(10);
+        assert_eq!(ten.shown, 8);
+        assert!(ten.scrollable);
+        let up = ten.up_rect().unwrap();
+        let down = ten.down_rect().unwrap();
+        assert!(up.min.y >= FOLLOWERS_TOP - 1e-5);
+        assert!(down.max.y <= COLUMN.max.y + 1e-5);
+        let first = ten.ring_rect(0);
+        let last = ten.ring_rect(7);
+        assert!(first.min.y > up.max.y);
+        assert!(last.max.y < down.min.y);
+        let top_gap = first.min.y - up.max.y;
+        let bottom_gap = down.min.y - last.max.y;
+        assert!((top_gap - bottom_gap).abs() < 1e-4);
+        assert!((ten.portrait_rect(4).center().x - PORTRAIT_AXIS_X).abs() < 1e-4);
+        assert_eq!(entry_under(ten.portrait_rect(7).center(), ten), Some(8));
+        assert!((ten.column_bottom() - COLUMN.max.y).abs() < 1e-4);
+    }
+
+    #[test]
+    fn follower_entries_scale_rings_and_scroll_with_wheel_arrows_and_clamping() {
+        let mut images = UiImages::for_test_entry(usize::try_from(HEALTH_RED).unwrap(), [96, 108]);
+        for (id, size) in [
+            (HEALTH_GREY, [96, 108]),
+            (SCROLL_UP, [28, 33]),
+            (SCROLL_DOWN, [28, 37]),
+        ] {
+            images.images.insert(
+                id,
+                UiImage {
+                    id,
+                    texture: "gui".to_owned(),
+                    rect: [0, 0, size[0], size[1]],
+                    turned: [false; 2],
+                    anchors: [0; 4],
+                },
+            );
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .insert_resource(images)
+            .init_resource::<Portraits>()
+            .init_resource::<Entries>()
+            .init_resource::<crate::followers::List>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<Pointer>()
+            .insert_resource(UiScale(1.0))
+            .add_systems(Update, (scroll_column, entries, entry_rings).chain());
+
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+        app.world_mut().spawn(ColumnRoot);
+        let hero = app.world_mut().spawn_empty().id();
+        let spawn_followers = |app: &mut App, count: usize| -> Vec<Entity> {
+            let mut list = Vec::with_capacity(count);
+            for _ in 0..count {
+                let entity = app
+                    .world_mut()
+                    .spawn((
+                        Follower::of(hero),
+                        Health {
+                            current: 50,
+                            most: 100,
+                            level: 1,
+                        },
+                    ))
+                    .id();
+                list.push(entity);
+            }
+            app.world_mut().resource_mut::<crate::followers::List>().0 = list.clone();
+            list
+        };
+
+        // 5 followers: scaled to 0.8, no scroll arrows, half-health rings split at scaled heights.
+        let five = spawn_followers(&mut app, 5);
+        app.update();
+        {
+            let shown = app.world().resource::<Entries>();
+            assert_eq!(shown.shown, five);
+            assert_eq!(shown.total, 5);
+            assert_eq!(shown.scroll, 0);
+        }
+        assert_eq!(
+            app.world_mut()
+                .query_filtered::<Entity, With<ScrollArrow>>()
+                .iter(app.world())
+                .count(),
+            0
+        );
+        let grey_texels = grey_rows(0.5);
+        let mut ring_nodes = app.world_mut().query::<(&Entry, &ImageNode, &Node)>();
+        let rings: Vec<(bool, f32, Val, Val, Option<Rect>)> = ring_nodes
+            .iter(app.world())
+            .filter_map(|(entry, image, node)| {
+                let (red, top) = entry.ring?;
+                Some((red, top, node.top, node.height, image.rect))
+            })
+            .collect();
+        assert_eq!(rings.len(), 10);
+        for (red, top, node_top, node_height, rect) in rings {
+            let rect = rect.unwrap();
+            if red {
+                assert!((rect.min.y - grey_texels).abs() < 1e-4);
+                assert_eq!(node_top, Val::Px(top + grey_texels * 0.8));
+                assert_eq!(node_height, Val::Px((RING_SIZE.y - grey_texels) * 0.8));
+            } else {
+                assert!((rect.max.y - grey_texels).abs() < 1e-4);
+                assert_eq!(node_height, Val::Px(grey_texels * 0.8));
+            }
+        }
+
+        // 10 followers: 8 visible plus 2 scroll arrows.
+        let ten = spawn_followers(&mut app, 10);
+        app.update();
+        {
+            let shown = app.world().resource::<Entries>();
+            assert_eq!(shown.shown, &ten[0..8]);
+            assert_eq!(shown.total, 10);
+            assert_eq!(shown.scroll, 0);
+        }
+        assert_eq!(
+            app.world_mut()
+                .query_filtered::<Entity, With<ScrollArrow>>()
+                .iter(app.world())
+                .count(),
+            2
+        );
+
+        // Wheel down over the column scrolls 0 -> 1 -> 2 and clamps at max_scroll == 2.
+        app.world_mut().resource_mut::<Pointer>().0 = Some(Vec2::new(970.0, 300.0));
+        for expected_scroll in [1, 2, 2] {
+            app.world_mut()
+                .resource_mut::<AccumulatedMouseScroll>()
+                .delta = Vec2::new(0.0, -1.0);
+            app.update();
+            let shown = app.world().resource::<Entries>();
+            assert_eq!(shown.scroll, expected_scroll);
+            assert_eq!(shown.shown, &ten[expected_scroll..expected_scroll + 8]);
+        }
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::ZERO;
+
+        // Clicking the up scroll arrow steps scroll back 2 -> 1.
+        let up_center = app
+            .world()
+            .resource::<Entries>()
+            .layout()
+            .up_rect()
+            .unwrap()
+            .center();
+        app.world_mut().resource_mut::<Pointer>().0 = Some(up_center);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert_eq!(app.world().resource::<Entries>().scroll, 1);
+        assert_eq!(app.world().resource::<Entries>().shown, &ten[1..9]);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+
+        // Wheel outside the column does not scroll.
+        app.world_mut().resource_mut::<Pointer>().0 = Some(Vec2::new(500.0, 300.0));
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::new(0.0, 1.0);
+        app.update();
+        assert_eq!(app.world().resource::<Entries>().scroll, 1);
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::ZERO;
+
+        // Dropping back to 8 followers clamps scroll to 0 and removes scroll arrows.
+        app.world_mut()
+            .resource_mut::<crate::followers::List>()
+            .0
+            .truncate(8);
+        app.update();
+        {
+            let shown = app.world().resource::<Entries>();
+            assert_eq!(shown.total, 8);
+            assert_eq!(shown.scroll, 0);
+            assert_eq!(shown.shown, &ten[0..8]);
+        }
+        assert_eq!(
+            app.world_mut()
+                .query_filtered::<Entity, With<ScrollArrow>>()
+                .iter(app.world())
+                .count(),
+            0
         );
     }
 }

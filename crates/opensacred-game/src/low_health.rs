@@ -278,17 +278,20 @@ fn glow(
     lay_glow(
         red,
         low.then_some(alpha),
+        1.0,
         (&mut node, &mut visibility),
         (&material.0, &mut glows),
     );
 }
 
-/// A ring's glow of the part of `red` drawn, at `alpha` where its health is low, else hidden.
-/// Keeps the glow node visible across `alpha == 0.0` sine troughs while low so `ui_layers`
-/// does not split and merge bands on every pulse cycle, and skips mutating `glows` when unchanged.
+/// A ring's glow of the part of `red` drawn at entry `scale`, at `alpha` where its health is low,
+/// else hidden. Keeps the glow node visible across `alpha == 0.0` sine troughs while low so
+/// `ui_layers` does not split and merge bands on every pulse cycle, and skips mutating `glows`
+/// when unchanged.
 fn lay_glow(
     red: &ImageNode,
     alpha: Option<f32>,
+    scale: f32,
     (node, visibility): (&mut Node, &mut Mut<'_, Visibility>),
     (handle, glows): (&Handle<Glow>, &mut Assets<Glow>),
 ) {
@@ -298,8 +301,8 @@ fn lay_glow(
         return;
     };
     visibility.set_if_neq(Visibility::Inherited);
-    let width = Val::Px(part.width() + 2.0 * GLOW_REACH);
-    let height = Val::Px(part.height() + 2.0 * GLOW_REACH);
+    let width = Val::Px((part.width() + 2.0 * GLOW_REACH) * scale);
+    let height = Val::Px((part.height() + 2.0 * GLOW_REACH) * scale);
     if node.width != width {
         node.width = width;
     }
@@ -318,7 +321,8 @@ fn lay_glow(
 }
 
 /// Gives each follower's entry's red ring's part its glow as it comes, a child under it as the
-/// hero's (`spawn`).
+/// hero's (`spawn`), scaled with the entry's ring (docs/decisions/interface.md, "Follower
+/// portraits scale past four and scroll past eight").
 fn entry_glows(
     mut commands: Commands,
     mut glows: ResMut<Assets<Glow>>,
@@ -329,13 +333,14 @@ fn entry_glows(
         if !entry.red() || made.iter().any(|child| child.parent() == red) {
             continue;
         }
+        let offset = -GLOW_REACH * entry.scale();
         commands.entity(red).with_child((
             EntryGlow,
             MaterialNode(glows.add(Glow::empty())),
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(-GLOW_REACH),
-                top: Val::Px(-GLOW_REACH),
+                left: Val::Px(offset),
+                top: Val::Px(offset),
                 ..default()
             },
             Visibility::Hidden,
@@ -364,6 +369,7 @@ fn entry_glow(
         lay_glow(
             red,
             low.then_some(alpha),
+            entry.scale(),
             (&mut node, &mut visibility),
             (&material.0, &mut glows),
         );
@@ -486,22 +492,41 @@ mod tests {
             lay_glow(
                 &red,
                 Some(0.0),
+                1.0,
                 (&mut node, &mut vis),
                 (&handle, &mut glows),
             );
             assert_eq!(*vis, Visibility::Inherited);
+            assert_eq!(node.width, Val::Px(32.0 + 2.0 * GLOW_REACH));
+            assert_eq!(node.height, Val::Px(20.0 + 2.0 * GLOW_REACH));
             assert!(
                 glows
                     .get(&handle)
                     .unwrap()
                     .matches(&red.image, red.rect.unwrap(), 0.0)
             );
+            // Scaled follower entry scales its glow rectangle by the same factor.
+            lay_glow(
+                &red,
+                Some(0.0),
+                0.5,
+                (&mut node, &mut vis),
+                (&handle, &mut glows),
+            );
+            assert_eq!(node.width, Val::Px((32.0 + 2.0 * GLOW_REACH) * 0.5));
+            assert_eq!(node.height, Val::Px((20.0 + 2.0 * GLOW_REACH) * 0.5));
         }
         // Hidden again once health is no longer low.
         {
             let mut q = world.query::<(&mut Node, &mut Visibility)>();
             let (mut node, mut vis) = q.get_mut(&mut world, entity).unwrap();
-            lay_glow(&red, None, (&mut node, &mut vis), (&handle, &mut glows));
+            lay_glow(
+                &red,
+                None,
+                1.0,
+                (&mut node, &mut vis),
+                (&handle, &mut glows),
+            );
             assert_eq!(*vis, Visibility::Hidden);
         }
     }
