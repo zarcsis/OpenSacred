@@ -460,8 +460,9 @@ fn name_lines(item: &Item, words: &Words) -> Vec<Line> {
         let skill = opensacred_rules::fight::weapon_skill(
             1,
             &opensacred_rules::fight::Wielded {
+                right_held: true,
                 right: Some(family),
-                weapons: vec![(family, item.record.kind)],
+                weapons: vec![(Some(family), item.record.kind)],
             },
         );
         let lore = words.of(&(SKILL_NAMES + u32::from(skill)).to_string());
@@ -582,8 +583,9 @@ fn slowing(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
         let skill = opensacred_rules::fight::weapon_skill(
             1,
             &opensacred_rules::fight::Wielded {
+                right_held: true,
                 right: Some(family),
-                weapons: vec![(family, item.record.kind)],
+                weapons: vec![(Some(family), item.record.kind)],
             },
         );
         let factor = opensacred_rules::fight::shortfall(item.level, hero.level, hero.skill(skill))

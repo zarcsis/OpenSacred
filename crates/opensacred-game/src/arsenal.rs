@@ -142,7 +142,7 @@ impl Maker {
     pub fn arms(
         &self,
         npcs: &crate::npcs::Npcs,
-        hands: &[(u8, u32, Option<fight::ItemValues>)],
+        hands: &[(u8, u32, Option<fight::ItemValues>, u32)],
     ) -> (u8, Arms) {
         let worn: Vec<opensacred_data::heroes::Worn> = self
             .worn
@@ -151,7 +151,7 @@ impl Maker {
             .chain(
                 hands
                     .iter()
-                    .map(|&(half, item, _)| opensacred_data::heroes::Worn {
+                    .map(|&(half, item, _, _)| opensacred_data::heroes::Worn {
                         id: 0,
                         item,
                         words: self.words.get(&item).cloned().unwrap_or_default(),
@@ -165,10 +165,16 @@ impl Maker {
             .worn
             .iter()
             .map(|_| None)
-            .chain(hands.iter().map(|&(_, _, values)| values))
+            .chain(hands.iter().map(|&(_, _, values, _)| values))
+            .collect();
+        let levels: Vec<u32> = self
+            .worn
+            .iter()
+            .map(|_| 0)
+            .chain(hands.iter().map(|&(_, _, _, level)| level))
             .collect();
         let (class, held) = npcs.hero_gear(&worn);
-        let holds = npcs.hero_holds_valued(&worn, &valued);
+        let holds = npcs.hero_holds_valued(&worn, &valued, &levels);
         let clips = crate::game::clips_of(
             &self.assets,
             &self.model,
@@ -224,9 +230,11 @@ fn wear(
     (body, base, effects, mut combat, mut regenerates, size, worn, held): Wearer,
 ) {
     let mut holds = arms.holds;
-    holds
-        .items
-        .extend(worn.into_iter().flat_map(|worn| worn.0.iter().cloned()));
+    holds.levels.resize(holds.items.len(), 0);
+    if let Some(worn) = worn {
+        holds.items.extend(worn.items.iter().cloned());
+        holds.levels.extend(worn.levels.iter().copied());
+    }
     // The sets' bonuses kept, which `equipment::refit` makes anew as the hands' items change, and
     // the seat on a mount, which it sets as the hero mounts and gets off.
     holds.sets = held.map(|held| held.0.sets.clone()).unwrap_or_default();

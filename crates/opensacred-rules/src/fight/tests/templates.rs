@@ -380,3 +380,65 @@ fn templates_make_leaves_category_16_and_28_unchanged() {
         assert_eq!(kept.damage[0], [static_dmg, static_dmg], "id={id}");
     }
 }
+
+#[test]
+fn templates_record_carries_template_scale_for_direct_and_derived_items() {
+    use opensacred_data::tables::{Item, Weapon, WeaponModifier};
+    let weapon_rec = |id: u32, parent: u32, dmg: u16| {
+        let mut words_84 = vec![0_u16; 32];
+        words_84[12] = dmg;
+        words_84[16] = dmg;
+        Weapon {
+            id,
+            parent,
+            name: String::new(),
+            floats_00: [0.0; 5],
+            bytes_14: [0; 4],
+            float_18: 0.0,
+            bytes_1c: [0; 8],
+            words_84,
+        }
+    };
+    let mut words = vec![0_u32; 53];
+    words[0] = 3100;
+    words[5] = 1;
+    words[6] = 75;
+    words[38] = 29; // word 38 == 29 keeps static record in `make_or_kept`
+    let modifier = WeaponModifier {
+        id: 0,
+        words,
+        entries: Vec::new(),
+    };
+    let weapons = [
+        weapon_rec(3100, 0, 20),
+        weapon_rec(2101, 3100, 22),
+        weapon_rec(3102, 0, 15),
+    ];
+    let items = [Item {
+        slot: 3100,
+        kind: 2,
+        class: 0,
+        subclass: 0,
+        name: String::new(),
+        texture: 0,
+        sprite: 0,
+        byte_03: 0,
+        words_08: [0; 2],
+        words_14: [0, 0, 0, 0, 0, 0, 6 << 16, 0],
+        bytes_34: [0; 3],
+        byte_57: 0,
+        words_58: [0; 10],
+    }];
+    let templates = Templates::new(&[modifier], &weapons).with_items(&items);
+
+    assert_eq!(templates.record(3100).unwrap().scale, 75);
+    assert_eq!(templates.record(2101).unwrap().scale, 75);
+    assert_eq!(templates.record(3102).unwrap().scale, 0);
+    assert_eq!(
+        templates
+            .make_or_kept(3100, 10, (Difficulty::Bronze, 0), &mut Rng::of(1, 2, 3))
+            .unwrap()
+            .scale,
+        75
+    );
+}

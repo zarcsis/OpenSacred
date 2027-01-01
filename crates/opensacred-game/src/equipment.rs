@@ -946,10 +946,16 @@ pub(crate) fn refit_now(world: &mut World) -> Result<(), String> {
     crate::fight::keep_health_now(world)
 }
 
-/// The values of the items that the hero wears in the window (#1290), the last of its
-/// `Holding`'s items, after those of its arms: what a change of its arms keeps (`arsenal`).
+/// The values and levels of the items that the hero wears in the window (#1290), the last of its
+/// `Holding`'s items and levels, after those of its arms: what a change of its arms keeps
+/// (`arsenal`).
 #[derive(Component, Clone, Debug, Default)]
-pub struct Worn(pub Vec<fight::ItemValues>);
+pub struct Worn {
+    /// Values of the worn items (and their socket bonus slots) appended after the arms' items.
+    pub items: Vec<fight::ItemValues>,
+    /// Tooltip item levels aligned 1-to-1 with [`Self::items`] (`0` for socket bonus slots).
+    pub levels: Vec<u32>,
+}
 
 /// Incremented on `OnExit(AppState::InGame)` so [`refit`] and [`dress`] discard their `Local`
 /// caches across game transitions and reloads with identical worn items.
@@ -1127,14 +1133,20 @@ fn refit(
         let arms = holds
             .items
             .len()
-            .saturating_sub(old.map_or(0, |old| old.0.len()));
+            .saturating_sub(old.map_or(0, |old| old.items.len()));
         holds.items.truncate(arms);
         holds.items.extend(values.iter().cloned());
-        // The levels by the items' places: those of the arms' part worked out (0).
-        holds.levels = std::iter::repeat_n(0, arms).chain(levels).collect();
+        // Preserve the arms' own item levels (`0x579F96` / `0x579FBF`), padding with 0 only when
+        // the arms prefix had no precomputed levels, then append the worn items' levels.
+        holds.levels.truncate(arms);
+        holds.levels.resize(arms, 0);
+        holds.levels.extend(levels.iter().copied());
         holds.sets = set_stats.clone();
         holds.mounted = ridden.is_some();
-        commands.entity(entity).insert(Worn(values));
+        commands.entity(entity).insert(Worn {
+            items: values,
+            levels,
+        });
         let level = experience.level;
         // Full skill 11 feeds armour pace slowing (docs/decisions/fight.md, "Armour pace slowing
         // reads full Armor skill").
@@ -2191,5 +2203,141 @@ mod tests {
         assert!((off_combat.attack - base_combat.attack).abs() < 1e-3);
         assert!((off_combat.defence - base_combat.defence).abs() < 1e-3);
         assert_eq!(off_most, base_most);
+    }
+
+    #[test]
+    fn socketed_hand_weapon_populates_holds_levels_and_keeps_item_level_on_refit() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<Image>()
+            .init_asset::<AnimationGraph>()
+            .add_plugins(crate::sets::SetsPlugin)
+            .insert_resource(Pack::default())
+            .insert_resource(crate::sets::WeaponSets::default())
+            .insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO))
+            .insert_resource(crate::hero::GameSpeed::default())
+            .insert_resource(Rules::default())
+            .insert_resource(Experience::default())
+            .insert_resource(crate::npcs::Npcs::with_test_weapons(&[(
+                7901,
+                1,
+                "models/sword.glb",
+            )]))
+            .insert_resource(crate::arsenal::Maker {
+                assets: std::path::PathBuf::new(),
+                model: String::new(),
+                presets: ["", "", ""],
+                kind: 1,
+                record: opensacred_data::tables::Creature {
+                    id: 1,
+                    class: 1,
+                    flags: 0,
+                    experience: [0, 0],
+                    base: [20, 20, 20, 20, 20, 20],
+                    skills: [0; 2],
+                    skills_extra: [0; 16],
+                    speed: [100, 200],
+                    bonus: [[0; 2]; 6],
+                    bonus_value: [0; 6],
+                    bonus_class: [0; 6],
+                    damping: [[0; 5]; 4],
+                },
+                hits: Default::default(),
+                points: Default::default(),
+                worn: Vec::new(),
+                words: Default::default(),
+            });
+
+        // A low-level sword (own level <= 5) socketed with a ring that boosts raw weapon damage
+        // enough that recomputing `own_level` from merged `ItemValues` would far exceed level 6,
+        // whereas `tables.item_level` stays at the max of the sword's and ring's own levels (<= 5).
+        let sword_vals = opensacred_rules::fight::ItemValues {
+            damage: [[10.0, 14.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+            class: 5,
+            scale: 100,
+            sockets: [1, 0, 0, 0, 0, 0, 0, 0],
+            ..Default::default()
+        };
+        let ring_vals = opensacred_rules::fight::ItemValues {
+            damage: [[180.0, 200.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+            scale: 1000,
+            ..Default::default()
+        };
+        let armour_vals = opensacred_rules::fight::ItemValues {
+            resistance: [25.0, 0.0, 0.0, 0.0],
+            class: 6,
+            scale: 50,
+            ..Default::default()
+        };
+        let tables = Tables::of_items(&[(7901, 5, 0), (4864, 8, 0), (3100, 6, 0)])
+            .with_record_values(&[(7901, sword_vals), (4864, ring_vals), (3100, armour_vals)]);
+
+        let mut sword = plain(7901);
+        sword.values = Some(sword_vals);
+        sword.socketed.push(opensacred_rules::smith::Socketed {
+            item: plain(4864),
+            values: ring_vals,
+            tier: 1,
+        });
+        let rules = opensacred_rules::fight::Rules::default();
+        let expected_sword_level = tables.item_level(&sword, &rules);
+        let merged_level = opensacred_rules::fight::item_level(&tables.values(&sword), &rules);
+        assert!(
+            expected_sword_level <= 6 && merged_level > 20,
+            "expected tooltip level ({expected_sword_level}) <= 6 and merged level ({merged_level}) > 20"
+        );
+        app.insert_resource(tables);
+
+        let base = opensacred_rules::fight::Base {
+            id: 1,
+            attributes: [20, 20, 20, 20, 20, 20],
+            ..Default::default()
+        };
+        let hero = app
+            .world_mut()
+            .spawn((
+                Body::standing(),
+                Base(base),
+                Holding::default(),
+                Combat(opensacred_rules::fight::combat(
+                    &base,
+                    6,
+                    opensacred_rules::fight::Holds::default(),
+                    &[],
+                    &rules,
+                )),
+                Regenerates(opensacred_rules::fight::Regenerates::new(0.0)),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 6,
+                },
+            ))
+            .id();
+
+        app.world_mut().resource_mut::<Experience>().level = 6;
+        app.world_mut()
+            .resource_mut::<crate::sets::WeaponSets>()
+            .halves[0][1] = Some(sword);
+        refit_now(app.world_mut()).unwrap();
+
+        let holds = &app.world().get::<Holding>(hero).unwrap().0;
+        assert_eq!(holds.levels[0], expected_sword_level);
+        // No spurious shortfall penalty on attack speed at hero level 6.
+        assert_eq!(app.world().get::<Combat>(hero).unwrap().0.speed, 140.0);
+
+        // Equipping worn armour triggers `refit` without re-running `sets::arm_now`; the hand
+        // weapon's level in `holds.levels` must stay intact alongside the worn armour's level.
+        let mut armour = plain(3100);
+        armour.values = Some(armour_vals);
+        let expected_armour_level = app.world().resource::<Tables>().item_level(&armour, &rules);
+        app.world_mut().resource_mut::<Pack>().worn[0] = Some((1, armour));
+        refit_now(app.world_mut()).unwrap();
+
+        let holds = &app.world().get::<Holding>(hero).unwrap().0;
+        assert_eq!(holds.levels[0], expected_sword_level);
+        assert_eq!(holds.levels.last().copied(), Some(expected_armour_level));
+        assert_eq!(app.world().get::<Combat>(hero).unwrap().0.speed, 140.0);
     }
 }

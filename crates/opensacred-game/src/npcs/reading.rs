@@ -616,7 +616,7 @@ impl Npcs {
     /// (`fight::ItemValues::of_record`; #486), but those whose values do not count
     /// ([`Gear::counts`], #490).
     pub fn hero_holds(&self, worn: &[Worn]) -> fight::Holds {
-        self.hero_holds_valued(worn, &[])
+        self.hero_holds_valued(worn, &[], &[])
     }
 
     /// Whether an item of the type `item` in a hand lays an art's streak (`weapon_streaks`): a
@@ -680,6 +680,7 @@ impl Npcs {
         &self,
         worn: &[Worn],
         valued: &[Option<fight::ItemValues>],
+        levels: &[u32],
     ) -> fight::Holds {
         let holding = self.hero_holding(worn);
         let class = class_of(&holding);
@@ -692,16 +693,60 @@ impl Npcs {
                 .flatten()
                 .unwrap_or_else(|| fight::ItemValues::of_record(&worn.words))
         };
+        let record_values = |index: usize, worn: &Worn| {
+            let base = valued.get(index).copied().flatten().or_else(|| {
+                (!worn.words.is_empty()).then(|| fight::ItemValues::of_record(&worn.words))
+            })?;
+            Some(fight::ItemValues {
+                class: self.gear.get(&worn.item).map_or(0, |gear| gear.category),
+                scale: self.items.scale(worn.item),
+                ..base
+            })
+        };
+        let mut used = vec![false; worn.len()];
         let in_hands: Vec<(InHand, Option<fight::ItemValues>)> = holding
             .iter()
             .map(|&held| {
+                let want_half = match held.hand {
+                    Hand::Left => 0u8,
+                    Hand::Right => 1u8,
+                };
                 let found = worn
                     .iter()
                     .enumerate()
-                    .find(|(_, worn)| worn.item == held.item);
-                (held, found.map(|(index, worn)| values(index, worn)))
+                    .find(|&(index, worn)| {
+                        !used[index] && worn.item == held.item && worn.half == Some(want_half)
+                    })
+                    .or_else(|| {
+                        worn.iter().enumerate().find(|&(index, worn)| {
+                            !used[index] && worn.item == held.item && worn.half.is_none()
+                        })
+                    })
+                    .or_else(|| {
+                        worn.iter()
+                            .enumerate()
+                            .find(|&(index, worn)| !used[index] && worn.item == held.item)
+                    });
+                let valued = found.and_then(|(index, worn)| {
+                    used[index] = true;
+                    record_values(index, worn)
+                });
+                (held, valued)
             })
             .collect();
+        let counted: Vec<(usize, &Worn)> = worn
+            .iter()
+            .enumerate()
+            .filter(|(_, worn)| self.gear.get(&worn.item).is_none_or(|gear| gear.counts))
+            .collect();
+        let item_levels = if levels.is_empty() {
+            Vec::new()
+        } else {
+            counted
+                .iter()
+                .map(|&(index, _)| levels.get(index).copied().unwrap_or(0))
+                .collect()
+        };
         fight::Holds {
             weapon: class != 0 || holding.iter().any(|held| held.hand == Hand::Right),
             shield: holding
@@ -709,11 +754,9 @@ impl Npcs {
                 .any(|held| held.hand == Hand::Left && held.category == SHIELD),
             ranged: ranged_of(&holding),
             gun: holds_kind(&holding, &GUNS),
-            items: worn
+            items: counted
                 .iter()
-                .enumerate()
-                .filter(|(_, worn)| self.gear.get(&worn.item).is_none_or(|gear| gear.counts))
-                .map(|(index, worn)| values(index, worn))
+                .map(|&(index, worn)| values(index, worn))
                 .collect(),
             hands: hands_of(&in_hands),
             wielded: wielded_of(&in_hands),
@@ -722,8 +765,7 @@ impl Npcs {
             mounted: false,
             class,
             two: two_weapons_of(&holding, class),
-            // Worked out of their values; `equipment::refit` gives the worn items' (#3080).
-            levels: Vec::new(),
+            levels: item_levels,
             // The right button's, which `effects::refit_hero` sets.
             art: None,
         }
