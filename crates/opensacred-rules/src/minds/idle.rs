@@ -662,7 +662,7 @@ impl Mind {
     /// or its strike playing in state 0 (`striking && !self.mid_strike_4`), as a strike's order
     /// sets the AI's state 0 (`0x4E4CF0`); so not one on guard or awake in a behaviour
     /// (`self.active`, the state 2) nor one going for a door (1).
-    fn reached_by_alarm(&self, group: u32, striking: bool) -> bool {
+    pub(super) fn reached_by_alarm(&self, group: u32, striking: bool) -> bool {
         self.group == Some(group)
             && !self.to_door
             && !self.active

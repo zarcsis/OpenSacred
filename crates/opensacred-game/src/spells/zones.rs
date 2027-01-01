@@ -106,6 +106,7 @@ pub(super) fn banish(
         let [x, z] = spells::banished_to([here.x, here.z], [banished.from.x, banished.from.z]);
         debug!("spells: {creature} is banished to {x:.0},{z:.0}");
         mind.called_off();
+        mind.reset_shots();
         commands
             .entity(creature)
             .remove::<(Banished, crate::npcs::Strikes)>()

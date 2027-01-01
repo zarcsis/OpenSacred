@@ -678,7 +678,10 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
     // Its target two levels above it fights it: by the coin's 1 it flees 700 from it, once.
     assert_eq!(
         decide(&mut mage, &sight(300.0, true), 12, vec![1]),
-        Some(Pursues::Flees(at(-700.0, 0.0)))
+        Some(Pursues::Flees {
+            to: at(-700.0, 0.0),
+            runs: true,
+        })
     );
     assert_eq!(mage.stands, 0);
     assert!(mage.fled());
@@ -712,7 +715,10 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
     let mut sharifo = mage_of(casts::SHARIFO);
     assert_eq!(
         decide(&mut sharifo, &sight(300.0, true), 1, vec![]),
-        Some(Pursues::Flees(at(-700.0, 0.0)))
+        Some(Pursues::Flees {
+            to: at(-700.0, 0.0),
+            runs: true,
+        })
     );
     // Nearer than the band's lower bound, or on another level, the attack's start refuses its
     // strike.
@@ -1285,7 +1291,7 @@ fn the_hero_of_set_58_strikes_down_a_creature_that_would_flee_it() {
     let mut rolls = crate::spawning::Script::new(vec![0; 4]);
     assert!(matches!(
         mind.pursue(&sight(false), || true, &mut rolls),
-        Some(Pursues::Flees(_))
+        Some(Pursues::Flees { .. })
     ));
     assert!(mind.fled);
     // The levels: the hero's, twice the difficulty's index and 2 at least the creature's on
@@ -1332,7 +1338,7 @@ fn a_boss_never_flees_and_a_levelled_creature_counts_as_fled() {
         let mut rolls = crate::spawning::Script::new(vec![0; 4]);
         matches!(
             mind.pursue(&sight(boss), || true, &mut rolls),
-            Some(Pursues::Flees(_))
+            Some(Pursues::Flees { .. })
         )
     };
     // A common goblin flees at the roll 0 of eight.
@@ -1422,7 +1428,7 @@ fn a_wounded_crow_takes_off_as_it_flees_outside_a_dungeon() {
         };
         assert!(matches!(
             mind.pursue(&s, || true, &mut rolls),
-            Some(Pursues::Flees(_))
+            Some(Pursues::Flees { .. })
         ));
         assert_eq!(
             mind.flying, flies,
@@ -1518,7 +1524,7 @@ fn an_archer_shoots_from_250_to_650_as_it_decides_and_in_its_band_as_it_moves() 
     assert_eq!(chains.len(), 10);
     assert!(chains.iter().all(|&chain| chain == 1.0), "{chains:?}");
     bandit.group = Some(1);
-    bandit.called_mid_shot(1);
+    bandit.called_mid_shot(1, true);
     chains.clear();
     if let Some(Pursues::Shoots { chain, .. }) =
         bandit.pursue(&at_range(400.0, None), || true, &mut rng)

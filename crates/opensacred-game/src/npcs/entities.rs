@@ -260,9 +260,21 @@ pub(super) fn spawn(
         }
     } else {
         let (creature, record_flags, word) = placement.creature;
-        // Its home, where a `SetNPCState` gives one, else where it is made.
-        let home = placement.home.map_or(position, |(hx, hy)| {
-            iso::ground(hx as f32 + 0.5, hy as f32 + 0.5)
+        // Its home, where a `SetNPCState` gives one, else where it is made, with its floor
+        // (`+0x2C5`).
+        let (home, home_level) = placement.home.map_or((position, level), |(hx, hy)| {
+            let at = iso::ground(hx as f32 + 0.5, hy as f32 + 0.5);
+            let floor = usize::from(placement.home_layer);
+            let hlevel = if let (Ok(cx), Ok(cy)) = (i32::try_from(hx), i32::try_from(hy)) {
+                if floor > 0 {
+                    heights.on_floor((cx, cy), floor)
+                } else {
+                    heights.lifted_onto((cx, cy))
+                }
+            } else {
+                None
+            };
+            (at, hlevel)
         });
         let mut mind = ai::Mind::new(
             home,
@@ -272,6 +284,7 @@ pub(super) fn spawn(
             placement.speed,
             (creature, placement.class),
         );
+        mind.home_level = Some(home_level);
         mind.first_update(
             placement.side,
             (placement.dialogue, placement.trades != 0, placement.kept),

@@ -682,9 +682,21 @@ pub(crate) fn script_records(
                 transform.rotation = hero::facing(heading(degrees));
             }
             if let Some(mut mind) = mind {
-                if let Some((hx, hy, _)) = state.home {
+                if let Some((hx, hy, floor)) = state.home {
                     let home = iso::ground(hx as f32 + 0.5, hy as f32 + 0.5);
                     mind.home = minds::Spot::new(home.x, home.z);
+                    let floor = usize::from(floor);
+                    let home_level =
+                        if let (Ok(cx), Ok(cy)) = (i32::try_from(hx), i32::try_from(hy)) {
+                            if floor > 0 {
+                                heights.on_floor((cx, cy), floor)
+                            } else {
+                                heights.lifted_onto((cx, cy))
+                            }
+                        } else {
+                            None
+                        };
+                    mind.home_level = Some(home_level);
                 }
                 if state.group.is_some() {
                     mind.group = state.group;

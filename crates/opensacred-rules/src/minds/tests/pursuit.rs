@@ -1337,7 +1337,7 @@ fn an_archer_sent_to_its_fight_in_its_walks_end_sets_its_chain_back_and_decides_
     let raised = || {
         let mut bandit = archer();
         bandit.group = Some(1);
-        assert!(bandit.called_mid_shot(1));
+        assert!(bandit.called_mid_shot(1, true));
         bandit.begins_update(true);
         bandit
     };
@@ -1399,12 +1399,18 @@ fn a_wounded_creature_flees_along_the_line_or_about_itself_on_its_targets_place(
     let mut rolls = crate::spawning::Script::new(vec![0, 100, 700]);
     assert_eq!(
         goblin().pursue(&wounded(at(5.0, 0.0)), || true, &mut rolls),
-        Some(Pursues::Flees(at(-295.0, 300.0)))
+        Some(Pursues::Flees {
+            to: at(-295.0, 300.0),
+            runs: true,
+        })
     );
     let mut rolls = crate::spawning::Script::new(vec![0]);
     assert_eq!(
         goblin().pursue(&wounded(at(10.0, 0.0)), || true, &mut rolls),
-        Some(Pursues::Flees(at(710.0, 0.0)))
+        Some(Pursues::Flees {
+            to: at(710.0, 0.0),
+            runs: true,
+        })
     );
 }
 
@@ -1420,7 +1426,7 @@ fn a_melee_creature_decides_a_tick_later_after_its_flight_ends() {
         ..listed(at(-150.0, 0.0), 0, at(-150.0, 0.0))
     };
     let mut rolls = crate::spawning::Script::new(vec![0; 4]);
-    let Some(Pursues::Flees(to)) = fleer.pursue(&wounded, || true, &mut rolls) else {
+    let Some(Pursues::Flees { to, .. }) = fleer.pursue(&wounded, || true, &mut rolls) else {
         panic!("a wounded goblin flees");
     };
     // Its flight goes on: it decides nothing.
@@ -1453,7 +1459,7 @@ fn a_melee_creature_decides_a_tick_later_after_its_flight_ends() {
     let mut rolls = crate::spawning::Script::new(vec![0; 4]);
     assert!(matches!(
         gone.pursue(&wounded, || true, &mut rolls),
-        Some(Pursues::Flees(_))
+        Some(Pursues::Flees { .. })
     ));
     gone.loses_foe();
     assert!(!gone.in_flight);

@@ -1809,12 +1809,12 @@ fn a_chain_of_shots_grows_by_a_tenth_up_to_1_7_and_falls_back_in_melee() {
 fn a_call_to_fight_in_mid_shot_raises_the_chain_once_until_the_next_update() {
     let mut mind = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (75, 2));
     mind.group = Some(4);
-    assert!(!mind.called_mid_shot(5));
-    assert!(mind.called_mid_shot(4));
-    assert!(!mind.called_mid_shot(4));
+    assert!(!mind.called_mid_shot(5, true));
+    assert!(mind.called_mid_shot(4, true));
+    assert!(!mind.called_mid_shot(4, true));
     assert!((mind.chain() - 1.1).abs() < 1e-6);
     mind.begins_update(false);
-    assert!(mind.called_mid_shot(4));
+    assert!(mind.called_mid_shot(4, true));
     assert!((mind.chain() - 1.2).abs() < 1e-6);
     // A strike's end sets it back.
     mind.ends_strike(true, &mut crate::spawning::Script::new(vec![0]));
@@ -1830,7 +1830,7 @@ fn a_strike_of_a_marks_bit_0x80_in_mid_shot_raises_the_chain_once_until_the_next
     assert!((mind.chain() - 1.1).abs() < 1e-6);
     // A group's call in the same update finds it raised already.
     mind.group = Some(4);
-    assert!(!mind.called_mid_shot(4));
+    assert!(!mind.called_mid_shot(4, true));
     mind.begins_update(false);
     assert!(mind.struck_mid_shot());
     assert!((mind.chain() - 1.2).abs() < 1e-6);

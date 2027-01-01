@@ -20,7 +20,10 @@ fn a_chain_goes_on_into_a_strike_at_once_and_ends_at_any_other_order() {
             runs: true,
             within: 100.0,
         }),
-        Some(Pursues::Flees(Spot::default())),
+        Some(Pursues::Flees {
+            to: Spot::default(),
+            runs: true,
+        }),
         Some(Pursues::GivesUp),
         Some(Pursues::GoesBack),
     ] {
@@ -2521,6 +2524,9 @@ fn the_heros_hired_follower_stops_an_idle_goblins_look_among_the_fighters() {
 fn a_confused_creature_takes_the_hero_for_its_target_and_strikes_it_not() {
     // docs/re/ai.md, "Foes among the creatures" (#5454): the effect 13's bit leaves its choice as
     // it is, the hero's look taking it into its fight, and its melee stops it at each decision.
+    #[derive(Resource, Default)]
+    struct TookTarget(bool);
+
     let run = |confused: bool| {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
@@ -2536,8 +2542,21 @@ fn a_confused_creature_takes_the_hero_for_its_target_and_strikes_it_not() {
             .init_resource::<FightRules>()
             .init_resource::<crate::fight::Experience>()
             .init_resource::<crate::frame::WorldTick>()
+            .init_resource::<TookTarget>()
             .insert_resource(open_field())
-            .add_systems(Update, (think, pursue).chain());
+            .add_systems(
+                Update,
+                (
+                    think,
+                    |minds: Query<&Mind>, mut took: ResMut<TookTarget>| {
+                        if minds.iter().any(|mind| mind.fighting()) {
+                            took.0 = true;
+                        }
+                    },
+                    pursue,
+                )
+                    .chain(),
+            );
         app.world_mut().resource_mut::<Nearest>().looked = true;
         app.world_mut()
             .resource_mut::<crate::frame::WorldTick>()
@@ -2577,21 +2596,23 @@ fn a_confused_creature_takes_the_hero_for_its_target_and_strikes_it_not() {
                 layered,
             ))
             .id();
-        let mut fought = false;
         let mut walked = false;
+        let mut kept_fighting = false;
         for _ in 0..40 {
             app.update();
             let world = app.world();
-            fought |= world
+            kept_fighting |= world
                 .get::<Mind>(goblin)
                 .is_some_and(|mind| mind.fighting());
             walked |= world.get::<Walk>(goblin).is_some();
         }
-        (fought, walked)
+        let took = app.world().resource::<TookTarget>().0;
+        (took, kept_fighting, walked)
     };
-    // Plain, it comes at the hero; confused, it takes the hero for its target and stands.
-    assert_eq!(run(false), (true, true));
-    assert_eq!(run(true), (true, false));
+    // Plain, it comes at the hero; confused, it takes the hero for its target, then its melee
+    // decision stops it out of its fight (`0x4E0509`, `0x4E05C5`, `0x54E6D0(1, 0)`).
+    assert_eq!(run(false), (true, true, true));
+    assert_eq!(run(true), (true, false, false));
 }
 
 #[test]

@@ -85,7 +85,7 @@ pub(super) fn behave(
             &InTheWay,
             &mut Mind,
             Option<&Walk>,
-            Has<Strikes>,
+            Option<&mut Strikes>,
         ),
         (
             Without<Body>,
@@ -291,7 +291,9 @@ pub(super) fn behave(
     // The doings written on others than the one deciding: a meeting's partner's (`0x4FC650`).
     let mut doings: Vec<(Entity, u16)> = Vec::new();
     let mut torches: Vec<(Entity, minds::Torch)> = Vec::new();
-    for (entity, transform, way, mut mind, walk, striking) in &mut creatures {
+    for (entity, transform, way, mut mind, walk, strikes) in &mut creatures {
+        let in_shot = strikes.as_deref().is_some_and(Strikes::is_shot);
+        let striking = strikes.is_some();
         // A follower keeps by its master instead (`followers`), one whose script's queue runs by
         // its queue (`0x544890` at `0x545B1B`, #1220), and one playing a non-standing clip
         // (`!is_standing`) stands out of the standing action 0.
@@ -331,7 +333,7 @@ pub(super) fn behave(
             && mind.is_guard()
             && (here - hero).xz().length() <= BEHAVES_WITHIN
             && let Some(foe) = nearest_foe(entity, here, &mind, &others)
-            && mind.guards(spot(here), spot(foe.at))
+            && mind.guards_in_shot(spot(here), spot(foe.at), in_shot)
         {
             let d = (foe.at - here).xz().length();
             debug!(
@@ -343,9 +345,14 @@ pub(super) fn behave(
             );
             mind.foe = (foe.entity != the_hero).then_some(foe.entity);
             mind.activity = activity::FIGHTS;
-            // The event `0x100` it sends itself stops nothing: a stroll walks on until its
-            // melee decides (#4300).
-            mind.enters(Entry::Own, true);
+            if let Some(mut strikes) = strikes.filter(|strikes| strikes.is_shot()) {
+                strikes.retarget(foe.entity);
+            } else {
+                // The event `0x100` it sends itself stops nothing: a stroll walks on until its
+                // melee decides (#4300).
+                mind.enters(Entry::Own, true);
+                commands.entity(entity).remove::<crate::npcs::ShotEnded>();
+            }
             continue;
         }
         // Its doing at every run of its behaviour: a guard's post, one that stands its own
@@ -840,7 +847,6 @@ pub(super) fn behave(
                 .map(|&trader| (trader, spot(trader.1)))
                 .collect();
             let trader = trader_for(spot(here), near_traders);
-            let home_level = |home: Vec3| heights.lifted_onto(paths::cell_of(home.x, home.z));
             match townsperson(&mind, human, animal, trader, &mut minds.rng) {
                 Decision::Visits((animal, target, level)) => {
                     // Not followed (#7456): roll-1 animal visit stays by the animal for 0 to 2 ticks after arrival.
@@ -870,7 +876,7 @@ pub(super) fn behave(
                     );
                     walks.push((
                         entity,
-                        Walk::to(target, way.level, mind.speed).onto(home_level(target)),
+                        Walk::to(target, way.level, mind.speed).onto(mind.home_level(&heights)),
                     ));
                     continue;
                 }
@@ -886,7 +892,7 @@ pub(super) fn behave(
                         let home = point(mind.home, here.y);
                         walks.push((
                             entity,
-                            Walk::to(home, way.level, mind.speed).onto(home_level(home)),
+                            Walk::to(home, way.level, mind.speed).onto(mind.home_level(&heights)),
                         ));
                     }
                     continue;

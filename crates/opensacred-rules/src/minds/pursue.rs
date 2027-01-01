@@ -39,6 +39,13 @@ impl Mind {
         if self.ranged {
             return self.at_range(sight, clear, rng);
         }
+        // Sub-state 3 (wounded flight or dodge, `0x4E14FE`–`0x4E151D`): waits while walking,
+        // keeping `flying` and `walks_on` without running give-up, bow-taking, charges, or band
+        // tests.
+        if self.in_flight && sight.walk.is_some() {
+            self.walks_on = true;
+            return None;
+        }
         if sight.striking && self.mid_strike_4 {
             // Mid-strike AI state 4.0 (`0x4E0300`, #5909): clears step counters and shot chain,
             // checks give-up, bow switch (`0x4E0C63`) and wounded flight (`0x4E0EF9`–`0x4E1180`),
@@ -356,6 +363,7 @@ impl Mind {
         let from_home = (here - self.home).length();
         let goes = self.fighting
             && !self.ranged
+            && !self.in_flight
             && health.is_some_and(|(current, most)| current >= most)
             && masterless
             && self.class != HEROES
@@ -1186,8 +1194,9 @@ pub enum Pursues {
     /// and takes the idle action at its next thought (`0x4D9C19`, `0x4D9C20`;
     /// docs/decisions/ai.md, "A Fetzer's idle action at its next thought").
     Idles,
-    /// Wounded, it runs to the point.
-    Flees(Spot),
+    /// Wounded or fleeing a stand, it flees to the point, at a run or a walk (class 5 walks,
+    /// `0x4E1187`–`0x4E119E`).
+    Flees { to: Spot, runs: bool },
     /// It dodges from a target two levels or more above it to the point, at a run or a walk
     /// ([`dodges`]).
     Dodges { to: Spot, runs: bool },

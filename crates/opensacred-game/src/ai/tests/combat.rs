@@ -3001,3 +3001,690 @@ fn a_creature_leaves_combat_on_zero_hp_foe_or_dismounted_hero_horse() {
     assert!(!app.world().get::<Mind>(vs_horse).unwrap().fighting());
     assert!(app.world().get::<Mind>(vs_horse).unwrap().foe().is_none());
 }
+
+#[test]
+fn cross_floor_come_on_leash_before_cast_home_floor_and_moving_blocked_skip() {
+    // #7296 (`0x4E2066`, `0x4E4023`, `0x4E4509`, `0x4E1F6A`):
+    // 1. Cross-floor NPC `come_on` sets `.onto(target_level)`.
+    // 2. `mind.leash` runs before `mind.cast` (does not mutate caster state) and `GoesBack` sets
+    //    `.onto(home_level)`.
+    // 3. Standing `Blocked::GivesUp` leaves fight; moving re-steers skip `mind.blocked`.
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    let walkable = Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let wall = Cell {
+        ground: 0x01,
+        ..walkable.clone()
+    };
+    let mut cells = vec![walkable; SIDE * SIDE];
+    // Complete wall along column 15 so ground-floor straight line and path to (20, 10) fail.
+    for y in 0..SIDE {
+        cells[y * SIDE + 15] = wall.clone();
+    }
+    let mut heights = Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells,
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    });
+    let layered = crate::buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+    let target_floor: Level = Some((0, 0, 1));
+    let home_floor: Level = Some((1, 0, 2));
+
+    let make_app = |heights: Heights| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::voices::Speak>()
+            .add_message::<Push>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::sfx::Blow>()
+            .add_message::<SwoopPassed>()
+            .add_message::<crate::fight::DecidesAtRange>()
+            .init_resource::<crate::frame::WorldTick>()
+            .init_resource::<Minds>()
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .insert_resource(heights)
+            .add_systems(Update, pursue);
+        app
+    };
+
+    // Case 1: cross-floor come_on carries `.onto(target_floor)` on open ground.
+    let mut app = make_app(open_field());
+    let hero_at = at_cell(12.5, 10.5);
+    app.world_mut().spawn((
+        Transform::from_translation(hero_at),
+        Body::standing_on(target_floor),
+    ));
+    let mut comer_mind = Mind::new(
+        at_cell(11.5, 10.5),
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (76, 2),
+    );
+    assert!(comer_mind.send_at_hero());
+    let comer = app
+        .world_mut()
+        .spawn((
+            comer_mind,
+            Transform::from_translation(at_cell(11.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    app.update();
+    let walk = app
+        .world()
+        .get::<Walk>(comer)
+        .expect("cross-floor creature should come on");
+    assert_eq!(walk.onto_level(), Some(target_floor));
+
+    // Case 2: caster far from home in another sector leashes BEFORE `mind.cast`, keeping its
+    // `home_level` on `GoesBack` without mutating `phase` (`mind.mark()` stays unchanged).
+    let mut app = make_app(open_field());
+    let far_hero = Vec3::new(6_000.0, 0.0, 0.0);
+    app.world_mut()
+        .spawn((Transform::from_translation(far_hero), Body::standing()));
+    let mut caster_mind = Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (137, 2),
+    );
+    caster_mind.home_level = Some(home_floor);
+    caster_mind.level = 10;
+    assert!(caster_mind.send_at_hero());
+    let mark_before = caster_mind.mark();
+    let caster = app
+        .world_mut()
+        .spawn((
+            caster_mind,
+            Transform::from_translation(Vec3::new(5_400.0, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+            layered,
+            crate::fight::Ranked(crate::fight::Rank::Boss),
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 10,
+            },
+        ))
+        .id();
+    app.update();
+    let caster_after = app.world().get::<Mind>(caster).unwrap();
+    assert!(
+        !caster_after.fighting(),
+        "leashed caster should leave fight"
+    );
+    assert_eq!(
+        caster_after.mark(),
+        mark_before,
+        "mind.leash must run before mind.cast so boss 137 mark is not mutated"
+    );
+    let back = app
+        .world()
+        .get::<Walk>(caster)
+        .expect("leashed caster should walk home");
+    assert_eq!(back.onto_level(), Some(home_floor));
+
+    // Case 3: standing blocked gives up, while moving come-on re-steer skips `mind.blocked`.
+    let mut app = make_app(heights);
+    let behind_wall = at_cell(20.5, 10.5);
+    app.world_mut()
+        .spawn((Transform::from_translation(behind_wall), Body::standing()));
+    let mut standing_mind = Mind::new(
+        at_cell(10.5, 10.5),
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (76, 2),
+    );
+    assert!(standing_mind.send_at_hero());
+    let standing = app
+        .world_mut()
+        .spawn((
+            standing_mind,
+            Transform::from_translation(at_cell(10.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    let mut moving_mind = Mind::new(
+        at_cell(10.5, 12.5),
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (76, 2),
+    );
+    assert!(moving_mind.send_at_hero());
+    let moving = app
+        .world_mut()
+        .spawn((
+            moving_mind,
+            Transform::from_translation(at_cell(10.5, 12.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+            Walk::run(at_cell(12.5, 12.5), None, 180.0).coming_on(),
+        ))
+        .id();
+    app.update();
+    assert!(
+        !app.world().get::<Mind>(standing).unwrap().fighting(),
+        "standing blocked melee gives up"
+    );
+    assert!(app.world().get::<Walk>(standing).is_none());
+    assert!(
+        app.world().get::<Mind>(moving).unwrap().fighting(),
+        "moving come-on re-steer skips mind.blocked"
+    );
+    assert!(app.world().get::<Walk>(moving).is_some());
+}
+
+#[test]
+fn unseen_dominated_stop_combat_and_dead_hero_keeps_npc_combat_and_boss_levelling_running() {
+    // #7299 (`0x4E0A18`, `0x4E4C69`, `0x4DC48F`, `0x4DC4AC`):
+    // 1. Unseen hero or `DOMINATED` effect calls `mind.stop()` and removes `(Walk, Strikes, ShotEnded)`.
+    // 2. While the hero has `Dies`, NPC-vs-NPC combat and state-8 boss levelling proceed, while
+    //    creatures fighting the dead hero stop cleanly.
+    let layered = crate::buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+    let make_app = || {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::voices::Speak>()
+            .add_message::<Push>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::sfx::Blow>()
+            .add_message::<SwoopPassed>()
+            .add_message::<crate::fight::DecidesAtRange>()
+            .init_resource::<crate::frame::WorldTick>()
+            .init_resource::<Minds>()
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .insert_resource(open_field())
+            .add_systems(Update, pursue);
+        app
+    };
+
+    // Case 1: unseen hero + dominated creature both stop and strip Walk/Strikes/ShotEnded.
+    let mut app = make_app();
+    let hero_at = at_cell(10.5, 10.5);
+    let hero = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(hero_at),
+            Body::standing(),
+            crate::spells::Unseen {
+                left: 5.0,
+                after: 0.0,
+            },
+        ))
+        .id();
+    let mut chaser_mind = Mind::new(
+        at_cell(14.5, 10.5),
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (76, 2),
+    );
+    assert!(chaser_mind.send_at_hero());
+    let chaser = app
+        .world_mut()
+        .spawn((
+            chaser_mind,
+            Transform::from_translation(at_cell(14.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+            Walk::run(hero_at, None, 180.0),
+            Strikes::for_test(hero),
+            crate::npcs::ShotEnded::default(),
+        ))
+        .id();
+    let mut dom_foe_mind = Mind::new(
+        at_cell(18.5, 10.5),
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (689, 7),
+    );
+    dom_foe_mind.side = 7;
+    let dom_foe = app
+        .world_mut()
+        .spawn((
+            dom_foe_mind,
+            Transform::from_translation(at_cell(18.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    let mut dominated_mind = Mind::new(
+        at_cell(16.5, 10.5),
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (76, 2),
+    );
+    assert!(dominated_mind.send_at(dom_foe));
+    let mut dom_effects = crate::effects::Effects::default();
+    dom_effects.add(
+        opensacred_rules::fight::Effect::new(opensacred_rules::arts::DOMINATED, 0.0),
+        10.0,
+    );
+    let dominated = app
+        .world_mut()
+        .spawn((
+            dominated_mind,
+            dom_effects,
+            Transform::from_translation(at_cell(16.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+            Walk::run(at_cell(18.5, 10.5), None, 180.0),
+            Strikes::for_test(dom_foe),
+            crate::npcs::ShotEnded::default(),
+        ))
+        .id();
+    app.update();
+    for entity in [chaser, dominated] {
+        assert!(!app.world().get::<Mind>(entity).unwrap().fighting());
+        assert!(app.world().get::<Walk>(entity).is_none());
+        assert!(app.world().get::<Strikes>(entity).is_none());
+        assert!(app.world().get::<crate::npcs::ShotEnded>(entity).is_none());
+    }
+
+    // Case 2: dead hero (`Dies`) does not freeze NPC-vs-NPC combat or state-8 boss levelling.
+    let mut app = make_app();
+    let dead_hero = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(hero_at),
+            Body::standing(),
+            crate::npcs::Dies::default(),
+        ))
+        .id();
+    let mut hero_attacker_mind = Mind::new(
+        at_cell(12.5, 10.5),
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (76, 2),
+    );
+    assert!(hero_attacker_mind.send_at_hero());
+    let hero_attacker = app
+        .world_mut()
+        .spawn((
+            hero_attacker_mind,
+            Transform::from_translation(at_cell(12.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+            Walk::run(hero_at, None, 180.0),
+            Strikes::for_test(dead_hero),
+        ))
+        .id();
+    let mut guard_mind = Mind::new(
+        at_cell(20.5, 10.5),
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (689, 7),
+    );
+    guard_mind.side = 7;
+    let guard = app
+        .world_mut()
+        .spawn((
+            guard_mind,
+            Transform::from_translation(at_cell(20.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    let mut boss_archer_mind = Mind::new(
+        at_cell(14.5, 10.5),
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (307, 2),
+    );
+    boss_archer_mind.ranged = true;
+    assert!(boss_archer_mind.send_at(guard));
+    let boss_archer = app
+        .world_mut()
+        .spawn((
+            boss_archer_mind,
+            Transform::from_translation(at_cell(14.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+            crate::fight::Ranked(crate::fight::Rank::Boss),
+        ))
+        .id();
+    app.update();
+    assert!(!app.world().get::<Mind>(hero_attacker).unwrap().fighting());
+    assert!(app.world().get::<Walk>(hero_attacker).is_none());
+    assert!(app.world().get::<Strikes>(hero_attacker).is_none());
+    assert!(
+        app.world().get::<Strikes>(boss_archer).is_some(),
+        "boss archer should shoot NPC foe while hero is dead"
+    );
+    let decisions: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<crate::fight::DecidesAtRange>>()
+        .drain()
+        .collect();
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(decisions[0].creature, boss_archer);
+    assert_eq!(decisions[0].hero, dead_hero);
+}
+
+#[test]
+fn bit_0x80_mid_shot_strike_hired_bow_follower_mid_shot_alarms_and_ranged_guard() {
+    // #7301 (`0x535AC6`–`0x535C45`, `0x4DC51A`–`0x4DC577`, `0x46B17F`, `0x535DA6`–`0x535DD3`):
+    use bevy::ecs::system::RunSystemOnce;
+    let layered = crate::buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+
+    // 1. Bit-0x80 mid-shot strike retargets shot, raises chain, and preserves `after_shot()` so
+    //    `ShotEnded` still wakes cleanly once the shot ends.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::fight::Hit>()
+        .init_resource::<Minds>()
+        .add_systems(Update, turn_on_attackers);
+    let hero = app
+        .world_mut()
+        .spawn((Transform::from_translation(Vec3::ZERO), Body::standing()))
+        .id();
+    let mut bat_mind = Mind::new(
+        at_cell(12.5, 10.5),
+        minds::FOLLOWS,
+        (false, false),
+        None,
+        [70.0, 180.0],
+        (595, 3),
+    );
+    bat_mind.side = crate::followers::HIRED_SIDE;
+    bat_mind.distracts();
+    let bat = app.world_mut().spawn(bat_mind).id();
+    let mut rng = Rng::of(50, 39, 10);
+    let archer_mind = shot_archer(None, &mut rng);
+    assert!(archer_mind.after_shot());
+    let archer = app
+        .world_mut()
+        .spawn((archer_mind, Strikes::shot(hero, 0, 1.0)))
+        .id();
+    app.world_mut().write_message(crate::fight::Hit {
+        attacker: bat,
+        target: archer,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: None,
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::None,
+        ward: false,
+        object: false,
+        weapon: None,
+    });
+    app.update();
+    let archer_after = app.world().get::<Mind>(archer).unwrap();
+    assert_eq!(archer_after.foe(), Some(bat));
+    assert!(
+        archer_after.after_shot(),
+        "bit-0x80 mid-shot strike must keep after_shot() so ShotEnded does not soft-lock"
+    );
+    assert!((archer_after.chain() - 1.1).abs() < 1e-6);
+    assert_eq!(app.world().get::<Strikes>(archer).unwrap().target(), bat);
+
+    // 2. Hired bow follower with `ShotEnded` shoots immediately while hero is fighting (`!hero_idle`).
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::voices::Speak>()
+        .add_message::<Push>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<SwoopPassed>()
+        .add_message::<crate::fight::DecidesAtRange>()
+        .init_resource::<crate::frame::WorldTick>()
+        .init_resource::<Minds>()
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .insert_resource(open_field())
+        .add_systems(Update, pursue);
+    let foe_mind = Mind::new(
+        at_cell(18.5, 10.5),
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (76, 2),
+    );
+    let foe = app
+        .world_mut()
+        .spawn((
+            foe_mind,
+            Transform::from_translation(at_cell(18.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    let hero = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(at_cell(10.5, 10.5)),
+            Body::standing(),
+            crate::attack::Striking::stand_in(),
+        ))
+        .id();
+    let mut hired_mind = Mind::new(
+        at_cell(12.5, 10.5),
+        minds::FOLLOWS,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (307, 3),
+    );
+    hired_mind.side = crate::followers::HIRED_SIDE;
+    hired_mind.ranged = true;
+    assert!(hired_mind.send_at(foe));
+    let hired = app
+        .world_mut()
+        .spawn((
+            hired_mind,
+            crate::followers::Follower::of(hero),
+            Transform::from_translation(at_cell(12.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            layered,
+            crate::npcs::ShotEnded::default(),
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<crate::npcs::ShotEnded>(hired).is_none());
+    assert!(
+        app.world().get::<Strikes>(hired).is_some(),
+        "hired bow follower should shoot without stalling in ShotEnded while hero fights"
+    );
+
+    // 3. Mid-shot deaf/non-hostile archers ignore hero alarms; dormant `ShotEnded` raiser on
+    //    `TAIL_ALARM` wakes dormant group mate instead of sending it at `mind.foe()`.
+    let mut world = World::new();
+    let hero = world.spawn(Body::standing()).id();
+    let mut deaf_mind = shot_archer(Some(9), &mut rng);
+    deaf_mind.emerges();
+    let deaf = world.spawn((deaf_mind, Strikes::shot(hero, 0, 1.0))).id();
+    let mut peaceful_mind = shot_archer(Some(9), &mut rng);
+    peaceful_mind.side = 7;
+    let peaceful = world
+        .spawn((peaceful_mind, Strikes::shot(hero, 0, 1.0)))
+        .id();
+    let raiser = world.spawn_empty().id();
+    world
+        .run_system_once(move |mut members: Members| {
+            members.raise(Alarm {
+                struck: raiser,
+                group: 9,
+                fights: Some(None),
+                entry: Entry::Sent,
+            });
+        })
+        .unwrap();
+    assert_eq!(world.get::<Mind>(deaf).unwrap().chain(), 1.0);
+    assert_eq!(world.get::<Mind>(peaceful).unwrap().chain(), 1.0);
+
+    // Dormant `ShotEnded` raiser hit on `TAIL_ALARM` wakes dormant group mate (`roused = true`).
+    let tail_seed = (0_u32..500)
+        .find(|&s| Rng::of(s, 0, 0).below(TAIL_ALARM.0) == TAIL_ALARM.1)
+        .expect("seed hitting TAIL_ALARM");
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::fight::Struck>()
+        .insert_resource(Minds {
+            rng: Rng::of(tail_seed, 0, 0),
+            ..Default::default()
+        })
+        .init_resource::<Alarmings>()
+        .add_systems(Update, (note_hits, raise_alarms).chain());
+    let hero = app.world_mut().spawn(Body::standing()).id();
+    let dormant_raiser = app
+        .world_mut()
+        .spawn((
+            shot_archer(Some(12), &mut rng),
+            crate::npcs::ShotEnded::default(),
+        ))
+        .id();
+    let dormant_mate = app
+        .world_mut()
+        .spawn((
+            shot_archer(Some(12), &mut rng),
+            crate::npcs::ShotEnded::default(),
+        ))
+        .id();
+    app.world_mut().write_message(crate::fight::Hit {
+        attacker: hero,
+        target: dormant_raiser,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: None,
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::None,
+        ward: false,
+        object: false,
+        weapon: None,
+    });
+    app.world_mut().write_message(crate::fight::Struck {
+        attacker: Some(hero),
+        target: dormant_raiser,
+        damage: 10,
+        health: 50,
+        most: 100,
+        shooter: None,
+        through: None,
+    });
+    app.update();
+    let mate_wait = app
+        .world()
+        .get::<crate::npcs::ShotEnded>(dormant_mate)
+        .unwrap();
+    assert!(
+        mate_wait.roused && mate_wait.dormant(),
+        "dormant ShotEnded raiser must send wake-only alarm on TAIL_ALARM"
+    );
+
+    // 4. Ranged guard woken mid-shot (`behave`) raises chain and retargets `Strikes` without
+    //    setting melee `mid_strike_4`.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::voices::Speak>()
+        .init_resource::<Minds>()
+        .init_resource::<Nearest>()
+        .init_resource::<Crowd>()
+        .insert_resource(open_field())
+        .init_resource::<Clock>()
+        .init_resource::<Daemon>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .add_systems(Update, behave);
+    let hero = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(at_cell(10.5, 10.5)),
+            Body::standing(),
+        ))
+        .id();
+    let mut foe_mind = Mind::new(
+        at_cell(12.5, 10.5),
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (76, 2),
+    );
+    foe_mind.side = 2;
+    let foe = app
+        .world_mut()
+        .spawn((
+            foe_mind,
+            Transform::from_translation(at_cell(12.5, 10.5)),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    let mut guard_mind = Mind::new(
+        at_cell(11.5, 10.5),
+        0x4000,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (689, 14),
+    );
+    guard_mind.side = 7;
+    guard_mind.ranged = true;
+    guard_mind.active = true;
+    let guard = app
+        .world_mut()
+        .spawn((
+            guard_mind,
+            Transform::from_translation(at_cell(11.5, 10.5)),
+            InTheWay::of(0, 0, None),
+            Strikes::shot(hero, 0, 1.0),
+        ))
+        .id();
+    app.update();
+    let guard_after = app.world().get::<Mind>(guard).unwrap();
+    assert!((guard_after.chain() - 1.1).abs() < 1e-6);
+    assert_eq!(app.world().get::<Strikes>(guard).unwrap().target(), foe);
+    assert!(guard_after.after_shot());
+}
