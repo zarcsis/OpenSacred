@@ -955,6 +955,10 @@ pub struct Worn {
     pub items: Vec<fight::ItemValues>,
     /// Tooltip item levels aligned 1-to-1 with [`Self::items`] (`0` for socket bonus slots).
     pub levels: Vec<u32>,
+    /// Values of the ridden horse's bridle and its socket bonus slots (slot −1 of `0x5796A0`).
+    pub bridle: Vec<fight::ItemValues>,
+    /// Tooltip item levels aligned 1-to-1 with [`Self::bridle`] (`0` for socket bonus slots).
+    pub bridle_levels: Vec<u32>,
 }
 
 /// Incremented on `OnExit(AppState::InGame)` so [`refit`] and [`dress`] discard their `Local`
@@ -1117,17 +1121,30 @@ fn refit(
     set_stats.dominance = set_bonuses::dominance(&own);
     for (entity, base, mut holding, mut combat, mut regenerates, effects, old, _) in &mut heroes {
         // Each item's values with its sockets', then the bonus slots of the items in its
-        // sockets, as the stats take each item's record and then theirs (`0x5796A0`, #1661);
-        // the ridden horse's bridle first, its slot −1.
+        // sockets, as the stats take each item's record and then theirs (`0x5796A0`, #1661).
+        // Keep the ridden horse's bridle (slot −1) separate from `holds.items` (slots 0..=18)
+        // so `0x570ED0` rare effects (`840..=868`) and `0x568D70` against-class checks never read
+        // slot −1 (docs/re/items.md, "The bonus effects that the code reads").
         // Each item's level its tooltip's, its own raised to its sockets', by which the speeds
         // fall; its sockets' bonus slots of none (#3080).
-        let (values, levels): (Vec<fight::ItemValues>, Vec<u32>) = bridle
+        fn expand<'a>(
+            tables: &Tables,
+            rules: &fight::Rules,
+            d: &'a opensacred_rules::drops::Dropped,
+        ) -> impl Iterator<Item = (fight::ItemValues, u32)> + 'a {
+            std::iter::once((tables.values(d), tables.item_level(d, &rules.0)))
+                .chain(opensacred_rules::smith::bonuses(&d.socketed).map(|values| (values, 0)))
+        }
+        let (bridle_values, bridle_levels): (Vec<fight::ItemValues>, Vec<u32>) = bridle
             .into_iter()
-            .chain(pack.worn.iter().flatten().map(|(_, d)| d))
-            .flat_map(|d| {
-                std::iter::once((tables.values(d), tables.item_level(d, &rules.0)))
-                    .chain(opensacred_rules::smith::bonuses(&d.socketed).map(|values| (values, 0)))
-            })
+            .flat_map(|d| expand(&tables, &rules, d))
+            .unzip();
+        let (values, levels): (Vec<fight::ItemValues>, Vec<u32>) = pack
+            .worn
+            .iter()
+            .flatten()
+            .map(|(_, d)| d)
+            .flat_map(|d| expand(&tables, &rules, d))
             .unzip();
         let mut holds = holding.0.clone();
         let arms = holds
@@ -1141,11 +1158,15 @@ fn refit(
         holds.levels.truncate(arms);
         holds.levels.resize(arms, 0);
         holds.levels.extend(levels.iter().copied());
+        holds.bridle = bridle_values.clone();
+        holds.bridle_levels = bridle_levels.clone();
         holds.sets = set_stats.clone();
         holds.mounted = ridden.is_some();
         commands.entity(entity).insert(Worn {
             items: values,
             levels,
+            bridle: bridle_values,
+            bridle_levels,
         });
         let level = experience.level;
         // Full skill 11 feeds armour pace slowing (docs/decisions/fight.md, "Armour pace slowing
@@ -2339,5 +2360,122 @@ mod tests {
         assert_eq!(holds.levels[0], expected_sword_level);
         assert_eq!(holds.levels.last().copied(), Some(expected_armour_level));
         assert_eq!(app.world().get::<Combat>(hero).unwrap().0.speed, 140.0);
+    }
+
+    #[test]
+    fn ridden_bridle_applies_stats_and_sets_while_excluding_rare_effects_and_is_marked() {
+        let mut app = App::new();
+        app.init_resource::<Pack>()
+            .init_resource::<crate::sets::WeaponSets>()
+            .init_resource::<Experience>()
+            .init_resource::<Rules>();
+
+        // Bridle 3202 with rare effect 843 (XP) and bridle 3259 with 847 (all resistances,
+        // 0x5796A0) + 858 (magic defence, 0x570ED0), plus a set membership on 3259.
+        let mut bridle_3202_vals = opensacred_rules::fight::ItemValues::default();
+        bridle_3202_vals.bonuses[0] = opensacred_rules::fight::Bonus {
+            condition: 0,
+            effect: opensacred_rules::fight::EXPERIENCE,
+            value: 25,
+        };
+        let mut bridle_3259_vals = opensacred_rules::fight::ItemValues::default();
+        bridle_3259_vals.bonuses[0] = opensacred_rules::fight::Bonus {
+            condition: 0,
+            effect: opensacred_rules::fight::RESISTANCES,
+            value: 30,
+        };
+        bridle_3259_vals.bonuses[1] = opensacred_rules::fight::Bonus {
+            condition: 0,
+            effect: opensacred_rules::fight::MAGIC_DEFENCE,
+            value: 45,
+        };
+        // Pair 3259 with a second piece of set 2 so a 2-piece set bonus activates from the bridle.
+        let tables = Tables::of_items(&[(3202, 29, 0), (3259, 29, 0), (4059, 6, 0)])
+            .with_sets(&[(3259, 2), (4059, 2)])
+            .with_record_values(&[(3202, bridle_3202_vals), (3259, bridle_3259_vals)]);
+        app.insert_resource(tables);
+
+        let rules = opensacred_rules::fight::Rules::default();
+        let base = opensacred_rules::fight::Base {
+            id: 1,
+            attributes: [20, 20, 20, 20, 20, 20],
+            ..Default::default()
+        };
+        let mut bridle_3202 = plain(3202);
+        bridle_3202.values = Some(bridle_3202_vals);
+        let horse = app
+            .world_mut()
+            .spawn(crate::riding::Bridle(bridle_3202))
+            .id();
+        let hero = app
+            .world_mut()
+            .spawn((
+                Body::standing(),
+                Base(base),
+                Holding::default(),
+                Combat(opensacred_rules::fight::combat(
+                    &base,
+                    10,
+                    opensacred_rules::fight::Holds::default(),
+                    &[],
+                    &rules,
+                )),
+                Regenerates(opensacred_rules::fight::Regenerates::new(0.0)),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 10,
+                },
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [100.0, 200.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        app.world_mut().resource_mut::<Experience>().level = 10;
+
+        refit_now(app.world_mut()).unwrap();
+        let holds = &app.world().get::<Holding>(hero).unwrap().0;
+        let attrs = app.world().get::<Combat>(hero).unwrap().0.attributes;
+        assert_eq!(holds.bridle.len(), 1);
+        assert!(holds.items.is_empty());
+        assert!(!opensacred_rules::fight::is_marked(&holds.items, base.id));
+        assert_eq!(
+            opensacred_rules::fight::items_experience(&holds.items, base.id, attrs),
+            0.0
+        );
+
+        // Swap to bridle 3259 + worn set piece 4059: resistance factor (847) and set 2 count
+        // apply, while 858 (magic defence) and `is_marked` still ignore the bridle.
+        let mut bridle_3259 = plain(3259);
+        bridle_3259.values = Some(bridle_3259_vals);
+        app.world_mut()
+            .entity_mut(horse)
+            .insert(crate::riding::Bridle(bridle_3259));
+        app.world_mut().resource_mut::<Pack>().worn[0] = Some((1, plain(4059)));
+        let res_before = app
+            .world()
+            .get::<Combat>(hero)
+            .unwrap()
+            .0
+            .resistance_factors[0];
+        refit_now(app.world_mut()).unwrap();
+
+        let holds = &app.world().get::<Holding>(hero).unwrap().0;
+        let combat = &app.world().get::<Combat>(hero).unwrap().0;
+        assert!(combat.resistance_factors[0] > res_before + 0.25);
+        assert!(holds.sets.worn.wears(3259));
+        assert!(!opensacred_rules::fight::is_marked(&holds.items, base.id));
+        assert_eq!(
+            opensacred_rules::fight::item_effect(
+                &holds.items,
+                base.id,
+                opensacred_rules::fight::MAGIC_DEFENCE,
+                combat.attributes,
+                None,
+            ),
+            0.0
+        );
     }
 }

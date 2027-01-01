@@ -310,6 +310,8 @@ impl Arms {
             two: two_weapons_of(&in_hands, class),
             // Worked out of their values: a creature's items have no sockets filled.
             levels: Vec::new(),
+            bridle: Vec::new(),
+            bridle_levels: Vec::new(),
             // A creature has no bar.
             art: None,
         }

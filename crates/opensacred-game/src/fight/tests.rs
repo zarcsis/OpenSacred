@@ -344,26 +344,7 @@ fn her_guarding_bats_take_a_strike_at_her_in_her_lists_order() {
 
 #[test]
 fn a_whirlwinds_knock_holds_the_hero_before_its_bolts_strike_so_that_its_blow_is_0() {
-    let combat = Combat(opensacred_rules::fight::Combat {
-        attack: 200.0,
-        defence: 10.0,
-        damage: [[20.0, 30.0], [0.0; 2], [0.0; 2], [0.0; 2]],
-        resistance: [0.0; 4],
-        damping: [0; 4],
-        speed: 140.0,
-        pace: 130.0,
-        multipliers: [1.0; 4],
-        base_multipliers: [1.0; 4],
-        resistance_factors: [1.0; 4],
-        spells: [1.0; 4],
-        cast: opensacred_rules::fight::CAST_SPEED,
-        attributes: [0.0; 6],
-        attribute_blue: 0,
-        attack_factor: 1.0,
-        defence_factor: 1.0,
-        attack_base: 200.0,
-        defence_base: 10.0,
-    });
+    let combat = plain_combat();
     let health = Health {
         current: 1_000,
         most: 1_000,
@@ -455,26 +436,7 @@ fn a_burn_that_kills_kills_for_nobody_and_names_no_attacker() {
 fn a_burn_does_0_to_a_hero_knocked_down_or_held_by_a_knock_back() {
     // docs/re/fight.md, "A knock-down": a player held (`+0x200` bit `0x40000`), lying or
     // knocked back, takes any blow's damage as 0, nobody's too.
-    let combat = Combat(opensacred_rules::fight::Combat {
-        attack: 0.0,
-        defence: 0.0,
-        damage: [[0.0; 2]; 4],
-        resistance: [0.0; 4],
-        damping: [0; 4],
-        speed: 140.0,
-        pace: 130.0,
-        multipliers: [1.0; 4],
-        base_multipliers: [1.0; 4],
-        resistance_factors: [1.0; 4],
-        spells: [1.0; 4],
-        cast: opensacred_rules::fight::CAST_SPEED,
-        attributes: [0.0; 6],
-        attribute_blue: 0,
-        attack_factor: 1.0,
-        defence_factor: 1.0,
-        attack_base: 0.0,
-        defence_base: 0.0,
-    });
+    let combat = fighter(0.0, 0.0, 0.0);
     let health = Health {
         current: 1_000,
         most: 1_000,
@@ -517,26 +479,8 @@ fn a_burn_does_0_to_a_hero_knocked_down_or_held_by_a_knock_back() {
 fn a_bearer_of_set_56_takes_no_poison() {
     // docs/re/sets.md §5: the effects' adder refuses an effect 30 to a bearer of the stats'
     // `+0x148` bit `0x10`, which set 56 sets at seven pieces.
-    let combat = Combat(opensacred_rules::fight::Combat {
-        attack: 0.0,
-        defence: 0.0,
-        damage: [[0.0; 2]; 4],
-        resistance: [0.0, 0.0, 0.0, 10.0],
-        damping: [0; 4],
-        speed: 140.0,
-        pace: 130.0,
-        multipliers: [1.0; 4],
-        base_multipliers: [1.0; 4],
-        resistance_factors: [1.0; 4],
-        spells: [1.0; 4],
-        cast: opensacred_rules::fight::CAST_SPEED,
-        attributes: [0.0; 6],
-        attribute_blue: 0,
-        attack_factor: 1.0,
-        defence_factor: 1.0,
-        attack_base: 0.0,
-        defence_base: 0.0,
-    });
+    let mut combat = fighter(0.0, 0.0, 0.0);
+    combat.0.resistance[3] = 10.0;
     let health = Health {
         current: 1_000,
         most: 1_000,
@@ -667,26 +611,7 @@ fn a_creatures_items_give_its_strikes_their_critical_hit() {
     // docs/re/fight.md, "The rare effects": the getter sums any creature's items' slots, so that
     // a creature's item of 859 makes its blows critical, ×1.5 to ×2.5, where the same creature
     // without it strikes plain ones.
-    let combat = Combat(opensacred_rules::fight::Combat {
-        attack: 200.0,
-        defence: 10.0,
-        damage: [[20.0, 30.0], [0.0; 2], [0.0; 2], [0.0; 2]],
-        resistance: [0.0; 4],
-        damping: [0; 4],
-        speed: 140.0,
-        pace: 130.0,
-        multipliers: [1.0; 4],
-        base_multipliers: [1.0; 4],
-        resistance_factors: [1.0; 4],
-        spells: [1.0; 4],
-        cast: opensacred_rules::fight::CAST_SPEED,
-        attributes: [0.0; 6],
-        attribute_blue: 0,
-        attack_factor: 1.0,
-        defence_factor: 1.0,
-        attack_base: 200.0,
-        defence_base: 10.0,
-    });
+    let combat = plain_combat();
     let health = Health {
         current: 1_000,
         most: 1_000,
@@ -780,26 +705,7 @@ fn a_creatures_items_lay_the_undead_it_kills_to_rest() {
 
 #[test]
 fn an_objects_hit_plays_no_sound_at_its_target_and_calls_no_line() {
-    let combat = Combat(opensacred_rules::fight::Combat {
-        attack: 200.0,
-        defence: 10.0,
-        damage: [[20.0, 30.0], [0.0; 2], [0.0; 2], [0.0; 2]],
-        resistance: [0.0; 4],
-        damping: [0; 4],
-        speed: 140.0,
-        pace: 130.0,
-        multipliers: [1.0; 4],
-        base_multipliers: [1.0; 4],
-        resistance_factors: [1.0; 4],
-        spells: [1.0; 4],
-        cast: opensacred_rules::fight::CAST_SPEED,
-        attributes: [0.0; 6],
-        attribute_blue: 0,
-        attack_factor: 1.0,
-        defence_factor: 1.0,
-        attack_base: 200.0,
-        defence_base: 10.0,
-    });
+    let combat = plain_combat();
     let health = Health {
         current: 1_000_000,
         most: 1_000_000,
@@ -860,26 +766,7 @@ fn after_a_strike_with(effect: u32, value: i16) -> (u32, u32) {
 /// poison's own strike where `poison`, by an attacker of an item of the effect `effect` of
 /// the value `value`.
 fn after_a_hit_with(effect: u32, value: i16, poison: bool) -> (u32, u32) {
-    let combat = Combat(opensacred_rules::fight::Combat {
-        attack: 200.0,
-        defence: 10.0,
-        damage: [[0.0; 2]; 4],
-        resistance: [0.0; 4],
-        damping: [0; 4],
-        speed: 140.0,
-        pace: 130.0,
-        multipliers: [1.0; 4],
-        base_multipliers: [1.0; 4],
-        resistance_factors: [1.0; 4],
-        spells: [1.0; 4],
-        cast: opensacred_rules::fight::CAST_SPEED,
-        attributes: [0.0; 6],
-        attribute_blue: 0,
-        attack_factor: 1.0,
-        defence_factor: 1.0,
-        attack_base: 200.0,
-        defence_base: 10.0,
-    });
+    let combat = fighter(200.0, 10.0, 0.0);
     let mut item = opensacred_rules::fight::ItemValues::default();
     item.bonuses[0] = opensacred_rules::fight::Bonus {
         condition: 0,
@@ -5767,5 +5654,80 @@ fn defend_blend_out_doubles_npc_defence_after_parry_clip_ends() {
     assert!(
         blending < plain - 20,
         "DefendBlendOut must double NPC defence ({blending} vs {plain})"
+    );
+}
+
+#[test]
+fn terror_kill_zeroes_health_fires_quest_kill_and_grants_no_xp_drops_tally_records_or_voice() {
+    // #7416 (`0x5475E7`–`0x54766E`): terror zeroes current and most health, counts only the
+    // quest kill (`dies.killed && !dies.rises`), and awards zero XP, zero drops (`by_creature`),
+    // zero kill tally/records, and suppresses death voice (`silent`).
+    let combat = fighter(10.0, 10.0, 10.0);
+    let holding = Holding(opensacred_rules::fight::Holds {
+        items: vec![item_of((0, opensacred_rules::fight::TERROR, 10))],
+        ..Default::default()
+    });
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Dice(Rng::of(0, 0, 0)))
+        .init_resource::<Experience>()
+        .init_resource::<Rules>()
+        .init_resource::<crate::crowd::Nearest>()
+        .init_resource::<crate::statistics::Tally>()
+        .init_resource::<crate::statistics::Kills>()
+        .add_message::<crate::voices::Speak>()
+        .add_systems(Update, (terrify, crate::voices::dies).chain());
+    app.world_mut().resource_mut::<Experience>().level = 20;
+    let world = app.world_mut();
+    world.spawn((
+        Transform::default(),
+        crate::hero::Body::standing(),
+        combat,
+        holding,
+    ));
+    let mind = crate::ai::Mind::new(
+        Vec3::ZERO,
+        opensacred_rules::ways::HOSTILE,
+        (false, false),
+        None,
+        [70.0, 180.0],
+        (76, 1),
+    );
+    let goblin = world
+        .spawn((
+            Transform::from_xyz(300.0, 0.0, 0.0),
+            Health {
+                current: 50,
+                most: 50,
+                level: 5,
+            },
+            Worth([500, 0]),
+            mind,
+            combat,
+        ))
+        .id();
+    let mut nearest = world.resource_mut::<crate::crowd::Nearest>();
+    nearest.looked = true;
+    nearest.hostiles = vec![goblin];
+
+    app.update();
+
+    let health = app.world().get::<Health>(goblin).unwrap();
+    assert_eq!((health.current, health.most), (0, 0));
+    let dies = app.world().get::<Dies>(goblin).expect("goblin terrified");
+    assert!(dies.killed && !dies.rises && dies.by_creature && !dies.by_follower && dies.silent);
+    assert_eq!(app.world().resource::<Experience>().points, 0);
+    assert_eq!(app.world().resource::<crate::statistics::Tally>().kills, 0);
+    assert!(
+        app.world()
+            .resource::<crate::statistics::Kills>()
+            .last_foe()
+            .is_none()
+    );
+    assert!(
+        app.world()
+            .resource::<Messages<crate::voices::Speak>>()
+            .is_empty(),
+        "terror kill must suppress death voice"
     );
 }

@@ -53,6 +53,8 @@ pub struct Dies {
     /// a dying clip it played already ([`ScriptClip::dying`], `0x53EF2A`), or its model lacks the
     /// slot rolled (`0x53F2C3`–`0x53F2D5`, [`dying_choice`], #4397).
     pub clipless: bool,
+    /// Whether its death plays no death voice (`0x5475E7`, terror kills).
+    pub silent: bool,
 }
 
 impl Default for Dies {
@@ -72,6 +74,7 @@ impl Default for Dies {
             fallen: false,
             lain: 0.0,
             clipless: false,
+            silent: false,
         }
     }
 }
@@ -121,6 +124,18 @@ impl Dies {
     pub fn by_creature() -> Self {
         Self {
             by_creature: true,
+            ..Self::default()
+        }
+    }
+
+    /// A death from the hero's terror (`0x5475E7`–`0x54766E`; docs/re/fight.md, "The terror
+    /// (852)"): counts the quest kill (`killed: true`), grants no drops or region kill count
+    /// (`by_creature: true`), plays no death voice (`silent: true`), and rolls no undead rise.
+    pub fn terror() -> Self {
+        Self {
+            by_creature: true,
+            killed: true,
+            silent: true,
             ..Self::default()
         }
     }

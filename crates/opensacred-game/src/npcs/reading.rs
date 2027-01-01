@@ -766,6 +766,8 @@ impl Npcs {
             class,
             two: two_weapons_of(&holding, class),
             levels: item_levels,
+            bridle: Vec::new(),
+            bridle_levels: Vec::new(),
             // The right button's, which `effects::refit_hero` sets.
             art: None,
         }

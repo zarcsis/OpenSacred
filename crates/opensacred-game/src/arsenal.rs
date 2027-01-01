@@ -234,6 +234,8 @@ fn wear(
     if let Some(worn) = worn {
         holds.items.extend(worn.items.iter().cloned());
         holds.levels.extend(worn.levels.iter().copied());
+        holds.bridle = worn.bridle.clone();
+        holds.bridle_levels = worn.bridle_levels.clone();
     }
     // The sets' bonuses kept, which `equipment::refit` makes anew as the hands' items change, and
     // the seat on a mount, which it sets as the hero mounts and gets off.

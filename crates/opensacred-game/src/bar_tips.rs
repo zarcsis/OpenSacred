@@ -323,10 +323,7 @@ fn tips(
         Control::Bonuses => {
             let hero_stats = heroes.iter().next();
             let list = format_bonus_list(
-                holding
-                    .iter()
-                    .next()
-                    .map_or(&[][..], |holding| &holding.0.items[..]),
+                holding.iter().next(),
                 hero_stats.and_then(|(_, base, _)| base),
                 hero_stats.and_then(|(_, _, combat)| combat),
                 experience.level,
@@ -407,7 +404,7 @@ fn tips(
     reason = "shares the exact runtime inputs of the bar tooltip and the bonus-list command"
 )]
 fn format_bonus_list(
-    items: &[opensacred_rules::fight::ItemValues],
+    holding: Option<&crate::fight::Holding>,
     base: Option<&crate::fight::Base>,
     combat: Option<&crate::fight::Combat>,
     level: u32,
@@ -420,16 +417,18 @@ fn format_bonus_list(
         Option<&Texts>,
     ),
 ) -> String {
+    let empty = opensacred_rules::fight::Holds::default();
+    let holds = holding.map_or(&empty, |holding| &holding.0);
     let holder = arts.map_or(1, |arts| arts.kind);
     let combat_attrs = combat.map_or([0.0; 6], |combat| combat.attributes);
     let grown = base.map_or(combat_attrs, |base| {
         opensacred_rules::fight::grown_attributes(base, level)
     });
-    let list = opensacred_rules::fight::listed_bonuses(items, holder, grown, combat_attrs);
-    let clock_rates = opensacred_rules::fight::clock_rates(items, holder, grown);
-    let marked = opensacred_rules::fight::is_marked(items, holder);
+    let list = opensacred_rules::fight::listed_bonuses_held(holds, holder, grown, combat_attrs);
+    let clock_rates = opensacred_rules::fight::clock_rates_held(holds, holder, grown);
+    let marked = opensacred_rules::fight::is_marked(&holds.items, holder);
     let torch_light = crate::daynight::holds_torch(sets);
-    let marks_undead = opensacred_rules::fight::marks_undead(items, holder);
+    let marks_undead = opensacred_rules::fight::marks_undead(&holds.items, holder);
     let text = |name: &str| texts.and_then(|texts| texts.named(name)).map(str::to_owned);
     let art = |id: u32| {
         let arts = arts?;
@@ -505,9 +504,8 @@ pub(crate) fn hero_bonus_list(world: &mut World) -> Result<String, String> {
         return Err("no game is played".into());
     };
     let (base, combat, holding) = heroes.iter().next().ok_or("no hero")?;
-    let items = holding.map_or(&[][..], |holding| &holding.0.items[..]);
     Ok(format_bonus_list(
-        items,
+        holding,
         base,
         combat,
         experience.level,

@@ -580,3 +580,197 @@ fn against_class_applies_creature_pak_opponent_class_bonuses() {
         assert_eq!(ranged.resistance_factors, [0.5; 4]);
     }
 }
+
+#[test]
+fn ridden_bridle_applies_recomputation_stats_and_excludes_slot_0_18_rare_effects() {
+    let rules = Rules::default();
+    let base = Base {
+        id: 1,
+        attributes: [20, 20, 20, 20, 20, 20],
+        skills: slots([2, 11, 0, 0, 0, 0, 0, 0]),
+        ..Base::default()
+    };
+    // Bridle carrying 0x5796A0 bonuses (847 resistances, 815 strength, 601 skill 2, 845
+    // concentration, 850 night slower, 864 animals foe, class-6 armour level penalty) alongside
+    // 0x570ED0 rare effects (843 experience, 858 magic defence) and an against-class slot.
+    let mut bridle = ItemValues {
+        resistance: [15.0, 0.0, 0.0, 0.0],
+        class: 6,
+        scale: 50,
+        ..ItemValues::default()
+    };
+    bridle.bonuses[0] = Bonus {
+        condition: 0,
+        effect: RESISTANCES,
+        value: 25,
+    };
+    bridle.bonuses[1] = Bonus {
+        condition: 0,
+        effect: 815,
+        value: 10,
+    };
+    bridle.bonuses[2] = Bonus {
+        condition: 0,
+        effect: 601,
+        value: 4,
+    };
+    bridle.bonuses[3] = Bonus {
+        condition: 0,
+        effect: CONCENTRATION,
+        value: 3,
+    };
+    bridle.bonuses[4] = Bonus {
+        condition: 0,
+        effect: NIGHT_SLOWER,
+        value: 2,
+    };
+    bridle.bonuses[5] = Bonus {
+        condition: 0,
+        effect: ANIMALS_FOE,
+        value: 1,
+    };
+    bridle.bonuses[6] = Bonus {
+        condition: 0,
+        effect: EXPERIENCE,
+        value: 30,
+    };
+    bridle.bonuses[7] = Bonus {
+        condition: 0,
+        effect: MAGIC_DEFENCE,
+        value: 40,
+    };
+
+    let mut bridle_against = ItemValues::default();
+    bridle_against.bonuses[0] = Bonus {
+        condition: 5,
+        effect: 801,
+        value: 50,
+    };
+
+    let bare = Holds::default();
+    let mounted = Holds {
+        mounted: true,
+        bridle: vec![bridle, bridle_against],
+        bridle_levels: vec![30, 0],
+        ..Holds::default()
+    };
+
+    // 0x5796A0 stats, health, skills, art bonuses, concentration, clock rates, animals foe, and
+    // bridle level shortfall all read `holds.bridle` via `stat_items` / `stat_items_with_levels`.
+    let bare_skills = hero_skills(&base, 5, &bare);
+    let mounted_skills = hero_skills(&base, 5, &mounted);
+    assert_eq!(mounted_skills[0].1, bare_skills[0].1 + 4);
+    assert_eq!(art_bonuses(&base, 5, &mounted).len(), 1);
+    assert_eq!(concentration(&base, 5, &mounted), vec![3]);
+    assert!(
+        hero_health_held(&base, 5, &mounted, &mounted_skills, &rules)
+            > hero_health_held(&base, 5, &bare, &bare_skills, &rules)
+    );
+
+    let bare_combat = combat_with(&base, 5, bare.clone(), &bare_skills, &[], &rules);
+    let mounted_combat = combat_with(&base, 5, mounted.clone(), &mounted_skills, &[], &rules);
+    assert!(mounted_combat.resistance_factors[0] > bare_combat.resistance_factors[0] + 0.2);
+    assert!(mounted_combat.attributes[0] >= bare_combat.attributes[0] + 10.0);
+    // High `bridle_levels[0] = 30` slows pace against hero level 5 (unlike `bridle_levels = [1]`).
+    let low_level_mounted = Holds {
+        bridle_levels: vec![1, 0],
+        ..mounted.clone()
+    };
+    let low_level_combat = combat_with(&base, 5, low_level_mounted, &mounted_skills, &[], &rules);
+    assert!(mounted_combat.pace < low_level_combat.pace);
+
+    let grown = grown_attributes(&base, 5);
+    assert_eq!(clock_rates_held(&bare, base.id, grown), [1.0, 1.0]);
+    assert!(clock_rates_held(&mounted, base.id, grown)[1] < 1.0);
+    assert!(!foes_of_animals_held(&bare, base.id));
+    assert!(foes_of_animals_held(&mounted, base.id));
+    // Non-864 bridle bonuses and wrong-holder 864 bridle bonuses do not trigger `foes_of_animals_held`.
+    assert!(!foes_of_animals_held(
+        &Holds {
+            bridle: vec![bridle_against],
+            ..Holds::default()
+        },
+        base.id
+    ));
+    let mut wrong_holder_foe = ItemValues::default();
+    wrong_holder_foe.bonuses[0] = Bonus {
+        condition: 0x0200,
+        effect: ANIMALS_FOE,
+        value: 1,
+    };
+    assert!(!foes_of_animals_held(
+        &Holds {
+            bridle: vec![wrong_holder_foe],
+            ..Holds::default()
+        },
+        base.id
+    ));
+
+    // 0x570ED0 rare effects and `is_marked` read only `holds.items` (slots 0..=18), ignoring bridle.
+    assert!(!is_marked(&mounted.items, base.id));
+    assert_eq!(
+        items_experience(&mounted.items, base.id, mounted_combat.attributes),
+        0.0
+    );
+    assert_eq!(
+        item_effect(
+            &mounted.items,
+            base.id,
+            MAGIC_DEFENCE,
+            mounted_combat.attributes,
+            None
+        ),
+        0.0
+    );
+
+    // `listed_bonuses_held` shows bridle's 0x5796A0 bonuses (847, 815, 601, 845, 850, 864) while
+    // omitting bridle's 0x570ED0 rare effects (843, 858) and against-class slots (801 cond 5).
+    let listed = listed_bonuses_held(&mounted, base.id, grown, mounted_combat.attributes);
+    let ids: Vec<u32> = listed.iter().map(|b| b.effect).collect();
+    assert!(ids.contains(&RESISTANCES), "{ids:?}");
+    assert!(ids.contains(&ANIMALS_FOE), "{ids:?}");
+    assert!(
+        !ids.contains(&EXPERIENCE),
+        "bridle 843 must not list: {ids:?}"
+    );
+    assert!(
+        !ids.contains(&MAGIC_DEFENCE),
+        "bridle 858 must not list: {ids:?}"
+    );
+    assert!(
+        !ids.contains(&801),
+        "bridle against-class 801 must not list: {ids:?}"
+    );
+
+    // When equipment slots 0..=18 carry a marking rare effect, bridle rare effects STILL do not
+    // enter `listed_bonuses_held` or `item_effect`.
+    let mut ring = ItemValues::default();
+    ring.bonuses[0] = Bonus {
+        condition: 0,
+        effect: EXPERIENCE,
+        value: 12,
+    };
+    let with_ring = Holds {
+        items: vec![ring],
+        ..mounted
+    };
+    assert!(is_marked(&with_ring.items, base.id));
+    assert!(
+        (items_experience(&with_ring.items, base.id, mounted_combat.attributes) - 0.12).abs()
+            < 1e-6
+    );
+    assert_eq!(
+        item_effect(
+            &with_ring.items,
+            base.id,
+            MAGIC_DEFENCE,
+            mounted_combat.attributes,
+            None
+        ),
+        0.0
+    );
+    let listed_ring = listed_bonuses_held(&with_ring, base.id, grown, mounted_combat.attributes);
+    let xp_entry = listed_ring.iter().find(|b| b.effect == EXPERIENCE).unwrap();
+    assert!((xp_entry.value - 12.0).abs() < 1e-6);
+    assert!(listed_ring.iter().all(|b| b.effect != MAGIC_DEFENCE));
+}

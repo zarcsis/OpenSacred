@@ -96,14 +96,13 @@ fn grown_whole(base: &Base, level: u32) -> [u32; 6] {
 /// holds it (`0x571710`, `0x5827E0(skill, v, 0)`); each call clamping the slot's bonus byte to
 /// 0..=255 immediately.
 pub fn skill_bonuses(base: &Base, level: u32, holds: &Holds) -> [u8; SLOTS] {
-    let items = &holds.items;
     let grown = grown_whole(base, level);
     let mut sums = [0_u8; SLOTS];
     let add = |sum: &mut u8, delta: i64| {
         *sum = u8::try_from((i64::from(*sum) + delta).clamp(0, 255)).unwrap_or(0);
     };
-    for bonus in items
-        .iter()
+    for bonus in holds
+        .stat_items()
         .flat_map(|item| item.bonuses)
         .filter(|bonus| bonus.holds(base.id))
     {
@@ -141,8 +140,7 @@ pub fn skill_bonuses(base: &Base, level: u32, holds: &Holds) -> [u8; SLOTS] {
 pub fn art_bonuses(base: &Base, level: u32, holds: &Holds) -> Vec<arts::ArtBonus> {
     let grown = grown_whole(base, level);
     holds
-        .items
-        .iter()
+        .stat_items()
         .flat_map(|item| item.bonuses)
         .filter(|bonus| bonus.holds(base.id))
         .filter_map(|bonus| {
@@ -187,8 +185,7 @@ pub fn grown_attributes(base: &Base, level: u32) -> [f32; 6] {
 pub fn concentration(base: &Base, level: u32, holds: &Holds) -> Vec<u16> {
     let grown = grown_whole(base, level);
     holds
-        .items
-        .iter()
+        .stat_items()
         .flat_map(|item| item.bonuses)
         .filter(|bonus| bonus.holds(base.id) && bonus.effect & 0xFFFF == CONCENTRATION)
         .filter_map(|bonus| u16::try_from(whole_signed(bonus.value(grown))).ok())
