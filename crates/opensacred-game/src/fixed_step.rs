@@ -10,11 +10,12 @@
 //! one order. [`Steps`] counts the frames on which the game's time ran, which `wait steps` and
 //! `step` wait for. Without the flag every frame is a step of its own length.
 
-use std::collections::HashSet;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+use bevy::asset::io::AssetSourceId;
 use bevy::asset::{
     AssetPath, LoadBuilder, LoadState, RecursiveDependencyLoadState, UntypedAssetId,
     handle_internal_asset_events, meta::Settings,
@@ -29,36 +30,108 @@ use bevy::time::{TimeSystems, TimeUpdateStrategy};
 use crate::files;
 use crate::pause::Play;
 
-/// Whether [`LoadTracked`] attaches load guards and records requested asset ids (enabled under
-/// `--fixed-step`).
-static TRACKING: AtomicBool = AtomicBool::new(false);
-
-/// Background asset load tasks currently alive from their synchronous request until after
-/// `AssetServer` sends their `InternalAssetEvent::Loaded` / `Failed` (`LoadBuilder::with_guard`).
-static GUARDED: AtomicUsize = AtomicUsize::new(0);
-
-/// Asset ids requested through [`LoadTracked`] since the last `Last` check.
-static PENDING: Mutex<Vec<UntypedAssetId>> = Mutex::new(Vec::new());
-
-/// Enables request-time asset load tracking for `--fixed-step` before plugins build (#5785).
-pub fn track_loads() {
-    TRACKING.store(true, Ordering::Release);
+/// Per-[`AssetServer`] state of loads requested through [`LoadTracked`] under `--fixed-step`.
+#[derive(Default)]
+struct Tracker {
+    /// Background asset load tasks currently alive from their synchronous request until after
+    /// `AssetServer` sends their `InternalAssetEvent::Loaded` / `Failed` (`LoadBuilder::with_guard`).
+    guarded: AtomicUsize,
+    /// Asset ids requested through [`LoadTracked`] since the last `Last` check.
+    pending: Mutex<Vec<UntypedAssetId>>,
 }
 
-/// Counts a requested asset load in [`GUARDED`] from its synchronous request until its background
-/// task finishes sending `InternalAssetEvent` (or is cancelled or dropped on a cache hit).
-struct LoadGuard;
+/// Active [`LoadTracker`] registrations across the process; lets [`tracker_for`] avoid locking
+/// outside `--fixed-step`.
+static ACTIVE_TRACKERS: AtomicUsize = AtomicUsize::new(0);
+
+/// Active per-[`AssetServer`] load trackers keyed by the server's default asset source address.
+static TRACKERS: LazyLock<RwLock<HashMap<usize, Arc<Tracker>>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
+
+/// Process-unique key for `server`, derived from its default asset source allocation.
+fn server_key(server: &AssetServer) -> Option<usize> {
+    server
+        .get_source(AssetSourceId::Default)
+        .ok()
+        .map(|source| std::ptr::from_ref(source).addr())
+}
+
+/// Active [`Tracker`] for `server`, if `--fixed-step` tracks loads on its app.
+fn tracker_for(server: &AssetServer) -> Option<Arc<Tracker>> {
+    if ACTIVE_TRACKERS.load(Ordering::Acquire) == 0 {
+        return None;
+    }
+    let key = server_key(server)?;
+    TRACKERS.read().ok().and_then(|map| map.get(&key).cloned())
+}
+
+/// App resource holding a [`Tracker`] registration in [`TRACKERS`] and removing it on drop, so
+/// concurrent test apps in one process never interfere with one another (#7593).
+#[derive(Resource)]
+struct LoadTracker {
+    /// Key of this app's [`AssetServer`] in [`TRACKERS`].
+    key: usize,
+    /// Shared tracker incremented by [`LoadGuard`] and drained by [`settling`].
+    tracker: Arc<Tracker>,
+}
+
+impl LoadTracker {
+    /// Number of guarded background asset load tasks currently alive for this app.
+    fn guarded(&self) -> usize {
+        self.tracker.guarded.load(Ordering::Acquire)
+    }
+}
+
+impl Drop for LoadTracker {
+    fn drop(&mut self) {
+        if let Ok(mut map) = TRACKERS.write()
+            && map
+                .get(&self.key)
+                .is_some_and(|entry| Arc::ptr_eq(entry, &self.tracker))
+        {
+            map.remove(&self.key);
+            ACTIVE_TRACKERS.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+}
+
+/// Enables request-time asset load tracking for `--fixed-step` on `app`'s [`AssetServer`] (#5785).
+/// Idempotent so it may run right after `DefaultPlugins` and again in [`FixedStepPlugin::finish`].
+pub fn track_loads(app: &mut App) {
+    if app.world().contains_resource::<LoadTracker>() {
+        return;
+    }
+    let Some(key) = app
+        .world()
+        .get_resource::<AssetServer>()
+        .and_then(server_key)
+    else {
+        return;
+    };
+    let tracker = Arc::new(Tracker::default());
+    if let Ok(mut map) = TRACKERS.write() {
+        let replaced = map.insert(key, Arc::clone(&tracker)).is_some();
+        if !replaced {
+            ACTIVE_TRACKERS.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+    app.insert_resource(LoadTracker { key, tracker });
+}
+
+/// Counts a requested asset load in its app's [`Tracker`] from its synchronous request until its
+/// background task finishes sending `InternalAssetEvent` (or is cancelled or dropped on a cache hit).
+struct LoadGuard(Arc<Tracker>);
 
 impl LoadGuard {
-    fn new() -> Self {
-        GUARDED.fetch_add(1, Ordering::AcqRel);
-        Self
+    fn new(tracker: Arc<Tracker>) -> Self {
+        tracker.guarded.fetch_add(1, Ordering::AcqRel);
+        Self(tracker)
     }
 }
 
 impl Drop for LoadGuard {
     fn drop(&mut self) {
-        GUARDED.fetch_sub(1, Ordering::AcqRel);
+        self.0.guarded.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -77,10 +150,10 @@ fn is_pending(server: &AssetServer, id: UntypedAssetId) -> bool {
     )
 }
 
-/// Records `id` in [`PENDING`] if it has not already finished loading in `server`.
-fn record(server: &AssetServer, id: UntypedAssetId) {
+/// Records `id` in `tracker` if it has not already finished loading in `server`.
+fn record(tracker: &Tracker, server: &AssetServer, id: UntypedAssetId) {
     if is_pending(server, id)
-        && let Ok(mut pending) = PENDING.lock()
+        && let Ok(mut pending) = tracker.pending.lock()
     {
         pending.push(id);
     }
@@ -120,15 +193,14 @@ impl TrackedLoadBuilder<'_> {
 
     /// Begins loading an asset of type `A` stored at `path`, tracking it under `--fixed-step`.
     pub fn load<'b, A: Asset>(self, path: impl Into<AssetPath<'b>>) -> Handle<A> {
-        let tracking = TRACKING.load(Ordering::Relaxed);
-        let builder = if tracking {
-            self.builder.with_guard(LoadGuard::new())
-        } else {
-            self.builder
+        let tracker = tracker_for(self.server);
+        let builder = match tracker.as_ref() {
+            Some(tracker) => self.builder.with_guard(LoadGuard::new(Arc::clone(tracker))),
+            None => self.builder,
         };
         let handle = builder.load(path);
-        if tracking {
-            record(self.server, handle.id().untyped());
+        if let Some(tracker) = tracker.as_ref() {
+            record(tracker, self.server, handle.id().untyped());
         }
         handle
     }
@@ -419,17 +491,21 @@ fn snapshot_handed_over(mut handed: ResMut<HandedOver>) {
     handed.0 = Some(files::loads().1);
 }
 
-/// Phase 1: holds the steps and asset handover while any guarded load task or `AssetFiles` reader
-/// is running in the background.
-fn io_busy() -> bool {
-    GUARDED.load(Ordering::Acquire) > 0 || files::loads().0 > 0
+/// Phase 1: holds the steps and asset handover while any guarded load task on this app or
+/// `AssetFiles` reader is running in the background.
+fn io_busy(server: Option<Res<AssetServer>>, tracker: Option<Res<LoadTracker>>) -> bool {
+    if server.is_none() {
+        return false;
+    }
+    tracker.is_some_and(|tracker| tracker.guarded() > 0) || files::loads().0 > 0
 }
 
 /// Phase 2: holds the steps (without withholding `handle_internal_asset_events`) while any
-/// requested asset or recursive dependency is still pending handover, or an unguarded `AssetFiles`
-/// read finished after the last handover.
+/// requested asset or recursive dependency on this app is still pending handover, or an unguarded
+/// `AssetFiles` read finished after the last handover.
 fn settling(
     server: Option<Res<AssetServer>>,
+    tracker: Option<Res<LoadTracker>>,
     handed: Res<HandedOver>,
     mut tracked: Local<HashSet<UntypedAssetId>>,
     mut initial_ended: Local<Option<u64>>,
@@ -437,7 +513,9 @@ fn settling(
     let Some(server) = server else {
         return false;
     };
-    if let Ok(mut pending) = PENDING.lock() {
+    if let Some(tracker) = tracker
+        && let Ok(mut pending) = tracker.tracker.pending.lock()
+    {
         tracked.extend(pending.drain(..));
     }
     tracked.retain(|&id| is_pending(&server, id));
@@ -486,7 +564,7 @@ impl Plugin for FixedStepPlugin {
         // those that the schedules leave unordered would run in whichever order the threads take
         // them, which changes from run to run (#5343).
         if app.world().contains_resource::<Fixed>() {
-            track_loads();
+            track_loads(app);
             for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
                 schedule.set_executor(SingleThreadedExecutor::new());
             }

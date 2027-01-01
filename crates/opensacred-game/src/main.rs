@@ -562,9 +562,7 @@ fn run(cli: Cli) -> Result<AppExit> {
         .or_else(|| settings::state_dir().map(|dir| dir.join("logs").join("opensacred.log")));
     // The run's seed, before the plugins make their generators (#1644).
     seed::init(cli.seed);
-    if cli.fixed_step.is_some() {
-        fixed_step::track_loads();
-    }
+    let track_loads = cli.fixed_step.is_some();
     let mut app = App::new();
     // Before Bevy's plugins, whose `LogPlugin` takes the log's layer from it.
     app.insert_resource(journal::Journal::new(log_file));
@@ -636,6 +634,13 @@ fn run(cli: Cli) -> Result<AppExit> {
                 task_pool_options: task_pools(),
             }),
     )
+    // Register per-AssetServer load tracking right after DefaultPlugins builds AssetServer so
+    // plugin build() and Startup loads are tracked under --fixed-step (#5785, #7593).
+    .add_plugins(move |app: &mut App| {
+        if track_loads {
+            fixed_step::track_loads(app);
+        }
+    })
     // Each module's plugin registers its own systems, resources and observers; one line a
     // module, in alphabetical order.
     // Bevy takes 15 plugins at a time.
