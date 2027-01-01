@@ -307,8 +307,8 @@ impl Default for Rules {
 }
 
 /// A level, or another whole number, as a float.
-pub(crate) fn to_f32(level: u32) -> f32 {
-    f32::from(u16::try_from(level).unwrap_or(u16::MAX))
+pub(crate) fn to_f32(value: u32) -> f32 {
+    stored(f64::from(value))
 }
 
 /// The whole part of a float, 0 below 0.
