@@ -7,7 +7,7 @@ Example
 
 Dependencies: standard library.
 """
-import sys, unittest
+import sys, tempfile, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -105,6 +105,53 @@ class PreCommitPolicy(unittest.TestCase):
         self.assertIn('UTF-8', rust_checks.check_staged_bytes('docs/a.md', b'\xff\xfe'))
         self.assertIsNone(rust_checks.check_staged_bytes('crates/opensacred-game/tests/screenshots/scene.png',
                                                          b'\x89PNG\r\n\x1a\n'))
+
+
+class CargoEnvAndFingerprint(unittest.TestCase):
+    def test_cargo_env_strips_git_vars_and_defaults_dev_debug_zero(self):
+        env = rust_checks.cargo_env({'GIT_DIR': '.git', 'PATH': '/bin'}, {'GIT_DIR'})
+        self.assertEqual(env, {'PATH': '/bin', 'CARGO_PROFILE_DEV_DEBUG': '0'})
+        custom = rust_checks.cargo_env({'CARGO_PROFILE_DEV_DEBUG': 'line-tables-only'}, set())
+        self.assertEqual(custom['CARGO_PROFILE_DEV_DEBUG'], 'line-tables-only')
+
+    def test_git_blob_sha1_matches_git_object_hash(self):
+        # `printf 'hello\n' | git hash-object --stdin`
+        self.assertEqual(rust_checks.git_blob_sha1(b'hello\n'), 'ce013625030ba8dba906f756967f9e9ca394464a')
+
+    def test_fingerprint_is_invariant_across_committing_changes_and_deletions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'crates').mkdir()
+            old_data = b'fn a() {}\n'
+            new_data = b'fn a() { let _ = 1; }\n'
+            added_data = b'fn b() {}\n'
+            (root / 'crates' / 'a.rs').write_bytes(new_data)
+            (root / 'crates' / 'b.rs').write_bytes(added_data)
+            old_sha = rust_checks.git_blob_sha1(old_data)
+            new_sha = rust_checks.git_blob_sha1(new_data)
+            added_sha = rust_checks.git_blob_sha1(added_data)
+            dead_sha = rust_checks.git_blob_sha1(b'dead\n')
+
+            ls_before = f'100644 blob {old_sha}\tcrates/a.rs\x00100644 blob {dead_sha}\tcrates/dead.rs\x00'
+            ls_after = f'100644 blob {new_sha}\tcrates/a.rs\x00100644 blob {added_sha}\tcrates/b.rs\x00'
+            checked = lambda p: p.endswith('.rs')
+            scope = ['--workspace']
+
+            before = rust_checks.fingerprint(
+                checked, ['crates/a.rs', 'crates/b.rs', 'crates/dead.rs'], scope, root=root, ls_tree=ls_before,
+            )
+            after = rust_checks.fingerprint(checked, [], scope, root=root, ls_tree=ls_after)
+            self.assertEqual(before, after)
+            # An unchecked modification or a different scope produces a distinct stamp.
+            self.assertNotEqual(
+                before,
+                rust_checks.fingerprint(checked, [], ['-p', 'opensacred-rules'], root=root, ls_tree=ls_after),
+            )
+            (root / 'crates' / 'a.rs').write_bytes(b'fn a() { let _ = 2; }\n')
+            self.assertNotEqual(
+                after,
+                rust_checks.fingerprint(checked, ['crates/a.rs'], scope, root=root, ls_tree=ls_after),
+            )
 
 
 if __name__ == '__main__':

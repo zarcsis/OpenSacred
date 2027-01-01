@@ -79,17 +79,17 @@ jobs:
       - uses: taiki-e/install-action@v2
         if: steps.paths.outputs.changed == 'true'
         with:
-          tool: cargo-nextest,cargo-mutants
+          tool: cargo-mutants
       # The repository's Python is uv's (docs/03 §2); the diff's script needs only the standard library.
       - uses: astral-sh/setup-uv@v10.3.3
         if: steps.paths.outputs.changed == 'true'
       # The mutants of the changed lines, the lines moved unchanged within the three crates context
       # in the diff, tested `--in-place` on the ephemeral runner so cargo reuses the restored target
       # directory and builds each mutant incrementally (`CARGO_INCREMENTAL=1`, overriding rust-cache's
-      # 0) with the tests of the three crates (.cargo/mutants.toml: nextest, the lints capped, the
-      # exclusions): those of opensacred-data take the tests of opensacred-rules and opensacred-formats,
-      # its users without Bevy. cargo-mutants exits with 2 for missed mutants and 3 for timeouts, which
-      # the summary reports and the last step judges.
+      # 0) with the tests of the three crates (.cargo/mutants.toml: cargo test without doctests, the
+      # lints capped, the exclusions): those of opensacred-data take the tests of opensacred-rules
+      # and opensacred-formats, its users without Bevy. cargo-mutants exits with 2 for missed mutants
+      # and 3 for timeouts, which the summary reports and the last step judges.
       - id: mutants
         name: Mutants on the changed lines
         if: steps.paths.outputs.changed == 'true'
