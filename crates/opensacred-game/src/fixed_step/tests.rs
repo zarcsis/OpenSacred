@@ -256,10 +256,6 @@ fn without_the_flag_the_building_is_a_set_like_another() {
     assert!(!app.world().contains_resource::<Skips>());
 }
 
-/// Serializes tests that toggle the process-wide `TRACKING`/`GUARDED`/`PENDING` statics when run
-/// in one process (`cargo test`); `cargo nextest` runs each test in its own process anyway.
-static LOAD_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 /// A tiny test asset loaded from raw bytes.
 #[derive(Asset, TypePath, Debug, PartialEq, Eq)]
 struct Blob(Vec<u8>);
@@ -429,7 +425,6 @@ fn gated_app(
 
 #[test]
 fn tracked_load_holds_steps_from_request_then_hands_over_and_cached_hits_hold_none() {
-    let _guard = LOAD_TEST_LOCK.lock().unwrap();
     let (mut app, gate, _load_gate) = gated_app(&[("one.blob", b"abc")]);
     let steps_before = app.world().resource::<Steps>().ran();
     assert_eq!(steps_before, 1);
@@ -459,12 +454,12 @@ fn tracked_load_holds_steps_from_request_then_hands_over_and_cached_hits_hold_no
     // Open the gate and wait until the background task finishes IO and drops its LoadGuard.
     gate.set(true);
     for _ in 0..200 {
-        if GUARDED.load(Ordering::Acquire) == 0 {
+        if app.world().resource::<LoadTracker>().guarded() == 0 {
             break;
         }
         std::thread::sleep(Duration::from_millis(2));
     }
-    assert_eq!(GUARDED.load(Ordering::Acquire), 0);
+    assert_eq!(app.world().resource::<LoadTracker>().guarded(), 0);
 
     // Next held frame sees Phase 1 clear (`withheld = false`) and Phase 2 still pending handover.
     app.update();
@@ -498,7 +493,6 @@ fn tracked_load_holds_steps_from_request_then_hands_over_and_cached_hits_hold_no
 
 #[test]
 fn missing_and_dropped_tracked_loads_release_the_hold_without_stalling() {
-    let _guard = LOAD_TEST_LOCK.lock().unwrap();
     let (mut app, open_gate, load_gate) = gated_app(&[("drop.blob", b"xyz")]);
 
     // Missing asset fails cleanly and releases the hold.
@@ -508,7 +502,7 @@ fn missing_and_dropped_tracked_loads_release_the_hold_without_stalling() {
         .resource::<AssetServer>()
         .load_tracked("missing.blob");
     for _ in 0..200 {
-        if GUARDED.load(Ordering::Acquire) == 0 {
+        if app.world().resource::<LoadTracker>().guarded() == 0 {
             break;
         }
         std::thread::sleep(Duration::from_millis(2));
@@ -543,4 +537,47 @@ fn missing_and_dropped_tracked_loads_release_the_hold_without_stalling() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(released, "dropping a handle mid-load must release the hold");
+}
+
+#[test]
+fn tracked_loads_are_isolated_per_app_instance() {
+    let (mut busy_app, busy_gate, _busy_load_gate) = gated_app(&[("one.blob", b"abc")]);
+    let (mut idle_asset_app, _idle_gate, _idle_load_gate) = gated_app(&[("two.blob", b"def")]);
+    let mut no_asset_app = app(true);
+    no_asset_app.finish();
+    no_asset_app.update();
+    no_asset_app.update();
+
+    // Hold `busy_app` on an unfinished tracked load while its gate stays closed.
+    let _pending: Handle<Blob> = busy_app
+        .world()
+        .resource::<AssetServer>()
+        .load_tracked("one.blob");
+    busy_app.update();
+    assert_eq!(busy_app.world().resource::<LoadTracker>().guarded(), 1);
+    assert!(busy_app.world().resource::<Steps>().withheld);
+
+    // Neither another `AssetServer` app nor an app without `AssetPlugin` is held by `busy_app`.
+    let idle_before = idle_asset_app.world().resource::<Steps>().ran();
+    let plain_before = no_asset_app.world().resource::<Steps>().ran();
+    for _ in 0..3 {
+        idle_asset_app.update();
+        no_asset_app.update();
+        assert!(on_step(&idle_asset_app));
+        assert!(on_step(&no_asset_app));
+    }
+    assert_eq!(
+        idle_asset_app.world().resource::<Steps>().ran(),
+        idle_before + 3
+    );
+    assert_eq!(
+        no_asset_app.world().resource::<Steps>().ran(),
+        plain_before + 3
+    );
+
+    // Dropping `busy_app` cleans up its tracker registration without affecting `idle_asset_app`.
+    busy_gate.set(true);
+    drop(busy_app);
+    idle_asset_app.update();
+    assert!(on_step(&idle_asset_app));
 }
