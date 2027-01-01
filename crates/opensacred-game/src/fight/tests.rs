@@ -4523,10 +4523,34 @@ fn ranged_split_checks_room_beside_the_struck_creature_not_the_hero() {
         heights
     }
 
-    let run = |heights: crate::terrain::Heights| -> u32 {
+    let run = |heights: crate::terrain::Heights| -> (u32, usize) {
+        let shared = std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::new(),
+            world: opensacred_data::world::World {
+                sectors: Vec::new(),
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(std::path::Path::new("")),
+            shadows: None,
+        });
         let mut app = resolving();
-        app.insert_resource(heights)
-            .insert_resource(crate::crowd::Crowd::default());
+        app.add_plugins(bevy::asset::AssetPlugin::default())
+            .insert_resource(heights)
+            .insert_resource(crate::crowd::Crowd::default())
+            .init_resource::<crate::drops::Survival>()
+            .init_resource::<crate::buildings::Buildings>()
+            .insert_resource(crate::game::Data(std::sync::Arc::clone(&shared)))
+            .insert_resource(crate::sectors::Streamer::empty(shared))
+            .insert_resource(crate::npcs::Npcs::with_creature_template(
+                76,
+                8,
+                opensacred_rules::fight::Base::default(),
+            ));
         let world = app.world_mut();
         // Hero stands at cell (5, 5) wearing bonus 846 at 101% so `splits` always succeeds.
         let holding = Holding(opensacred_rules::fight::Holds {
@@ -4564,23 +4588,29 @@ fn ranged_split_checks_room_beside_the_struck_creature_not_the_hero() {
         hit.ranged = true;
         world.write_message(hit);
         app.update();
-        app.world().get::<Health>(foe).unwrap().current
+        let hp = app.world().get::<Health>(foe).unwrap().current;
+        let count = app
+            .world_mut()
+            .query::<&crate::ai::Mind>()
+            .iter(app.world())
+            .count();
+        (hp, count)
     };
 
     // Only the struck creature's side (x >= 12) is walkable; hero's side (x < 12) is blocked:
     // split MUST trigger and halve the struck creature's health before damage falls.
-    let hp_foe_open = run(make_sector(|x, _| x >= 12));
+    let (hp_foe_open, count_open) = run(make_sector(|x, _| x >= 12));
     assert!(
-        hp_foe_open <= 501,
-        "split must trigger when room exists beside the struck creature (hp={hp_foe_open})"
+        hp_foe_open <= 501 && count_open == 2,
+        "split must trigger when room exists beside the struck creature (hp={hp_foe_open}, count={count_open})"
     );
 
     // Only the hero's side (x < 12) is walkable; struck creature's side (x >= 12) is blocked:
     // split must NOT trigger even though open cells surround the hero.
-    let hp_hero_open = run(make_sector(|x, _| x < 12));
+    let (hp_hero_open, count_closed) = run(make_sector(|x, _| x < 12));
     assert!(
-        hp_hero_open > 900,
-        "split must not place beside the hero when the struck creature has no room (hp={hp_hero_open})"
+        hp_hero_open > 900 && count_closed == 1,
+        "split must not place beside the hero when the struck creature has no room (hp={hp_hero_open}, count={count_closed})"
     );
 }
 
@@ -4730,4 +4760,697 @@ fn melee_disarming_throws_hand_without_minus_one_penalty_and_skips_protected_tar
         );
         assert!(world.get::<crate::npcs::Rearms>(protected).is_none());
     }
+}
+
+#[test]
+fn set_58_struck_down_hit_deals_100_000_through_high_resistance() {
+    let mut app = resolving();
+    let world = app.world_mut();
+    let hero = world
+        .spawn((
+            Body::standing(),
+            fighter(100.0, 10.0, 10.0),
+            GlobalTransform::default(),
+        ))
+        .id();
+    let mut armored = fighter(10.0, 10.0, 10.0);
+    armored.0.resistance = [10_000.0; 4];
+    let mut mind = crate::ai::Mind::new(
+        Vec3::ZERO,
+        opensacred_rules::ways::HOSTILE,
+        (false, false),
+        None,
+        [70.0, 180.0],
+        (76, 8),
+    );
+    mind.side = 8;
+    let foe = world
+        .spawn((
+            armored,
+            Health {
+                current: 150_000,
+                most: 150_000,
+                level: 1,
+            },
+            mind,
+            GlobalTransform::default(),
+        ))
+        .id();
+    world.write_message(Hit {
+        attacker: hero,
+        target: foe,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: Some(opensacred_rules::minds::STRUCK_DOWN),
+        kind: Kind::StruckDown,
+        word: Word::StruckDown,
+        ward: false,
+        object: false,
+        weapon: None,
+    });
+    app.update();
+    assert_eq!(app.world().get::<Health>(foe).unwrap().current, 50_000);
+}
+
+#[test]
+fn burn_poison_stores_none_and_ticks_damage_target_from_itself() {
+    let mut app = resolving();
+    let mut tick = crate::frame::WorldTick::default();
+    tick.seconds = Some(0.3);
+    app.insert_resource(tick)
+        .add_message::<Burn>()
+        .add_systems(Update, (burn, crate::effects::poison).before(resolve));
+    let mut victim_combat = fighter(10.0, 10.0, 10.0);
+    // Poison resistance must be > 0 so `poisons()` computes duration `p / q` (`0x56DFB3`).
+    victim_combat.0.resistance[3] = 10.0;
+    let victim = app
+        .world_mut()
+        .spawn((
+            victim_combat,
+            Health {
+                current: 1_000,
+                most: 1_000,
+                level: 1,
+            },
+            GlobalTransform::default(),
+        ))
+        .id();
+    // High poison damage so `poisons()` succeeds and stores an effect 30 with `source == None`.
+    app.world_mut().write_message(Burn {
+        target: victim,
+        damages: [0.0, 0.0, 0.0, 200.0],
+    });
+    app.update();
+    let effects = app
+        .world()
+        .get::<crate::effects::Effects>(victim)
+        .expect("burn must poison target");
+    assert_eq!(effects.timed().len(), 1);
+    assert_eq!(effects.timed()[0].source, None);
+    let hp_after_burn = app.world().get::<Health>(victim).unwrap().current;
+    // Stepping `effects::poison` + `fight::resolve` must deal poison ticks with attacker == victim.
+    for _ in 0..10 {
+        app.update();
+    }
+    let hp_after_ticks = app.world().get::<Health>(victim).unwrap().current;
+    assert!(
+        hp_after_ticks < hp_after_burn,
+        "nobody poison ticks must lower target health ({hp_after_ticks} vs {hp_after_burn})"
+    );
+}
+
+#[test]
+fn burn_respects_talking_defending_quest_weapon_and_god_mode_held() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<Burn>()
+        .add_message::<Struck>()
+        .add_message::<SetBlow>()
+        .add_message::<crate::sfx::Play>()
+        .insert_resource(Dice(Rng::of(0, 0, 0)))
+        .init_resource::<Rules>()
+        .add_systems(Update, burn);
+    let resistant = || {
+        let mut c = fighter(0.0, 0.0, 0.0);
+        c.0.resistance = [100.0; 4];
+        c
+    };
+    let hp = || Health {
+        current: 1_000,
+        most: 1_000,
+        level: 1,
+    };
+    let world = app.world_mut();
+    // (a) Talking hero and its first-tick NPC listener both skip `burn` completely.
+    let listener = world
+        .spawn((resistant(), hp(), GlobalTransform::default()))
+        .id();
+    let talking_hero = world
+        .spawn((
+            Body::standing(),
+            resistant(),
+            hp(),
+            GlobalTransform::default(),
+            crate::talk::Talking::with(listener, true),
+        ))
+        .id();
+    // (b) Shift-defending hero gets 2x resistances against burn.
+    let defending_hero = world
+        .spawn((
+            Body::standing(),
+            resistant(),
+            hp(),
+            GlobalTransform::default(),
+            crate::hero_defence::Defending::playing(true),
+        ))
+        .id();
+    let plain_hero = world
+        .spawn((
+            Body::standing(),
+            resistant(),
+            hp(),
+            GlobalTransform::default(),
+        ))
+        .id();
+    // (c) Effect 54 `QuestWeapon` target drops burn completely (0 damage, no poison).
+    let quest_boss = world
+        .spawn((
+            fighter(0.0, 0.0, 0.0),
+            hp(),
+            GlobalTransform::default(),
+            QuestWeapon("sacred_blade".into()),
+        ))
+        .id();
+    // (e) Immortal (`lord`) + `Downed` hero skips `held` zeroing so `Struck.damage > 0` while HP stays.
+    let immortal_downed = world
+        .spawn((
+            Body::standing(),
+            fighter(0.0, 0.0, 0.0),
+            hp(),
+            GlobalTransform::default(),
+            Immortal,
+            Downed {
+                left: 5.0,
+                from: Vec3::ZERO,
+                thrown: 0.0,
+            },
+        ))
+        .id();
+
+    for target in [
+        talking_hero,
+        listener,
+        defending_hero,
+        plain_hero,
+        quest_boss,
+        immortal_downed,
+    ] {
+        world.write_message(Burn {
+            target,
+            damages: [100.0, 0.0, 0.0, 100.0],
+        });
+    }
+    app.update();
+
+    let current = |e| app.world().get::<Health>(e).unwrap().current;
+    assert_eq!(current(talking_hero), 1_000);
+    assert_eq!(current(listener), 1_000);
+    assert!(
+        current(defending_hero) > current(plain_hero),
+        "Shift-defending hero must take less burn damage ({} vs {})",
+        current(defending_hero),
+        current(plain_hero)
+    );
+    assert_eq!(current(quest_boss), 1_000);
+    assert!(
+        app.world()
+            .get::<crate::effects::Effects>(quest_boss)
+            .is_none()
+    );
+    assert_eq!(current(immortal_downed), 1_000);
+
+    let struck: Vec<Struck> = app
+        .world()
+        .resource::<Messages<Struck>>()
+        .iter_current_update_messages()
+        .copied()
+        .collect();
+    assert!(
+        !struck
+            .iter()
+            .any(|s| s.target == talking_hero || s.target == listener)
+    );
+    let quest_struck = struck
+        .iter()
+        .find(|s| s.target == quest_boss)
+        .expect("quest boss gets 0-damage Struck");
+    assert_eq!(quest_struck.damage, 0);
+    assert!(quest_struck.through.is_none());
+    let god_struck = struck
+        .iter()
+        .find(|s| s.target == immortal_downed)
+        .expect("immortal downed hero gets Struck");
+    assert!(god_struck.damage > 0);
+}
+
+#[test]
+fn burn_and_self_hit_pay_866_gold_protect_mounted_hero_and_roll_undead_rise() {
+    // 1. 866 gold-for-health pays gold on both `burn` and a hero self-hit (`resolve`),
+    //    and mounted hero survives lethal burn at 1 HP while its horse falls.
+    let mut app = resolving();
+    app.add_message::<Burn>()
+        .add_systems(Update, burn.before(resolve));
+    let mut pack = crate::pickup::Pack::default();
+    pack.add_gold(500);
+    app.insert_resource(pack);
+    // Dice seeded so 866 (capped at 40 on bronze) rolls below 40 on both hits.
+    app.insert_resource(Dice(Rng::of(1, 1, 1)));
+    let holding = Holding(opensacred_rules::fight::Holds {
+        items: vec![item_of((0, opensacred_rules::fight::GOLD_FOR_HEALTH, 100))],
+        ..Default::default()
+    });
+    let world = app.world_mut();
+    let horse = world
+        .spawn((
+            Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+            GlobalTransform::default(),
+        ))
+        .id();
+    let hero = world
+        .spawn((
+            Body::standing(),
+            fighter(10.0, 10.0, 10.0),
+            Health {
+                current: 500,
+                most: 500,
+                level: 1,
+            },
+            holding,
+            GlobalTransform::default(),
+        ))
+        .id();
+    // Test 866 on hero self-hit (`apply_hit` / `weigh`) and on `burn`: run a few hits so the
+    // 40% bronze 866 chance is guaranteed to trigger at least once on each path.
+    for _ in 0..8 {
+        world.write_message(Burn {
+            target: hero,
+            damages: [20.0, 0.0, 0.0, 0.0],
+        });
+    }
+    app.update();
+    let gold_after_burn = app.world().resource::<crate::pickup::Pack>().gold;
+    assert!(
+        gold_after_burn < 500,
+        "burn must trigger hero's 866 gold-for-health (gold={gold_after_burn})"
+    );
+    let sounds_after_burn = app
+        .world()
+        .resource::<Messages<crate::sfx::Play>>()
+        .iter_current_update_messages()
+        .count();
+    assert!(sounds_after_burn > 0);
+
+    for _ in 0..8 {
+        app.world_mut().write_message(Hit {
+            attacker: hero,
+            target: hero,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: Some([20.0, 0.0, 0.0, 0.0]),
+            kind: Kind::Plain,
+            word: Word::Tick,
+            ward: false,
+            object: false,
+            weapon: None,
+        });
+    }
+    app.update();
+    let gold_after_self = app.world().resource::<crate::pickup::Pack>().gold;
+    assert!(
+        gold_after_self < gold_after_burn,
+        "hero self-hit must trigger 866 gold-for-health ({gold_after_self} vs {gold_after_burn})"
+    );
+
+    // 2. Mounted hero hit by lethal burn keeps 1 HP and fells its horse (`0x56F8DB`).
+    app.world_mut().resource_mut::<crate::pickup::Pack>().gold = 0;
+    app.world_mut()
+        .entity_mut(hero)
+        .insert(crate::riding::Seat::Riding {
+            horse,
+            speeds: [100.0, 200.0],
+            offset: Vec3::ZERO,
+        });
+    app.world_mut().get_mut::<Health>(hero).unwrap().current = 50;
+    app.world_mut().write_message(Burn {
+        target: hero,
+        damages: [500.0, 0.0, 0.0, 0.0],
+    });
+    app.update();
+    assert_eq!(app.world().get::<Health>(hero).unwrap().current, 1);
+    assert!(app.world().get::<Dies>(hero).is_none());
+    assert!(
+        app.world().get::<Dies>(horse).is_some(),
+        "lethal burn on mounted hero must fell its horse"
+    );
+
+    // 3. Magic skeletons (creature 48, class 5) killed by burn roll `undead::Rises` (`0x532BD6`).
+    app.insert_resource(Dice(Rng::of(1, 2, 3)));
+    let skeletons: Vec<Entity> = (0..6)
+        .map(|_| {
+            let skeleton = app
+                .world_mut()
+                .spawn((
+                    fighter(10.0, 10.0, 10.0),
+                    Health {
+                        current: 10,
+                        most: 10,
+                        level: 1,
+                    },
+                    crate::ai::Mind::new(
+                        Vec3::ZERO,
+                        opensacred_rules::ways::HOSTILE,
+                        (false, false),
+                        None,
+                        [70.0, 180.0],
+                        (48, opensacred_rules::undead::CLASS),
+                    ),
+                    GlobalTransform::default(),
+                ))
+                .id();
+            app.world_mut().write_message(Burn {
+                target: skeleton,
+                damages: [50.0, 0.0, 0.0, 0.0],
+            });
+            skeleton
+        })
+        .collect();
+    app.update();
+    assert!(
+        skeletons.iter().any(|&skeleton| {
+            app.world()
+                .get::<Dies>(skeleton)
+                .is_some_and(|dies| dies.rises)
+                && app.world().get::<crate::undead::Rises>(skeleton).is_some()
+        }),
+        "magic skeletons killed by burn must roll rise"
+    );
+}
+
+#[test]
+fn same_frame_second_lethal_hit_sees_knock_down_and_deals_zero() {
+    let mut app = resolving();
+    // Seed so knock-down coin (`dice.below(2)`) is 0 (20 - 4 + 0 > 1 still knocks down regardless).
+    let world = app.world_mut();
+    let mut attacker_mind = crate::ai::Mind::new(
+        Vec3::ZERO,
+        opensacred_rules::ways::HOSTILE,
+        (false, false),
+        None,
+        [70.0, 180.0],
+        (76, 8),
+    );
+    attacker_mind.level = 20;
+    attacker_mind.side = 8;
+    let attacker = world
+        .spawn((
+            fighter(200.0, 10.0, 10.0),
+            attacker_mind,
+            GlobalTransform::default(),
+        ))
+        .id();
+    let hero = world
+        .spawn((
+            Body::standing(),
+            fighter(10.0, 10.0, 10.0),
+            Health {
+                current: 90,
+                most: 90,
+                level: 1,
+            },
+            GlobalTransform::default(),
+        ))
+        .id();
+    // Two lethal hits in the SAME frame: hit #1 knocks hero down leaving 1/9 HP (10);
+    // hit #2 must read the in-frame `Downed` state and deal 0 damage instead of killing the hero.
+    for _ in 0..2 {
+        world.write_message(hit_of(attacker, hero, Some([500.0, 0.0, 0.0, 0.0])));
+    }
+    app.update();
+    let health = app.world().get::<Health>(hero).unwrap();
+    assert_eq!(
+        health.current,
+        90 - opensacred_rules::fight::knocked_damage(90)
+    );
+    assert!(app.world().get::<Dies>(hero).is_none());
+    assert!(app.world().get::<Downed>(hero).is_some());
+    assert_eq!(app.world().get::<KnockMarks>(hero).unwrap().count(), 1);
+}
+
+#[test]
+fn same_frame_split_hits_split_once_give_twin_gear_health_and_wake_flag_and_restore_on_failure() {
+    use opensacred_data::world::{Cell, SIDE, Sector};
+
+    let make_heights = || {
+        let mut heights = crate::terrain::Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: (0..SIDE * SIDE)
+                .map(|_| Cell {
+                    tile: 0,
+                    overlays: Vec::new(),
+                    heights: [0; 4],
+                    light: [255; 4],
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0x40,
+                })
+                .collect(),
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        heights
+    };
+    let base = opensacred_rules::fight::Base {
+        attributes: [10, 10, 10, 10, 10, 10],
+        ..opensacred_rules::fight::Base::default()
+    };
+    let rules = Rules::default();
+    let bare_most = opensacred_rules::fight::most_health_held(
+        &base,
+        (5, 8),
+        &opensacred_rules::fight::Holds::default(),
+        &[],
+        1.0,
+        &rules,
+    );
+    // Worn +Endurance (818) item raises `most_health` well above `bare_most`.
+    let hp_gear = item_of((0, 818, 200));
+    let struck_arms = crate::npcs::Arms::for_test_valued(base, &[], &[(4001, 7, Some(hp_gear))]);
+    let gear_most = struck_arms.most_health((5, 8), 1.0, &rules);
+    assert!(gear_most > bare_most, "{gear_most} <= {bare_most}");
+
+    // 1. Two 100%-split hits in the same frame on a non-hostile creature with +HP gear:
+    //    splits once; twin gets full gear-adjusted `health.most`, `halved` HP (above bare_most),
+    //    and unconditional bit 0 (`0x1`) + split/fled (`0x200`); `rearm` preserves `gear_most`.
+    let shared = std::sync::Arc::new(crate::sectors::Shared {
+        assets: std::path::PathBuf::new(),
+        world: opensacred_data::world::World {
+            sectors: Vec::new(),
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        },
+        sprites: opensacred_data::world::Sprites {
+            sprites: Vec::new(),
+        },
+        tables: crate::tables::Tables::new(std::path::Path::new("")),
+        shadows: None,
+    });
+    let mut app = resolving();
+    app.add_plugins((
+        bevy::asset::AssetPlugin::default(),
+        bevy::world_serialization::WorldSerializationPlugin,
+    ))
+    .insert_resource(make_heights())
+    .insert_resource(crate::crowd::Crowd::default())
+    .init_resource::<crate::drops::Survival>()
+    .init_resource::<crate::buildings::Buildings>()
+    .insert_resource(crate::game::Data(std::sync::Arc::clone(&shared)))
+    .insert_resource(crate::sectors::Streamer::empty(shared))
+    .insert_resource(crate::npcs::Npcs::with_creature_template(76, 8, base))
+    .add_systems(Update, crate::npcs::rearm.after(resolve));
+
+    let hero_pos = Vec3::new(10.5 * crate::iso::CELL, 0.0, 10.5 * crate::iso::CELL);
+    let foe_pos = Vec3::new(12.5 * crate::iso::CELL, 0.0, 10.5 * crate::iso::CELL);
+    let holding = Holding(opensacred_rules::fight::Holds {
+        items: vec![item_of((0, opensacred_rules::fight::split::SPLIT, 101))],
+        ..Default::default()
+    });
+    let world = app.world_mut();
+    let hero = world
+        .spawn((
+            Body::standing(),
+            fighter(200.0, 10.0, 20.0),
+            holding,
+            GlobalTransform::from_translation(hero_pos),
+        ))
+        .id();
+    // Non-hostile side (1 = townsfolk/peaceful) with provoked=true so hero can strike it,
+    // verifying `splits::make` sets bit 0 (`0x1`) even when the struck creature is non-hostile.
+    let mut mind = crate::ai::Mind::new(foe_pos, 0, (false, false), None, [70.0, 180.0], (76, 8));
+    mind.level = 5;
+    mind.side = 1;
+    mind.provoked = true;
+    let initial_hp = gear_most;
+    let expected_half = opensacred_rules::fight::split::halved(initial_hp);
+    assert!(
+        expected_half > bare_most,
+        "halved gear HP ({expected_half}) must exceed bare most ({bare_most}) to test unclamped twin HP"
+    );
+    let foe = world
+        .spawn((
+            fighter(200.0, 10.0, 20.0),
+            Health {
+                current: initial_hp,
+                most: gear_most,
+                level: 5,
+            },
+            mind,
+            struck_arms,
+            crate::crowd::InTheWay::of(0, 0, None),
+            GlobalTransform::from_translation(foe_pos),
+        ))
+        .id();
+    // Two hits in the SAME frame: only one twin must spawn.
+    world.write_message(hit_of(hero, foe, Some([5.0, 0.0, 0.0, 0.0])));
+    world.write_message(hit_of(hero, foe, Some([5.0, 0.0, 0.0, 0.0])));
+    app.update();
+    // Second update runs `npcs::rearm` on the newly spawned twin carrying `Rearms::copying`.
+    app.update();
+
+    let twins: Vec<(Entity, &crate::ai::Mind, &Health)> = app
+        .world_mut()
+        .query::<(Entity, &crate::ai::Mind, &Health)>()
+        .iter(app.world())
+        .filter(|(e, ..)| *e != foe)
+        .collect();
+    assert_eq!(
+        twins.len(),
+        1,
+        "two same-frame split hits must spawn one twin"
+    );
+    let (_, twin_mind, twin_health) = twins[0];
+    assert_ne!(
+        twin_mind.flags & opensacred_rules::ways::HOSTILE,
+        0,
+        "split twin must carry bit 0 (0x1) unconditionally"
+    );
+    assert!(twin_mind.split() && twin_mind.fled());
+    assert_eq!(twin_health.most, gear_most);
+    assert_eq!(twin_health.current, expected_half);
+
+    // 2. When `splits::make` fails to spawn (e.g. `Streamer` absent), struck health is restored.
+    let mut fail_app = resolving();
+    fail_app
+        .insert_resource(make_heights())
+        .insert_resource(crate::crowd::Crowd::default())
+        .insert_resource(crate::npcs::Npcs::with_creature_template(76, 8, base));
+    let world = fail_app.world_mut();
+    let hero = world
+        .spawn((
+            Body::standing(),
+            fighter(200.0, 10.0, 20.0),
+            Holding(opensacred_rules::fight::Holds {
+                items: vec![item_of((0, opensacred_rules::fight::split::SPLIT, 101))],
+                ..Default::default()
+            }),
+            GlobalTransform::from_translation(hero_pos),
+        ))
+        .id();
+    let mut fail_mind =
+        crate::ai::Mind::new(foe_pos, 0x1, (false, false), None, [70.0, 180.0], (76, 8));
+    fail_mind.side = 8;
+    let fail_foe = world
+        .spawn((
+            fighter(200.0, 10.0, 20.0),
+            Health {
+                current: 1_000,
+                most: 1_000,
+                level: 1,
+            },
+            fail_mind,
+            crate::crowd::InTheWay::of(0, 0, None),
+            GlobalTransform::from_translation(foe_pos),
+        ))
+        .id();
+    world.write_message(hit_of(hero, fail_foe, Some([10.0, 0.0, 0.0, 0.0])));
+    fail_app.update();
+    let hp_after_fail = fail_app.world().get::<Health>(fail_foe).unwrap().current;
+    assert!(
+        hp_after_fail > 900,
+        "failed split spawn must restore struck health (hp={hp_after_fail})"
+    );
+    assert!(
+        !fail_app
+            .world()
+            .get::<crate::ai::Mind>(fail_foe)
+            .unwrap()
+            .split()
+    );
+}
+
+#[test]
+fn terrify_spares_hostile_held_by_non_prefix_on_death_script() {
+    let combat = fighter(10.0, 10.0, 10.0);
+    let holding = Holding(opensacred_rules::fight::Holds {
+        items: vec![item_of((0, opensacred_rules::fight::TERROR, 10))],
+        ..Default::default()
+    });
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Dice(Rng::of(1, 2, 3)))
+        .init_resource::<Experience>()
+        .init_resource::<Rules>()
+        .init_resource::<crate::crowd::Nearest>()
+        .add_systems(Update, terrify);
+    app.world_mut().resource_mut::<Experience>().level = 20;
+    let world = app.world_mut();
+    world.spawn((
+        Transform::default(),
+        crate::hero::Body::standing(),
+        combat,
+        holding,
+    ));
+    let spawn_goblin = |world: &mut World, on_death: Option<crate::npcs::OnDeath>| {
+        let mind = crate::ai::Mind::new(
+            Vec3::ZERO,
+            opensacred_rules::ways::HOSTILE,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 1),
+        );
+        let health = Health {
+            current: 50,
+            most: 50,
+            level: 5,
+        };
+        let mut entity = world.spawn((Transform::from_xyz(300.0, 0.0, 0.0), health, mind, combat));
+        if let Some(on_death) = on_death {
+            entity.insert(on_death);
+        }
+        entity.id()
+    };
+    let mut quest_fn = opensacred_rules::quests::DeathFunctions::default();
+    quest_fn.add("quest_boss_died");
+    let held_npc = spawn_goblin(world, Some(crate::npcs::OnDeath(quest_fn)));
+
+    let mut see_only = opensacred_rules::quests::DeathFunctions::default();
+    see_only.see("greet_hero");
+    let sight_only_npc = spawn_goblin(world, Some(crate::npcs::OnDeath(see_only)));
+
+    let plain_npc = spawn_goblin(world, None);
+
+    let mut nearest = world.resource_mut::<crate::crowd::Nearest>();
+    nearest.looked = true;
+    nearest.hostiles = vec![held_npc, sight_only_npc, plain_npc];
+    app.update();
+
+    assert!(
+        app.world().get::<Dies>(held_npc).is_none(),
+        "hostile with non-prefix OnDeath binding must survive terror"
+    );
+    assert!(app.world().get::<Dies>(sight_only_npc).is_some());
+    assert!(app.world().get::<Dies>(plain_npc).is_some());
 }

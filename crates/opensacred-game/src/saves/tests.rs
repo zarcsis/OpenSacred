@@ -1260,7 +1260,7 @@ fn restore_and_resume_preserve_cleaned_hero_effects_knock_marks_and_npc_sources(
                 seconds: 12.0,
                 gathered: 3,
             },
-            source_npc,
+            Some(source_npc),
         );
         let mut refs = Refs::default();
         let saved_effects = crate::names::mapped(
@@ -2052,7 +2052,7 @@ fn restore_and_resume_resolve_follower_and_horse_effect_sources() {
             seconds: 10.0,
             gathered: 2,
         },
-        source_npc,
+        Some(source_npc),
     );
     let mut refs = Refs::default();
     let saved_effects = crate::names::mapped(

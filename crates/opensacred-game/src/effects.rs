@@ -124,10 +124,15 @@ impl Effects {
         opensacred_rules::fight::add_effect(&mut self.0, effect, seconds, None);
     }
 
-    /// Adds a strike's poison from `source` ([`opensacred_rules::fight::add_poison`], #1354).
-    /// Whether it changed the list. The caller leaves out a bearer whose sets refuse the poison
+    /// Adds a strike's poison from `source` (`None` for a strike from nobody;
+    /// [`opensacred_rules::fight::add_poison`], #1354). Whether it changed the list. The caller
+    /// leaves out a bearer whose sets refuse the poison
     /// (`opensacred_rules::set_bonuses::Stats::refuses_poison`).
-    pub fn poison(&mut self, poison: opensacred_rules::fight::Poison, source: Entity) -> bool {
+    pub fn poison(
+        &mut self,
+        poison: opensacred_rules::fight::Poison,
+        source: Option<Entity>,
+    ) -> bool {
         opensacred_rules::fight::add_poison(&mut self.0, poison, source)
     }
 
@@ -632,7 +637,7 @@ fn bleed(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
 )]
-fn poison(
+pub(crate) fn poison(
     mut commands: Commands,
     tick: Res<WorldTick>,
     mut hits: MessageWriter<fight::Hit>,
@@ -940,7 +945,7 @@ mod tests {
                 seconds: 30.0,
                 gathered: 0,
             },
-            source,
+            Some(source),
         ));
         assert!(effects.wound(2.0, 30.0, source));
         let health = fight::Health {
@@ -992,7 +997,7 @@ mod tests {
                     seconds: 30.0,
                     gathered: 0,
                 },
-                poisoner,
+                Some(poisoner),
             ));
             effects
         };
@@ -1059,11 +1064,9 @@ mod tests {
             most: 100,
             level: 1,
         };
-        let by_dying = world.spawn((poisoned(dying), health)).id();
-        let by_gone = world.spawn((poisoned(gone), health)).id();
-        let mut sourceless = poisoned(dying);
-        sourceless.0[0].source = None;
-        let by_none = world.spawn((sourceless, health)).id();
+        let by_dying = world.spawn((poisoned(Some(dying)), health)).id();
+        let by_gone = world.spawn((poisoned(Some(gone)), health)).id();
+        let by_none = world.spawn((poisoned(None), health)).id();
         for _ in 0..10 {
             app.update();
         }
@@ -1278,7 +1281,7 @@ mod tests {
             seconds: 12.0,
             gathered: 3,
         };
-        assert!(effects.poison(poison, spider));
+        assert!(effects.poison(poison, Some(spider)));
         effects.add(Effect::new(1, 0.5), 30.0);
         let mut refs = Refs::default();
         let kept = mapped(
@@ -1381,11 +1384,11 @@ mod tests {
             Entity::from_raw_u32(2).unwrap(),
         );
         let mut effects = Effects::default();
-        assert!(effects.poison(poison(2.0, 3.0), a));
+        assert!(effects.poison(poison(2.0, 3.0), Some(a)));
         // The same poisoner's again adds nothing.
-        assert!(!effects.poison(poison(9.0, 9.0), a));
+        assert!(!effects.poison(poison(9.0, 9.0), Some(a)));
         // Another's: both doses over the longer time, the larger dose's poisoner.
-        assert!(effects.poison(poison(4.0, 6.0), b));
+        assert!(effects.poison(poison(4.0, 6.0), Some(b)));
         let held = effects.timed()[0];
         assert_eq!(
             (held.effect.value, held.left, held.source),

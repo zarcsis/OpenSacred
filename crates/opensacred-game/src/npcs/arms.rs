@@ -258,7 +258,7 @@ impl Arms {
     /// Its most health at level `grade`, of its `Creature.pak` class `class` and of the rank's
     /// factor `rank` (`0x5658F0`): by its base, its level, its skill 10 and its items' bonuses
     /// to the attributes `a0` and `a3` (#1365); a crab's or a fish's the stats' own.
-    pub(super) fn most_health(
+    pub(crate) fn most_health(
         &self,
         (grade, class): (u32, u8),
         rank: f32,
@@ -1007,7 +1007,7 @@ pub(super) fn bone_place(world: &bevy::prelude::World, entity: Entity, bone: &st
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
 )]
-pub(super) fn rearm(
+pub(crate) fn rearm(
     mut commands: Commands,
     (npcs, rules): (Res<Npcs>, Res<fight::Rules>),
     assets: Res<AssetServer>,
@@ -1019,6 +1019,8 @@ pub(super) fn rearm(
         &mut ai::Mind,
         &mut fight::Combat,
         (
+            Option<&mut fight::Health>,
+            Option<&fight::Ranked>,
             Option<&mut Equipment>,
             Option<&WorldInstance>,
             Option<&crate::effects::Effects>,
@@ -1035,7 +1037,7 @@ pub(super) fn rearm(
         mut npc,
         mut mind,
         mut combat,
-        (equipment, instance, effects),
+        (health, ranked, equipment, instance, effects),
         transform,
     ) in &mut armed
     {
@@ -1142,6 +1144,16 @@ pub(super) fn rearm(
             .map(crate::effects::Effects::list)
             .unwrap_or_default();
         let (values, hits) = arms.fight_with(grade, &npcs.fight, &list);
+        if let Some(mut health) = health {
+            let rank = ranked.map_or(fight::Rank::Common, |ranked| ranked.0);
+            let most = arms.most_health(
+                (grade, mind.class),
+                rank.health(mind.creature, mind.class, &npcs.fight),
+                &npcs.fight,
+            );
+            health.most = most;
+            health.current = health.current.min(most);
+        }
         // Its pace by what it holds now and its active effects (`0x5796A0`, `0x537160`, #6151).
         let pace = values.0.pace_factor();
         let time = opensacred_rules::fight::time_factor(&list);

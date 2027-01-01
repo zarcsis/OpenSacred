@@ -10,7 +10,8 @@ use crate::ai::Mind;
 use crate::npcs::{Arms, Rearms, Spawn};
 
 /// A split as the resolution finds it: the struck creature, the point where its new one stands
-/// on the struck creature's level, and the health that each takes.
+/// on the struck creature's level, the health that each takes, and the health taken off the struck
+/// one before spawning (restored if spawning fails).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Split {
     /// The struck creature.
@@ -21,21 +22,35 @@ pub(crate) struct Split {
     pub level: crate::terrain::Level,
     /// The health of each of the two, the struck one's already set.
     pub health: u32,
+    /// Health removed from `struck` when halving, restored if spawning the twin fails.
+    pub loss: u32,
+}
+
+/// Restores `loss` to `struck`'s current health when splitting fails to spawn its twin
+/// (`0x56F1B3`–`0x56F1C4`).
+fn restore_health(world: &mut World, struck: Entity, loss: u32) {
+    if loss > 0
+        && let Some(mut health) = world.get_mut::<crate::fight::Health>(struck)
+        && health.current > 0
+    {
+        health.current = (health.current + loss).min(health.most);
+    }
 }
 
 /// Makes `split`'s new creature (`0x56F185`–`0x56F5E1`): one of the struck one's type in the
-/// cell of its point, at its level, of its side, split and fled, so that it neither splits nor
-/// flees nor is levelled at its first fight, with the struck one's items in their hands and
-/// worn with their values ([`Rearms::copying`]); the struck one marked split too; and the white
-/// sparks of both ([`flash`]). Nothing where the struck one
-/// is gone or no creature is made.
+/// cell of its point, at its level, of its side, with flags `0x201` (wake timer bit `0x1` and
+/// fled/split bit `0x200`, `0x56F259`), so that it neither splits nor flees nor is levelled at its
+/// first fight, with the struck one's items in their hands and worn with their values
+/// ([`Rearms::copying`]) and its gear-adjusted most health; the struck one marked split too; and
+/// the white sparks of both ([`flash`]). Restores `split.loss` where spawning fails.
 pub(crate) fn make(world: &mut World, split: Split) {
-    let Some((creature, level, side, hostile, arms)) =
+    let Some((creature, level, class, side, hostile, arms)) =
         world.get_entity(split.struck).ok().and_then(|struck| {
             let mind = struck.get::<Mind>()?;
             Some((
                 mind.creature,
                 mind.level,
+                mind.class,
                 mind.side,
                 mind.hostile(),
                 struck.get::<Arms>().cloned(),
@@ -50,6 +65,7 @@ pub(crate) fn make(world: &mut World, split: Split) {
         .map_or(0, |(_, floor)| i32::from(floor));
     let (x, y) = crate::paths::cell_of(split.at.x, split.at.z);
     let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+        restore_health(world, split.struck, split.loss);
         return;
     };
     let request = Spawn {
@@ -68,26 +84,45 @@ pub(crate) fn make(world: &mut World, split: Split) {
         Ok(Ok(made)) => made,
         Ok(Err(e)) => {
             warn!("splits: no {creature} is made: {e}");
+            restore_health(world, split.struck, split.loss);
             return;
         }
         Err(e) => {
             warn!("splits: no {creature} is made: {e}");
+            restore_health(world, split.struck, split.loss);
             return;
         }
     };
     let Some(&twin) = made.first() else {
+        restore_health(world, split.struck, split.loss);
         return;
     };
     info!(
         "splits: {} splits into {twin}, a {creature} of level {level}",
         split.struck
     );
+    let most = arms
+        .as_ref()
+        .zip(world.get_resource::<crate::npcs::Npcs>())
+        .map(|(arms, npcs)| {
+            let rules = npcs.fight_rules();
+            arms.most_health(
+                (level, class),
+                crate::fight::Rank::Common.health(creature, class, rules),
+                rules,
+            )
+        });
     if let Ok(mut new) = world.get_entity_mut(twin) {
         if let Some(mut mind) = new.get_mut::<Mind>() {
             mind.side = side;
+            // `0x56F259`: unconditional `0x201` (`0x1` wake timer + `0x200` split/fled).
+            mind.flags |= opensacred_rules::ways::HOSTILE;
             mind.split_off();
         }
         if let Some(mut health) = new.get_mut::<crate::fight::Health>() {
+            if let Some(most) = most {
+                health.most = most;
+            }
             health.current = split.health.min(health.most);
         }
         if let Some(arms) = &arms {

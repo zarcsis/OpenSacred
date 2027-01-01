@@ -2047,6 +2047,7 @@ impl Mind {
         }
         self.decides_in_melee(sight);
         if sight.strikes_down {
+            self.stops();
             return Some(Pursues::StruckDown);
         }
         self.fled = true;

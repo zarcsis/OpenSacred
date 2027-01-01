@@ -128,6 +128,8 @@ mod walking;
 pub use added::*;
 pub(crate) use added::{Remakes, ensure_finale_shaddar};
 pub use animating::*;
+#[cfg(test)]
+pub(crate) use arms::rearm;
 pub use arms::*;
 pub use doors::*;
 pub use dying::*;
