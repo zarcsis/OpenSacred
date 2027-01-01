@@ -204,8 +204,39 @@ fn script_clips_defending_cutoff_slot_172_rate_unblended_carried_and_50ms_stand_
         "carried weight {car_weight}"
     );
 
-    // Defending slot 55 at seek 1.55 s (< 1.6 s) still plays; at seek 1.65 s (>= 1.6 s) ends
-    // WITHOUT inserting `ClipEnded` (so `stance` blends back over 0.15 s).
+    // Defending slot 55 waits through blend-in (`blended_in = 0.125 s`, `0x544C62`–`0x544C88`)
+    // before checking `< 0.2 s` (`0x545204`), so `seek_to(1.65)` while `elapsed == 0` stays active
+    // and `defends()` stays false.
+    assert!(!app.world().get::<ScriptClip>(def_npc).unwrap().defends());
+    app.world_mut()
+        .get_mut::<AnimationPlayer>(def_player)
+        .unwrap()
+        .animation_mut(n_55)
+        .unwrap()
+        .seek_to(1.65);
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.update();
+    assert!(app.world().get::<ScriptClip>(def_npc).is_some());
+
+    // Advance 150 ms past `blended_in = 0.125 s`: `defends()` is now true; at seek 1.55 s (< 1.6 s)
+    // it still plays, and at seek 1.65 s (>= 1.6 s) it ends WITHOUT `ClipEnded` and inserts
+    // `DefendBlendOut(0.15)` so `stance` blends back over 0.15 s while keeping `2× D`.
+    app.world_mut()
+        .get_mut::<AnimationPlayer>(def_player)
+        .unwrap()
+        .animation_mut(n_55)
+        .unwrap()
+        .seek_to(1.0);
+    app.world_mut()
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(150),
+        ));
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.update();
+    app.world_mut()
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::ZERO,
+        ));
     app.world_mut()
         .get_mut::<AnimationPlayer>(def_player)
         .unwrap()
@@ -215,6 +246,7 @@ fn script_clips_defending_cutoff_slot_172_rate_unblended_carried_and_50ms_stand_
     app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
     app.update();
     assert!(app.world().get::<ScriptClip>(def_npc).is_some());
+    assert!(app.world().get::<ScriptClip>(def_npc).unwrap().defends());
 
     app.world_mut()
         .get_mut::<AnimationPlayer>(def_player)
@@ -226,6 +258,10 @@ fn script_clips_defending_cutoff_slot_172_rate_unblended_carried_and_50ms_stand_
     app.update();
     assert!(app.world().get::<ScriptClip>(def_npc).is_none());
     assert!(app.world().get::<ClipEnded>(def_npc).is_none());
+    assert_eq!(
+        app.world().get::<DefendBlendOut>(def_npc),
+        Some(&DefendBlendOut(0.15))
+    );
 
     // Non-defending slot 172 finished -> inserts `ClipEnded` so `stance` blends over 0.05 s.
     // `Time<Virtual>` clamps each step to 0.25 s; 5 steps of 0.2 s = 1.0 s (> 2.0 / 2.7 s).
@@ -989,4 +1025,181 @@ fn dying_with_pending_cast_parry_or_fidget_plays_dying_clip_not_script_clip() {
         .iter_current_update_messages()
         .collect();
     assert!(hits.is_empty(), "dead NPC emitted ArtHit: {hits:?}");
+}
+
+#[test]
+fn script_clips_defending_cutoff_accounts_for_game_speed_and_npc_time_and_tracks_blend_out() {
+    // #7294 (`0x545204`, `0x544F06`, `0x544C62`–`0x544C88`, `0x56B96A`):
+    // - `played_rate` includes `GameSpeed` and `npc.time` (`1.25 * 1.0 * 0.5 = 0.625`), so the
+    //   0.2 s remaining cutoff is `length - 0.2 * 0.625 = 1.875` (NOT `1.8` from `rate = 1.0`).
+    // - `ScriptClip::defends()` is false during blend-in (`elapsed < blended_in`), true once
+    //   blended in, and transfers into `DefendBlendOut(0.15)` (early end) or
+    //   `DefendBlendOut(0.05)` (passed end), which `tick_defend_blend_out` counts down and clears.
+    use bevy::asset::AssetApp;
+
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::prelude::MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        bevy::animation::AnimationPlugin,
+    ))
+    .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::ZERO,
+    ))
+    .init_asset::<Gltf>()
+    .insert_resource(bare_npcs())
+    .init_resource::<WorldTick>()
+    .insert_resource(hero::GameSpeed(1.25))
+    .init_resource::<crate::motions::Factors>()
+    .add_message::<ArtHit>()
+    .add_systems(Update, (tick_defend_blend_out, script_clips).chain());
+
+    let mut anim = AnimationClip::default();
+    anim.set_duration(2.0);
+    let h_54 = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(anim);
+    let mut graph = AnimationGraph::new();
+    let root = graph.root;
+    let n_idle = graph.add_clip(h_54.clone(), 1.0, root);
+    let n_idle_again = graph.add_clip(h_54.clone(), 1.0, root);
+    let n_54 = graph.add_clip(h_54.clone(), 1.0, root);
+    let g_handle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationGraph>>()
+        .add(graph);
+
+    let mut player = AnimationPlayer::default();
+    let mut transitions = AnimationTransitions::new();
+    transitions.play(&mut player, n_idle, Duration::ZERO);
+    let player_ent = app
+        .world_mut()
+        .spawn((player, transitions, AnimationGraphHandle(g_handle.clone())))
+        .id();
+    let clips = Clips {
+        graph: g_handle,
+        idle: n_idle,
+        walk: None,
+        run: None,
+        fly: None,
+        stance: None,
+        idle_again: n_idle_again,
+        stance_again: None,
+        talk: None,
+        fun: [None; 4],
+        attacks: Vec::new(),
+        dying: Vec::new(),
+        scripted: HashMap::from([(54, (n_54, h_54.clone(), false))]),
+        layered: None,
+    };
+    let combat = fight::Combat(opensacred_rules::fight::Combat {
+        attack: 100.0,
+        defence: 100.0,
+        damage: [[0.0; 2]; 4],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 100.0,
+        pace: 100.0,
+        multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attribute_blue: 0,
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+        attack_base: 100.0,
+        defence_base: 100.0,
+    });
+    let npc = app
+        .world_mut()
+        .spawn((
+            Npc {
+                gltf: Handle::default(),
+                model: "m.glb".into(),
+                names: ClipNames::default(),
+                graph: Some(clips),
+                player: Some(player_ent),
+                hands_empty: true,
+                instrument: None,
+                hits: Hits {
+                    class: 0,
+                    share: 1.0,
+                },
+                pace: 1.0,
+                time: 0.5,
+                stilled: None,
+            },
+            combat,
+            ScriptClip::parry(54),
+        ))
+        .id();
+
+    // Tick 1: starts parry clip; `played_rate = 1.25 * 1.0 * 0.5 = 0.625`, `blended_in = 0.2`.
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.update();
+    let clip = app.world().get::<ScriptClip>(npc).unwrap();
+    assert!(
+        (clip.played_rate - 0.625).abs() < 1e-5,
+        "{}",
+        clip.played_rate
+    );
+    assert!(!clip.defends(), "defends() must be false during blend-in");
+
+    // Advance 250 ms (> blended_in 0.2 s) and check cutoff at `2.0 - 0.2 * 0.625 = 1.875`.
+    app.world_mut()
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(250),
+        ));
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.update();
+    app.world_mut()
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::ZERO,
+        ));
+    // At seek = 1.85 (< 1.875, though >= old buggy 1.80): must stay active and defend!
+    app.world_mut()
+        .get_mut::<AnimationPlayer>(player_ent)
+        .unwrap()
+        .animation_mut(n_54)
+        .unwrap()
+        .seek_to(1.85);
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.update();
+    let clip = app
+        .world()
+        .get::<ScriptClip>(npc)
+        .expect("must stay active at 1.85");
+    assert!(clip.defends(), "defends() must be true after blend-in");
+
+    // At seek = 1.88 (>= 1.875): ends early, inserts `DefendBlendOut(0.15)` without `ClipEnded`.
+    app.world_mut()
+        .get_mut::<AnimationPlayer>(player_ent)
+        .unwrap()
+        .animation_mut(n_54)
+        .unwrap()
+        .seek_to(1.88);
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.update();
+    assert!(app.world().get::<ScriptClip>(npc).is_none());
+    assert!(app.world().get::<ClipEnded>(npc).is_none());
+    assert_eq!(
+        app.world().get::<DefendBlendOut>(npc),
+        Some(&DefendBlendOut(0.15))
+    );
+
+    // Advance 100 ms: `DefendBlendOut` still active (0.05 s left); advance 60 ms: removed.
+    app.world_mut()
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(100),
+        ));
+    app.update();
+    assert!(app.world().get::<DefendBlendOut>(npc).is_some());
+    app.world_mut()
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(60),
+        ));
+    app.update();
+    assert!(app.world().get::<DefendBlendOut>(npc).is_none());
 }

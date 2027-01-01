@@ -364,6 +364,11 @@ fn pass(world: &mut World) {
             continue;
         };
 
+        let horse_level = world
+            .get::<crate::crowd::InTheWay>(horse)
+            .map(|way| way.level)
+            .or_else(|| world.get::<Body>(hero).map(Body::level))
+            .unwrap_or(None);
         let hostiles: Vec<Entity> = world
             .get_resource::<crate::crowd::Nearest>()
             .map(|nearest| nearest.hostiles.clone())
@@ -389,7 +394,7 @@ fn pass(world: &mut World) {
                     spent = true;
                     break;
                 }
-                let Some((foe_pos, foe_size, foe_big, knocked)) =
+                let Some((foe_pos, foe_size, foe_big, foe_level, knocked)) =
                     world.get_entity(creature).ok().and_then(|entity| {
                         if entity.contains::<Dies>()
                             || entity.contains::<Body>()
@@ -403,10 +408,14 @@ fn pass(world: &mut World) {
                         }
                         let place = entity.get::<GlobalTransform>()?;
                         let foe = entity.get::<crate::ai::Mind>()?;
+                        let level = entity
+                            .get::<crate::crowd::InTheWay>()
+                            .and_then(|way| way.level);
                         Some((
                             place.translation(),
                             foe.size(),
                             foe.big,
+                            level,
                             entity.contains::<crate::making::Knocked>(),
                         ))
                     })
@@ -424,35 +433,40 @@ fn pass(world: &mut World) {
                     break;
                 }
                 // A big one's strike carries the kind 1, the others' knocks 0 (`0x597BD8`,
-                // `0x597B3C`).
+                // `0x597B3C`); `0x4EA3F0` sends nothing across building floors (`0x4EA48A`).
                 let stops = horses::stops_trample(foe_big, mind_level, kind.class);
-                if world.contains_resource::<Messages<crate::sfx::Blow>>() {
-                    world.write_message(crate::sfx::Blow::Swing {
-                        striker: horse,
-                        air: None,
-                    });
-                }
-                let hit = fight::Hit {
-                    attacker: horse,
-                    target: creature,
-                    share: 1.0,
-                    ranged: false,
-                    art: None,
-                    fixed: Some([fight_f32(amount), 0.0, 0.0, 0.0]),
-                    kind: if stops {
-                        fight::Kind::Art
-                    } else {
-                        fight::Kind::Plain
-                    },
-                    word: fight::Word::None,
-                    ward: false,
-                    object: false,
-                    weapon: None,
+                let taken = if horse_level == foe_level {
+                    if world.contains_resource::<Messages<crate::sfx::Blow>>() {
+                        world.write_message(crate::sfx::Blow::Swing {
+                            striker: horse,
+                            air: None,
+                        });
+                    }
+                    let hit = fight::Hit {
+                        attacker: horse,
+                        target: creature,
+                        share: 1.0,
+                        ranged: false,
+                        art: None,
+                        fixed: Some([fight_f32(amount), 0.0, 0.0, 0.0]),
+                        kind: if stops {
+                            fight::Kind::Art
+                        } else {
+                            fight::Kind::Plain
+                        },
+                        word: fight::Word::None,
+                        ward: false,
+                        object: false,
+                        weapon: None,
+                    };
+                    let taken = world
+                        .run_system_cached_with(fight::resolve_one, hit)
+                        .unwrap_or(0);
+                    world.flush();
+                    taken
+                } else {
+                    0
                 };
-                let taken = world
-                    .run_system_cached_with(fight::resolve_one, hit)
-                    .unwrap_or(0);
-                world.flush();
 
                 if let Some(mut trampling) = world.get_mut::<Trampling>(horse) {
                     trampling.value -= fight_f32(taken);
@@ -882,6 +896,45 @@ mod tests {
             assert!(
                 app.world().get::<Trampling>(horse).is_none(),
                 "Trampling must be removed inline once budget is spent"
+            );
+        }
+
+        // 3. #7290 (`0x4EA48A`): trample does not strike a hostile on another building floor.
+        {
+            let mut app = trample_test_app();
+            let horse = spawn_test_horse(&mut app, 1, Vec3::ZERO);
+            let foe_upper = spawn_test_foe(&mut app, Vec3::new(10.0, 0.0, 0.0), 200, 0.0);
+            app.world_mut()
+                .entity_mut(foe_upper)
+                .insert(crate::crowd::InTheWay::of(0, 0, Some((0, 0, 1))));
+            app.world_mut().entity_mut(horse).insert(Trampling {
+                value: 20.0,
+                factor: 10.0,
+                left: 10.0,
+                at: Vec3::ZERO,
+                step_clock: PASS_INTERVAL,
+                travel: 0.0,
+            });
+            app.world_mut().spawn((
+                Body::standing(),
+                Seat::Riding {
+                    horse,
+                    speeds: [100.0, 200.0],
+                    offset: Vec3::ZERO,
+                },
+            ));
+            app.world_mut()
+                .resource_mut::<crate::crowd::Nearest>()
+                .hostiles = vec![foe_upper];
+            app.world_mut()
+                .get_mut::<Transform>(horse)
+                .unwrap()
+                .translation = Vec3::new(2.0, 0.0, 0.0);
+            app.update();
+            assert_eq!(
+                app.world().get::<fight::Health>(foe_upper).unwrap().current,
+                200,
+                "cross-floor foe must take no trample hit"
             );
         }
     }

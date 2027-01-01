@@ -822,23 +822,17 @@ pub fn hero_pushes(moving: bool, here: Spot, target: Spot, reach: u32) -> Option
         .then(|| push_off(here, target, reach))
 }
 
-/// How far the hero with a ranged weapon shoots from where it stands, and how near it comes on to
-/// its target from farther (the AI's state 8 for a hero, **hypothesis**: the archers' band's far
-/// edge and their stop, `0x4DBFC0`; the original's Wood Elf shot at once from 107 and from 537,
-/// #784).
-pub const HERO_SHOOTS_WITHIN: f32 = 800.0;
-pub const HERO_COMES_ON_TO: f32 = 450.0;
+/// Distance band (`250..=650`) within which a ranged hero's state-8 sub-state 0 decision starts
+/// the shot on that tick (`0x4DC9A3`; docs/re/fight.md, "The hero's attack"): nearer or farther,
+/// sub-state 0 hands to sub-state 1 (`0x4DCB31`), which shoots where standing on the next tick
+/// without walking in (`0x4DC5FC`–`0x4DC627`, `0x4DC98D`–`0x4DC99D`).
+pub const HERO_SHOT_IMMEDIATE: (f32, f32) = (250.0, 650.0);
 
-/// Whether the hero with a ranged weapon, its target `distance` away, comes on toward it rather
-/// than shooting: farther than [`HERO_SHOOTS_WITHIN`] where it stands, or, coming on already
-/// (`coming`), until it is within [`HERO_COMES_ON_TO`]; a shot at once is where it stands.
-pub fn hero_comes_on_to_shoot(at_once: bool, distance: f32, coming: bool) -> bool {
-    let within = if coming {
-        HERO_COMES_ON_TO
-    } else {
-        HERO_SHOOTS_WITHIN
-    };
-    !at_once && distance > within
+/// Whether a ranged hero shoots immediately on its state-8 sub-state 0 decision tick (`0x4DC9A3`)
+/// rather than taking one tick in sub-state 1 (`0x4DCB31`, `0x4DC98D`): `250 <= distance <= 650`.
+/// At every distance the hero shoots where it stands without coming on (`0x4DC5FC`–`0x4DC627`).
+pub fn hero_shoots_on_decision(distance: f32) -> bool {
+    (HERO_SHOT_IMMEDIATE.0..=HERO_SHOT_IMMEDIATE.1).contains(&distance)
 }
 
 /// The creatures' class of the heroes' types (`0x426650`, the class record's `+4`): the only

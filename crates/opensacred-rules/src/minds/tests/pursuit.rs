@@ -1607,15 +1607,17 @@ fn a_rider_got_off_for_a_door_thinks_again_at_its_next_decision() {
 }
 
 #[test]
-fn the_hero_with_a_bow_shoots_where_it_stands_within_its_band() {
-    // As the original's Wood Elf shot at once from 107 and from 537.
-    assert!(!hero_comes_on_to_shoot(false, 107.0, false));
-    assert!(!hero_comes_on_to_shoot(false, 537.0, false));
-    // From farther it comes on, until within 450; at once it shoots where it stands.
-    assert!(hero_comes_on_to_shoot(false, 966.0, false));
-    assert!(hero_comes_on_to_shoot(false, 600.0, true));
-    assert!(!hero_comes_on_to_shoot(false, 440.0, true));
-    assert!(!hero_comes_on_to_shoot(true, 966.0, false));
+fn the_hero_with_a_bow_shoots_where_it_stands_across_all_distances() {
+    // docs/re/fight.md, "A player's follower at range": the hero's class 1 never comes on to
+    // shoot; 250..=650 shoots on the decision tick (`0x4DC9A3`), nearer or farther shoots on the
+    // next tick (`0x4DCB31` -> `0x4DC98D`).
+    assert!(!hero_shoots_on_decision(107.0));
+    assert!(!hero_shoots_on_decision(249.9));
+    assert!(hero_shoots_on_decision(250.0));
+    assert!(hero_shoots_on_decision(537.0));
+    assert!(hero_shoots_on_decision(650.0));
+    assert!(!hero_shoots_on_decision(650.1));
+    assert!(!hero_shoots_on_decision(966.0));
 }
 
 #[test]

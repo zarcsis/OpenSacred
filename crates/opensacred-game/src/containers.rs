@@ -117,6 +117,14 @@ const WALK_BEGINS_WITHIN: u8 = 10;
 #[derive(Component)]
 pub struct Opens(Entity, bool, u8);
 
+#[cfg(test)]
+impl Opens {
+    /// A hero walking to open `container`, for other modules' tests.
+    pub(crate) fn for_test(container: Entity) -> Self {
+        Self(container, true, 0)
+    }
+}
+
 /// The hero's walk to open a container as a save keeps it (#3763): the container by its name.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedOpens {

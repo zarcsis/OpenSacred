@@ -54,7 +54,7 @@ impl Mind {
     /// knock-down"): it leaves its fight and stands, the AI's state 0, until its timer or the
     /// hero's look has it decide again.
     pub fn hero_falls(&mut self) {
-        self.leaves_fight();
+        self.stops();
     }
 
     /// Its weapon art refused by the launch test (`0x4FE81A`, `0x54E6D0(1, 0)`; docs/re/fight.md,

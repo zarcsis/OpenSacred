@@ -688,6 +688,15 @@ pub(super) fn script_clips(
                 })
             });
             let defending = DEFENDING.contains(&clip.slot);
+            let finished = player
+                .animation(node)
+                .is_none_or(|active| active.is_finished());
+            let blended = player
+                .animation(node)
+                .is_none_or(|active| active.is_finished() || active.elapsed() >= clip.blended_in);
+            if defending {
+                clip.defending_on = blended;
+            }
             let ended = player.animation(node).is_none_or(|active| {
                 let loops_left = clip.loops.saturating_sub(active.completions() + 1);
                 let clip_left = (length - active.seek_time()).max(0.0)
@@ -703,8 +712,10 @@ pub(super) fn script_clips(
                     CLIP_MAX_LEFT
                 };
                 active.is_finished()
-                    || (clip.ticks && time_left > max_left)
+                    || (clip.ticks && clip.played_rate > 0.0 && time_left > max_left)
                     || (defending
+                        && blended
+                        && clip.played_rate > 0.0
                         && active.completions() + 1 >= clip.loops
                         && active.seek_time() >= length - DEFENDING_BACK * clip.played_rate)
             });
@@ -717,12 +728,6 @@ pub(super) fn script_clips(
             let at = player
                 .animation(node)
                 .map_or(length, |active| active.seek_time());
-            let finished = player
-                .animation(node)
-                .is_none_or(|active| active.is_finished());
-            let blended = player
-                .animation(node)
-                .is_none_or(|active| active.is_finished() || active.elapsed() >= clip.blended_in);
             if blended && !dead {
                 let shares = clip.hits.clone().unwrap_or_default();
                 while let Some(&share) = shares.get(clip.passed) {
@@ -740,10 +745,19 @@ pub(super) fn script_clips(
             if ended && !kept && clip.turns(&tick) {
                 let mut target = commands.entity(entity);
                 target.remove::<ScriptClip>();
-                // Non-defending standing clips blend back to standing over 0.05 s (`0x544F06`),
-                // while defending slots 53–65 blend over 0.15 s (`0x545204`).
-                if clip.ticks && !defending {
+                // Non-defending standing clips and defending clips whose end already passed blend
+                // back to standing over 0.05 s (`0x544F06`), while defending slots 53–65 ending
+                // early blend over 0.15 s (`0x545204`).
+                if clip.ticks && (!defending || finished) {
                     target.insert(ClipEnded);
+                }
+                if defending && clip.defending_on {
+                    let hold = if finished {
+                        CLIP_BACK.as_secs_f32()
+                    } else {
+                        BLEND.as_secs_f32()
+                    };
+                    target.insert(DefendBlendOut(hold));
                 }
                 if clip.slot == EMERGING {
                     target.insert(Emerged);
@@ -837,8 +851,9 @@ pub(super) fn script_clips(
             bevy::animation::RepeatAnimation::Count(clip.loops)
         };
         active.set_repeat(repeat).set_speed(speed.0 * rate);
-        clip.played_rate = rate;
+        clip.played_rate = speed.0 * rate * npc.time;
         clip.blended_in = blend_secs;
+        clip.defending_on = DEFENDING.contains(&clip.slot) && blend_secs <= 0.0;
         clip.held_shift = 0.0;
         clip.playing = Some((node, handle));
     }
@@ -877,7 +892,18 @@ pub(super) fn hero_script_clips(
         if let Some((node, handle)) = clip.playing.clone() {
             let length = animations.get(&handle).map_or(0.0, AnimationClip::duration);
             let defending = DEFENDING.contains(&clip.slot);
-            let ended = transitions.get_main_animation() != Some(node)
+            let interrupted = transitions.get_main_animation() != Some(node);
+            let finished = player
+                .animation(node)
+                .is_none_or(|active| active.is_finished());
+            let blended = !interrupted
+                && player.animation(node).is_none_or(|active| {
+                    active.is_finished() || active.elapsed() >= clip.blended_in
+                });
+            if defending {
+                clip.defending_on = blended;
+            }
+            let ended = interrupted
                 || player.animation(node).is_none_or(|active| {
                     let loops_left = clip.loops.saturating_sub(active.completions() + 1);
                     let clip_left = (length - active.seek_time()).max(0.0)
@@ -893,13 +919,24 @@ pub(super) fn hero_script_clips(
                         CLIP_MAX_LEFT
                     };
                     active.is_finished()
-                        || (clip.ticks && time_left > max_left)
+                        || (clip.ticks && clip.played_rate > 0.0 && time_left > max_left)
                         || (defending
+                            && blended
+                            && clip.played_rate > 0.0
                             && active.completions() + 1 >= clip.loops
                             && active.seek_time() >= length - DEFENDING_BACK * clip.played_rate)
                 });
             if ended && clip.turns(&tick) {
-                commands.entity(entity).remove::<ScriptClip>();
+                let mut target = commands.entity(entity);
+                target.remove::<ScriptClip>();
+                if defending && !interrupted && clip.defending_on {
+                    let hold = if finished {
+                        CLIP_BACK.as_secs_f32()
+                    } else {
+                        BLEND.as_secs_f32()
+                    };
+                    target.insert(DefendBlendOut(hold));
+                }
             }
             continue;
         }
@@ -936,8 +973,9 @@ pub(super) fn hero_script_clips(
         active
             .set_repeat(bevy::animation::RepeatAnimation::Count(clip.loops))
             .set_speed(speed.0 * rate);
-        clip.played_rate = rate;
+        clip.played_rate = speed.0 * rate;
         clip.blended_in = blend_secs;
+        clip.defending_on = DEFENDING.contains(&clip.slot) && blend_secs <= 0.0;
         clip.playing = Some((node, handle));
     }
 }

@@ -3313,6 +3313,253 @@ fn yield_way_steps_generic_bystanders_from_doorways_and_moving_mounts_while_spar
     assert!(app_mount.world().get::<Walk>(ahead).is_none());
 }
 
+#[test]
+fn mark_8_magician_redirected_to_hero_on_another_floor_and_pseudo_spells_are_refused() {
+    // #7290 (`0x51D840`):
+    // 1. A mark-8 magician (type 266) targeting a hero follower on its own floor, redirected by
+    //    `at_a_foe` to `the_hero` standing on another building floor, has its cast refused and
+    //    spawns no `Casting` (whereas with the hero on the same floor it casts).
+    // 2. Weapon-art pseudo-spells (1043/1049/1052, stored in `arts.tables.weapon_arts`) are
+    //    checked by `decision_refused` across building floors.
+    let spell_rec = |id: u16, launch: u16| opensacred_data::tables::Spell {
+        id,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch,
+        regeneration: [0; 2],
+        effects: [[0; 2]; 13],
+        values: [[0; 2]; 3],
+        caps: [0; 3],
+        element: 0,
+        classes: 0,
+        flags: 0,
+    };
+    let art_rec = |id: u16, launch: u8| opensacred_data::tables::WeaponArt {
+        id,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        value_3c: 0,
+        regeneration: [0.0; 2],
+        distance: 0,
+        launch,
+        factor: [1.0, 0.0],
+        value_58: [0.0; 2],
+        value_60: [0; 2],
+        value_68: [0; 2],
+        classes: 0,
+        flags: 0,
+    };
+    let run_mage = |hero_level: crate::terrain::Level| -> bool {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::voices::Speak>()
+            .add_message::<Push>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::sfx::Blow>()
+            .add_message::<SwoopPassed>()
+            .add_message::<crate::fight::DecidesAtRange>()
+            .init_resource::<Minds>()
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .init_resource::<FightRules>()
+            .init_resource::<crate::fight::Experience>()
+            .init_resource::<crate::frame::WorldTick>()
+            .insert_resource(open_field())
+            .add_systems(Update, pursue);
+        let mut arts = crate::arts::HeroArts::new_game(
+            &crate::tables::Tables::new(std::path::Path::new("no assets")),
+            2,
+            &[],
+            Vec::new(),
+            None,
+        );
+        arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: (1..=72).map(|id| spell_rec(id, 1)).collect(),
+            weapon_arts: vec![art_rec(1043, 1), art_rec(1049, 3), art_rec(1052, 3)],
+        });
+        app.insert_resource(arts);
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(at_cell(12.5, 10.5)),
+                Body::standing_on(hero_level),
+            ))
+            .id();
+        let mut follower_mind = Mind::new(
+            at_cell(11.5, 10.5),
+            minds::FOLLOWS,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        );
+        follower_mind.side = crate::followers::HIRED_SIDE;
+        let layered = crate::buildings::Layered {
+            building: None,
+            layer: 0,
+            open: false,
+        };
+        let follower = app
+            .world_mut()
+            .spawn((
+                follower_mind,
+                Transform::from_translation(at_cell(11.5, 10.5)),
+                InTheWay::of(0, 0, None),
+                layered,
+                crate::followers::Follower::of(hero),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        let mut mage_mind = Mind::new(
+            at_cell(20.5, 10.5),
+            0x1,
+            (true, false),
+            None,
+            [70.0, 180.0],
+            (183, 2),
+        );
+        assert!(mage_mind.send_at(follower));
+        let mage = app
+            .world_mut()
+            .spawn((
+                mage_mind,
+                Transform::from_translation(at_cell(20.5, 10.5)),
+                InTheWay::of(0, 0, None),
+                layered,
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        for _ in 0..40 {
+            app.world_mut().entity_mut(mage).remove::<Walk>();
+            app.world_mut()
+                .resource_mut::<Time<Real>>()
+                .advance_by(std::time::Duration::from_millis(500));
+            app.update();
+            if let Some(casting) = app.world().get::<crate::creature_casts::Casting>(mage) {
+                assert_eq!(casting.target(), hero);
+                return true;
+            }
+        }
+        false
+    };
+    assert!(
+        run_mage(None),
+        "mark-8 magician redirected to hero on same floor should cast"
+    );
+    assert!(
+        !run_mage(Some((0, 0, 1))),
+        "mark-8 magician redirected to hero on floor 1 must be refused"
+    );
+
+    // 2. Animated conjurer (type 81, mark 0x1000) throwing pseudo-spell 1049 (`weapon_arts`,
+    //    launch 3): casts on same floor, refused across building floors.
+    let run_pseudo = |hero_level: crate::terrain::Level| -> bool {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::voices::Speak>()
+            .add_message::<Push>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::sfx::Blow>()
+            .add_message::<SwoopPassed>()
+            .add_message::<crate::fight::DecidesAtRange>()
+            .init_resource::<Minds>()
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .init_resource::<FightRules>()
+            .init_resource::<crate::fight::Experience>()
+            .init_resource::<crate::frame::WorldTick>()
+            .insert_resource(open_field())
+            .add_systems(Update, pursue);
+        let mut arts = crate::arts::HeroArts::new_game(
+            &crate::tables::Tables::new(std::path::Path::new("no assets")),
+            2,
+            &[],
+            Vec::new(),
+            None,
+        );
+        arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: Vec::new(),
+            weapon_arts: vec![art_rec(1043, 1), art_rec(1049, 3), art_rec(1052, 3)],
+        });
+        app.insert_resource(arts);
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        app.world_mut().spawn((
+            Transform::from_translation(at_cell(12.5, 10.5)),
+            Body::standing_on(hero_level),
+        ));
+        let mut conjurer_mind = Mind::new(
+            at_cell(16.5, 10.5),
+            0x1,
+            (true, false),
+            None,
+            [70.0, 180.0],
+            (81, 2),
+        );
+        assert!(conjurer_mind.sent_at());
+        let layered = crate::buildings::Layered {
+            building: None,
+            layer: 0,
+            open: false,
+        };
+        let conjurer = app
+            .world_mut()
+            .spawn((
+                conjurer_mind,
+                Transform::from_translation(at_cell(16.5, 10.5)),
+                InTheWay::of(0, 0, None),
+                layered,
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        for _ in 0..40 {
+            app.world_mut().entity_mut(conjurer).remove::<Walk>();
+            app.world_mut()
+                .resource_mut::<Time<Real>>()
+                .advance_by(std::time::Duration::from_millis(500));
+            app.update();
+            if app
+                .world()
+                .get::<crate::creature_casts::Casting>(conjurer)
+                .is_some()
+            {
+                return true;
+            }
+        }
+        false
+    };
+    assert!(
+        run_pseudo(None),
+        "conjurer throwing pseudo-spell 1049 on same floor should cast"
+    );
+    assert!(
+        !run_pseudo(Some((0, 0, 1))),
+        "pseudo-spell 1049 in weapon_arts must be refused across building floors"
+    );
+}
+
 mod disarm;
 
 mod combat;

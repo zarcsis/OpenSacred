@@ -32,6 +32,14 @@ use opensacred_rules::minds::{AT_THE_DOOR_POINT, meets, opens_within};
 #[derive(Component)]
 pub struct Opens(Entity);
 
+#[cfg(test)]
+impl Opens {
+    /// A hero walking to open `door`, for other modules' tests.
+    pub(crate) fn for_test(door: Entity) -> Self {
+        Self(door)
+    }
+}
+
 /// The hero's walk to open a door as a save keeps it (#3763): the door by its name.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 // Named apart from the containers' of its name, which the saves' layout test traces by name

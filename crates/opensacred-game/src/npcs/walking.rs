@@ -1320,6 +1320,51 @@ pub fn stance(
     }
 }
 
+/// Counts down [`DefendBlendOut`] while a creature's standing clip blends back in after a
+/// defending [`ScriptClip`], clearing it early if the creature starts walking, striking, dying,
+/// making an art, or playing another clip (`0x545204`, `0x544F06`, `0x56B96A`).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
+pub(super) fn tick_defend_blend_out(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut active: Query<(
+        Entity,
+        &mut DefendBlendOut,
+        (
+            Has<Walk>,
+            Has<Strikes>,
+            Has<Dies>,
+            Has<ScriptClip>,
+            Has<crate::attack::Attack>,
+            Has<crate::attack::Striking>,
+            Has<crate::making::Making>,
+            Has<crate::making::Playing>,
+        ),
+    )>,
+) {
+    let dt = time.delta_secs();
+    for (entity, mut hold, (walk, strikes, dies, clip, attack, striking, making, playing)) in
+        &mut active
+    {
+        hold.0 -= dt;
+        if hold.0 <= 0.0
+            || walk
+            || strikes
+            || dies
+            || clip
+            || attack
+            || striking
+            || making
+            || playing
+        {
+            commands.entity(entity).remove::<DefendBlendOut>();
+        }
+    }
+}
+
 /// How a scripts' clip blends in and back to standing (`0x544B6A`, `0x544F06`, `0x545204`), its
 /// maximum remaining seconds before ending at once (`0x544C58`), and the pick-up slot 172's 1.8×
 /// rate multiplier (`0x544B6A`, docs/re/netscript.md, "`PlayAnim`").

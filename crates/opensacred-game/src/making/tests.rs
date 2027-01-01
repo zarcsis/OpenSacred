@@ -3039,4 +3039,115 @@ fn timed_on(app: &App, bearer: Entity) -> Vec<(u32, i32, u32, f32)> {
         .unwrap_or_default()
 }
 
+#[test]
+fn launch_type_2_and_4_clicks_walk_when_unready_stop_when_ready_and_refuse_cross_floor_friend() {
+    // #7290 (`0x51D840`, `making/aiming.rs`):
+    // - Launch type 4 (`WantsDead`, spell 49) & launch type 2 (`WantsFriend`, art 1015) go
+    //   through `arts::click` instead of early-returning: unready + no Ctrl walks to cursor/target,
+    //   unready + Ctrl does nothing, ready stops via `stand_refused` (clears existing `Attack`).
+    // - Launch type 2 follower on another building floor is recognised as a friend and refused by
+    //   `launch_refused` (stopping when ready, walking when unready).
+    let setup = |art: u16, launch: u8| {
+        let mut heights = crate::terrain::Heights::row(&[0x40; 32]);
+        let _ = &mut heights;
+        let here = crate::iso::ground(5.5, 5.5);
+        let over = crate::iso::ground(8.5, 5.5);
+        let (mut app, hero) = right_button(here, over, heights);
+        let mut arts = app.world_mut().resource_mut::<HeroArts>();
+        arts.arts.entries[0].art = art;
+        if art < 1000 {
+            arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: vec![opensacred_data::tables::Spell {
+                    id: art,
+                    name: 0,
+                    description: 0,
+                    short_description: 0,
+                    icon: String::new(),
+                    sprites: [0; 3],
+                    launch: u16::from(launch),
+                    regeneration: [0; 2],
+                    effects: [[0; 2]; 13],
+                    values: [[0; 2]; 3],
+                    caps: [0; 3],
+                    element: 0,
+                    classes: 0,
+                    flags: 0,
+                }],
+                weapon_arts: Vec::new(),
+            });
+        } else {
+            let mut rec = weapon_art(art, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+            rec.launch = launch;
+            arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: Vec::new(),
+                weapon_arts: vec![rec],
+            });
+        }
+        app.world_mut().resource_mut::<Selected>().0 = Some(art);
+        (app, hero, over)
+    };
+
+    // 1. Launch type 4 (`WantsDead`) clicked on empty ground:
+    let (mut app, hero, over) = setup(49, 4);
+    let dummy_foe = app.world_mut().spawn_empty().id();
+    // Unready without Ctrl: walks toward cursor ground point, cancels existing attack.
+    let (made, attacking, (walk_order, _)) = press_right(
+        &mut app,
+        hero,
+        (false, false),
+        Some((dummy_foe, Vec3::ZERO)),
+    );
+    assert!(made.is_none() && !attacking && walk_order.is_some());
+    assert!((walk_order.unwrap().xz() - over.xz()).length() < 1.0);
+    // Unready with Ctrl: does nothing (keeps existing attack).
+    let (made, attacking, _) =
+        press_right(&mut app, hero, (false, true), Some((dummy_foe, Vec3::ZERO)));
+    assert!(made.is_none() && attacking);
+    // Ready: refused -> stops hero (clears existing attack and walk order; spells stop cleanly
+    // without weapon-art halt).
+    let (made, attacking, (walk_order, _)) =
+        press_right(&mut app, hero, (true, false), Some((dummy_foe, Vec3::ZERO)));
+    assert!(made.is_none() && !attacking && walk_order.is_none());
+
+    // 2. Launch type 2 (`WantsFriend`) clicked on a hostile goblin (not a friend):
+    let (mut app, hero, over) = setup(1015, 2);
+    let foe = goblin_under_cursor(&mut app, over, None);
+    // Unready without Ctrl: walks to the clicked creature.
+    let (made, attacking, (walk_order, _)) =
+        press_right(&mut app, hero, (false, false), Some((foe, Vec3::ZERO)));
+    assert!(made.is_none() && !attacking && walk_order.is_some());
+    // Ready: refused -> stops hero.
+    let (made, attacking, (walk_order, halted)) =
+        press_right(&mut app, hero, (true, false), Some((foe, Vec3::ZERO)));
+    assert!(made.is_none() && !attacking && walk_order.is_none() && halted);
+
+    // 3. Launch type 2 clicked on a follower standing on another floor (`Some((0, 0, 1))`):
+    let (mut app, hero, over) = setup(1015, 2);
+    let follower = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::from_translation(over),
+            Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 1)),
+            Health {
+                current: 40,
+                most: 100,
+                level: 1,
+            },
+            crate::followers::Follower::of(hero),
+            crate::crowd::InTheWay::of(0, 0, Some((0, 0, 1))),
+        ))
+        .id();
+    app.world_mut()
+        .resource_mut::<crate::under_cursor::UnderCursor>()
+        .0 = Some(follower);
+    // Ready: refused across floor -> stops hero (no `Making`).
+    let (made, attacking, (_, halted)) =
+        press_right(&mut app, hero, (true, false), Some((follower, Vec3::ZERO)));
+    assert!(made.is_none() && !attacking && halted);
+    // Unready without Ctrl: walks toward the follower's place.
+    let (made, attacking, (walk_order, _)) =
+        press_right(&mut app, hero, (false, false), Some((follower, Vec3::ZERO)));
+    assert!(made.is_none() && !attacking && walk_order.is_some());
+}
+
 mod effects;

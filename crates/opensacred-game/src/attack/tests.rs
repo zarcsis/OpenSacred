@@ -102,7 +102,7 @@ fn gun_struck(
             gun_strike(
                 hero,
                 (at_cell(5.0, 5.0), None),
-                (target.then_some(foe), at),
+                (target.then_some(foe), at, None),
                 1.0,
                 &sight,
             )
@@ -1549,4 +1549,104 @@ fn held_melee_retargets_living_hostile_under_cursor_chaining_near_and_pursuing_f
     assert_eq!(attack.target, Some(far_foe));
     assert_eq!(attack.phase, Phase::Deciding);
     assert!(app.world().get::<Striking>(hero).is_none());
+}
+
+#[test]
+fn gun_strike_drops_hits_across_building_floors() {
+    // #7290 (`0x4EA48A`): `gun_strike` returns `None` when shooter and target stand on different
+    // building floors.
+    let mut world = World::new();
+    world.insert_resource(walled());
+    let hero = world.spawn(GlobalTransform::default()).id();
+    let arm = world.spawn(ChildOf(hero)).id();
+    world.spawn((
+        Name::new("Canon_fx01"),
+        GlobalTransform::from_translation(Vec3::Y * 100.0),
+        ChildOf(arm),
+    ));
+    let foe = world.spawn_empty().id();
+    let same = world
+        .run_system_once(move |sight: GunSight| {
+            gun_strike(
+                hero,
+                (at_cell(5.0, 5.0), None),
+                (Some(foe), Some(at_cell(9.0, 5.0)), None),
+                1.0,
+                &sight,
+            )
+        })
+        .unwrap();
+    let cross = world
+        .run_system_once(move |sight: GunSight| {
+            gun_strike(
+                hero,
+                (at_cell(5.0, 5.0), None),
+                (Some(foe), Some(at_cell(9.0, 5.0)), Some((0, 0, 1))),
+                1.0,
+                &sight,
+            )
+        })
+        .unwrap();
+    assert!(same.is_some());
+    assert!(cross.is_none());
+}
+
+#[test]
+fn ranged_hero_shoots_where_standing_beyond_800_and_takes_one_tick_in_250_to_650_band() {
+    // #7291 / #7600 (`0x4DC5FC`–`0x4DC627`, `0x4DC98D`–`0x4DC99D`): ranged hero never walks in
+    // beyond 800; distances `250..=650` shoot on the decision tick (`0x4DC9A3`), nearer or farther
+    // shoot on the next tick (`0x4DCB31` -> `0x4DC98D`) without walking.
+    let make = |distance: f32| {
+        let (mut app, hero, _foe, _player) = ordered_at(distance);
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::fight::Holding(opensacred_rules::fight::Holds {
+                weapon: true,
+                ranged: true,
+                ..Default::default()
+            }));
+        (app, hero)
+    };
+
+    // Beyond 800 (950): never walks (`ComesOn`), transitions `Ordered -> Deciding -> InBand -> shoots`.
+    let (mut app, hero) = make(950.0);
+    frame::<crate::arrows::Loose>(&mut app, true);
+    assert_eq!(
+        app.world().get::<Attack>(hero).unwrap().phase,
+        Phase::Deciding
+    );
+    assert!(app.world().get::<Body>(hero).unwrap().target().is_none());
+    frame::<crate::arrows::Loose>(&mut app, true);
+    assert_eq!(
+        app.world().get::<Attack>(hero).unwrap().phase,
+        Phase::InBand
+    );
+    assert!(app.world().get::<Body>(hero).unwrap().target().is_none());
+    assert!(app.world().get::<Striking>(hero).is_none());
+    frame::<crate::arrows::Loose>(&mut app, true);
+    assert!(app.world().get::<Striking>(hero).is_some());
+    assert!(app.world().get::<Body>(hero).unwrap().target().is_none());
+
+    // Inside `250..=650` (400): shoots immediately on the decision tick (`Ordered -> Deciding -> shoots`).
+    let (mut app, hero) = make(400.0);
+    frame::<crate::arrows::Loose>(&mut app, true);
+    assert_eq!(
+        app.world().get::<Attack>(hero).unwrap().phase,
+        Phase::Deciding
+    );
+    frame::<crate::arrows::Loose>(&mut app, true);
+    assert!(app.world().get::<Striking>(hero).is_some());
+    assert!(app.world().get::<Body>(hero).unwrap().target().is_none());
+
+    // Below 250 (100): `Ordered -> Deciding -> InBand -> shoots`, without walking.
+    let (mut app, hero) = make(100.0);
+    frame::<crate::arrows::Loose>(&mut app, true);
+    frame::<crate::arrows::Loose>(&mut app, true);
+    assert_eq!(
+        app.world().get::<Attack>(hero).unwrap().phase,
+        Phase::InBand
+    );
+    assert!(app.world().get::<Striking>(hero).is_none());
+    frame::<crate::arrows::Loose>(&mut app, true);
+    assert!(app.world().get::<Striking>(hero).is_some());
 }

@@ -491,7 +491,13 @@ fn turned(here: Vec3, there: Vec3, angle: f32) -> Option<Quat> {
 fn strike(
     mut points: MessageReader<ArtHit>,
     mut makers: Query<
-        (&mut Makes, Option<&mut Transform>, &GlobalTransform, &Mind),
+        (
+            &mut Makes,
+            Option<&mut Transform>,
+            &GlobalTransform,
+            &Mind,
+            Option<&crate::crowd::InTheWay>,
+        ),
         Without<npcs::Dies>,
     >,
     targets: Query<(
@@ -500,21 +506,24 @@ fn strike(
         &Health,
         Option<&Mind>,
         Option<&crate::hero::Size>,
+        Option<&crate::hero::Body>,
+        Option<&crate::crowd::InTheWay>,
     )>,
     nearest: Res<crate::crowd::Nearest>,
     (mut hits, mut blows): (MessageWriter<fight::Hit>, MessageWriter<crate::sfx::Blow>),
 ) {
     for point in points.read() {
-        let Ok((mut makes, transform, at, mind)) = makers.get_mut(point.creature) else {
+        let Ok((mut makes, transform, at, mind, maker_way)) = makers.get_mut(point.creature) else {
             continue;
         };
         let here = at.translation();
+        let maker_level = maker_way.and_then(|way| way.level);
         let strikes = match makes.style {
             Style::Attacke => {
                 // A creature by its id: its whole distance, the two's reach, whether it lives,
                 // and whether it lives and the maker may strike it by their sides.
                 let candidate = |entity: Entity| {
-                    let (_, there, health, other, hero) = targets.get(entity).ok()?;
+                    let (_, there, health, other, hero, ..) = targets.get(entity).ok()?;
                     let size = other
                         .map(|other| other.size())
                         .or(hero.map(|size| size.0))
@@ -566,6 +575,19 @@ fn strike(
             _ => false,
         };
         if strikes {
+            let target_level =
+                targets
+                    .get(makes.target)
+                    .ok()
+                    .and_then(|(.., target_body, target_way)| {
+                        target_body
+                            .map(crate::hero::Body::level)
+                            .unwrap_or_else(|| target_way.and_then(|way| way.level))
+                    });
+            // `0x4EA3F0` drops hits across building floors (`0x4EA48A`–`0x4EA492`).
+            if maker_level != target_level {
+                continue;
+            }
             debug!(
                 "creature_arts: {} strikes {} at its art's hit point {}",
                 point.creature, makes.target, point.n
@@ -610,13 +632,18 @@ struct KickDice(crate::spawning::Rng);
 )]
 fn kick(
     mut commands: Commands,
-    makers: Query<(Entity, &Makes), (With<npcs::ClipActs>, Without<npcs::Dies>)>,
+    makers: Query<
+        (Entity, &Makes, Option<&crate::crowd::InTheWay>),
+        (With<npcs::ClipActs>, Without<npcs::Dies>),
+    >,
     mut targets: Query<(
         Option<&Health>,
         Option<&Mind>,
         Has<crate::fight::Pushed>,
         Option<&mut crate::fight::Downed>,
         Has<crate::npcs::Dies>,
+        Option<&crate::hero::Body>,
+        Option<&crate::crowd::InTheWay>,
     )>,
     ranks: Query<&fight::Ranked>,
     (arts_tables, hero, npcs, rules): (
@@ -632,14 +659,20 @@ fn kick(
         MessageWriter<crate::sfx::Blow>,
     ),
 ) {
-    for (entity, makes) in &makers {
+    for (entity, makes, maker_way) in &makers {
         if makes.style != Style::Kick {
             continue;
         }
         commands.entity(entity).remove::<(npcs::ClipActs, Makes)>();
-        let Ok((health, mind, pushed, downed, dying)) = targets.get_mut(makes.target) else {
+        let Ok((health, mind, pushed, downed, dying, target_body, target_way)) =
+            targets.get_mut(makes.target)
+        else {
             continue;
         };
+        let maker_level = maker_way.and_then(|way| way.level);
+        let target_level = target_body
+            .map(crate::hero::Body::level)
+            .unwrap_or_else(|| target_way.and_then(|way| way.level));
         let (bursts, strikes) = crate::making::kicked(health, dying);
         if !bursts {
             continue;
@@ -727,24 +760,27 @@ fn kick(
             }
             _ => {}
         }
-        debug!("creature_arts: {entity} kicks {}", makes.target);
-        blows.write(crate::sfx::Blow::Swing {
-            striker: entity,
-            air: None,
-        });
-        hits.write(fight::Hit {
-            attacker: entity,
-            target: makes.target,
-            share: makes.factor,
-            ranged: false,
-            art: Some(makes.level),
-            fixed: None,
-            kind: fight::Kind::Art,
-            word: fight::Word::None,
-            ward: false,
-            object: false,
-            weapon: None,
-        });
+        // `0x4EA3F0` drops hits across building floors (`0x4EA48A`–`0x4EA492`).
+        if maker_level == target_level {
+            debug!("creature_arts: {entity} kicks {}", makes.target);
+            blows.write(crate::sfx::Blow::Swing {
+                striker: entity,
+                air: None,
+            });
+            hits.write(fight::Hit {
+                attacker: entity,
+                target: makes.target,
+                share: makes.factor,
+                ranged: false,
+                art: Some(makes.level),
+                fixed: None,
+                kind: fight::Kind::Art,
+                word: fight::Word::None,
+                ward: false,
+                object: false,
+                weapon: None,
+            });
+        }
     }
 }
 
@@ -2435,5 +2471,99 @@ mod tests {
         assert_eq!(plays.len(), 1);
         assert_eq!(plays[0].sound, crate::sfx::Of::Id(casts::STARE_SOUND));
         assert_eq!(plays[0].rate, (0.5, crate::sfx::Roll::None));
+    }
+
+    #[test]
+    fn creature_art_strike_and_kick_drop_hits_across_building_floors() {
+        // #7290 (`0x4EA48A`–`0x4EA492`): creature `Hardhit`/`Attacke` (`strike`) and `Kick`
+        // (`kick`) emit `fight::Hit` only when attacker and target share the same building floor.
+        let run_strike = |target_level: crate::terrain::Level| -> usize {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .init_resource::<crate::crowd::Nearest>()
+                .add_message::<ArtHit>()
+                .add_message::<fight::Hit>()
+                .add_message::<crate::sfx::Blow>()
+                .add_systems(Update, strike);
+            let world = app.world_mut();
+            let hero = world
+                .spawn((
+                    crate::hero::Body::standing_on(target_level),
+                    GlobalTransform::default(),
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 1,
+                    },
+                ))
+                .id();
+            let maker = world
+                .spawn((
+                    Makes {
+                        target: hero,
+                        art: 1058,
+                        style: Style::Hardhit,
+                        level: 1,
+                        factor: 1.0,
+                        boon: None,
+                    },
+                    GlobalTransform::default(),
+                    Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 8)),
+                    crate::crowd::InTheWay::of(0, 0, None),
+                ))
+                .id();
+            world.write_message(ArtHit {
+                creature: maker,
+                n: 0,
+            });
+            app.update();
+            app.world()
+                .resource::<Messages<fight::Hit>>()
+                .iter_current_update_messages()
+                .count()
+        };
+        assert_eq!(run_strike(None), 1);
+        assert_eq!(run_strike(Some((0, 0, 1))), 0);
+
+        let run_kick = |target_level: crate::terrain::Level| -> usize {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .init_resource::<fight::Rules>()
+                .insert_resource(KickDice(crate::spawning::Rng::of(1, 2, 3)))
+                .add_message::<fight::Hit>()
+                .add_message::<crate::hit_sparks::Spark>()
+                .add_message::<crate::sfx::Blow>()
+                .add_systems(Update, kick);
+            let world = app.world_mut();
+            let hero = world
+                .spawn((
+                    crate::hero::Body::standing_on(target_level),
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 1,
+                    },
+                ))
+                .id();
+            world.spawn((
+                Makes {
+                    target: hero,
+                    art: 1068,
+                    style: Style::Kick,
+                    level: 1,
+                    factor: 1.0,
+                    boon: None,
+                },
+                crate::crowd::InTheWay::of(0, 0, None),
+                npcs::ClipActs,
+            ));
+            app.update();
+            app.world()
+                .resource::<Messages<fight::Hit>>()
+                .iter_current_update_messages()
+                .count()
+        };
+        assert_eq!(run_kick(None), 1);
+        assert_eq!(run_kick(Some((0, 0, 1))), 0);
     }
 }

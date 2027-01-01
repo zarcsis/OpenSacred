@@ -1203,6 +1203,7 @@ impl Plugin for NpcsPlugin {
                     (hold_shots, strike).chain(),
                     die,
                     (
+                        tick_defend_blend_out,
                         script_clips,
                         hero_script_clips,
                         turn_emerged,

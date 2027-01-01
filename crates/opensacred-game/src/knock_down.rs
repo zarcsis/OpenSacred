@@ -27,7 +27,7 @@ use bevy::prelude::*;
 use opensacred_rules::arts::{KNOCKBACK_SPEED, KNOCKBACK_STEP};
 use opensacred_rules::fight::KNOCKED_BACK;
 
-use crate::fight::{Downed, Health, KnockMarks, Pushed};
+use crate::fight::{Downed, DownedBy, Health, KnockMarks, Pushed};
 use crate::frame::{Unpaused, WorldTick};
 use crate::hero::{Body, Clips, GameSpeed};
 use crate::terrain::Heights;
@@ -57,6 +57,10 @@ impl Plugin for KnockDownPlugin {
 /// (`0x56E366`–`0x56E8CC`; **hypothesis** that it turns at once), stopped: its walk, its attack
 /// and its art end (`0x54E6D0(1, 1)`); and each of its near hostiles leaves its fight and stands
 /// (`0x54E6D0(1, 0)` on each of `0xAD3CE0`, `opensacred_rules::minds::Mind::hero_falls`).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
 fn fall(
     mut commands: Commands,
     (clips, speed, factors): (
@@ -65,18 +69,35 @@ fn fall(
         Option<Res<crate::motions::Factors>>,
     ),
     nearest: Res<crate::crowd::Nearest>,
-    mut heroes: Query<(Entity, &mut Body, &mut Transform, &Downed), Added<Downed>>,
+    places: Query<&GlobalTransform>,
+    mut heroes: Query<
+        (
+            Entity,
+            &mut Body,
+            &mut Transform,
+            &mut Downed,
+            Option<&DownedBy>,
+        ),
+        Added<Downed>,
+    >,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
-    mut minds: Query<&mut crate::ai::Mind>,
 ) {
-    for (hero, mut body, mut transform, downed) in &mut heroes {
+    for (hero, mut body, mut transform, mut downed, by) in &mut heroes {
         body.stop();
         commands.entity(hero).try_remove::<(
             crate::attack::Attack,
             crate::attack::Striking,
             crate::making::Making,
             crate::making::Playing,
+            crate::pickup::Picks,
+            crate::pickup::Picking,
+            crate::pickup::Collects,
+            crate::doors::Opens,
+            crate::signposts::Reads,
         )>();
+        if let Some(attacker) = by.and_then(|by| places.get(by.0).ok()) {
+            downed.from = attacker.translation();
+        }
         let toward = (downed.from - transform.translation).with_y(0.0);
         if toward != Vec3::ZERO {
             transform.rotation = crate::hero::facing(toward);
@@ -93,10 +114,7 @@ fn fall(
         for &creature in &nearest.hostiles {
             commands
                 .entity(creature)
-                .try_remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
-            if let Ok(mut mind) = minds.get_mut(creature) {
-                mind.hero_falls();
-            }
+                .queue(crate::making::stop_for_hero_fall);
         }
     }
 }
@@ -364,11 +382,21 @@ fn lie(
     mut commands: Commands,
     time: Res<Time>,
     heights: Res<Heights>,
-    mut heroes: Query<(Entity, &mut Transform, &Body, &mut Downed)>,
+    places: Query<&GlobalTransform>,
+    mut heroes: Query<(
+        Entity,
+        &mut Transform,
+        &Body,
+        &mut Downed,
+        Option<&DownedBy>,
+    )>,
 ) {
     let seconds = time.delta_secs();
     let slide_dt = seconds.min(KNOCKBACK_STEP);
-    for (hero, mut transform, body, mut downed) in &mut heroes {
+    for (hero, mut transform, body, mut downed, by) in &mut heroes {
+        if let Some(attacker) = by.and_then(|by| places.get(by.0).ok()) {
+            downed.from = attacker.translation();
+        }
         let here = transform.translation;
         let away = (here - downed.from).with_y(0.0).normalize_or_zero();
         if downed.thrown < KNOCKED_BACK && away != Vec3::ZERO {
@@ -387,7 +415,7 @@ fn lie(
         downed.left -= seconds;
         if downed.left <= 0.0 {
             info!("knock_down: the hero gets up");
-            commands.entity(hero).remove::<Downed>();
+            commands.entity(hero).remove::<(Downed, DownedBy)>();
         }
     }
 }
@@ -888,5 +916,97 @@ mod tests {
             Some(AnimationNodeIndex::new(2))
         );
         assert_eq!(run(Some(riding), false), Some(AnimationNodeIndex::new(3)));
+    }
+
+    #[test]
+    fn knock_down_cancels_hero_orders_tracks_live_attacker_and_stops_near_hostiles() {
+        // #7272 (`0x54E6D0`, `0x56E366`–`0x56E8CC`): `fall` cancels hero pickup/doors/signposts,
+        // turns toward live `DownedBy` attacker, cancels near hostiles' `Casting`/`Makes`/
+        // `ScriptClip`/`deaf`, and `lie` tracks the live attacker's current position while sliding.
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )))
+            .insert_resource(GameSpeed(1.0))
+            .insert_resource(open())
+            .init_resource::<crate::crowd::Nearest>()
+            .add_systems(Update, (fall, lie).chain());
+        let world = app.world_mut();
+        let mut mind = crate::ai::Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 8),
+        );
+        assert!(mind.sent_at());
+        mind.thinks.emerges();
+        let attacker = world
+            .spawn((
+                GlobalTransform::from_translation(Vec3::new(100.0, 0.0, 0.0)),
+                Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+                mind,
+                crate::creature_casts::Casting::new(1, 0, Entity::PLACEHOLDER, Vec3::ZERO),
+                crate::creature_casts::ShotHeld(Some(1)),
+                crate::creature_arts::Ordered {
+                    art: 1058,
+                    target: Entity::PLACEHOLDER,
+                },
+                crate::creature_arts::Makes::for_test(1058, Entity::PLACEHOLDER, false),
+                crate::npcs::ClipActs,
+                crate::npcs::ScriptClip::parry(54),
+            ))
+            .id();
+        world.resource_mut::<crate::crowd::Nearest>().hostiles = vec![attacker];
+        let dummy = world.spawn_empty().id();
+        let hero = world
+            .spawn((
+                Transform::from_translation(crate::iso::ground(5.5, 5.5)),
+                Body::standing(),
+                crate::pickup::Picks::of(dummy),
+                crate::pickup::Picking::for_test(dummy),
+                crate::pickup::Collects::seeking(),
+                crate::doors::Opens::for_test(dummy),
+                crate::signposts::Reads::for_test(dummy),
+                Downed {
+                    left: 5.0,
+                    from: Vec3::NEG_Z * 100.0,
+                    thrown: 0.0,
+                },
+                DownedBy(attacker),
+            ))
+            .id();
+        app.update();
+        let hero_ent = app.world().entity(hero);
+        assert!(!hero_ent.contains::<crate::pickup::Picks>());
+        assert!(!hero_ent.contains::<crate::pickup::Picking>());
+        assert!(!hero_ent.contains::<crate::pickup::Collects>());
+        assert!(!hero_ent.contains::<crate::doors::Opens>());
+        assert!(!hero_ent.contains::<crate::signposts::Reads>());
+        assert_eq!(hero_ent.get::<Downed>().unwrap().from, Vec3::X * 100.0);
+        let foe_ent = app.world().entity(attacker);
+        assert!(!foe_ent.contains::<crate::creature_casts::Casting>());
+        assert!(!foe_ent.contains::<crate::creature_casts::ShotHeld>());
+        assert!(!foe_ent.contains::<crate::creature_arts::Ordered>());
+        assert!(!foe_ent.contains::<crate::creature_arts::Makes>());
+        assert!(!foe_ent.contains::<crate::npcs::ClipActs>());
+        assert!(!foe_ent.contains::<crate::npcs::ScriptClip>());
+        assert!(!foe_ent.get::<crate::ai::Mind>().unwrap().thinks.deaf());
+        assert!(!foe_ent.get::<crate::ai::Mind>().unwrap().fighting());
+        // Move the attacker to +Z during `lie`: `downed.from` tracks the live position.
+        *app.world_mut()
+            .get_mut::<GlobalTransform>(attacker)
+            .unwrap() = GlobalTransform::from_translation(Vec3::Z * 500.0);
+        app.update();
+        assert_eq!(
+            app.world().get::<Downed>(hero).unwrap().from,
+            Vec3::Z * 500.0
+        );
     }
 }
