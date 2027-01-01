@@ -386,6 +386,7 @@ fn spawn_scene(
             statics::Common {
                 fade: &fade,
                 shadows: None,
+                drained: liquids.is_drained(),
             },
         );
     }

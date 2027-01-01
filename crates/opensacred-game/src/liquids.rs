@@ -10,7 +10,6 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 use bevy::asset::RenderAssetUsages;
@@ -158,19 +157,10 @@ pub const DRAINED: u8 = 13;
 pub const PUMP_GATE: crate::buildings::Anchor = (3563, 1336);
 const PUMPED: u8 = 2;
 
-/// Whether the material [`DRAINED`] is drained now, which newly built sectors read for their
-/// miniatures ([`is_drained`]).
-static DRAINED_NOW: AtomicBool = AtomicBool::new(false);
-
 /// Whether `cell` of `sector` is a liquid cell of the drainable material [`DRAINED`]
 /// (`0x62B4A1`–`0x62B550`; docs/re/drawing.md, "The drained cells").
 pub fn drains_material(sector: &Sector, cell: &Cell) -> bool {
     liquid(cell) && material_of(sector, cell) == Some(DRAINED)
-}
-
-/// Whether the material [`DRAINED`] is currently drained.
-pub fn is_drained() -> bool {
-    DRAINED_NOW.load(Ordering::Relaxed)
 }
 
 /// The liquid material of `cell` of `sector`, by its slot: its nature `WATERA` the first and
@@ -198,12 +188,14 @@ pub struct Drained;
 /// (`terrain::Heights::drain`).
 fn drain(
     buildings: Option<Res<crate::buildings::Buildings>>,
+    mut liquids: ResMut<Liquids>,
     mut heights: ResMut<crate::terrain::Heights>,
     mut wet_meshes: Query<&mut Visibility, (With<Drains>, Without<Drained>)>,
     mut dry_meshes: Query<&mut Visibility, (With<Drained>, Without<Drains>)>,
 ) {
     let drained = buildings.is_some_and(|buildings| buildings.state(PUMP_GATE) == PUMPED);
-    if DRAINED_NOW.swap(drained, Ordering::Relaxed) != drained {
+    if liquids.drained != drained {
+        liquids.drained = drained;
         bevy::log::info!("liquids: the material {DRAINED} drained {drained}");
     }
     heights.drain(drained);
@@ -220,9 +212,9 @@ fn drain(
     }
 }
 
-/// Resets [`DRAINED_NOW`] when leaving play so a subsequent new game starts wet.
-fn leave() {
-    DRAINED_NOW.store(false, Ordering::Relaxed);
+/// Resets [`Liquids::drained`] when leaving play so a subsequent new game starts wet.
+fn leave(mut liquids: ResMut<Liquids>) {
+    liquids.drained = false;
 }
 
 /// Builds the surfaces of `sector`'s liquid cells, and the second layer of its clear waters.
@@ -379,15 +371,24 @@ struct Animated {
     bed: Option<Handle<Sorted>>,
 }
 
-/// The frames of every liquid material, loaded when a surface first needs them.
+/// The frames of every liquid material, loaded when a surface first needs them, and whether the
+/// drainable material [`DRAINED`] is currently drained in this world.
 #[derive(Resource, Default)]
 pub struct Liquids {
     /// The frame files of each series, relative to the asset directory, in order.
     files: HashMap<&'static str, Vec<String>>,
+    /// Per-material loaded frame handles and materials.
     animated: HashMap<u8, Animated>,
+    /// Whether the liquid material [`DRAINED`] is currently drained (`0x62B4A1`–`0x62B550`).
+    drained: bool,
 }
 
 impl Liquids {
+    /// Whether the material [`DRAINED`] is currently drained in this world.
+    pub fn is_drained(&self) -> bool {
+        self.drained
+    }
+
     /// Finds the frames of every series among the converted textures (`textures/texture`).
     pub fn read(assets: &Path) -> Result<Self> {
         let dir = assets.join("textures").join("texture");
@@ -433,6 +434,7 @@ impl Liquids {
         Ok(Self {
             files,
             animated: HashMap::new(),
+            drained: false,
         })
     }
 
@@ -509,8 +511,8 @@ impl Liquids {
 }
 
 /// Spawns a sector's liquid surfaces with initial bed visibility from `detail`, initial drained
-/// surface visibility from [`is_drained`], and initial bed light from `clock`; returns the
-/// entities.
+/// surface visibility from [`Liquids::is_drained`], and initial bed light from `clock`; returns
+/// the entities.
 #[expect(
     clippy::too_many_arguments,
     reason = "spawning liquid meshes takes ECS commands, assets and initial detail/clock state"
@@ -538,7 +540,7 @@ pub fn spawn(
     } else {
         Visibility::Hidden
     };
-    let drains_vis = if is_drained() {
+    let drains_vis = if liquids.is_drained() {
         Visibility::Hidden
     } else {
         Visibility::Inherited
@@ -659,13 +661,14 @@ pub struct LiquidsPlugin;
 
 impl Plugin for LiquidsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (animate, beds, drain)
-                .in_set(crate::frame::Playing)
-                .after(crate::frame::Step::Sectors),
-        )
-        .add_systems(OnExit(crate::game::AppState::InGame), leave);
+        app.init_resource::<Liquids>()
+            .add_systems(
+                Update,
+                (animate, beds, drain)
+                    .in_set(crate::frame::Playing)
+                    .after(crate::frame::Step::Sectors),
+            )
+            .add_systems(OnExit(crate::game::AppState::InGame), leave);
     }
 }
 
@@ -851,7 +854,8 @@ mod tests {
     fn drain_updates_wet_and_dry_meshes_live_and_resets_on_game_exit() {
         // docs/re/drawing.md, "The liquid cells" (`0x62B4A1`–`0x62B550`, `0x62BB09`): toggling
         // building `(3563, 1336)` state 1 -> 2 flips already-spawned wet/dry meshes immediately,
-        // and exiting `AppState::InGame` resets `DRAINED_NOW` so `is_drained()` is `false` again.
+        // and exiting `AppState::InGame` resets `Liquids::drained` so `is_drained()` is `false`
+        // again without leaking state across worlds.
         use bevy::prelude::{MinimalPlugins, NextState};
         use bevy::state::app::AppExtStates;
         let cell = Cell {
@@ -877,6 +881,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
             .insert_state(crate::game::AppState::InGame)
+            .init_resource::<Liquids>()
             .init_resource::<crate::buildings::Buildings>()
             .init_resource::<crate::terrain::Heights>()
             .add_systems(
@@ -892,7 +897,7 @@ mod tests {
 
         app.update();
         assert!(drains_material(&sector, &cell));
-        assert!(!is_drained());
+        assert!(!app.world().resource::<Liquids>().is_drained());
         assert_eq!(
             app.world().get::<Visibility>(wet_mesh).copied(),
             Some(Visibility::Inherited)
@@ -906,7 +911,7 @@ mod tests {
         app.world_mut()
             .insert_resource(crate::buildings::Buildings::inside(PUMP_GATE, 1));
         app.update();
-        assert!(is_drained());
+        assert!(app.world().resource::<Liquids>().is_drained());
         assert_eq!(
             app.world().get::<Visibility>(wet_mesh).copied(),
             Some(Visibility::Hidden)
@@ -916,12 +921,16 @@ mod tests {
             Some(Visibility::Inherited)
         );
 
-        // Exit play: `DRAINED_NOW` resets so a subsequent game starts wet.
+        // A second independent world remains unaffected while the first is drained.
+        let other = Liquids::default();
+        assert!(!other.is_drained());
+
+        // Exit play: `Liquids::drained` resets so a subsequent game starts wet.
         app.world_mut()
             .resource_mut::<NextState<crate::game::AppState>>()
             .set(crate::game::AppState::Menu);
         app.update();
-        assert!(!is_drained());
+        assert!(!app.world().resource::<Liquids>().is_drained());
     }
 
     #[test]
@@ -959,6 +968,7 @@ mod tests {
             crate::buildings::BuildingsPlugin,
         ))
         .insert_state(crate::game::AppState::InGame)
+        .init_resource::<Liquids>()
         .insert_resource(heights)
         .insert_resource(crate::scripts::BuildingStates(vec![((3563, 1336), 2)]))
         .add_systems(
@@ -973,7 +983,7 @@ mod tests {
         let dry_mesh = app.world_mut().spawn((Drained, Visibility::Hidden)).id();
 
         app.update();
-        assert!(is_drained());
+        assert!(app.world().resource::<Liquids>().is_drained());
         assert!(
             app.world()
                 .resource::<crate::terrain::Heights>()
@@ -997,13 +1007,13 @@ mod tests {
                 waiting: vec![((3563, 1336), 2)],
             });
         app.update();
-        assert!(is_drained());
+        assert!(app.world().resource::<Liquids>().is_drained());
 
         app.world_mut()
             .resource_mut::<NextState<crate::game::AppState>>()
             .set(crate::game::AppState::Menu);
         app.update();
-        assert!(!is_drained());
+        assert!(!app.world().resource::<Liquids>().is_drained());
     }
 
     #[test]
@@ -1216,11 +1226,11 @@ mod tests {
             assert_eq!(*vis, Visibility::Hidden);
         }
 
-        // Reset global `DRAINED_NOW` on exit.
+        // Reset `Liquids::drained` on exit.
         app.world_mut()
             .resource_mut::<NextState<crate::game::AppState>>()
             .set(crate::game::AppState::Menu);
         app.update();
-        assert!(!is_drained());
+        assert!(!app.world().resource::<Liquids>().is_drained());
     }
 }
