@@ -307,7 +307,7 @@ header crates/opensacred-scripts/src/lib.rs 1
 line docs/re/ai.md 119
 line docs/re/arts.md 274
 line docs/re/effects.md 306
-line docs/re/fight.md 170
+line docs/re/fight.md 169
 line docs/re/horses.md 8
 line docs/re/items.md 37
 line docs/re/menus.md 22

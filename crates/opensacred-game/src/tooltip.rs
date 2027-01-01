@@ -141,11 +141,7 @@ pub(crate) fn thrown(
             .then_some(combat.damage),
         hurled: tables.zip(sets).and_then(|(tables, sets)| {
             let item = sets.hurled()?;
-            Some(
-                tables
-                    .own_values(item)
-                    .hurled_damage(combat.attributes, None),
-            )
+            Some(tables.values(item).hurled_damage(combat.attributes, None))
         }),
     }
 }
@@ -3565,5 +3561,74 @@ mod tests {
             Some(crate::blacksmith::GRID + Vec2::splat(10.0));
         app.update();
         assert_eq!(level_colour(app.world_mut()), Some(WHITE));
+    }
+
+    #[test]
+    fn thrown_tooltip_includes_flat_socket_damages_but_not_socket_bonus_slots() {
+        let mut host = opensacred_rules::fight::ItemValues::default();
+        host.damage[0] = [12.0, 18.0];
+        host.sockets[0] = 3;
+        let mut ring = opensacred_rules::fight::ItemValues::default();
+        ring.damage[1] = [100.0, 100.0];
+        ring.bonuses[0] = opensacred_rules::fight::Bonus {
+            condition: 0,
+            effect: 802,
+            value: 50,
+        };
+        let mut sets = crate::sets::WeaponSets::default();
+        sets.halves[0][1] = Some(Dropped {
+            kind: opensacred_rules::drops::Kind::Other,
+            item: 7900,
+            level: 1,
+            key: 0,
+            quality: 0,
+            amount: 1,
+            values: Some(host),
+            named: None,
+            socketed: vec![opensacred_rules::smith::Socketed {
+                item: Dropped {
+                    kind: opensacred_rules::drops::Kind::Other,
+                    item: 4864,
+                    level: 1,
+                    key: 0,
+                    quality: 0,
+                    amount: 1,
+                    values: Some(ring),
+                    named: None,
+                    socketed: Vec::new(),
+                    name_key: 0,
+                    script: None,
+                },
+                values: ring,
+                tier: 0,
+            }],
+            name_key: 0,
+            script: None,
+        });
+        let tables = Tables::of_items(&[]);
+        let combat = Combat(opensacred_rules::fight::Combat {
+            attack: 100.0,
+            defence: 10.0,
+            damage: [[0.0; 2]; 4],
+            resistance: [0.0; 4],
+            damping: [0; 4],
+            speed: 140.0,
+            pace: 130.0,
+            multipliers: [1.0; 4],
+            resistance_factors: [1.0; 4],
+            spells: [1.0; 4],
+            cast: opensacred_rules::fight::CAST_SPEED,
+            attributes: [0.0; 6],
+            attribute_blue: 0,
+            attack_factor: 1.0,
+            defence_factor: 1.0,
+            attack_base: 100.0,
+            defence_base: 10.0,
+        });
+        let result = thrown(None, &combat, Some(&tables), Some(&sets));
+        assert_eq!(
+            result.hurled,
+            Some([[12.0, 18.0], [108.0, 108.0], [0.0, 0.0], [0.0, 0.0]])
+        );
     }
 }

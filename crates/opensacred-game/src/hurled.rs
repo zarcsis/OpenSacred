@@ -406,12 +406,13 @@ fn fly(
                 })
         });
         if let (Some((target, struck_at, _)), Some(tables)) = (struck, tables.as_deref()) {
-            let item = tables.own_values(&flight.item);
-            // Its own damages and its slots' by the thrower's attributes (#3372), those against
-            // the struck one's class among them (#3383), times
-            // `1 + c(s₂)/100 + (a0 + e0)/BalanceGeschick`, `e0` the points spent on `a0`, which
-            // `a0` holds already (`0x56ACD0`, the stats' byte `+0x1C`, #3135), each rolled at the
-            // hundredth between its least and most.
+            let item = tables.values(&flight.item);
+            // Its own record (`0x5BEB30(-1)`), carrying flat scaled socketed damages (`0x5BFB60`)
+            // and its own bonus slots (never socketed items' bonus records, `0x56ACD0`), by the
+            // thrower's attributes (#3372), those against the struck one's class among them
+            // (#3383), times `1 + c(s₂)/100 + (a0 + e0)/BalanceGeschick`, `e0` the points spent on
+            // `a0`, which `a0` holds already (`0x56ACD0`, the stats' byte `+0x1C`, #3135), each
+            // rolled at the hundredth between its least and most.
             let thrower = throwers.get(flight.thrower).ok();
             let attributes = thrower.map_or([0.0; 6], |(combat, ..)| combat.attributes);
             let strength = thrower.map_or(0.0, |(combat, base, ..)| {
@@ -847,5 +848,121 @@ mod tests {
             app.world().get::<Visibility>(hurled).copied(),
             Some(Visibility::Inherited)
         );
+    }
+
+    #[test]
+    fn hurled_socketed_weapon_includes_flat_socket_damages_but_not_socket_bonus_slots() {
+        // docs/re/arts.md, "The art lines by id" (`0x5BEB30(-1)`, `0x56ACD0`, `0x5BFB60`) and
+        // docs/re/fight.md, "The undead that rise again" (`0x56AE38`): a hurled item's record
+        // carries scaled flat damages folded in when sockets were filled (`tables.values`), while
+        // `0x56ACD0` never reads socketed items' bonus records (neither their 801–808 slots nor
+        // class-5 undead marking).
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Heights::row(&[0x40; 4]))
+            .init_resource::<fight::Rules>()
+            .insert_resource(Tables::of_items(&[]))
+            .insert_resource(Dice(crate::seed::dice(1)))
+            .add_message::<fight::Hit>()
+            .add_message::<crate::hit_sparks::Spark>()
+            .add_systems(Update, fly);
+
+        let mut host = fight::ItemValues::default();
+        host.damage[0] = [10.0, 10.0];
+        host.sockets[0] = 3; // gold socket (+9% at smith tier 0)
+        let mut ring = fight::ItemValues::default();
+        ring.damage[1] = [100.0, 100.0];
+        ring.bonuses[0] = opensacred_rules::fight::Bonus {
+            condition: u16::from(opensacred_rules::undead::CLASS),
+            effect: 802,
+            value: 50,
+        };
+        let socketed = opensacred_rules::smith::Socketed {
+            item: Dropped {
+                kind: opensacred_rules::drops::Kind::Other,
+                item: 4864,
+                level: 1,
+                key: 0,
+                quality: 0,
+                amount: 1,
+                values: Some(ring),
+                named: None,
+                socketed: Vec::new(),
+                name_key: 0,
+                script: None,
+            },
+            values: ring,
+            tier: 0,
+        };
+        let weapon = Dropped {
+            kind: opensacred_rules::drops::Kind::Other,
+            item: 7900,
+            level: 1,
+            key: 0,
+            quality: 0,
+            amount: 1,
+            values: Some(host),
+            named: None,
+            socketed: vec![socketed],
+            name_key: 0,
+            script: None,
+        };
+
+        let world = app.world_mut();
+        let thrower = world.spawn_empty().id();
+        let mut undead = crate::ai::Mind::new(
+            Vec3::ZERO,
+            1,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (48, opensacred_rules::undead::CLASS),
+        );
+        undead.side = opensacred_rules::undead::CLASS;
+        let target = world
+            .spawn((
+                GlobalTransform::from_translation(Vec3::new(5.0, 0.0, 0.0)),
+                Health {
+                    current: 500,
+                    most: 500,
+                    level: 1,
+                },
+                crate::arrows::Size(10.0),
+                undead,
+            ))
+            .id();
+        world.spawn((
+            Transform::default(),
+            Flying {
+                item: weapon,
+                from: Vec2::ZERO,
+                to: Vec2::new(100.0, 0.0),
+                height: 10.0,
+                time: 10.0,
+                flown: 0.0,
+                level: None,
+                thrower,
+                art: (1, 1.0),
+                clip_left: 1.0,
+                size: 5.0,
+            },
+        ));
+        app.update();
+
+        let hits: Vec<fight::Hit> = app
+            .world()
+            .resource::<Messages<fight::Hit>>()
+            .iter_current_update_messages()
+            .copied()
+            .collect();
+        assert_eq!(hits.len(), 1);
+        let fight::Kind::Hurled(damages) = hits[0].kind else {
+            panic!("expected Kind::Hurled, got {:?}", hits[0].kind);
+        };
+        assert_eq!(damages[0], 10.0);
+        // 100 fire scaled by gold socket (+9% at tier 0) via `0x5BFB60` = 108 (53-bit `0.01f`),
+        // without the socket ring's +50 class-5 bonus slot.
+        assert_eq!(damages[1], 108.0);
+        assert!(app.world().get::<crate::undead::Marked>(target).is_none());
     }
 }
