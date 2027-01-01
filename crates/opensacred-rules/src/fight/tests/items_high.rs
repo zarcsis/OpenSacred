@@ -113,6 +113,42 @@ fn striking_with_and_struck_with_keep_fractional_at_unity_and_use_pre_multiplier
 }
 
 #[test]
+fn combat_with_striking_with_and_struck_with_preserve_attack_and_defence_above_u16_max() {
+    let base = Base {
+        id: 1,
+        attributes: [0; 6],
+        ..Base::default()
+    };
+    let item = ItemValues {
+        attack: 50_000.0,
+        defence: 40_000.0,
+        ..ItemValues::default()
+    };
+    let holds = Holds {
+        items: vec![item],
+        ..Holds::default()
+    };
+    let effects = [
+        Effect::new(effects::ATTACK, 1.0),
+        Effect::new(effects::DEFENCE, 1.5),
+    ];
+    let rules = Rules::default();
+    let computed = combat_with(&base, 1, holds, &[], &effects, &rules);
+    assert_eq!(computed.attack_base, 50_000.0);
+    assert_eq!(computed.defence_base, 40_000.0);
+    assert_eq!(computed.attack, 100_000.0);
+    assert_eq!(computed.defence, 100_000.0);
+
+    let add = AgainstClass {
+        attack_factor: 0.5,
+        defence_factor: 0.5,
+        ..AgainstClass::default()
+    };
+    assert_eq!(computed.striking_with(&add).attack, 125_000.0);
+    assert_eq!(computed.struck_with(&add).defence, 120_000.0);
+}
+
+#[test]
 fn item_effect_enforces_is_marked_with_bonus_holds() {
     let mut alchemy = ItemValues::default();
     alchemy.bonuses[0] = Bonus {

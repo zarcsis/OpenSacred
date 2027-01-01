@@ -24,6 +24,7 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::prelude::*;
 use opensacred_rules::fight::{
     RING_FIGHTS, RING_NEAR, RING_STRUCK, ring_alpha, ring_colour, ring_half_side, ring_pie,
+    ring_share,
 };
 
 use crate::blended::Layer;
@@ -364,12 +365,7 @@ fn draw(
         let (across, down) = iso::fx_axes();
         let point = |[x, y]: [f32; 2]| place + (across * x + down * y) * iso::MODEL_SCALE;
         let uv = |[x, y]: [f32; 2]| Vec2::new((x / r + 1.0) / 2.0, (1.0 - y / r) / 2.0);
-        let share = if health.most == 0 {
-            0.0
-        } else {
-            f32::from(u16::try_from(health.current.min(health.most)).unwrap_or(u16::MAX))
-                / f32::from(u16::try_from(health.most).unwrap_or(u16::MAX))
-        };
+        let share = ring_share(health.current, health.most);
         let order = orders.at(at.translation());
         let mut quads = Quads::default();
         let fan = ring_pie(share, r);

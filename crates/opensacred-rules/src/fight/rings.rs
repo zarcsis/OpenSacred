@@ -1,6 +1,6 @@
 //! The health rings under the creatures and the ranks' symbols (docs/re/fight.md, "The health
 //! rings"): how long a ring shows and its alpha ([`ring_alpha`]), its side and colour
-//! ([`ring_colour`]), and the symbol's turn ([`symbol_turn`]).
+//! ([`ring_colour`]), its fill share ([`ring_share`]), and the symbol's turn ([`symbol_turn`]).
 
 use super::*;
 
@@ -81,6 +81,16 @@ pub fn symbol_turn(ms: u64) -> f32 {
 /// (`items.pak +0x14`, 50 for 0; `0x59A025`–`0x59A033`, `0x4087E0`): twice half its size, whole.
 pub fn symbol_half_side(size: u32) -> u32 {
     size / 2 * 2
+}
+
+/// The fill share of a health ring at `current` of `most` health (`0x4080C0`): 0 where `most`
+/// is 0, else `min(current, most) / most` computed at 53 bits and stored as a float.
+pub fn ring_share(current: u32, most: u32) -> f32 {
+    if most == 0 {
+        0.0
+    } else {
+        stored(f64::from(current.min(most)) / f64::from(most))
+    }
 }
 
 /// The fan of a health ring's fill at the share `health` of its most, `r` its half side

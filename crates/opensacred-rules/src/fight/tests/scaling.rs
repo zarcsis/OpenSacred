@@ -1502,6 +1502,13 @@ fn a_health_rings_colour_size_alpha_and_fill() {
     assert_eq!(ring_half_side(50, true), 37);
     // Whole from half a second, `⌊512·t⌋` below it.
     assert_eq!([1.0, 0.5, 0.25, 0.0].map(ring_alpha), [255, 255, 128, 0]);
+    // The fill share: 0 for zero most health, clamped at 1 above most, and unclipped above u16::MAX.
+    assert_eq!(ring_share(10, 0), 0.0);
+    assert_eq!(ring_share(0, 100), 0.0);
+    assert_eq!(ring_share(50_000, 100_000), 0.5);
+    assert_eq!(ring_share(65_536, 131_072), 0.5);
+    assert_eq!(ring_share(100_000, 400_000), 0.25);
+    assert_eq!(ring_share(150_000, 100_000), 1.0);
     // The fill: none of no health, a quarter to `(r, 0)`, the whole square at full health.
     let r = 10.0;
     assert_eq!(ring_pie(0.0, r), [[0.0, 0.0], [0.0, r], [0.0, r]]);
@@ -2117,6 +2124,16 @@ fn the_effect_53_of_the_forms_level_10_turns_three_quarters() {
         }),
         1.0
     );
+    // High-level damage conversion above `u16::MAX` (65,535) is not clamped (`0x57CA45`).
+    let mut high = [[160_000.0, 200_000.0], [0.0; 2], [0.0; 2], [0.0; 2]];
+    let half = Effect {
+        whole: 1,
+        level: 0x100,
+        ..Effect::new(effects::TURNS, 0.5)
+    };
+    turn_damage(&mut high, &half);
+    assert_eq!(high[0], [80_000.0, 100_000.0]);
+    assert_eq!(high[1], [80_000.0, 100_000.0]);
 }
 
 #[test]
