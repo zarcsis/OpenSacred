@@ -570,6 +570,11 @@ impl Body {
         self.level
     }
 
+    /// Sets the level the hero stands on (`0x53A170` mounting a horse takes its floor).
+    pub(crate) fn set_level(&mut self, level: Level) {
+        self.level = level;
+    }
+
     /// How many times it was put somewhere rather than walked there ([`Self::teleport`]).
     pub fn placed(&self) -> u32 {
         self.placed
@@ -2260,14 +2265,19 @@ pub fn run(
                 }
             }
         } else {
-            if !riding && body.pinned.is_none() {
+            if body.pinned.is_none() {
                 if heights.loaded(cell) && (body.level.is_some() || body.landing.is_none()) {
                     body.level = heights.flown_level(cell, body.level);
                 }
-                // Taken in or out by an entrance or an exit, it was put there (`0x5FCCB0`).
-                let lifted = body.level;
-                body.level = heights.transition(cell, body.level);
-                body.just_placed |= body.level != lifted;
+                // Taken in or out by an entrance or an exit, it was put there (`0x5FCCB0`): a
+                // ridden horse takes exits onto the ground (`0x5FD518`) while entering no
+                // building at an entrance (`0x5FD187`, `0x5FD370`; docs/re/horses.md, "The cells
+                // and the buildings").
+                if !riding || body.level.is_some() {
+                    let lifted = body.level;
+                    body.level = heights.transition(cell, body.level);
+                    body.just_placed |= body.level != lifted;
+                }
             }
             if !heights.on_stairs(cell, body.level) {
                 body.climbed = false;
@@ -2332,12 +2342,13 @@ pub fn run(
                 // From where it stands it climbs no more: the stair it stands on, if any, it has
                 // climbed already or arrived on.
                 // The level it walks onto, as it will stand on it: through the target cell's
-                // entrance or exit on foot, as the creatures' (`npcs::walk`, #1438); a horse never
-                // transitions across entrances or exits (`0x5FCCB0`).
+                // entrance or exit on foot, as the creatures' (`npcs::walk`, #1438); a ridden
+                // horse takes exits onto the ground (`0x5FD518`) but enters no building at an
+                // entrance (`0x5FD187`, `0x5FD370`).
                 let target_cell = paths::cell_of(target.x, target.z);
                 let onto = body.onto.map(|onto| {
-                    if riding {
-                        return onto;
+                    if riding && onto.is_none() {
+                        return None;
                     }
                     let at = heights.transition(target_cell, onto);
                     if heights.floor(at).is_some() {
@@ -2534,8 +2545,14 @@ pub fn run(
                 }
                 let ((from, toward), reachable) = match step {
                     Some(paths::Step::Through((next, ..))) => {
-                        body.just_placed |= next != body.level;
-                        body.level = next;
+                        // A ridden horse refuses entrances onto a building floor (`0x5FD187`,
+                        // `0x5FD370`), while exits onto the ground (`0x5FD518`) proceed.
+                        if riding && body.level.is_none() && next.is_some() {
+                            body.arrives();
+                        } else {
+                            body.just_placed |= next != body.level;
+                            body.level = next;
+                        }
                         ((here.xz(), here), true)
                     }
                     Some(paths::Step::Toward(from, point)) => ((from, point), true),

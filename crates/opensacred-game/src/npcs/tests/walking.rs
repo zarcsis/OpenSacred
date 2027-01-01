@@ -2299,3 +2299,95 @@ fn moving_research_on_unwalkable_cell_bypasses_own_cell_gate() {
         walk.course
     );
 }
+
+#[test]
+fn horse_exits_building_onto_ground_while_refusing_entrance_from_ground() {
+    // docs/re/horses.md, "The cells and the buildings" (`0x5FD518`, `0x5FD187`, `0x5FD370`):
+    // a horse inside a building exits through nibble 10 onto ground (`Layered.layer == 0`),
+    // while a horse on ground never enters a building through nibble 9 even if ordered to floor 1.
+    let floor1 = Some((0, 0, 1));
+    let inside = iso::ground(5.5, 5.5);
+    let outside = iso::ground(5.5, 9.5);
+
+    let heights = Heights::built_house();
+    let inside_layer = buildings::Layered::at(&heights, inside.x, inside.z, floor1);
+    let mut exit_app = walking(heights);
+    let exiting = exit_app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(inside),
+            Walk::run(outside, floor1, 220.0),
+            inside_layer,
+            crowd::InTheWay::of(0, 0, floor1),
+            walker(),
+            crate::riding::Horse { class: 4 },
+        ))
+        .id();
+    for _ in 0..80 {
+        exit_app.update();
+        if exit_app.world().get::<Walk>(exiting).is_none() {
+            break;
+        }
+    }
+    assert_eq!(
+        exit_app
+            .world()
+            .get::<crowd::InTheWay>(exiting)
+            .unwrap()
+            .level,
+        None
+    );
+    assert_eq!(
+        exit_app
+            .world()
+            .get::<buildings::Layered>(exiting)
+            .unwrap()
+            .layer,
+        0
+    );
+    let at = exit_app
+        .world()
+        .get::<Transform>(exiting)
+        .unwrap()
+        .translation;
+    assert!((at - outside).xz().length() <= hero::ARRIVED, "{at}");
+
+    let mut enter_app = walking(Heights::built_house());
+    let entering = enter_app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(outside),
+            Walk::run(inside, None, 220.0).onto(floor1),
+            buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            crate::riding::Horse { class: 4 },
+        ))
+        .id();
+    for _ in 0..80 {
+        enter_app.update();
+        if enter_app.world().get::<Walk>(entering).is_none() {
+            break;
+        }
+    }
+    assert_eq!(
+        enter_app
+            .world()
+            .get::<crowd::InTheWay>(entering)
+            .unwrap()
+            .level,
+        None
+    );
+    assert_eq!(
+        enter_app
+            .world()
+            .get::<buildings::Layered>(entering)
+            .unwrap()
+            .layer,
+        0
+    );
+}

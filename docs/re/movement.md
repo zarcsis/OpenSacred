@@ -121,14 +121,15 @@ The scripts' tree of trigger cells (`0xAB44C8`, below) is a binary search tree f
 **The given floor** (**confirmed** by code): before the moves of the nibbles 3 and 5 to 10, `0x5FCCB0` takes the new position's floor byte as its caller gives it, and the object's layer by the ground cell at the new place.
 
 - An object on the ground given a floor `n` above 0 goes onto the floor `n` of the building there, and stays on the ground where there is none or it has fewer floors (`0x5FCEAE`–`0x5FCEDD`: `0x6354D0` for the building, `0x635440` for its floor).
-- An object on a layer goes onto the ground where the place's ground cell is no building's (`0x5FCF5E`–`0x5FCF7B`, `0x634EC0`).
+- An object on a layer drops onto the ground (layer 0, floor 0) where the place's ground cell is no building's (`0x5FCF5E`–`0x5FCF7B`, `0x634EC0`), without resetting the building's trigger state (`0x5FD14A`–`0x5FD157`).
 - Where that cell is another building's than its layer's, it goes onto that building's floor of its floor byte, the ground where that building has fewer floors (`0x5FCF81`–`0x5FCFE6`); for the floor 0 that is the building's own record, which reads the ground's cells ("Which cells may be walked on").
 - Within its own layer's building it keeps its layer, whatever the floor given (`0x5FCFC7`).
 - Last, its floor byte becomes its layer's floor (`0x6353A0`, `0x5FDE26`–`0x5FDE32`), 0 on the ground.
 
 So an object moved off its building keeps its floor's number only where the building at its new place has that floor, and else comes onto the ground there.
 
-For the local player's hero and the creatures it owns (an object whose id is the local player's, `0x7D84A0`, or a creature whose owner, `+0x1EC`, is), the same steps set the building's state, the word at `+0x0A` of its trigger's record (docs/re/drawing.md, "Buildings: masks and layers"), through `cTrigger::resetState` (`0x416280`, every bit) and `cTrigger::setState` (`0x415F00`):
+Only an object whose id is the local player's (`0x7D84A0`) or a class-4 horse (`0x4266F0`) whose rider (`+0x1EC`, slot 18, not general owner `+0x570`) is the local player updates a building's trigger state in `0x5FCCB0`.
+For them, the same steps set the building's state, the word at `+0x0A` of its trigger's record (docs/re/drawing.md, "Buildings: masks and layers"), through `cTrigger::resetState` (`0x416280`, every bit) and `cTrigger::setState` (`0x415F00`), with class-4 horses blocked on entrances, teleports and stairs (docs/re/horses.md, "The cells and the buildings"):
 
 - an entrance sets 2, unless a closed door lies near: `0x63A160` looks at the 5 × 5 cells around for a door whose trigger's bit 0 is clear;
 - an exit sets 1;
