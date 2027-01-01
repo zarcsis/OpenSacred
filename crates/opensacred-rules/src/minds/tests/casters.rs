@@ -2679,6 +2679,47 @@ fn parting_refuses_ridden_black_horse_princes_guards_busy_and_hero_busy() {
             )
             .is_none()
     );
+    // Refused when going to a door (`to_door`), active in AI state 2, stabled, or held by a script.
+    let mut to_door = make(640, 3);
+    to_door.to_door = true;
+    assert!(
+        to_door
+            .parts(home, base, &mut Script::new(vec![0, 50, 50]))
+            .is_none()
+    );
+    let mut active = make(640, 3);
+    active.active = true;
+    assert!(
+        active
+            .parts(home, base, &mut Script::new(vec![0, 50, 50]))
+            .is_none()
+    );
+    let mut stabled = make(550, 4);
+    assert!(
+        stabled
+            .parts(
+                home,
+                Parting {
+                    stabled: true,
+                    ..base
+                },
+                &mut Script::new(vec![0, 50, 50]),
+            )
+            .is_none()
+    );
+    let mut script_held = make(640, 3);
+    assert!(
+        script_held
+            .parts(
+                home,
+                Parting {
+                    script_held: true,
+                    ..base
+                },
+                &mut Script::new(vec![0, 50, 50]),
+            )
+            .is_none()
+    );
 }
 
 #[test]

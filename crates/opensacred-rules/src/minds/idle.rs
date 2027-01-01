@@ -207,7 +207,19 @@ impl Mind {
     pub fn wakes_crowded(&mut self) {
         if self.has_behaviour() && self.idle() {
             self.awake = true;
+            self.crowded_wake = true;
         }
+    }
+
+    /// Whether [`Self::wakes_crowded`] woke it in the current tick's standing action, skipping
+    /// the dialogue turn (`0x54646C` → `0x54656A`).
+    pub fn crowded_wake(&self) -> bool {
+        self.crowded_wake
+    }
+
+    /// Clears the per-tick crowded-wake marker before a new standing-action pass.
+    pub fn clear_crowded_wake(&mut self) {
+        self.crowded_wake = false;
     }
 
     /// Its own timer, the hero's look and its thought this tick, by what it `senses`
@@ -254,6 +266,7 @@ impl Mind {
         way: impl FnOnce(Spot) -> bool,
         rng: &mut impl Dice,
     ) -> Thought {
+        self.crowded_wake = false;
         if self.to_door {
             return Thought::default();
         }
@@ -942,10 +955,17 @@ impl Mind {
         self.phase = Some((self.mark() & 0xF000) | bit);
     }
 
-    /// Whether it swoops at its target in melee: its mark one of [`SWOOPS`] (`0x4D74F9`), or the
-    /// mark [`SWOOPS_BY_ROLL`] while it is aloft in its swoop (#3707).
+    /// Whether it swoops at its target in melee: a bat of [`SWOOPS`] (`0x4D74F9`), or any
+    /// swooping mark ([`Self::is_swoop_mark`]) while aloft (#3707).
     pub fn swoops(&self) -> bool {
-        SWOOPS.contains(&self.mark()) || (self.flying && self.swoops_by_roll())
+        (BATS.contains(&self.creature) && SWOOPS.contains(&self.mark()))
+            || (self.flying && self.is_swoop_mark())
+    }
+
+    /// Whether its whole mark is one of the swoop special cases (`2`, `0x80`, `0x100`; `0x4D51B1`,
+    /// `0x4D74E0`–`0x4D74F9`).
+    pub(super) fn is_swoop_mark(&self) -> bool {
+        SWOOPS.contains(&self.mark()) || self.swoops_by_roll()
     }
 
     /// Whether it is of the mark that takes its swoop by a roll at its melee decisions, the mark
@@ -954,10 +974,10 @@ impl Mind {
         self.mark() == SWOOPS_BY_ROLL
     }
 
-    /// Whether it is aloft in its swoop, which a blow may fell ([`swoop_fall_chance`]): fighting,
-    /// flying, of a swooping mark.
+    /// Whether it is aloft in its swoop (melee sub-states 7 or 8), which a blow may fell
+    /// ([`swoop_fall_chance`], `0x535C89`): fighting, flying, and in a swoop sub-state.
     pub fn swooping(&self) -> bool {
-        self.fighting && self.flying && self.swoops()
+        self.fighting && self.flying && self.in_swoop
     }
 
     /// A swooping flyer felled (`0x535C89`–`0x535D89`; docs/re/ai.md, "Foes among the
@@ -969,30 +989,38 @@ impl Mind {
     }
 
     /// A swooping flyer set down by its pass's terror ([`pass_terror`], `0x54E6D0(1, 0)`,
-    /// `0x44D520(1, 0)`): its flying over and its model on the ground at once, its swoop starting
-    /// again from its pass.
+    /// `0x44D520(1, 0)`): it stops out of its fight, its flying over and its model on the ground
+    /// at once, its swoop starting again from its pass.
     pub fn set_down(&mut self) {
+        self.stopped();
         self.flying = false;
         self.descends = false;
+        self.in_swoop = false;
         self.swoop = Swoop::Pass;
     }
 
-    /// A swooping flyer's decision at `here` against its target at `target`, its walk `walk` and
-    /// the reach of the two `reach` (the sub-states 7 and 8, `0x4E24CC`–`0x4E2E8E`): its pass
-    /// within its band strikes the target and flies on [`SWOOP_BEYOND`] beyond it along its line,
-    /// taking its turn, and farther flies at the target; its turn as the constants of [`TURN_NEAR`]
-    /// tell, else it passes again at its next decision. A hold's clips' factor, at which the
-    /// original's pass strikes nothing, is not asked: a held creature decides nothing here.
+    /// A swooping flyer's decision at `here` against its target at `target`, its walk `walk`, the
+    /// reach of the two `reach`, its clips' time factor `time`, and its facing `heading` (the
+    /// sub-states 7 and 8, `0x4E24CC`–`0x4E2E8E`): its pass within its band takes its turn, and
+    /// where `time > SWOOP_MIN_TIME` (`0x4E24EF`) strikes the target, moves home, and flies on
+    /// [`SWOOP_BEYOND`] beyond it along its line, else ends the tick without striking; farther it
+    /// flies at the target; its turn as the constants of [`TURN_NEAR`] tell, using its real
+    /// heading (`+0x70`, `+0x74`, `0x4E2E11`), else it passes again at its next decision.
     pub(super) fn swoop(
         &mut self,
         (here, target): (Spot, Spot),
         walk: Option<Walking>,
         reach: f32,
+        time: f32,
+        heading: Spot,
     ) -> Option<Pursues> {
         let d = (target - here).length();
         match self.swoop {
             Swoop::Pass if (SWOOP_NEAREST..=reach - SWOOP_BAND).contains(&d) => {
                 self.swoop = Swoop::Turn;
+                if time <= SWOOP_MIN_TIME {
+                    return None;
+                }
                 // Its pass's strike moves its home to its place (`0x4E2B10`).
                 self.home = here;
                 let to = target + (target - here).unit() * SWOOP_BEYOND;
@@ -1003,6 +1031,8 @@ impl Mind {
                 strikes: false,
             }),
             Swoop::Turn => {
+                // `0x4E2B80`: farther than 450 in a straight line (or beyond ±32,000 along an
+                // axis, which in `f32` is already > `TURN_HOME`).
                 let far_from_home = (here - self.home).length() > TURN_HOME;
                 if d < TURN_NEAR && far_from_home {
                     return walk.is_none().then(|| Pursues::Swoops {
@@ -1016,8 +1046,8 @@ impl Mind {
                         strikes: false,
                     });
                 }
-                if let Some(walk) = walk {
-                    let heading = (walk.target - here).unit();
+                if walk.is_some() {
+                    let heading = heading.unit();
                     let toward = (target - here).unit();
                     let cosine = heading.x * toward.x + heading.y * toward.y;
                     if cosine < TURN_COSINE {
@@ -1146,6 +1176,7 @@ impl Mind {
         self.walks_on = false;
         self.in_flight = false;
         self.fled = false;
+        self.in_swoop = false;
         self.swoop = Swoop::Pass;
         self.dashing = false;
         self.placing = None;

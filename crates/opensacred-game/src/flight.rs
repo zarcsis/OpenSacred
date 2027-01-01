@@ -118,7 +118,7 @@ fn fly(
             Option<&crate::backbreaker::Flung>,
         ),
         (
-            Or<(With<Aloft>, With<Walk>)>,
+            Or<(With<Aloft>, With<Walk>, With<Mind>)>,
             Without<crate::sectors::OffTimer>,
         ),
     >,
@@ -129,7 +129,8 @@ fn fly(
         // A hop flung over its height aloft (`backbreaker::Flung`).
         let hops = flung.map_or(0.0, crate::backbreaker::Flung::raised);
         let height = aloft.as_deref().map(|aloft| aloft.height);
-        if height.is_none() && !walk.is_some_and(Walk::flies) {
+        let had_flying = mind.as_deref().is_some_and(|mind| mind.flying);
+        if height.is_none() && !walk.is_some_and(Walk::flies) && !had_flying {
             continue;
         }
         let here = transform.translation;
@@ -419,6 +420,24 @@ mod tests {
         assert_eq!(
             app.world().get::<Transform>(rabbit).unwrap().translation.y,
             5.0
+        );
+    }
+
+    #[test]
+    fn a_standing_flyer_at_height_zero_without_aloft_clears_flying_unless_it_keeps_flying() {
+        let mut app = app();
+        let standing_crow = crow(&mut app, true);
+        let standing_hornet = hornet(&mut app);
+        assert!(app.world().get::<Aloft>(standing_crow).is_none());
+        assert!(app.world().get::<Walk>(standing_crow).is_none());
+        app.update();
+        assert!(
+            !app.world().get::<Mind>(standing_crow).unwrap().flying,
+            "standing crow at height 0 without Aloft must clear mind.flying"
+        );
+        assert!(
+            app.world().get::<Mind>(standing_hornet).unwrap().flying,
+            "standing hornet keeps mind.flying on the ground"
         );
     }
 }

@@ -435,6 +435,7 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
         boss: false,
         target_level: 1,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     let cast = CastSight {
         ranged_target: false,
@@ -533,6 +534,7 @@ fn the_god_and_anducar_fight_hand_to_hand_after_some_turns() {
         boss: false,
         target_level: 1,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     let cast = CastSight {
         ranged_target: false,
@@ -633,6 +635,7 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
         boss: false,
         target_level: 1,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     let cast = |target_level| CastSight {
         ranged_target: false,
@@ -787,6 +790,7 @@ fn anducars_demon_beyond_400_stays_its_count_set() {
         boss: false,
         target_level: 1,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     let cast = CastSight {
         ranged_target: false,
@@ -1214,6 +1218,7 @@ fn a_creature_ordered_off_runs_on_until_its_run_ends_and_then_comes_on() {
         listed: None,
         targeted: false,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     let mut guard = on_guard();
     guard.fighting = true;
@@ -1275,6 +1280,7 @@ fn the_hero_of_set_58_strikes_down_a_creature_that_would_flee_it() {
         listed: None,
         targeted: false,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     let mut mind = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 6));
     mind.fighting = true;
@@ -1328,6 +1334,7 @@ fn a_boss_never_flees_and_a_levelled_creature_counts_as_fled() {
         listed: None,
         targeted: false,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     let goblin = || {
         let mut mind = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 6));
@@ -1401,6 +1408,7 @@ fn a_wounded_crow_takes_off_as_it_flees_outside_a_dungeon() {
         listed: None,
         targeted: false,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     // A bat 514 or crow 513 with slot 179 on the ground outside a dungeon takes wing as it flees
     // wounded (`0x4E1336`, #5572); indoors, without slot 179, or as a ghost it does not.
@@ -1471,6 +1479,7 @@ fn a_fleeing_creature_runs_on_and_a_coming_one_follows_the_hero() {
         listed: None,
         targeted: false,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     assert_eq!(goblin.pursue(&sight(false), || true, &mut rng), None);
     assert!(matches!(
@@ -2197,7 +2206,7 @@ fn a_flyer_of_the_mark_2_takes_its_swoop_by_a_roll_and_strikes_not_on_the_point(
 fn a_flyer_swoops_on_the_ground_alone_and_takes_its_swoop_by_a_roll_outside_a_dungeon() {
     use crate::spawning::Script;
     let target = Spot::new(1_000.0, 500.0);
-    let swoops = |mut mind: Mind, (outdoors, ground)| {
+    let swoops = |mut mind: Mind, (outdoors, ground), rolls: Vec<u32>| {
         mind.fighting = true;
         let here = target + Spot::new(reach_f32(mind.size(), SIZE) + 100.0, 0.0);
         let sight = Pursuit {
@@ -2206,8 +2215,13 @@ fn a_flyer_swoops_on_the_ground_alone_and_takes_its_swoop_by_a_roll_outside_a_du
             ground,
             ..listed(here, 0, here)
         };
-        let next = mind.pursue(&sight, || true, &mut Script::new(vec![3; 8]));
-        (matches!(next, Some(Pursues::Swoops { .. })), mind.flying)
+        let mut script = Script::new(rolls);
+        let next = mind.pursue(&sight, || true, &mut script);
+        (
+            matches!(next, Some(Pursues::Swoops { .. })),
+            mind.flying,
+            script.taken(),
+        )
     };
     let gargoyle = |flying| {
         let mut mind = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (61, 0));
@@ -2215,20 +2229,87 @@ fn a_flyer_swoops_on_the_ground_alone_and_takes_its_swoop_by_a_roll_outside_a_du
         mind
     };
     // The gargoyle of the mark 2 on the ground by a roll of 3: outside a dungeon it takes its
-    // swoop; in one it stays on the ground, but swoops on where it flies already.
-    assert_eq!(swoops(gargoyle(false), (true, true)), (true, true));
-    assert_eq!(swoops(gargoyle(false), (false, true)), (false, false));
-    assert!(swoops(gargoyle(true), (false, true)).0);
-    // Off the ground none swoops, aloft or not: the Vampiress's distracting bat neither, which
-    // swoops in a dungeon.
-    assert!(!swoops(gargoyle(true), (false, false)).0);
-    let bat = || {
+    // swoop (1 draw); in one it still draws `rng.below(4)` before falling through to melee
+    // (1 swoop draw + 3 melee draws = 4, vs 3 draws off-ground).
+    assert_eq!(
+        swoops(gargoyle(false), (true, true), vec![3; 8]),
+        (true, true, 1)
+    );
+    assert_eq!(
+        swoops(gargoyle(false), (false, true), vec![3; 8]),
+        (false, false, 4)
+    );
+    let mut active_gargoyle = gargoyle(true);
+    active_gargoyle.in_swoop = true;
+    assert_eq!(
+        swoops(active_gargoyle, (false, true), vec![0; 8]),
+        (true, true, 0)
+    );
+    // Off the ground none enters swoop, drawing no swoop roll (3 melee draws only), and
+    // `decides_in_melee` clears `flying` (`0x4E05DE`–`0x4E062F`).
+    assert_eq!(
+        swoops(gargoyle(true), (false, false), vec![3; 8]),
+        (false, false, 3)
+    );
+    let bat = |flying| {
         let mut bat = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (595, 6));
         bat.distracts();
+        bat.flying = flying;
         bat
     };
-    assert!(swoops(bat(), (false, true)).0);
-    assert!(!swoops(bat(), (false, false)).0);
+    // A bat swoops in a dungeon too (even on roll 0), still consuming `rng.below(4)` on ground.
+    assert_eq!(
+        swoops(bat(false), (false, true), vec![0; 8]),
+        (true, true, 1)
+    );
+    // Off the ground a bat neither enters swoop nor stays aloft (3 melee draws, 0 swoop draws).
+    assert_eq!(
+        swoops(bat(true), (false, false), vec![3; 8]),
+        (false, false, 3)
+    );
+    // A non-bat given mark `0x80` or `0x100` follows the non-bat rule: roll 3 outdoors only.
+    for mark in [0x80, 0x100] {
+        let mut non_bat = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 2));
+        non_bat.phase = Some(mark);
+        assert_eq!(
+            swoops(non_bat.clone(), (false, true), vec![3; 8]),
+            (false, false, 4),
+            "{mark:#x} dungeon"
+        );
+        assert_eq!(
+            swoops(non_bat.clone(), (true, true), vec![0; 8]),
+            (false, false, 4),
+            "{mark:#x} roll 0"
+        );
+        assert_eq!(
+            swoops(non_bat, (true, true), vec![3; 8]),
+            (true, true, 1),
+            "{mark:#x} outdoors roll 3"
+        );
+    }
+    // Mid-strike (`striking: true`), mark 2 does not enter swoop.
+    let mut striking_gargoyle = gargoyle(false);
+    striking_gargoyle.fighting = true;
+    let here = target + Spot::new(reach_f32(striking_gargoyle.size(), SIZE) + 100.0, 0.0);
+    let mid = Pursuit {
+        hero: target,
+        striking: true,
+        outdoors: true,
+        ground: true,
+        ..listed(here, 0, here)
+    };
+    let next = striking_gargoyle.pursue(&mid, || true, &mut Script::new(vec![3; 8]));
+    assert!(!matches!(next, Some(Pursues::Swoops { .. })), "{next:?}");
+    assert!(!striking_gargoyle.flying && !striking_gargoyle.swooping());
+    // A fighting non-swooping flyer (bat before entering swoop, or mark-2 flyer in sub-state 3
+    // flight) is not `swooping()` and cannot be felled by `swoop_falls`.
+    let mut idle_bat = bat(true);
+    idle_bat.fighting = true;
+    assert!(!idle_bat.swooping());
+    let mut fleeing_gargoyle = gargoyle(true);
+    fleeing_gargoyle.fighting = true;
+    fleeing_gargoyle.in_flight = true;
+    assert!(!fleeing_gargoyle.swooping());
 }
 
 #[test]
@@ -2299,6 +2380,9 @@ fn the_distracting_bat_swoops_through_its_target_and_turns_back() {
             comes_on: false,
             runs: true,
         }),
+        heading: walk
+            .map(|walk_to| (walk_to - here).unit())
+            .unwrap_or(Spot::new(1.0, 0.0)),
         ..listed(here, 0, here)
     };
     let reach = reach_f32(bat.size(), SIZE);
@@ -2307,36 +2391,67 @@ fn the_distracting_bat_swoops_through_its_target_and_turns_back() {
         matches!(next, Some(Pursues::Swoops { to, strikes })
                 if (to - want).length() < 1e-2 && strikes == strike)
     };
-    // Beyond its band, by a unit, it flies at its target, aloft.
-    let next = bat.pursue(&sight(off(band + 1.0, 0.0), None), || true, &mut rng);
+    // Entry tick: enters sub-state 7 flying at target without striking even if already in band.
+    let next = bat.pursue(&sight(off(band, 0.0), None), || true, &mut rng);
     assert!(swoops(next, target, false), "{next:?}");
     assert!(bat.swooping());
+    // Beyond its band, by a unit, its pass flies at its target without striking.
+    let next = bat.pursue(&sight(off(band + 1.0, 0.0), None), || true, &mut rng);
+    assert!(swoops(next, target, false), "{next:?}");
     // At its band, its pass strikes and flies on 350 beyond the target along its line.
     let next = bat.pursue(&sight(off(band, 0.0), None), || true, &mut rng);
     assert!(swoops(next, off(-SWOOP_BEYOND, 0.0), true), "{next:?}");
-    // Felled, it stops, held 3 s, its flyer's bit kept; sent at its foe again, as its master's
-    // alert sends it in the same frame, it passes again at once.
+    // Caged (`time <= 0.2`, `0x4E24EF`): pass switches to Turn without striking or moving home.
+    bat.swoop = Swoop::Pass;
+    let old_home = bat.home;
+    let caged = Pursuit {
+        time: 0.2,
+        ..sight(off(band, 0.0), None)
+    };
+    assert_eq!(bat.pursue(&caged, || true, &mut rng), None);
+    assert_eq!(bat.swoop, Swoop::Turn);
+    assert_eq!(bat.home, old_home);
+    // Above 0.2 it strikes as usual.
+    bat.swoop = Swoop::Pass;
+    let uncaged = Pursuit {
+        time: 0.21,
+        ..sight(off(band, 0.0), None)
+    };
+    let next = bat.pursue(&uncaged, || true, &mut rng);
+    assert!(swoops(next, off(-SWOOP_BEYOND, 0.0), true), "{next:?}");
+    // Felled, it stops, held 3 s, its flyer's bit kept; sent at its foe again, the entry tick
+    // flies at target (`0x4D761F`) without striking, and the next tick's pass strikes.
     bat.falls_from_swoop();
-    assert!(!bat.fighting && bat.held() && bat.flying);
+    assert!(!bat.fighting && bat.held() && bat.flying && !bat.swooping());
     assert_eq!(bat.clock, bat.period - SWOOP_FALL_HOLD);
     assert!(bat.sent_at());
+    let next = bat.pursue(&sight(off(0.0, band), None), || true, &mut rng);
+    assert!(swoops(next, target, false), "{next:?}");
+    assert!(bat.swooping());
     let next = bat.pursue(&sight(off(0.0, band), None), || true, &mut rng);
     assert!(swoops(next, off(0.0, -SWOOP_BEYOND), true), "{next:?}");
     // Its pass's strike moved its home to its place (#3707).
     assert_eq!(bat.home, off(0.0, band));
-    // Turning: near its target and far from home, standing, it flies off to 350 on its side;
-    // moving, it flies on; at 300, not nearer, it does not.
+    // Turning: near its target and far from home (including > ±32,000 along an axis), standing,
+    // it flies off to 350 on its side; moving, it flies on; at 300, not nearer, it does not.
+    for far_home in [off(5_000.0, 0.0), off(32_500.0, 0.0), off(0.0, -32_500.0)] {
+        bat.swoop = Swoop::Turn;
+        bat.home = far_home;
+        let next = bat.pursue(&sight(off(0.0, -200.0), None), || true, &mut rng);
+        assert!(swoops(next, off(0.0, -TURN_OFF), false), "{next:?}");
+    }
     bat.home = off(5_000.0, 0.0);
-    let next = bat.pursue(&sight(off(0.0, -200.0), None), || true, &mut rng);
-    assert!(swoops(next, off(0.0, -TURN_OFF), false), "{next:?}");
     let moving = sight(off(-200.0, 0.0), Some(off(-350.0, 0.0)));
     assert_eq!(bat.pursue(&moving, || true, &mut rng), None);
     // Farther than 750 it flies at the target; at 750 it does not.
     let next = bat.pursue(&sight(off(-751.0, 0.0), None), || true, &mut rng);
     assert!(swoops(next, target, false), "{next:?}");
-    // Between, moving away from it, it turns its heading by 0.05 rad, 300 on (docs/decisions/ai.md,
-    // "A swooping flyer's turn").
-    let away = sight(off(-500.0, 0.0), Some(off(-900.0, 0.0)));
+    // Between, moving away from it, it turns its real heading (`sight.heading`, `0x4E2E11`) by
+    // 0.05 rad, 300 on — even if `walk.target` points toward the target.
+    let away = Pursuit {
+        heading: at(-1.0, 0.0),
+        ..sight(off(-500.0, 0.0), Some(target))
+    };
     let turned = at(-(TURN_STEP.cos()), -(TURN_STEP.sin())) * TURN_AHEAD;
     let next = bat.pursue(&away, || true, &mut rng);
     assert!(swoops(next, off(-500.0, 0.0) + turned, false), "{next:?}");
@@ -2418,13 +2533,16 @@ fn a_swooping_flyers_pass_at_a_bearer_of_855_or_set_41_sets_it_down_and_855_may_
     assert!((crate::fight::caging_chance(0.5) - 1.0 / 101.0).abs() < 1e-6);
     assert!(crate::fight::caging_chance(0.0).abs() < 1e-6);
     assert!((crate::fight::caging_chance(500.0) - 1.0).abs() < 1e-6);
-    // Set down, its flying is over at once, its swoop from its pass again.
+    // Set down, it stops out of fight (`0x54E6D0(1, 0)`), its flying over at once, its swoop from
+    // its pass again.
     let mut gargoyle = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (61, 0));
+    gargoyle.fighting = true;
     gargoyle.flying = true;
     gargoyle.descends = true;
+    gargoyle.in_swoop = true;
     gargoyle.swoop = Swoop::Turn;
     gargoyle.set_down();
-    assert!(!gargoyle.flying && !gargoyle.descends);
+    assert!(!gargoyle.fighting && !gargoyle.flying && !gargoyle.descends && !gargoyle.swooping());
     assert_eq!(gargoyle.swoop, Swoop::Pass);
 }
 

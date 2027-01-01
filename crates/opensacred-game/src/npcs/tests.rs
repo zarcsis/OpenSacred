@@ -3126,4 +3126,61 @@ fn horse_of_30(world: &mut bevy::prelude::World) -> Entity {
     horse
 }
 
+#[test]
+fn still_creature_walk_calls_mind_stop() {
+    let mut app = App::new();
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .init_resource::<crate::frame::WorldTick>()
+        .init_resource::<Heights>()
+        .init_resource::<crowd::Crowd>()
+        .init_resource::<hero::GameSpeed>()
+        .add_systems(Update, walk);
+    let mut mind = crate::ai::Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (163, 6),
+    );
+    assert!(mind.send_at_hero());
+    let fish = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            Walk::to(Vec3::new(100.0, 0.0, 0.0), None, 70.0),
+            buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+            crowd::InTheWay::of(0, 0, None),
+            Npc {
+                gltf: Handle::default(),
+                model: String::new(),
+                names: ClipNames::default(),
+                graph: None,
+                player: None,
+                hands_empty: true,
+                instrument: None,
+                hits: Hits {
+                    class: 0,
+                    share: 1.0,
+                },
+                pace: 1.0,
+                time: 1.0,
+                stilled: None,
+            },
+            mind,
+            Still,
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<Walk>(fish).is_none());
+    assert!(
+        !app.world().get::<crate::ai::Mind>(fish).unwrap().fighting(),
+        "Still creature walk cancellation must call mind.stop() (0x4F47DA -> 0x54E6D0)"
+    );
+}
+
 mod levelling;

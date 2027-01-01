@@ -452,6 +452,9 @@ struct Other {
     fighting: bool,
     /// Whether its flags hold the scripts' tag `0x50` (`minds::TAGGED`).
     tagged: bool,
+    /// Whether this entry is the player's hero, whose hostility reads [`minds::Mind::hostile`]
+    /// (including `provoked` and `foe_of_bearer`).
+    hero: bool,
 }
 
 impl Other {
@@ -467,14 +470,20 @@ impl Other {
             turned: mind.turned,
             fighting: mind.fighting(),
             tagged: mind.flags & minds::TAGGED != 0,
+            hero: false,
         }
     }
 
-    /// Whether `mind` is hostile to it (`0x549000`), the other way about where either's sides
-    /// are turned over (`0x423580` at `0x4238C6`).
+    /// Whether `mind` is hostile to it (`0x549000` / `0x548F60`), the other way about where
+    /// either's sides are turned over (`0x423580` at `0x4238C6`), reading [`minds::Mind::hostile`]
+    /// (including `provoked` and `foe_of_bearer`) for the player's hero.
     fn hated_by(&self, mind: &Mind) -> bool {
-        minds::hostile(mind.side, mind.creature, self.side, self.creature)
-            != (self.turned || mind.turned)
+        if self.hero {
+            mind.hostile()
+        } else {
+            minds::hostile(mind.side, mind.creature, self.side, self.creature)
+                != (self.turned || mind.turned)
+        }
     }
 
     /// Whether it is hostile to `mind`, so turned over too.
@@ -832,8 +841,11 @@ fn pass_terror(
             "ai: {} set down by its pass at {}, {done:?}",
             pass.flyer, pass.target
         );
+        mind.stop();
         mind.set_down();
-        commands.entity(pass.flyer).remove::<(Walk, Strikes)>();
+        commands
+            .entity(pass.flyer)
+            .remove::<(Walk, Strikes, crate::npcs::ShotEnded)>();
         if done != minds::PassTerror::Caged {
             continue;
         }
@@ -2767,7 +2779,9 @@ pub struct AiPlugin;
 /// (the standing action `0x544890` at `0x5464C4`–`0x546565`, #2543): one of a dialogue below
 /// 100,000 (`Talk`; the stables' and the trader's stamps are none), no horse (`0x4266F0`, the
 /// class 4), in the world, turned at once along the line to the hero (`0x44DD90`). One that
-/// walks, strikes, plays a talk of its own or dies stands no more.
+/// walks, strikes, plays a talk, fidget/script clip or instrument, is held (`0x5448CA`), thrown
+/// (`0x5448BE`), mounted, or took a crowded wake this tick (`0x54646C` → `0x54656A`) skips the
+/// turn.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -2775,14 +2789,18 @@ pub struct AiPlugin;
 fn face(
     heroes: Query<&Transform, With<Body>>,
     mut talkers: Query<
-        (&mut Transform, &Mind),
+        (&mut Transform, &Mind, Option<&crate::making::Knocked>),
         (
             With<crate::npcs::Talk>,
             Without<Body>,
             Without<Walk>,
             Without<Strikes>,
             Without<Talks>,
+            Without<crate::npcs::Plays>,
+            Without<crate::npcs::ScriptClip>,
             Without<crate::npcs::ScriptQueue>,
+            Without<crate::riding::Seat>,
+            Without<crate::backbreaker::Flung>,
             Without<crate::npcs::Dies>,
             Without<crate::sectors::OffTimer>,
         ),
@@ -2791,8 +2809,13 @@ fn face(
     let Ok(hero) = heroes.single() else {
         return;
     };
-    for (mut transform, mind) in &mut talkers {
-        if mind.class == opensacred_rules::horses::CLASS {
+    for (mut transform, mind, knocked) in &mut talkers {
+        if mind.class == opensacred_rules::horses::CLASS
+            || mind.held()
+            || mind.rides
+            || mind.crowded_wake()
+            || knocked.is_some_and(|knock| knock.throw.is_some())
+        {
             continue;
         }
         let to = hero.translation - transform.translation;

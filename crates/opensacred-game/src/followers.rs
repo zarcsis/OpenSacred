@@ -2083,6 +2083,7 @@ mod tests {
             boss: false,
             target_level: 1,
             time: 1.0,
+            heading: minds::Spot::new(1.0, 0.0),
         };
         let mut mind = world.get_mut::<Mind>(busy).unwrap();
         assert!(mind.send_at(hero));

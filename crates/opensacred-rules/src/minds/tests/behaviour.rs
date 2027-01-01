@@ -505,7 +505,7 @@ fn a_crow_takes_off_from_one_near_and_walks_from_one_farther() {
             .behaves(home, fear, (false, None, true), &mut rng)
             .unwrap();
         assert_eq!(why, Why::Flees);
-        assert!(crow.flying && crow.gait(why, true) == Gait::Flies);
+        assert!(crow.flying && crow.gait(why) == Gait::Flies);
         assert!((1775.0..=2900.0).contains(&to.x), "{to:?}");
         assert!((to.y - 1000.0).abs() < 1.0, "{to:?}");
     }
@@ -515,18 +515,18 @@ fn a_crow_takes_off_from_one_near_and_walks_from_one_farther() {
         .behaves(home, Some(at(800.0, 1000.0)), (false, None, true), &mut rng)
         .unwrap();
     assert!(why == Why::Flees && !crow.flying);
-    // Farther, it walks away on the ground, and inside a dungeon or on a floor it runs.
+    // Farther, and inside a dungeon or on a floor, a wild flyer walks away on the ground (`0x4F039B`).
     crow.flying = false;
     let fear = Some(at(750.0, 1000.0));
     let (_, why) = crow
         .behaves(home, fear, (false, None, true), &mut rng)
         .unwrap();
-    assert!(!crow.flying && crow.gait(why, true) == Gait::Walks);
+    assert!(!crow.flying && crow.gait(why) == Gait::Walks);
     let fear = Some(at(850.0, 1000.0));
     let (_, why) = crow
         .behaves(home, fear, (false, None, false), &mut rng)
         .unwrap();
-    assert!(!crow.flying && crow.gait(why, false) == Gait::Runs);
+    assert!(!crow.flying && crow.gait(why) == Gait::Walks);
     // A stroll takes it off, a crowded one at once.
     let (_, why) = crow
         .behaves(home, None, (true, None, true), &mut rng)
@@ -538,7 +538,82 @@ fn a_crow_takes_off_from_one_near_and_walks_from_one_farther() {
     let (_, why) = rabbit
         .behaves(home, fear, (false, None, true), &mut rng)
         .unwrap();
-    assert!(!rabbit.flying && rabbit.gait(why, true) == Gait::Runs);
+    assert!(!rabbit.flying && rabbit.gait(why) == Gait::Runs);
+    // Wild flyer fleeing from < 200 outdoors calls `take_off` directly without consuming `flight`
+    // or `strolls` RNG draws first (`0x4F03A1`): `(dx = 150, dy = 0)` takes only 1 draw.
+    let mut take_off_crow = Mind::new(home, of_type(513), (true, false), None, SPEEDS, (513, 6));
+    take_off_crow.flies = true;
+    let mut script = crate::spawning::Script::new(vec![10, 20, 30, 40, 50, 60]);
+    let (_, why) = take_off_crow
+        .behaves(
+            home,
+            Some(at(850.0, 1000.0)),
+            (false, None, true),
+            &mut script,
+        )
+        .unwrap();
+    assert_eq!(why, Why::Flees);
+    assert!(take_off_crow.flying);
+    assert_eq!(script.taken(), 1);
+    // A farm animal of a flying type stepping away outdoors takes off only strictly below 231
+    // (`TAKES_OFF_FARM`, `0x4F0953`) and keeps flying if already aloft.
+    let mut farm_flyer = Mind::new(home, FARM, (true, false), None, SPEEDS, (513, 6));
+    farm_flyer.flies = true;
+    let (_, why) = farm_flyer
+        .behaves(
+            home,
+            Some(at(1230.0, 1000.0)),
+            (false, None, true),
+            &mut rng,
+        )
+        .unwrap();
+    assert_eq!(why, Why::StepsAway);
+    assert!(farm_flyer.flying);
+    farm_flyer.flying = false;
+    let (_, why) = farm_flyer
+        .behaves(
+            home,
+            Some(at(1231.0, 1000.0)),
+            (false, None, true),
+            &mut rng,
+        )
+        .unwrap();
+    assert_eq!(why, Why::StepsAway);
+    assert!(!farm_flyer.flying);
+    let (_, why) = farm_flyer
+        .behaves(
+            home,
+            Some(at(1300.0, 1000.0)),
+            (false, None, true),
+            &mut rng,
+        )
+        .unwrap();
+    assert_eq!(why, Why::StepsAway);
+    assert!(!farm_flyer.flying);
+    farm_flyer.flying = true;
+    let (_, why) = farm_flyer
+        .behaves(
+            home,
+            Some(at(1300.0, 1000.0)),
+            (false, None, true),
+            &mut rng,
+        )
+        .unwrap();
+    assert_eq!(why, Why::StepsAway);
+    assert!(farm_flyer.flying);
+    // `is_early_townsperson` matches `0x8`, `0x8000`, and `0x1000_0000` (dispatched before
+    // animals/guards in `0x4EE030`), not citizen `0x400`, guard `0x4000`, or animals.
+    for (flags, early) in [
+        (0x8, true),
+        (0x8000, true),
+        (0x1000_0000, true),
+        (0x400, false),
+        (0x4000, false),
+        (0x10, false),
+    ] {
+        let m = Mind::new(home, flags, (false, false), None, SPEEDS, (640, 3));
+        assert_eq!(m.is_early_townsperson(), early, "{flags:#x}");
+    }
 }
 
 #[test]
@@ -763,7 +838,8 @@ fn a_guard_strolls_about_its_post_and_goes_back_to_it() {
         );
     }
     // Walking, it decides too: on a stroll farther than 90 it turns back to its post, within
-    // 90 it walks on, going back already it goes on, and it may stroll again (#608).
+    // 90 it walks on, going back already it still answers `GoesBack` so `behave` clears `active`
+    // (`0x4EFCFA`), and it may stroll again (#608).
     let stroll = Some(post + at(180.0, -150.0));
     assert_eq!(
         behaviour(&guard, far, None, (false, stroll), &mut rng),
@@ -775,7 +851,7 @@ fn a_guard_strolls_about_its_post_and_goes_back_to_it() {
     );
     assert_eq!(
         behaviour(&guard, far, None, (false, Some(post)), &mut rng),
-        None
+        Some((post, Why::GoesBack))
     );
     let (_, why) = behaviour(&guard, far, None, (true, stroll), &mut rng).unwrap();
     assert_eq!(why, Why::Strolls);
@@ -817,6 +893,14 @@ fn a_crowded_creature_of_a_behaviour_is_woken_idle_its_timers_count_kept() {
         let clock = mind.clock;
         mind.wakes_crowded();
         assert_eq!(mind.clock, clock);
+        assert_eq!(
+            mind.crowded_wake(),
+            mind.awake() && flags & 0x1006_DCF8 != 0 && mind.idle()
+        );
+        if mind.crowded_wake() {
+            mind.clear_crowded_wake();
+            assert!(!mind.crowded_wake());
+        }
         mind.awake()
     };
     // A farm animal, a guard, one that stands and a juggler, idle.

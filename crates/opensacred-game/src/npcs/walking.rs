@@ -492,6 +492,9 @@ pub fn walk(
         let barred_from_stairs = ways::barred_from_stairs(is_horse, mounted, flags);
         if still.contains(entity) {
             commands.entity(entity).remove::<Walk>();
+            if let Some(mind) = mind.as_deref_mut() {
+                mind.stop();
+            }
             continue;
         }
         if walk.balked > 0.0 {

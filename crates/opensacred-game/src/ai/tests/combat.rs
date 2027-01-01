@@ -4489,3 +4489,586 @@ fn group_alarms_and_lists_follow_original() {
     );
     let _ = hero;
 }
+
+#[test]
+fn guard_ignores_dead_hero_and_uses_provoked_and_foe_of_bearer() {
+    let run = |hero_fallen: bool, side: u8, provoked: bool, foe_of_bearer: bool| -> bool {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Minds>()
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Clock>()
+            .init_resource::<Daemon>()
+            .insert_resource(open_field())
+            .add_systems(Update, behave);
+        let hero_at = at_cell(10.5, 10.5);
+        let mut hero = app
+            .world_mut()
+            .spawn((Transform::from_translation(hero_at), Body::standing()));
+        if hero_fallen {
+            hero.insert(crate::hero::Fallen::now());
+        }
+        let guard_at = at_cell(12.5, 10.5);
+        let mut mind = Mind::new(
+            guard_at,
+            0x4000,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (297, 3),
+        );
+        mind.side = side;
+        mind.active = true;
+        mind.provoked = provoked;
+        mind.foe_of_bearer = foe_of_bearer;
+        let guard = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(guard_at),
+                InTheWay::of(12, 10, None),
+                mind,
+            ))
+            .id();
+        app.update();
+        app.world().get::<Mind>(guard).unwrap().fighting()
+    };
+    // Hostile guard attacks living hero, ignores dead hero (`Fallen`).
+    assert!(run(false, 2, false, false));
+    assert!(!run(true, 2, false, false));
+    // Friendly soldier (`side = 7`) attacks living hero when `provoked`, not when unprovoked.
+    assert!(!run(false, 7, false, false));
+    assert!(run(false, 7, true, false));
+    // Friendly guard attacks living hero when `foe_of_bearer` is set.
+    assert!(run(false, 6, false, true));
+}
+
+#[test]
+fn behave_dispatches_partner_townsfolk_and_animal_before_guard_and_guard_before_citizen() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<Minds>()
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Clock>()
+        .init_resource::<Daemon>()
+        .insert_resource(open_field())
+        .add_systems(Update, behave);
+    let hero_at = at_cell(10.5, 10.5);
+    let hero = app
+        .world_mut()
+        .spawn((Transform::from_translation(hero_at), Body::standing()))
+        .id();
+    let here = at_cell(12.5, 10.5);
+    let spawn_hostile = |app: &mut App, flags: u32, partner: Option<Entity>| {
+        let mut mind = Mind::new(here, flags, (false, true), None, [70.0, 180.0], (76, 2));
+        mind.side = 2;
+        mind.active = true;
+        mind.partner = partner;
+        app.world_mut()
+            .spawn((
+                Transform::from_translation(here),
+                InTheWay::of(12, 10, None),
+                mind,
+            ))
+            .id()
+    };
+    // `0x4000` with partner, `0x8` townsfolk, or `0x10` animal runs those before guard (`0x4EE030`)
+    // and therefore does NOT attack via guard behaviour.
+    let with_partner = spawn_hostile(&mut app, 0x4000, Some(hero));
+    let with_folk = spawn_hostile(&mut app, 0x4000 | 0x8, None);
+    let with_animal = spawn_hostile(&mut app, 0x4000 | 0x10, None);
+    // `0x4000 | 0x400` runs guard BEFORE citizen `0x400`, so it attacks the nearby hero.
+    let with_citizen = spawn_hostile(&mut app, 0x4000 | 0x400, None);
+    app.update();
+    let fights = |e| app.world().get::<Mind>(e).unwrap().fighting();
+    assert!(!fights(with_partner));
+    assert!(!fights(with_folk));
+    assert!(!fights(with_animal));
+    assert!(fights(with_citizen));
+}
+
+#[test]
+fn animal_stroll_and_guard_walking_home_clear_active() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Minds {
+            rng: crate::seed::dice(1),
+            specials_origin: None,
+        })
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Clock>()
+        .init_resource::<Daemon>()
+        .insert_resource(open_field())
+        .add_systems(Update, behave);
+    // Hero far enough not to be feared by pig (> 200), within 1,500.
+    app.world_mut().spawn((
+        Transform::from_translation(at_cell(20.5, 10.5)),
+        Body::standing(),
+    ));
+    // Crowded awake pig strolls at once and clears `mind.active` (`0x4F099D`).
+    let pig_at = at_cell(10.5, 10.5);
+    let mut pig_mind = Mind::new(pig_at, 0x10, (false, false), None, [70.0, 180.0], (520, 6));
+    pig_mind.active = true;
+    let pig_way = InTheWay::of(10, 10, None);
+    let pig = app
+        .world_mut()
+        .spawn((pig_mind, Transform::from_translation(pig_at), pig_way))
+        .id();
+    let other_way = InTheWay::of(10, 10, None);
+    let other = app
+        .world_mut()
+        .spawn((
+            Mind::new(pig_at, 0, (false, false), None, [70.0, 180.0], (520, 6)),
+            Transform::from_translation(pig_at),
+            other_way,
+        ))
+        .id();
+    app.world_mut()
+        .resource_mut::<Crowd>()
+        .add(paths::cell_of(pig_at.x, pig_at.z), pig, pig_way);
+    app.world_mut().resource_mut::<Crowd>().add(
+        paths::cell_of(pig_at.x, pig_at.z),
+        other,
+        other_way,
+    );
+    // Awake guard > 90 from post, already walking home: clears `mind.active` (`0x4EFCFA`).
+    let post = at_cell(15.5, 10.5);
+    let far_from_post = post + Vec3::new(150.0, 0.0, 0.0);
+    let mut guard_mind = Mind::new(post, 0x4000, (false, true), None, [70.0, 180.0], (297, 3));
+    guard_mind.side = 7;
+    guard_mind.active = true;
+    let guard = app
+        .world_mut()
+        .spawn((
+            guard_mind,
+            Transform::from_translation(far_from_post),
+            InTheWay::of(17, 10, None),
+            Walk::to(post, None, 70.0),
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<Walk>(pig).is_some());
+    assert!(
+        !app.world().get::<Mind>(pig).unwrap().active,
+        "animal stroll must clear mind.active"
+    );
+    assert!(
+        !app.world().get::<Mind>(guard).unwrap().active,
+        "guard walking home > 90 from post must clear mind.active"
+    );
+}
+
+#[test]
+fn animal_feared_includes_acting_attackers_and_skips_dormant_after_shot() {
+    let run = |mode: u8| -> bool {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Minds {
+                rng: crate::seed::dice(42),
+                specials_origin: None,
+            })
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Clock>()
+            .init_resource::<Daemon>()
+            .insert_resource(open_field())
+            .add_systems(Update, behave);
+        // Hero 1,000 off: keeps rabbit awake, outside rabbit's 300 fear range.
+        app.world_mut().spawn((
+            Transform::from_translation(at_cell(25.5, 10.5)),
+            Body::standing(),
+        ));
+        let rabbit_at = at_cell(10.5, 10.5);
+        let mut rabbit_mind = Mind::new(
+            rabbit_at,
+            0x40,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (516, 6),
+        );
+        rabbit_mind.active = true;
+        let rabbit = app
+            .world_mut()
+            .spawn((
+                rabbit_mind,
+                Transform::from_translation(rabbit_at),
+                InTheWay::of(10, 10, None),
+            ))
+            .id();
+        // Other creature 500 units away in the same sector: feared ONLY if attacking (< 800, > 300).
+        let other_at = rabbit_at + Vec3::new(500.0, 0.0, 0.0);
+        let mut other_mind = Mind::new(other_at, 0x1, (false, true), None, [70.0, 180.0], (76, 2));
+        if mode == 2 {
+            // Dormant post-shot archer: `fighting() == true` and `after_shot() == true` with
+            // dormant `ShotEnded`, so NOT attacking in `0x4EB890`.
+            other_mind.ranged = true;
+            assert!(other_mind.thinks.sent_at());
+            let mut rng = crate::seed::dice(1);
+            let _ = other_mind.thinks.pursue(
+                &minds::Pursuit {
+                    here: Spot::new(other_at.x, other_at.z),
+                    hero: Spot::new(other_at.x + 400.0, other_at.z),
+                    walk: None,
+                    striking: false,
+                    health: None,
+                    target_makes: false,
+                    listed: None,
+                    targeted: false,
+                    hero_size: minds::SIZE,
+                    outdoors: true,
+                    fly_slot: false,
+                    ghost: false,
+                    ground: true,
+                    strikes_down: false,
+                    levels_meet: true,
+                    way: true,
+                    held: None,
+                    hired: false,
+                    boss: false,
+                    target_level: 1,
+                    time: 1.0,
+                    heading: Spot::new(1.0, 0.0),
+                },
+                || true,
+                &mut rng,
+            );
+            assert!(other_mind.after_shot());
+        }
+        let mut other = app.world_mut().spawn((
+            other_mind,
+            Transform::from_translation(other_at),
+            InTheWay::of(18, 10, None),
+        ));
+        match mode {
+            0 => {
+                other.insert(crate::creature_casts::Casting::new(
+                    1,
+                    0,
+                    Entity::PLACEHOLDER,
+                    Vec3::ZERO,
+                ));
+            }
+            1 => {
+                other.insert(Strikes::for_test(Entity::PLACEHOLDER));
+            }
+            2 => {
+                other.insert(crate::npcs::ShotEnded::default());
+            }
+            _ => {}
+        }
+        app.update();
+        app.world().get::<Mind>(rabbit).unwrap().activity == minds::activity::FLEES
+    };
+    assert!(run(0), "Casting creature at 500 must be feared");
+    assert!(run(1), "Striking creature at 500 must be feared");
+    assert!(
+        !run(2),
+        "Dormant post-shot archer at 500 must not be feared"
+    );
+}
+
+#[test]
+fn parting_skips_stabled_script_held_thrown_talks_plays_and_allows_idle_followers() {
+    let run = |setup: fn(&mut EntityWorldMut, Entity)| -> bool {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Minds {
+                rng: crate::seed::dice(1),
+                specials_origin: None,
+            })
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Clock>()
+            .init_resource::<Daemon>()
+            .insert_resource(open_field())
+            .add_systems(Update, behave);
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(at_cell(20.5, 10.5)),
+                Body::standing(),
+            ))
+            .id();
+        let here = at_cell(10.5, 10.5);
+        let way = InTheWay::of(10, 10, None);
+        let mut entity = app.world_mut().spawn((
+            Mind::new(here, 0x1, (false, false), None, [70.0, 180.0], (76, 2)),
+            Transform::from_translation(here),
+            way,
+        ));
+        setup(&mut entity, hero);
+        let subject = entity.id();
+        let neighbor = app
+            .world_mut()
+            .spawn((
+                Mind::new(here, 0, (false, false), None, [70.0, 180.0], (76, 2)),
+                Transform::from_translation(here),
+                way,
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<Crowd>()
+            .add(paths::cell_of(here.x, here.z), subject, way);
+        app.world_mut()
+            .resource_mut::<Crowd>()
+            .add(paths::cell_of(here.x, here.z), neighbor, way);
+        (0..60).any(|_| {
+            app.update();
+            app.world().get::<Walk>(subject).is_some()
+        })
+    };
+    assert!(run(|_, _| {}), "baseline idle creature parts");
+    assert!(
+        run(|e, hero| {
+            e.insert(crate::followers::Follower::of(hero));
+        }),
+        "idle follower must be allowed to part"
+    );
+    assert!(
+        !run(|e, _| {
+            e.insert(crate::stables::Stabled {
+                trader: "res:trader".into(),
+            });
+        }),
+        "stabled horse must not part"
+    );
+    assert!(
+        !run(|e, _| {
+            let mut deaths = opensacred_rules::quests::DeathFunctions::default();
+            deaths.set("on_death_fn");
+            e.insert(crate::npcs::OnDeath(deaths));
+        }),
+        "script-held NPC (`OnDeath::holds`) must not part"
+    );
+    assert!(
+        !run(|e, _| {
+            e.insert(crate::backbreaker::Flung::new(
+                opensacred_rules::arts::Flight::new([1.0, 1.0], 50.0),
+            ));
+        }),
+        "thrown NPC must not part"
+    );
+    assert!(
+        !run(|e, _| {
+            e.insert(Talks);
+        }),
+        "talking NPC must not part"
+    );
+    assert!(
+        !run(|e, _| {
+            e.insert(crate::npcs::Plays {
+                instrument: 0,
+                on: true,
+            });
+        }),
+        "juggler playing instrument must not part"
+    );
+}
+
+#[test]
+fn face_skips_held_mounted_script_clip_plays_thrown_and_crowded_wake() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins).add_systems(Update, face);
+    app.world_mut().spawn((
+        Body::standing(),
+        Transform::from_translation(Vec3::new(0.0, 0.0, 100.0)),
+    ));
+    let make_mind = || {
+        Mind::new(
+            Vec3::ZERO,
+            0x4000,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (76, 3),
+        )
+    };
+    let free = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            make_mind(),
+            crate::npcs::Talk("dlg".into()),
+        ))
+        .id();
+    let mut held_mind = make_mind();
+    held_mind.thinks.held_at_least(2.0);
+    let held = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            held_mind,
+            crate::npcs::Talk("dlg".into()),
+        ))
+        .id();
+    let mut mounted_mind = make_mind();
+    mounted_mind.rides = true;
+    let mounted = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            mounted_mind,
+            crate::npcs::Talk("dlg".into()),
+        ))
+        .id();
+    let seated = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            make_mind(),
+            crate::npcs::Talk("dlg".into()),
+            crate::riding::Seat::Mounting {
+                horse: Entity::PLACEHOLDER,
+                left: 1.0,
+            },
+        ))
+        .id();
+    let clip = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            make_mind(),
+            crate::npcs::Talk("dlg".into()),
+            crate::npcs::ScriptClip::fidget(180),
+        ))
+        .id();
+    let plays = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            make_mind(),
+            crate::npcs::Talk("dlg".into()),
+            crate::npcs::Plays {
+                instrument: 0,
+                on: true,
+            },
+        ))
+        .id();
+    let flung = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            make_mind(),
+            crate::npcs::Talk("dlg".into()),
+            crate::backbreaker::Flung::new(opensacred_rules::arts::Flight::new([1.0, 1.0], 50.0)),
+        ))
+        .id();
+    let mut woke_mind = make_mind();
+    woke_mind.wakes_crowded();
+    let woke = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            woke_mind,
+            crate::npcs::Talk("dlg".into()),
+        ))
+        .id();
+    app.update();
+    assert_ne!(
+        app.world().get::<Transform>(free).unwrap().rotation,
+        Quat::IDENTITY
+    );
+    for skipped in [held, mounted, seated, clip, plays, flung, woke] {
+        assert_eq!(
+            app.world().get::<Transform>(skipped).unwrap().rotation,
+            Quat::IDENTITY,
+            "{skipped} must not turn in face"
+        );
+    }
+}
+
+#[test]
+fn pass_terror_stops_flyer_out_of_fight_and_clears_shot_ended() {
+    use opensacred_rules::fight::{Bonus, CAGING, ItemValues};
+    let mut item = ItemValues::default();
+    item.bonuses[0] = Bonus {
+        condition: 0,
+        effect: CAGING,
+        value: 100,
+    };
+    let mut app = App::new();
+    app.init_resource::<Minds>()
+        .add_message::<SwoopPassed>()
+        .add_systems(Update, pass_terror);
+    let target = app
+        .world_mut()
+        .spawn(crate::npcs::Arms::wearing_values(item))
+        .id();
+    let mut mind = Mind::new(Vec3::ZERO, 0x1, (false, true), None, [70.0, 180.0], (61, 0));
+    assert!(mind.send_at(target));
+    mind.thinks.flying = true;
+    let flyer = app
+        .world_mut()
+        .spawn((
+            mind,
+            Walk::fly(Vec3::X, None, 200.0),
+            Strikes::for_test(target),
+            crate::npcs::ShotEnded::default(),
+        ))
+        .id();
+    app.world_mut().write_message(SwoopPassed { flyer, target });
+    app.update();
+    let mind = app.world().get::<Mind>(flyer).unwrap();
+    assert!(!mind.fighting() && mind.foe().is_none() && !mind.flying);
+    assert!(app.world().get::<Walk>(flyer).is_none());
+    assert!(app.world().get::<Strikes>(flyer).is_none());
+    assert!(app.world().get::<crate::npcs::ShotEnded>(flyer).is_none());
+}
+
+#[test]
+fn swoop_walk_sets_onto_target_level() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, crate::groups::GroupsPlugin))
+        .add_message::<crate::voices::Speak>()
+        .add_message::<Push>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<SwoopPassed>()
+        .add_message::<crate::fight::DecidesAtRange>()
+        .init_resource::<crate::frame::WorldTick>()
+        .init_resource::<Minds>()
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .insert_resource(open_field())
+        .add_systems(Update, pursue);
+    app.world_mut()
+        .resource_mut::<crate::frame::WorldTick>()
+        .seconds = Some(0.1);
+    let target_level: crate::terrain::Level = Some((0, 0, 1));
+    let hero_at = at_cell(10.5, 10.5);
+    app.world_mut().spawn((
+        Transform::from_translation(hero_at),
+        Body::standing_on(target_level),
+    ));
+    let bat_at = at_cell(15.5, 10.5);
+    let mut mind = Mind::new(bat_at, 0x1, (false, false), None, [70.0, 180.0], (595, 6));
+    mind.side = 2;
+    mind.thinks.distracts();
+    mind.thinks.fly = minds::FLIES_AT;
+    assert!(mind.send_at_hero());
+    let bat = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(bat_at),
+            InTheWay::of(15, 10, None),
+            crate::buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+            mind,
+        ))
+        .id();
+    app.update();
+    let walk = app.world().get::<Walk>(bat).expect("bat enters swoop walk");
+    assert!(walk.flies());
+    assert_eq!(walk.onto_level(), Some(target_level));
+}

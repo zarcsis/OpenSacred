@@ -32,6 +32,93 @@ type HeroPartingBusy = Or<(
     With<crate::stashes::Searches>,
 )>;
 
+/// Read-only parting, link, and attack-state queries used by [`behave`] without overflowing
+/// Bevy's system parameter limit.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct PartingInfo<'w, 's> {
+    /// Stabled horses, carrying a stable stamp (`+0x245` of 160,000 or 170,000) and a `+0x570`
+    /// link to their trader.
+    stabled: Query<'w, 's, (Entity, &'static crate::stables::Stabled)>,
+    /// Script-named creatures, for matching a stabled horse's trader link (`+0x570`).
+    names: Query<'w, 's, (Entity, &'static crate::npcs::ScriptName)>,
+    /// Script death/sight callbacks, whose [`opensacred_rules::quests::DeathFunctions::holds`]
+    /// models `0x4A71F0`.
+    on_death: Query<'w, 's, &'static crate::npcs::OnDeath>,
+    /// Creatures in a throw's flight (`+0x14` bit `0x100000`, `0x5448BE`).
+    flung: Query<'w, 's, (), With<crate::backbreaker::Flung>>,
+    /// Knock-backs carrying a throw flight (`+0x14` bit `0x100000`, `0x5448BE`).
+    knocked: Query<'w, 's, &'static crate::making::Knocked>,
+    /// Jugglers playing an instrument (`0x544B6A`, sub-state other than 1).
+    plays: Query<'w, 's, (), With<crate::npcs::Plays>>,
+    /// Archers standing after their shots (`0x4DC9CD`).
+    shot_ended: Query<'w, 's, &'static crate::npcs::ShotEnded>,
+}
+
+impl PartingInfo<'_, '_> {
+    /// Whether `entity` carries a stable stamp (`+0x245` of 160,000 or 170,000).
+    fn is_stabled(&self, entity: Entity) -> bool {
+        self.stabled.contains(entity)
+    }
+
+    /// Whether a script holds `entity` (`0x4A71F0`, `DeathFunctions::holds`).
+    fn script_held(&self, entity: Entity) -> bool {
+        self.on_death
+            .get(entity)
+            .is_ok_and(|on_death| on_death.0.holds())
+    }
+
+    /// Whether `entity` is in a throw's flight (`+0x14` bit `0x100000`, `0x5448BE`).
+    fn in_throw_flight(&self, entity: Entity) -> bool {
+        self.flung.contains(entity)
+            || self
+                .knocked
+                .get(entity)
+                .is_ok_and(|knock| knock.throw.is_some())
+    }
+
+    /// Whether `entity` is playing a juggler instrument (`Plays`).
+    fn is_playing(&self, entity: Entity) -> bool {
+        self.plays.contains(entity)
+    }
+
+    /// Whether `entity`'s post-shot wait is dormant (AI state 0, `0x4DC9CD`).
+    fn shot_ended_dormant(&self, entity: Entity) -> bool {
+        self.shot_ended
+            .get(entity)
+            .ok()
+            .is_none_or(crate::npcs::ShotEnded::dormant)
+    }
+
+    /// The creature linked to `entity` by `+0x570` (`0x54FCB0`), excluded from crowding: the
+    /// hero's own horse links to the hero, a stabled horse links to its trader, and a trader links
+    /// to its stabled horse.
+    fn horse_link(
+        &self,
+        entity: Entity,
+        owned: Option<Entity>,
+        the_hero: Entity,
+    ) -> Option<Entity> {
+        if owned == Some(entity) {
+            return Some(the_hero);
+        }
+        if let Ok((_, stabled)) = self.stabled.get(entity) {
+            return self
+                .names
+                .iter()
+                .find(|(_, name)| name.0.eq_ignore_ascii_case(&stabled.trader))
+                .map(|(trader, _)| trader);
+        }
+        if let Ok((_, name)) = self.names.get(entity) {
+            return self
+                .stabled
+                .iter()
+                .find(|(_, stabled)| stabled.trader.eq_ignore_ascii_case(&name.0))
+                .map(|(horse, _)| horse);
+        }
+        None
+    }
+}
+
 /// The peaceful creatures' behaviours while they stand awake, at every tick (`0x4EF150`); a
 /// creature farther than 1,500 from the hero goes dormant again, a townsperson farther than 600
 /// times the camera's zoom. A townsperson stays active and decides at each of the hero's looks
@@ -63,6 +150,7 @@ pub(super) fn behave(
             Entity,
             &Transform,
             &Body,
+            Has<crate::hero::Fallen>,
             Option<&crate::attack::Attack>,
             Has<crate::attack::Striking>,
             Option<&crate::making::Making>,
@@ -103,6 +191,7 @@ pub(super) fn behave(
         (ran, once),
         (ridden, casting, makes),
         partner_info,
+        parting_info,
     ): (
         Query<(), With<crate::followers::Follower>>,
         Query<(), With<crate::npcs::ScriptQueue>>,
@@ -119,10 +208,20 @@ pub(super) fn behave(
             Query<&crate::creature_arts::Makes>,
         ),
         PartnerInfo,
+        PartingInfo,
     ),
 ) {
-    let Some((the_hero, hero, body, attack, hero_striking, hero_making, hero_playing, hero_seat)) =
-        hero.iter().next()
+    let Some((
+        the_hero,
+        hero,
+        body,
+        hero_fallen,
+        attack,
+        hero_striking,
+        hero_making,
+        hero_playing,
+        hero_seat,
+    )) = hero.iter().next()
     else {
         return;
     };
@@ -145,12 +244,13 @@ pub(super) fn behave(
     let hero_runs = body.gait() == Some(crate::hero::Gait::Run);
     let hero_level = body.level();
     let hero = hero.translation;
-    // Every creature as a guard sees it, for the nearest hostile to it, the hero among them
-    // (`0x4EEE40`): the hero of its side 1 and a type of no exception's.
+    // Every creature as a guard sees it, for the nearest hostile to it, the living hero among them
+    // (`0x4EEE40`): the hero's hostility reads `Mind::hostile` (including `provoked` and
+    // `foe_of_bearer`).
     let others: Vec<Other> = creatures
         .iter()
         .map(|(entity, transform, _, mind, ..)| Other::of(entity, transform.translation, mind))
-        .chain(std::iter::once(Other {
+        .chain((!hero_fallen).then_some(Other {
             entity: the_hero,
             at: hero,
             side: minds::HEROES,
@@ -161,6 +261,7 @@ pub(super) fn behave(
             turned: false,
             fighting: false,
             tagged: false,
+            hero: true,
         }))
         .collect();
     // Whether the hero stands on a settlement's ground, where the children gather about it.
@@ -178,16 +279,23 @@ pub(super) fn behave(
     let side = crate::iso::CELL * 64.0;
     let sector = |p: Vec3| ((p.x / side).floor(), (p.z / side).floor());
     // What the animals may fear: every creature, an animal of the classes 4 and 6 only while it
-    // attacks, and the hero (`minds::Mind::fears`, #1364).
+    // attacks (`0x4EB890`: AI state 4 or 8, excluding dormant post-shot, or action 3/5 or AI state
+    // 6/11), and the hero (`minds::Mind::fears`, #1364).
     let feared: Vec<(Entity, Vec3, bool, u32, bool)> = creatures
         .iter()
-        .map(|(entity, transform, _, mind, ..)| {
+        .map(|(entity, transform, _, mind, _, strikes)| {
+            let striking = strikes.is_some();
+            let after_shot_dormant =
+                mind.after_shot() && !striking && parting_info.shot_ended_dormant(entity);
+            let attacks = (mind.fighting() && !after_shot_dormant)
+                || striking
+                || partner_info.is_acting(entity);
             (
                 entity,
                 transform.translation,
                 matches!(mind.class, 4 | 6),
                 mind.flags,
-                mind.fighting(),
+                attacks,
             )
         })
         .chain(std::iter::once((
@@ -292,13 +400,12 @@ pub(super) fn behave(
     let mut doings: Vec<(Entity, u16)> = Vec::new();
     let mut torches: Vec<(Entity, minds::Torch)> = Vec::new();
     for (entity, transform, way, mut mind, walk, strikes) in &mut creatures {
+        mind.clear_crowded_wake();
         let in_shot = strikes.as_deref().is_some_and(Strikes::is_shot);
         let striking = strikes.is_some();
-        // A follower keeps by its master instead (`followers`), one whose script's queue runs by
-        // its queue (`0x544890` at `0x545B1B`, #1220), and one playing a non-standing clip
-        // (`!is_standing`) stands out of the standing action 0.
+        // One whose script's queue runs is driven by its queue (`0x544890` at `0x545B1B`, #1220),
+        // and one playing a non-standing clip (`!is_standing`) stands out of the standing action 0.
         if mind.still
-            || followers.contains(entity)
             || queued.contains(entity)
             || script_clips
                 .get(entity)
@@ -307,6 +414,72 @@ pub(super) fn behave(
             continue;
         }
         let here = transform.translation;
+        // A follower keeps by its master in `followers`, skipping peaceful behaviours here, while
+        // still parting and taking crowded wakes in the standing action when idle (`0x544890`).
+        if followers.contains(entity) {
+            if walk.is_some()
+                || script_clips.contains(entity)
+                || mind.held()
+                || parting_info.in_throw_flight(entity)
+                || once.contains(entity)
+                || parting_info.is_playing(entity)
+            {
+                continue;
+            }
+            let crowded = crowd.crowds(
+                (
+                    paths::cell_of(here.x, here.z),
+                    way.level,
+                    heights
+                        .floor(way.level)
+                        .is_some_and(|(_, floor)| floor == 1),
+                ),
+                (entity, parting_info.horse_link(entity, owned, the_hero)),
+                opensacred_rules::ways::crowded_about(opensacred_rules::pick::creature_size(
+                    mind.creature,
+                )),
+            );
+            let busy = casting.contains(entity)
+                || makes
+                    .get(entity)
+                    .is_ok_and(crate::creature_arts::Makes::bars_walks);
+            let around = minds::Parting {
+                crowded,
+                on_ground: way.level.is_none(),
+                ridden: ridden.contains(entity),
+                busy,
+                stabled: parting_info.is_stabled(entity),
+                script_held: parting_info.script_held(entity),
+                hero_busy: hero_parting_busy,
+            };
+            if let Some(target) = mind.parts(spot(here), around, &mut minds.rng) {
+                let target = point(target, here.y);
+                debug!(
+                    "ai: {entity} {:?} from {:.0},{:.0} to {:.0},{:.0}",
+                    Why::Parts,
+                    here.x,
+                    here.z,
+                    target.x,
+                    target.z
+                );
+                walks.push((entity, Walk::to(target, way.level, mind.speed).idle()));
+            } else if crowded {
+                mind.wakes_crowded();
+            }
+            continue;
+        }
+        // `0x4EE030` dispatches AI state 2 flags in order: `4` (partner, standing only), `0x100`
+        // (handled by `followers`), `8 | 0x8000 | 0x10000000` (early townsfolk/juggler),
+        // `0x10..=0x80` (animals, standing only), `0x4000` (guard), `0x400` (citizen), `0x800 |
+        // 0x1000` (standing).
+        let runs_partner = walk.is_none() && mind.partner.is_some();
+        let runs_folk_early = !runs_partner && mind.is_early_townsperson();
+        let runs_animal = !runs_partner && !runs_folk_early && walk.is_none() && mind.is_animal();
+        let runs_guard = !runs_partner && !runs_folk_early && !runs_animal && mind.is_guard();
+        let folk = runs_folk_early
+            || (!runs_partner && !runs_animal && !runs_guard && mind.is_townsperson());
+        let runs_stands =
+            !runs_partner && !folk && !runs_animal && !runs_guard && mind.stands_by_flags();
         let left = || arms.get(entity).ok().and_then(crate::npcs::Arms::left);
         // On the ground outside a dungeon a flyer takes off (`+0x24` 0, `0x63D180`, #2250).
         let in_the_open = way.level.is_none()
@@ -315,13 +488,13 @@ pub(super) fn behave(
                 .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
         // Its first test (`0x4EF97D`).
         // Not followed (#7455): far dormancy plays standing slot 0 at blend 0.2 without stopping a walk.
-        if mind.guards_far((here - hero).xz().length(), &mut minds.rng) {
+        if runs_guard && mind.guards_far((here - hero).xz().length(), &mut minds.rng) {
             continue;
         }
         // A guard awake within 1,500 of the hero takes a torch into its empty left hand by night
         // and puts it away by day (`0x4EFA50`), before it looks for a foe.
         if mind.active
-            && mind.is_guard()
+            && runs_guard
             && (here - hero).xz().length() <= BEHAVES_WITHIN
             && let Some(torch) = mind.guard_torch(odd(mind.home), night, left())
         {
@@ -330,7 +503,7 @@ pub(super) fn behave(
         // A guard awake, walking or standing, attacks the nearest creature of the 3 × 3 sectors
         // about it that it is hostile to, within 500 (`0x4EF150`, `0x4EEE40`, the event `0x100`).
         if mind.active
-            && mind.is_guard()
+            && runs_guard
             && (here - hero).xz().length() <= BEHAVES_WITHIN
             && let Some(foe) = nearest_foe(entity, here, &mind, &others)
             && mind.guards_in_shot(spot(here), spot(foe.at), in_shot)
@@ -357,9 +530,9 @@ pub(super) fn behave(
         }
         // Its doing at every run of its behaviour: a guard's post, one that stands its own
         // (`0x4EFB03`, `0x4F46C9`).
-        if mind.active && mind.is_guard() {
+        if mind.active && runs_guard {
             mind.activity = activity::GUARDS;
-        } else if mind.active && mind.stands_by_flags() {
+        } else if mind.active && runs_stands {
             mind.activity = activity::STANDS;
         }
         if let Some(walk) = walk {
@@ -368,7 +541,7 @@ pub(super) fn behave(
             // than 90, its walk leaving it in the AI's state 0 (`0x4EFCFA`, `0x4EFC5D`).
             let walking = (false, Some(spot(walk.target())), in_the_open);
             if mind.active
-                && mind.is_guard()
+                && runs_guard
                 && !walk.comes_on()
                 && let Some((target, why)) = mind.behaves(spot(here), None, walking, &mut minds.rng)
             {
@@ -564,7 +737,8 @@ pub(super) fn behave(
             continue;
         }
         // Crowded in its cell, about it where its type is wide, and on the ground's cells too on
-        // a building's floor 1; the hero's own horse not by the hero (`0x54FCB0`).
+        // a building's floor 1; a creature linked by `+0x570` (the hero's own horse, a stabled
+        // horse and its trader) is excluded (`0x54FCB0`).
         let crowded = crowd.crowds(
             (
                 paths::cell_of(here.x, here.z),
@@ -573,16 +747,15 @@ pub(super) fn behave(
                     .floor(way.level)
                     .is_some_and(|(_, floor)| floor == 1),
             ),
-            (entity, (owned == Some(entity)).then_some(the_hero)),
+            (entity, parting_info.horse_link(entity, owned, the_hero)),
             opensacred_rules::ways::crowded_about(opensacred_rules::pick::creature_size(
                 mind.creature,
             )),
         );
-        let folk = mind.is_townsperson();
         // A townsperson of a dialogue keeps still before every test of its branch: it goes not
         // dormant by its distance, nor into a house at dusk (`0x4F0A6A`–`0x4F0A81`; docs/re/ai.md,
         // "Range, dialogue and the far ones").
-        if mind.is_far((here - hero).xz().length(), zoom) {
+        if !runs_guard && mind.is_far((here - hero).xz().length(), zoom) {
             // At dusk and by night one on the ground goes dormant in a house: by the nearest door
             // within [`DOOR_WITHIN`] of it, put there at once (`0x4F0ADC`, `0x4EEFCB`), and its
             // timer's distance is measured again from there (`0x4F0BA0`).
@@ -1013,40 +1186,47 @@ pub(super) fn behave(
             continue;
         }
         if !mind.active || folk {
-            let on_ground = way.level.is_none();
-            let busy = casting.contains(entity)
-                || makes
-                    .get(entity)
-                    .is_ok_and(crate::creature_arts::Makes::bars_walks);
-            let around = minds::Parting {
-                crowded,
-                on_ground,
-                ridden: ridden.contains(entity),
-                busy,
-                hero_busy: hero_parting_busy,
-            };
-            if let Some(target) = mind.parts(spot(here), around, &mut minds.rng) {
-                let target = point(target, here.y);
-                debug!(
-                    "ai: {entity} {:?} from {:.0},{:.0} to {:.0},{:.0}",
-                    Why::Parts,
-                    here.x,
-                    here.z,
-                    target.x,
-                    target.z
-                );
-                // The standing action's (`0x544890`), with the AI's state 0, which wakes it
-                // (`Mind::parts`); a flyer's flown (`flight::take_wing`).
-                walks.push((entity, Walk::to(target, way.level, mind.speed).idle()));
-            } else if crowded && walk.is_none() {
-                // Standing crowded, a creature of a behaviour that does not part is woken, and
-                // takes its behaviour at its next tick: an animal strolls at once (`0x54646C`).
-                mind.wakes_crowded();
+            if !parting_info.in_throw_flight(entity)
+                && !once.contains(entity)
+                && !parting_info.is_playing(entity)
+            {
+                let on_ground = way.level.is_none();
+                let busy = casting.contains(entity)
+                    || makes
+                        .get(entity)
+                        .is_ok_and(crate::creature_arts::Makes::bars_walks);
+                let around = minds::Parting {
+                    crowded,
+                    on_ground,
+                    ridden: ridden.contains(entity),
+                    busy,
+                    stabled: parting_info.is_stabled(entity),
+                    script_held: parting_info.script_held(entity),
+                    hero_busy: hero_parting_busy,
+                };
+                if let Some(target) = mind.parts(spot(here), around, &mut minds.rng) {
+                    let target = point(target, here.y);
+                    debug!(
+                        "ai: {entity} {:?} from {:.0},{:.0} to {:.0},{:.0}",
+                        Why::Parts,
+                        here.x,
+                        here.z,
+                        target.x,
+                        target.z
+                    );
+                    // The standing action's (`0x544890`), with the AI's state 0, which wakes it
+                    // (`Mind::parts`); a flyer's flown (`flight::take_wing`).
+                    walks.push((entity, Walk::to(target, way.level, mind.speed).idle()));
+                } else if crowded && walk.is_none() {
+                    // Standing crowded, a creature of a behaviour that does not part is woken, and
+                    // takes its behaviour at its next tick: an animal strolls at once (`0x54646C`).
+                    mind.wakes_crowded();
+                }
             }
             continue;
         }
         // Animals woken in mid-strike return keeping state 2.0 (`0x4EE129`–`0x4EE1A3`, #5909).
-        if striking && mind.is_animal() {
+        if striking && runs_animal {
             continue;
         }
         // The nearest it fears in its own sector, each within its distance; it flees whatever
@@ -1078,21 +1258,24 @@ pub(super) fn behave(
         );
         walks.push((
             entity,
-            match mind.gait(why, in_the_open) {
+            match mind.gait(why) {
                 minds::Gait::Flies => Walk::fly(target, way.level, mind.fly),
                 minds::Gait::Runs => Walk::run(target, way.level, mind.run),
                 minds::Gait::Walks => Walk::to(target, way.level, mind.speed),
             },
         ));
-        // A guard's walk back to its post or its stroll takes it back to the AI's state 0
-        // (`0x4EFCFA`, `0x4EFC5D`), cutting a mid-strike if it was fighting (#5909).
-        if mind.is_guard() {
+        // A guard's walk back to its post or its stroll (`0x4EFCFA`, `0x4EFC5D`) and an animal's
+        // stroll (`0x4F0570`, `0x4F099D`) take it back to AI state 0, cutting a guard's mid-strike
+        // if it was fighting (#5909).
+        if runs_guard {
             mind.active = false;
             if striking {
                 mind.loses_foe();
                 mind.foe = None;
                 cuts.push(entity);
             }
+        } else if runs_animal && why == Why::Strolls {
+            mind.active = false;
         }
     }
     let sent: std::collections::HashSet<Entity> = walks.iter().map(|&(entity, _)| entity).collect();
