@@ -290,16 +290,18 @@ pub(super) fn hands_of(
 }
 
 /// The weapons of a creature's items in their hands `holding` with their values, as its weapon
-/// skills test them (`opensacred_rules::fight::Wielded`, `0x566070`, `0x578ED0`; #844): its right
-/// hand's family, and its weapons' families and kinds, left hand first.
+/// skills test them (`opensacred_rules::fight::Wielded`, `0x566070`, `0x578ED0`; #844): whether
+/// the right hand holds any item (`0x566C77`), the family of a right-hand weapon with a record
+/// (`0x56700F`), and its weapons' families (`None` without a record, `0x54A3B0`) and kinds, left
+/// hand first.
 pub(super) fn wielded_of(
     holding: &[(InHand, Option<fight::ItemValues>)],
 ) -> opensacred_rules::fight::Wielded {
-    let family = |held: &(InHand, Option<fight::ItemValues>)| held.1.map_or(0, |v| v.family);
-    let right = holding
-        .iter()
-        .find(|held| held.0.hand == Hand::Right)
-        .map(family);
+    let right_item = holding.iter().find(|held| held.0.hand == Hand::Right);
+    let right_held = right_item.is_some();
+    let right = right_item
+        .filter(|held| held.0.category == WEAPON)
+        .and_then(|held| held.1.map(|v| v.family));
     let mut weapons: Vec<&(InHand, Option<fight::ItemValues>)> = holding
         .iter()
         .filter(|held| held.0.category == WEAPON)
@@ -307,9 +309,13 @@ pub(super) fn wielded_of(
     weapons.sort_by_key(|held| held.0.hand != Hand::Left);
     let weapons = weapons
         .into_iter()
-        .map(|held| (family(held), held.0.kind.unwrap_or(0)))
+        .map(|held| (held.1.map(|v| v.family), held.0.kind.unwrap_or(0)))
         .collect();
-    opensacred_rules::fight::Wielded { right, weapons }
+    opensacred_rules::fight::Wielded {
+        right_held,
+        right,
+        weapons,
+    }
 }
 
 /// Whether an NPC holds a ranged weapon, its items in their hands ([`ranged`]).

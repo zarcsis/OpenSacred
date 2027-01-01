@@ -1770,3 +1770,118 @@ fn showcase_figures_attach_by_cui_netgranny_0x6f3e90_rules() {
         (Hand::Right, skel4["Bip01 R Hand"])
     );
 }
+
+#[test]
+fn wielded_of_recordless_weapons_and_non_weapon_right_hand_gate_skills() {
+    // Recordless melee weapon in right hand: `right_held == true`, `right == None`, family `None`,
+    // so skill 4 fails instead of matching default family 0.
+    let recordless_melee = [(
+        InHand {
+            item: 1711,
+            category: WEAPON,
+            kind: Some(1),
+            hand: Hand::Right,
+        },
+        None,
+    )];
+    let wielded = wielded_of(&recordless_melee);
+    assert!(wielded.right_held);
+    assert_eq!(wielded.right, None);
+    assert_eq!(wielded.weapons, vec![(None, 1)]);
+    let holds = fight::Holds {
+        weapon: true,
+        class: 1,
+        wielded: wielded.clone(),
+        ..Default::default()
+    };
+    assert!(!holds.trains(4));
+    assert_eq!(opensacred_rules::fight::weapon_skill(1, &wielded), 0);
+
+    // Recordless ranged weapon still passes skill 7.
+    let recordless_bow = [(
+        InHand {
+            item: 1743,
+            category: WEAPON,
+            kind: Some(BOW),
+            hand: Hand::Left,
+        },
+        None,
+    )];
+    let wielded_bow = wielded_of(&recordless_bow);
+    assert_eq!(wielded_bow.weapons, vec![(None, BOW)]);
+    assert!(
+        fight::Holds {
+            weapon: true,
+            class: 7,
+            wielded: wielded_bow,
+            ..Default::default()
+        }
+        .trains(7)
+    );
+
+    // Non-weapon right-hand item with `family == 10`: passes skill 6 at class 0 via `right_held`,
+    // does NOT pass skill 13 (`right` gated on `category == WEAPON`).
+    let non_weapon_right = [(
+        InHand {
+            item: 5632,
+            category: HELD,
+            kind: Some(0),
+            hand: Hand::Right,
+        },
+        Some(fight::ItemValues {
+            family: 10,
+            ..Default::default()
+        }),
+    )];
+    let wielded_non_weapon = wielded_of(&non_weapon_right);
+    assert!(wielded_non_weapon.right_held);
+    assert_eq!(wielded_non_weapon.right, None);
+    let holds_non_weapon = fight::Holds {
+        weapon: true,
+        class: 0,
+        wielded: wielded_non_weapon,
+        ..Default::default()
+    };
+    assert!(holds_non_weapon.trains(6));
+    assert!(!holds_non_weapon.trains(13));
+}
+
+#[test]
+fn hero_holds_valued_keeps_distinct_values_on_same_type_dual_wield() {
+    let mut npcs = bare_npcs();
+    npcs.gear.insert(1729, test_gear(WEAPON, Some(1), 0, false));
+    let left_vals = fight::ItemValues {
+        damage: [[10.0, 20.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        family: 1,
+        ..Default::default()
+    };
+    let right_vals = fight::ItemValues {
+        damage: [[40.0, 50.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        family: 10,
+        ..Default::default()
+    };
+    let worn = [
+        Worn {
+            id: 1,
+            item: 1729,
+            words: Vec::new(),
+            socketed: Vec::new(),
+            name: 0,
+            half: Some(0),
+        },
+        Worn {
+            id: 2,
+            item: 1729,
+            words: Vec::new(),
+            socketed: Vec::new(),
+            name: 0,
+            half: Some(1),
+        },
+    ];
+    let holds = npcs.hero_holds_valued(&worn, &[Some(left_vals), Some(right_vals)], &[5, 9]);
+    assert_eq!(holds.hands[0].map(|v| v.damage[0]), Some([10.0, 20.0]));
+    assert_eq!(holds.hands[1].map(|v| v.damage[0]), Some([40.0, 50.0]));
+    assert_eq!(holds.wielded.right, Some(10));
+    assert_eq!(holds.wielded.weapons, vec![(Some(1), 1), (Some(10), 1)]);
+    assert_eq!(holds.levels, vec![5, 9]);
+}

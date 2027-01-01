@@ -152,9 +152,10 @@ pub(super) fn first_fight(
 /// to the horse and its rider alike (#4355). The hero's mount takes what the hero takes of its own
 /// kills ([`mount_earns`], #3393); a follower of the hero earns nothing by a strike's kill, which
 /// goes to the hero (`fight::resolve`, #3394), and its own by a sudden death's
-/// (`fight::die_suddenly`); a blue potion's effect adds to the kill's experience (#1353). A
-/// player's hero killed gives its fixed amount as it is (`Kill::fixed`, `0x533578`–`0x53359A`), and
-/// an Underworld hunter's hunted one its own (`opensacred_rules::fight::hunters_experience`).
+/// (`fight::die_suddenly`); the killer's items' effect 843 (`0x57DBDD`–`0x57DBF9`) and a blue
+/// potion's effect (#1353) add to the kill's experience. A player's hero killed gives its fixed
+/// amount as it is (`Kill::fixed`, `0x533578`–`0x53359A`), and an Underworld hunter's hunted one
+/// its own (`opensacred_rules::fight::hunters_experience`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -179,7 +180,8 @@ pub(crate) fn earn(
             .get(kill.victim)
             .ok()
             .map(|(_, _, _, mind, ..)| (mind.creature, mind.flags));
-        let Ok((_, _, _, mind, health, _, _, _, effects, _)) = takers.get(kill.killer) else {
+        let Ok((_, _, _, mind, health, combat, arms, _, effects, _)) = takers.get(kill.killer)
+        else {
             continue;
         };
         // An Underworld hunter's kill of its hunted one, a fixed amount where both pass the
@@ -198,8 +200,13 @@ pub(crate) fn earn(
             )
         });
         let earned = kill.fixed.or(hunted).unwrap_or_else(|| {
-            // A blue potion's effect adds to it (#1353).
-            let bonus = effects.map_or(0.0, |effects| {
+            // The killer's items' effect 843 (`0x57DBDD`–`0x57DBF9`) and a blue potion's effect
+            // (#1353).
+            let bonus = opensacred_rules::fight::items_experience(
+                &arms.item_values(),
+                mind.creature,
+                combat.0.attributes,
+            ) + effects.map_or(0.0, |effects| {
                 opensacred_rules::potions::mentored(&effects.list())
             });
             fight::experience_with(

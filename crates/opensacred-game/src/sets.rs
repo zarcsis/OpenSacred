@@ -909,33 +909,43 @@ fn put_sound() -> crate::sfx::Play {
 }
 
 /// Builds the `(class, Arms)` pair for the selected weapon set's `hands`, including socketed item
-/// values (`tables.values`) and socket bonus slots (`opensacred_rules::smith::bonuses`,
-/// `0x5796A0`).
+/// values (`tables.values`), tooltip item levels (`tables.item_level`, `0x579F96` / `0x579FBF`),
+/// and socket bonus slots (`opensacred_rules::smith::bonuses`, `0x5796A0`).
 fn make_arms(
     maker: &crate::arsenal::Maker,
     npcs: &crate::npcs::Npcs,
     hands: &[Option<Dropped>; HALVES],
     tables: Option<&Tables>,
+    rules: Option<&crate::fight::Rules>,
 ) -> (u8, crate::arsenal::Arms) {
-    let items: Vec<(u8, u32, Option<fight::ItemValues>)> = hands
+    let items: Vec<(u8, u32, Option<fight::ItemValues>, u32)> = hands
         .iter()
         .zip(0u8..)
         .filter_map(|(item, half)| Some((half, item.as_ref()?)))
-        .map(|(half, item)| match tables {
-            Some(tables) if !item.socketed.is_empty() => {
-                (half, item.item, Some(tables.values(item)))
-            }
-            _ => (half, item.item, item.values),
+        .map(|(half, item)| {
+            let values = match tables {
+                Some(tables) if !item.socketed.is_empty() => Some(tables.values(item)),
+                _ => item.values,
+            };
+            let level = match (tables, rules) {
+                (Some(tables), Some(rules)) => tables.item_level(item, &rules.0),
+                _ => 0,
+            };
+            (half, item.item, values, level)
         })
         .collect();
     let (now, mut arms) = maker.arms(npcs, &items);
-    // The bonus slots of the items in their sockets count after the hands' own (`0x5796A0`).
-    arms.holds.items.extend(
-        hands
-            .iter()
-            .flatten()
-            .flat_map(|item| opensacred_rules::smith::bonuses(&item.socketed)),
-    );
+    arms.holds.levels.resize(arms.holds.items.len(), 0);
+    // The bonus slots of the items in their sockets count after the hands' own (`0x5796A0`), with
+    // level 0 so they do not contribute an item level of their own (`0x579F96`, `0x579FBF`).
+    for bonus in hands
+        .iter()
+        .flatten()
+        .flat_map(|item| opensacred_rules::smith::bonuses(&item.socketed))
+    {
+        arms.holds.items.push(bonus);
+        arms.holds.levels.push(0);
+    }
     (now, arms)
 }
 
@@ -970,10 +980,11 @@ fn sync_arms(
         Option<ResMut<Reequip>>,
         Option<ResMut<ArmState>>,
     ),
-    (maker, npcs, tables): (
+    (maker, npcs, tables, rules): (
         Option<Res<crate::arsenal::Maker>>,
         Option<Res<crate::npcs::Npcs>>,
         Option<Res<Tables>>,
+        Option<Res<crate::fight::Rules>>,
     ),
     mut bodies: Query<&mut crate::hero::Body>,
 ) -> Option<crate::arsenal::Arms> {
@@ -993,7 +1004,7 @@ fn sync_arms(
         return None;
     }
     let previous_class = state.held.as_ref().map(|(_, class, _)| *class);
-    let (now, arms) = make_arms(&maker, &npcs, &hands, tables.as_deref());
+    let (now, arms) = make_arms(&maker, &npcs, &hands, tables.as_deref(), rules.as_deref());
     if previous_class.is_some_and(|class| now != class) {
         for mut body in &mut bodies {
             body.halt();
@@ -1020,7 +1031,6 @@ fn sync_arms(
 /// write"; docs/decisions/items.md, "Moved left-hand weapon attaches to Bip01 R Hand"); its model
 /// loads first where it is not in.
 #[expect(
-    clippy::too_many_arguments,
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments"
 )]
@@ -1031,9 +1041,12 @@ fn arm(
         Option<ResMut<Reequip>>,
         Option<ResMut<ArmState>>,
     ),
-    maker: Option<Res<crate::arsenal::Maker>>,
-    npcs: Option<Res<crate::npcs::Npcs>>,
-    tables: Option<Res<Tables>>,
+    (maker, npcs, tables, rules): (
+        Option<Res<crate::arsenal::Maker>>,
+        Option<Res<crate::npcs::Npcs>>,
+        Option<Res<Tables>>,
+        Option<Res<crate::fight::Rules>>,
+    ),
     mut rearms: MessageWriter<crate::arsenal::Rearm>,
     mut hurled: MessageReader<Hurled>,
     mut bodies: Query<&mut crate::hero::Body>,
@@ -1098,7 +1111,7 @@ fn arm(
         return;
     };
     let Some((before, class, _)) = state.held.clone() else {
-        let (now, arms) = make_arms(&maker, &npcs, &hands, tables.as_deref());
+        let (now, arms) = make_arms(&maker, &npcs, &hands, tables.as_deref(), rules.as_deref());
         if mode.is_none() {
             // The game's start: the hero holds its first set's items as its template does.
             state.held = Some((hands, now, selected));
@@ -1112,7 +1125,7 @@ fn arm(
         state.held = Some((hands, class, selected));
         return;
     }
-    let (now, arms) = make_arms(&maker, &npcs, &hands, tables.as_deref());
+    let (now, arms) = make_arms(&maker, &npcs, &hands, tables.as_deref(), rules.as_deref());
     info!(
         "sets: the hero's hands take {:?}, of the class {now}",
         hands

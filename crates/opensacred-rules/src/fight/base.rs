@@ -379,16 +379,24 @@ pub const STAFF_CLASS: u8 = 10;
 /// docs/re/fight.md, "The weapon skills").
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Wielded {
-    /// The family of what its right hand holds (`Weapon.pak +0x85`), if it holds anything.
+    /// Whether the right hand holds any item (weapon or not), as skill 6 tests for class 0
+    /// (`0x566C77`–`0x566C96`).
+    pub right_held: bool,
+    /// The family (`Weapon.pak +0x85`) of the weapon in the right hand (`0x56700F`–`0x56706D`),
+    /// if it holds a weapon with a record.
     pub right: Option<u8>,
-    /// Its weapons' families and kinds (`Weapon.pak +0x85`, `+0x1E`), the left hand's first.
-    pub weapons: Vec<(u8, u8)>,
+    /// Its weapons' families (`Weapon.pak +0x85`, `None` when no record exists) and kinds
+    /// (`Weapon.pak +0x1E`), the left hand's first.
+    pub weapons: Vec<(Option<u8>, u8)>,
 }
 
 impl Wielded {
-    /// Whether one of its weapons is of a family that `test` passes.
+    /// Whether one of its weapons is of a family that `test` passes (`0x54A3B0`, `0x54A480`,
+    /// `0x54A570`).
     pub(super) fn family(&self, test: fn(u8) -> bool) -> bool {
-        self.weapons.iter().any(|&(family, _)| test(family))
+        self.weapons
+            .iter()
+            .any(|&(family, _)| family.is_some_and(test))
     }
 }
 
@@ -409,7 +417,7 @@ impl Holds {
     /// of its own, so that two may hold at once: 3, 4 and 5 for a weapon of their families
     /// without two weapons, 6 for two weapons or the class 0 with an item in the right hand, 7
     /// for a ranged weapon whatever the other hand holds, 13 for the class [`STAFF_CLASS`] or a
-    /// right hand's family 10, 24 for the class 0.
+    /// right-hand weapon of family 10, 24 for the class 0.
     pub fn trains(&self, skill: u8) -> bool {
         let two = self.class == TWO_WEAPONS_CLASS;
         let wielded = &self.wielded;
@@ -417,7 +425,7 @@ impl Holds {
             3 => !two && wielded.family(|f| matches!(f, 21 | 23 | 24)),
             4 => !two && wielded.family(|f| f < 5 || f == 10),
             5 => !two && wielded.family(|f| matches!(f, 5 | 6 | 22)),
-            6 => two || (self.class == 0 && wielded.right.is_some()),
+            6 => two || (self.class == 0 && wielded.right_held),
             7 => wielded
                 .weapons
                 .iter()

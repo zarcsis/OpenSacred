@@ -1311,18 +1311,26 @@ fn an_item_asks_a_level_by_its_values_and_its_templates_scale() {
     };
     assert_eq!(item_level(&huge, &rules), 255);
     // Its family 21 asks the skill 3 of the class 5's holder.
-    let wielded = |right: Option<u8>, weapons: &[(u8, u8)]| Wielded {
+    let wielded = |right: Option<u8>, weapons: &[(Option<u8>, u8)]| Wielded {
+        right_held: right.is_some(),
         right,
         weapons: weapons.to_vec(),
     };
-    assert_eq!(weapon_skill(5, &wielded(Some(21), &[(21, 0)])), 3);
-    assert_eq!(weapon_skill(8, &wielded(None, &[(1, 0), (1, 0)])), 6);
+    assert_eq!(weapon_skill(5, &wielded(Some(21), &[(Some(21), 0)])), 3);
+    assert_eq!(
+        weapon_skill(8, &wielded(None, &[(Some(1), 0), (Some(1), 0)])),
+        6
+    );
     assert_eq!(weapon_skill(0, &wielded(None, &[])), 24);
-    assert_eq!(weapon_skill(2, &wielded(Some(10), &[(10, 0)])), 13);
-    assert_eq!(weapon_skill(2, &wielded(Some(2), &[(2, 0)])), 4);
-    assert_eq!(weapon_skill(3, &wielded(Some(6), &[(6, 0)])), 5);
-    assert_eq!(weapon_skill(7, &wielded(None, &[(15, 7)])), 7);
-    assert_eq!(weapon_skill(4, &wielded(Some(30), &[(30, 0)])), 0);
+    assert_eq!(weapon_skill(2, &wielded(Some(10), &[(Some(10), 0)])), 13);
+    assert_eq!(weapon_skill(2, &wielded(Some(2), &[(Some(2), 0)])), 4);
+    assert_eq!(weapon_skill(3, &wielded(Some(6), &[(Some(6), 0)])), 5);
+    assert_eq!(weapon_skill(7, &wielded(None, &[(Some(15), 7)])), 7);
+    assert_eq!(weapon_skill(4, &wielded(Some(30), &[(Some(30), 0)])), 0);
+    // A recordless weapon (`None` family) fails skill 4, while a recordless ranged weapon still
+    // matches skill 7.
+    assert_eq!(weapon_skill(1, &wielded(None, &[(None, 1)])), 0);
+    assert_eq!(weapon_skill(7, &wielded(None, &[(None, 7)])), 7);
 }
 
 #[test]
@@ -1340,8 +1348,9 @@ fn an_item_above_its_holders_level_lowers_its_speeds() {
         items,
         class: 5,
         wielded: Wielded {
+            right_held: true,
             right: Some(21),
-            weapons: vec![(21, 0)],
+            weapons: vec![(Some(21), 0)],
         },
         ..Holds::default()
     };
@@ -1612,10 +1621,11 @@ fn the_fist_fight_raises_an_unarmed_creatures_attack_and_attack_speed() {
 #[test]
 fn each_weapon_skill_takes_its_own_test_of_what_is_held() {
     // docs/re/fight.md, "The weapon skills" (#4356).
-    let holds = |class: u8, right: Option<u8>, weapons: &[(u8, u8)]| Holds {
+    let holds = |class: u8, right: Option<u8>, weapons: &[(Option<u8>, u8)]| Holds {
         weapon: true,
         class,
         wielded: Wielded {
+            right_held: right.is_some(),
             right,
             weapons: weapons.to_vec(),
         },
@@ -1628,26 +1638,49 @@ fn each_weapon_skill_takes_its_own_test_of_what_is_held() {
             .collect::<Vec<_>>()
     };
     // A sword, a shield beside it or not: 4. Two swords: 6, not 4.
-    assert_eq!(trained(&holds(1, Some(0), &[(0, 1)])), [4]);
-    assert_eq!(trained(&holds(8, Some(0), &[(0, 1), (0, 1)])), [6]);
+    assert_eq!(trained(&holds(1, Some(0), &[(Some(0), 1)])), [4]);
+    assert_eq!(
+        trained(&holds(8, Some(0), &[(Some(0), 1), (Some(0), 1)])),
+        [6]
+    );
     // The families of 3 and 5, alone.
-    assert_eq!(trained(&holds(5, Some(23), &[(23, 5)])), [3]);
-    assert_eq!(trained(&holds(3, Some(22), &[(22, 3)])), [5]);
+    assert_eq!(trained(&holds(5, Some(23), &[(Some(23), 5)])), [3]);
+    assert_eq!(trained(&holds(3, Some(22), &[(Some(22), 3)])), [5]);
     // A bow: 7, and 6 too with a weapon in the other hand.
-    assert_eq!(trained(&holds(7, None, &[(15, 7)])), [7]);
-    assert_eq!(trained(&holds(8, Some(0), &[(15, 7), (0, 1)])), [6, 7]);
+    assert_eq!(trained(&holds(7, None, &[(Some(15), 7)])), [7]);
+    assert_eq!(
+        trained(&holds(8, Some(0), &[(Some(15), 7), (Some(0), 1)])),
+        [6, 7]
+    );
     // A staff of the family 10: 4 and 13; two weapons, the right of the family 10: 6 and 13.
-    assert_eq!(trained(&holds(10, Some(10), &[(10, 10)])), [4, 13]);
-    assert_eq!(trained(&holds(8, Some(10), &[(0, 1), (10, 1)])), [6, 13]);
-    // The class 0: 24, and 6 too with an item in the right hand, here of no family of 3 to 5.
+    assert_eq!(trained(&holds(10, Some(10), &[(Some(10), 10)])), [4, 13]);
+    assert_eq!(
+        trained(&holds(8, Some(10), &[(Some(0), 1), (Some(10), 1)])),
+        [6, 13]
+    );
+    // The class 0: 24, and 6 too with an item in the right hand (even non-weapon / recordless).
     assert_eq!(trained(&holds(0, None, &[])), [24]);
-    assert_eq!(trained(&holds(0, Some(30), &[(30, 0)])), [6, 24]);
+    assert_eq!(trained(&holds(0, Some(30), &[(Some(30), 0)])), [6, 24]);
+    let non_weapon_right = Holds {
+        weapon: true,
+        class: 0,
+        wielded: Wielded {
+            right_held: true,
+            right: None,
+            weapons: Vec::new(),
+        },
+        ..Holds::default()
+    };
+    assert_eq!(trained(&non_weapon_right), [6, 24]);
+    // A recordless weapon (`None` family) fails skill 4, while a recordless ranged weapon passes 7.
+    assert_eq!(trained(&holds(1, None, &[(None, 1)])), Vec::<u8>::new());
+    assert_eq!(trained(&holds(7, None, &[(None, 7)])), [7]);
     // The family 5 is the skill 5's, not 4's.
-    assert_eq!(trained(&holds(3, Some(5), &[(5, 3)])), [5]);
+    assert_eq!(trained(&holds(3, Some(5), &[(Some(5), 3)])), [5]);
     // The single choice of the shortfall: the family 5's 5; the class 10's 13 whatever it holds.
-    assert_eq!(holds(3, Some(5), &[(5, 3)]).skill(), 5);
-    assert_eq!(holds(STAFF_CLASS, Some(2), &[(2, 10)]).skill(), 13);
-    assert_eq!(holds(1, Some(2), &[(2, 1)]).skill(), 4);
+    assert_eq!(holds(3, Some(5), &[(Some(5), 3)]).skill(), 5);
+    assert_eq!(holds(STAFF_CLASS, Some(2), &[(Some(2), 10)]).skill(), 13);
+    assert_eq!(holds(1, Some(2), &[(Some(2), 1)]).skill(), 4);
 }
 
 #[test]
@@ -1677,10 +1710,11 @@ fn the_weapon_skills_raise_the_attack_and_the_attack_speed_as_the_gladiators_did
         id: 3,
         ..Base::default()
     };
-    let wielding = |class: u8, right: Option<u8>, weapons: &[(u8, u8)]| Holds {
+    let wielding = |class: u8, right: Option<u8>, weapons: &[(Option<u8>, u8)]| Holds {
         weapon: true,
         class,
         wielded: Wielded {
+            right_held: right.is_some(),
             right,
             weapons: weapons.to_vec(),
         },
@@ -1690,23 +1724,23 @@ fn the_weapon_skills_raise_the_attack_and_the_attack_speed_as_the_gladiators_did
         let combat = combat(&gladiator, 1, holds.clone(), skills, &rules);
         (combat.attack_factor, combat.speed)
     };
-    let sword = wielding(1, Some(0), &[(0, 1)]);
+    let sword = wielding(1, Some(0), &[(Some(0), 1)]);
     assert_eq!(seen(&sword, &[]), (1.0, 140.0));
     assert_eq!(seen(&sword, &[(4, 1)]), (1.09, 146.0));
     assert_eq!(seen(&sword, &[(4, 10)]), (1.520_169_5, 174.0));
     // Two swords: the skill 4 adds nothing, the skill 6 its parts, the speed held at 220.
-    let two = wielding(8, Some(0), &[(0, 1), (0, 1)]);
+    let two = wielding(8, Some(0), &[(Some(0), 1), (Some(0), 1)]);
     assert_eq!(seen(&two, &[(4, 10)]), (1.0, 140.0));
     assert_eq!(seen(&two, &[(4, 10), (6, 1)]), (1.12, 146.0));
     assert_eq!(seen(&two, &[(6, 10)]).1, 174.0);
     assert_eq!(seen(&two, &[(6, 60)]).1, 220.0);
     // A staff of the family 10 and a shield: 4 and 13 both.
-    let staff = wielding(10, Some(10), &[(10, 10)]);
+    let staff = wielding(10, Some(10), &[(Some(10), 10)]);
     for (level, times) in [(1, 1.610_169_5), (5, 1.819_058_4), (20, 2.386_691_3)] {
         assert_eq!(seen(&staff, &[(4, 10), (13, level)]).0, times, "{level}");
     }
     // A bow and a shield: 7, whatever the other hand holds.
-    let bow = wielding(7, None, &[(15, 7)]);
+    let bow = wielding(7, None, &[(Some(15), 7)]);
     assert_eq!(seen(&bow, &[(7, 1)]), (1.09, 146.0));
 }
 

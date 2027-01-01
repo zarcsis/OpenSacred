@@ -2415,3 +2415,160 @@ fn spawn_on_overlapped_or_non_building_cell_stays_on_ground_and_shown() {
         assert!(layered.shown(&buildings), "cell {cell:?}");
     }
 }
+
+#[test]
+fn hostile_fill_sector_boss_levels_held_and_worn_items_to_grade() {
+    // Hostile `FillSector` bosses/champions (`made.1 == false, !unfought()`) remake their held
+    // and worn items directly at `grade` with quality key 0 (`0x55127C`–`0x5512C4`), not at
+    // `fill_items_level`, while a fill's black rider (`bronze_arms`) stays at `on_bronze(grade)`.
+    use bevy::asset::AssetApp;
+    use bevy::ecs::system::SystemState;
+    const SWORD: u32 = 901;
+    const ARMOUR: u32 = 902;
+    let res_template = |id: u32| {
+        let mut words = vec![0_u32; 53];
+        words[0] = id;
+        words[5] = 1;
+        words[6] = 100;
+        words[20] = 100;
+        opensacred_data::tables::WeaponModifier {
+            id: 0,
+            words,
+            entries: Vec::new(),
+        }
+    };
+    let templates = fight::Templates::new(&[res_template(SWORD), res_template(ARMOUR)], &[]);
+    let mut app = App::new();
+    app.add_plugins((bevy::MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<bevy::world_serialization::WorldAsset>()
+        .init_asset::<bevy::gltf::Gltf>();
+    let heights = Heights::built_house();
+    let buildings = buildings::Buildings::default();
+    let rules = fight::Rules::default();
+    let world = app.world_mut();
+
+    // Hostile `FillSector` boss: `fill_items_level = Some(1)`, `grade = 13`.
+    let boss_placement = Placement {
+        cell: (1, 1),
+        model: "models/dummy.glb".to_owned(),
+        made: (true, false),
+        rank: fight::Rank::Boss,
+        creature: (76, 0, 0),
+        class: 2,
+        side: 2,
+        hostility: Some(true),
+        fill_items_level: Some(1),
+        holding: vec![InHand {
+            item: SWORD,
+            category: WEAPON,
+            kind: Some(1),
+            hand: Hand::Right,
+        }],
+        worn: vec![(ARMOUR, 6)],
+        ..Placement::default()
+    };
+    assert!(!boss_placement.unfought());
+    let mut state = SystemState::<(Commands, Res<AssetServer>)>::new(world);
+    let (mut commands, assets) = state.get_mut(world).expect("spawn state");
+    let boss = spawn(
+        &mut commands,
+        &boss_placement,
+        &heights,
+        &buildings,
+        &assets,
+        (
+            13,
+            &rules,
+            (&templates, &opensacred_rules::drops::Sockets::default()),
+            &[],
+        ),
+    );
+    // Common `FillSector` creature with the same `fill_items_level = Some(1)` keeps level-1 items.
+    let common_placement = Placement {
+        rank: fight::Rank::Common,
+        ..boss_placement.clone()
+    };
+    let common = spawn(
+        &mut commands,
+        &common_placement,
+        &heights,
+        &buildings,
+        &assets,
+        (
+            13,
+            &rules,
+            (&templates, &opensacred_rules::drops::Sockets::default()),
+            &[],
+        ),
+    );
+    state.apply(world);
+
+    let boss_arms = world.get::<Arms>(boss).expect("boss arms");
+    let common_arms = world.get::<Arms>(common).expect("common arms");
+    // Template of scale 100 has resistance `⌊f + 0.5⌋`: 28 at level 1, 58 at level 13.
+    assert_eq!(boss_arms.holding[0].1.map(|v| v.resistance[0]), Some(58.0));
+    assert_eq!(boss_arms.worn[0].2.map(|v| v.resistance[0]), Some(58.0));
+    assert_eq!(
+        common_arms.holding[0].1.map(|v| v.resistance[0]),
+        Some(28.0)
+    );
+    assert_eq!(common_arms.worn[0].2.map(|v| v.resistance[0]), Some(28.0));
+}
+
+#[test]
+fn npc_killer_holding_effect_843_item_earns_bonus_experience() {
+    // `levels::earn` sums killer items' effect 843 (`0x57DBDD`–`0x57DBF9`) alongside blue
+    // potions' `mentored` share.
+    let mut app = earning();
+    let world = app.world_mut();
+    let plain = ranked(world, fight::Rank::Common, None);
+    let gifted = ranked(world, fight::Rank::Common, None);
+    let mut sword = fight::ItemValues::default();
+    sword.bonuses[0] = opensacred_rules::fight::Bonus {
+        condition: 0,
+        effect: opensacred_rules::fight::EXPERIENCE,
+        value: 50,
+    };
+    world.get_mut::<Arms>(gifted).unwrap().holding = vec![(
+        InHand {
+            item: 1711,
+            category: WEAPON,
+            kind: Some(1),
+            hand: Hand::Right,
+        },
+        Some(sword),
+    )];
+    world.write_message(kill_by(plain));
+    world.write_message(kill_by(gifted));
+    app.update();
+    let rules = &bare_npcs().fight;
+    let base_earned = u64::from(fight::experience_with(
+        [100, 10],
+        1,
+        1,
+        rules,
+        (0.0, 0.0),
+        fight::Rank::Common,
+    ));
+    let bonus_earned = u64::from(fight::experience_with(
+        [100, 10],
+        1,
+        1,
+        rules,
+        (0.5, 0.0),
+        fight::Rank::Common,
+    ));
+    assert!(
+        bonus_earned > base_earned,
+        "{bonus_earned} vs {base_earned}"
+    );
+    let world = app.world();
+    assert_eq!(
+        world.get::<fight::Points>(plain).unwrap().0,
+        5 + base_earned
+    );
+    assert_eq!(
+        world.get::<fight::Points>(gifted).unwrap().0,
+        5 + bonus_earned
+    );
+}

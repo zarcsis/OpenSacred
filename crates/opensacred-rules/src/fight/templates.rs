@@ -553,12 +553,14 @@ impl Templates {
         self.make_or_kept_with_kind(item, level, (difficulty, kept), 0, rng)
     }
 
-    /// The static `Weapon.pak` values of `item` (`ItemValues::of_record`), none for a type with
-    /// no record (`0x434030`).
+    /// The static `Weapon.pak` values of `item` (`ItemValues::of_record`) with its template's
+    /// `scale` (`0x42CA70` word 6, `0x5D409A`, `0x579FBF`), none for a type with no record
+    /// (`0x434030`).
     pub fn record(&self, item: u32) -> Option<ItemValues> {
-        self.records
-            .get(&item)
-            .map(|words| ItemValues::of_record(words))
+        self.records.get(&item).map(|words| ItemValues {
+            scale: self.scale(item),
+            ..ItemValues::of_record(words)
+        })
     }
 
     /// [`Self::make_or_kept`] passing `0x5D5080`'s ninth argument `damage_kind`
