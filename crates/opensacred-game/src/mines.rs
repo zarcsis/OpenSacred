@@ -242,6 +242,7 @@ fn flash_copies(
                 MeshMaterial3d(material.clone()),
                 tag.clone(),
                 Visibility::Hidden,
+                RenderLayers::layer(iso::UNTINTED),
                 ChildOf(entity),
             ));
             if let Some(skinned) = skinned {
@@ -405,5 +406,77 @@ impl Plugin for MinesPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mine_flash_copies_receive_untinted_render_layer() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_asset::<ModelMaterial>()
+            .init_asset::<Mesh>()
+            .init_asset::<Image>()
+            .init_resource::<Anchors>()
+            .insert_resource(Looks {
+                made: true,
+                model: None,
+                texture: None,
+                flash: Some(Handle::default()),
+                flash_material: None,
+                smoke: None,
+                tongues: None,
+            })
+            .add_systems(Update, flash_copies);
+        let plain_mat = app
+            .world_mut()
+            .resource_scope(|world, anchors: Mut<Anchors>| {
+                let mut mats = world.resource_mut::<Assets<ModelMaterial>>();
+                mats.add(in_order(
+                    StandardMaterial::default(),
+                    &anchors,
+                    Pass::Added(Layer::Objects),
+                ))
+            });
+        let mine_root = app.world_mut().spawn_empty().id();
+        let mesh_handle = app
+            .world_mut()
+            .resource_mut::<Assets<Mesh>>()
+            .add(Mesh::new(
+                bevy::mesh::PrimitiveTopology::TriangleList,
+                Default::default(),
+            ));
+        let base_mesh = app
+            .world_mut()
+            .spawn((
+                ChildOf(mine_root),
+                Mesh3d(mesh_handle),
+                MeshMaterial3d(plain_mat),
+                MeshTag::new(0),
+            ))
+            .id();
+        let mine_entity = app
+            .world_mut()
+            .spawn(MineLook {
+                mine: mine_root,
+                look: DwarfMine::new(&mut Rng::of(1, 2, 3)),
+                model: Some(mine_root),
+                flashes: Vec::new(),
+                smoke: Handle::default(),
+            })
+            .id();
+
+        app.update();
+        let flashes = &app.world().get::<MineLook>(mine_entity).unwrap().flashes;
+        assert_eq!(flashes.len(), 1);
+        assert_eq!(
+            app.world().get::<RenderLayers>(flashes[0]),
+            Some(&RenderLayers::layer(iso::UNTINTED))
+        );
+        assert_eq!(app.world().get::<RenderLayers>(base_mesh), None);
     }
 }

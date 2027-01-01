@@ -423,6 +423,7 @@ mod tests {
                     speed,
                     pace: 100.0,
                     multipliers: [1.0; 4],
+                    base_multipliers: [1.0; 4],
                     resistance_factors: [1.0; 4],
                     spells: [1.0; 4],
                     cast: opensacred_rules::fight::CAST_SPEED,

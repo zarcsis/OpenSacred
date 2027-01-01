@@ -195,7 +195,12 @@ pub struct Doing {
     changeling: Option<crate::spells::Changeling>,
     unseen: Option<crate::spells::Unseen>,
     teleporting: Option<crate::spells::Teleporting>,
-    shielding: Option<crate::spells::Shielding>,
+    /// Legacy pre-v176 single pending shield, read for backward compatibility.
+    #[serde(default)]
+    shielding: Option<crate::spells::PendingShield>,
+    /// All queued delayed buff shields waiting on this creature (`spells::Shielding`).
+    #[serde(default)]
+    shieldings: Vec<crate::spells::PendingShield>,
     frenzy: Option<crate::fight::Frenzy>,
     bloodlust: Option<crate::fight::Bloodlust>,
     unfought: Option<crate::fight::Unfought>,
@@ -274,7 +279,8 @@ impl Doing {
             changeling: saved::<crate::spells::Changeling>(world, entity, &at),
             unseen: saved::<crate::spells::Unseen>(world, entity, &at),
             teleporting: saved::<crate::spells::Teleporting>(world, entity, &at),
-            shielding: saved::<crate::spells::Shielding>(world, entity, &at),
+            shielding: None,
+            shieldings: crate::spells::saved_shieldings(world, entity),
             frenzy: saved::<crate::fight::Frenzy>(world, entity, &at),
             bloodlust: saved::<crate::fight::Bloodlust>(world, entity, &at),
             unfought: saved::<crate::fight::Unfought>(world, entity, &at),
@@ -378,7 +384,7 @@ impl Doing {
         put::<crate::spells::Changeling>(&mut creature, self.changeling, &at);
         put::<crate::spells::Unseen>(&mut creature, self.unseen, &at);
         put::<crate::spells::Teleporting>(&mut creature, self.teleporting, &at);
-        put::<crate::spells::Shielding>(&mut creature, self.shielding, &at);
+        crate::spells::restore_shieldings(&mut creature, self.shielding, self.shieldings);
         put::<crate::fight::Frenzy>(&mut creature, self.frenzy, &at);
         put::<crate::fight::Bloodlust>(&mut creature, self.bloodlust, &at);
         put::<crate::fight::Unfought>(&mut creature, self.unfought, &at);

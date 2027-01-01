@@ -112,7 +112,7 @@ use crate::{arts, drops, making};
 /// save is a ZIP of RON parts read by field name, and a load refuses one only where a part does
 /// not read, never for its version alone (docs/decisions/saves.md, "A save of any version
 /// loaded").
-pub const VERSION: u32 = 175;
+pub const VERSION: u32 = 176;
 
 /// The first save version whose entity references use version-independent 1-based [`Refs`]
 /// indices rather than opaque Bevy 0.20 `Entity::to_bits()` values.
@@ -541,7 +541,12 @@ pub struct Looks {
     pub forces: Vec<crate::hell_forces::SavedForce>,
     pub deaths: Vec<crate::demon_deaths::SavedDeath>,
     pub forms: Vec<crate::demon_forms::SavedForm>,
+    /// Legacy pre-v176 single hero Gladiator sight, read for backward compatibility.
+    #[serde(default)]
     pub glad_sight: Option<opensacred_rules::particles::GladSight>,
+    /// All active Gladiator sights with their casters (`glad_sights`, #7343).
+    #[serde(default)]
+    pub glad_sights: Vec<crate::glad_sights::SavedSight>,
     pub cries: Vec<crate::war_cries::SavedCry>,
     /// The fight's and the bodies' looks (#3778): the knockouts, the doom signs, the teleports,
     /// the stones, the reanimations, the burning bones, the goblins' impacts, the banishing's runes
@@ -627,6 +632,7 @@ impl MapEntities for Looks {
         self.gun_sights.map_entities(mapper);
         self.forces.map_entities(mapper);
         self.forms.map_entities(mapper);
+        self.glad_sights.map_entities(mapper);
         self.cries.map_entities(mapper);
         self.knockouts.map_entities(mapper);
         self.teleports.map_entities(mapper);
@@ -1561,7 +1567,8 @@ pub(crate) fn save_in(world: &mut bevy::prelude::World, stem: &str, name: &str) 
         forces: crate::hell_forces::saved(world),
         deaths: crate::demon_deaths::saved(world),
         forms: crate::demon_forms::saved(world),
-        glad_sight: crate::glad_sights::saved(world),
+        glad_sight: None,
+        glad_sights: crate::glad_sights::saved(world),
         cries: crate::war_cries::saved(world),
         knockouts: crate::knockouts::saved(world),
         doom_signs: crate::doom_signs::saved(world),
@@ -2062,7 +2069,7 @@ pub(crate) fn resume(world: &mut bevy::prelude::World) {
     crate::hell_forces::again(world, looks.forces);
     crate::demon_deaths::again(world, looks.deaths);
     crate::demon_forms::again(world, looks.forms);
-    crate::glad_sights::again(world, looks.glad_sight);
+    crate::glad_sights::again(world, looks.glad_sights, looks.glad_sight);
     crate::war_cries::again(world, looks.cries);
     crate::knockouts::again(world, looks.knockouts);
     crate::doom_signs::again(world, looks.doom_signs);

@@ -200,6 +200,7 @@ fn a_creatures_small_fire_strikes_those_hostile_to_it() {
         speed: 140.0,
         pace: 130.0,
         multipliers: [1.0; 4],
+        base_multipliers: [1.0; 4],
         resistance_factors: [1.0; 4],
         spells: [1.0; 4],
         cast: opensacred_rules::fight::CAST_SPEED,
@@ -834,6 +835,7 @@ fn a_heros_small_fire_strikes_those_within_its_reach_on_its_level_once_a_second(
         speed: 140.0,
         pace: 130.0,
         multipliers: [1.0; 4],
+        base_multipliers: [1.0; 4],
         resistance_factors: [1.0; 4],
         spells: [1.0; 4],
         cast: opensacred_rules::fight::CAST_SPEED,
@@ -1428,4 +1430,105 @@ fn all_bearer_ordered_effect_plugins_run_in_post_update_without_conflicts_or_cel
     };
     assert_eq!(still_halted.0, halted.0);
     assert!(still_halted.1 > halted.1);
+}
+
+#[test]
+fn scorch_scales_small_fire_damage_by_base_multipliers_p_not_weapon_multipliers() {
+    // Small fire (`0x5AE436`) scales by `P_k` (`combat.base_multipliers[0..2]`), excluding
+    // weapon/attribute/lore/form `W_k`.
+    let mut attributes = [0.0; 6];
+    attributes[0] = 100.0;
+    attributes[2] = 50.0;
+    let combat = crate::fight::Combat(opensacred_rules::fight::Combat {
+        attack: 100.0,
+        defence: 10.0,
+        damage: [[10.0, 20.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [5.0, 4.0, 1.0, 1.0],
+        base_multipliers: [1.0, 1.0, 1.0, 1.0],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes,
+        attribute_blue: 0,
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+        attack_base: 100.0,
+        defence_base: 10.0,
+    });
+    let mut world = World::new();
+    world.init_resource::<Time>();
+    world.init_resource::<Messages<crate::fight::Hit>>();
+    let hero = world
+        .spawn((
+            Transform::from_xyz(0.0, 0.0, -500.0),
+            crate::hero::Body::standing(),
+            crate::fight::Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+            combat,
+        ))
+        .id();
+    let foe = world
+        .spawn((
+            Transform::from_xyz(0.0, 0.0, 0.0),
+            crate::crowd::InTheWay::of(0, 0, None),
+            crate::ai::Mind::new(
+                Vec3::ZERO,
+                opensacred_rules::ways::HOSTILE,
+                (false, true),
+                None,
+                [70.0, 180.0],
+                (76, 1),
+            ),
+            crate::fight::Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+        ))
+        .id();
+    world.spawn((
+        Transform::from_xyz(0.0, 0.0, 0.0),
+        StepFire {
+            fire: Arc::new(small_fire()),
+            system: System::new(1),
+            dice: Rng::of(1, 2, 3),
+            meshes: Vec::new(),
+            ground: None,
+            top_detail: false,
+            level: None,
+            caster: Some(hero),
+            object: None,
+            cooldown: 0.0,
+        },
+    ));
+    world.run_system_cached(scorch).unwrap();
+    let hits: Vec<_> = world
+        .resource_mut::<Messages<crate::fight::Hit>>()
+        .drain()
+        .collect();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].target, foe);
+    assert_eq!(
+        hits[0].fixed,
+        Some(opensacred_rules::fight::small_fire_damages(
+            100.0,
+            50.0,
+            [1.0, 1.0],
+        ))
+    );
+    assert_ne!(
+        hits[0].fixed,
+        Some(opensacred_rules::fight::small_fire_damages(
+            100.0,
+            50.0,
+            [5.0, 4.0],
+        ))
+    );
 }

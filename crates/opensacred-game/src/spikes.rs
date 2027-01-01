@@ -7,7 +7,7 @@
 //! highest detail alone each casts its shadow from its foot and has its glow added over it
 //! (`0x7C03E3`, `0x7C0BF3`, #3162).
 
-use bevy::camera::visibility::{DynamicSkinnedMeshBounds, NoFrustumCulling};
+use bevy::camera::visibility::{DynamicSkinnedMeshBounds, NoFrustumCulling, RenderLayers};
 use bevy::mesh::MeshTag;
 use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
@@ -237,6 +237,7 @@ fn glows(
                     Mesh3d(mesh.0.clone()),
                     MeshMaterial3d(material.clone()),
                     tag.clone(),
+                    RenderLayers::layer(iso::UNTINTED),
                     ChildOf(entity),
                 ));
                 if let Some(skinned) = skinned {
@@ -350,5 +351,62 @@ mod tests {
                 .collect();
             assert_eq!(shown, [glows], "detail {detail}");
         }
+    }
+
+    #[test]
+    fn spike_glow_copies_receive_untinted_render_layer() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_asset::<ModelMaterial>()
+            .init_asset::<Mesh>()
+            .init_asset::<Image>()
+            .init_resource::<Anchors>()
+            .add_systems(Update, glows);
+        let plain_mat = app
+            .world_mut()
+            .resource_scope(|world, anchors: Mut<Anchors>| {
+                let mut mats = world.resource_mut::<Assets<ModelMaterial>>();
+                mats.add(in_order(
+                    StandardMaterial::default(),
+                    &anchors,
+                    Pass::Added(Layer::Objects),
+                ))
+            });
+        let spike_root = app.world_mut().spawn_empty().id();
+        let mesh_handle = app
+            .world_mut()
+            .resource_mut::<Assets<Mesh>>()
+            .add(Mesh::new(
+                bevy::mesh::PrimitiveTopology::TriangleList,
+                Default::default(),
+            ));
+        let base_mesh = app
+            .world_mut()
+            .spawn((
+                ChildOf(spike_root),
+                Mesh3d(mesh_handle),
+                MeshMaterial3d(plain_mat),
+                MeshTag::new(0),
+            ))
+            .id();
+        app.world_mut().spawn(Shown {
+            place: Vec3::ZERO,
+            spikes: Spikes::new(SpikesKind::Demon, [0.0; 3], &mut Rng::of(1, 2, 3)),
+            models: vec![Some(spike_root)],
+            glow: Some((Handle::default(), [1.0; 4])),
+            glowing: vec![false],
+        });
+
+        app.update();
+        let mut q = app
+            .world_mut()
+            .query::<(Entity, &ChildOf, Option<&RenderLayers>)>();
+        let copies: Vec<_> = q
+            .iter(app.world())
+            .filter(|(_, parent, _)| parent.parent() == base_mesh)
+            .map(|(_, _, layers)| layers.cloned())
+            .collect();
+        assert_eq!(copies, vec![Some(RenderLayers::layer(iso::UNTINTED))]);
     }
 }

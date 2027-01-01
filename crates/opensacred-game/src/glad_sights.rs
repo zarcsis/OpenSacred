@@ -52,108 +52,187 @@ struct Sight {
     meshes: [Handle<Mesh>; 4],
 }
 
-/// The hero's Gladiator's sight as a save keeps it (#3777), if one shows; a load gives it to the
-/// hero, whose art its doing gives back, and it goes on as it went.
-pub(crate) fn saved(world: &mut World) -> Option<GladSight> {
-    let mut sights = world.query::<&Sight>();
-    sights.iter(world).next().map(|sight| sight.look.clone())
+/// A saved Gladiator sight waiting to spawn on its creature without waiting for `Added<Playing>`
+/// (#7343).
+#[derive(Component)]
+struct Unmade {
+    caster: Entity,
+    look: GladSight,
 }
 
-/// Gives a loaded save's sight to the hero (#3777).
-pub(crate) fn again(world: &mut World, sight: Option<GladSight>) {
-    let Some(sight) = sight else {
-        return;
+/// Marks a sight's creature whose saved sight was queued on load while `Playing` was also
+/// restored, so [`start`] does not spawn a duplicate on the first frame.
+#[derive(Component)]
+struct JustResumed;
+
+/// A Gladiator's sight as a save keeps it (#3777, #7343): the creature it shows on (`caster`)
+/// and its look.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename = "SavedGladSight")]
+pub struct SavedSight {
+    #[serde(with = "crate::names::required")]
+    caster: Entity,
+    look: GladSight,
+}
+
+impl bevy::ecs::entity::MapEntities for SavedSight {
+    fn map_entities<E: bevy::ecs::entity::EntityMapper>(&mut self, mapper: &mut E) {
+        self.caster = mapper.get_mapped(self.caster);
+    }
+}
+
+/// All active Gladiator sights in `world` as a save keeps them (#3777, #7343).
+pub(crate) fn saved(world: &mut World) -> Vec<SavedSight> {
+    let mut sights = world.query::<&Sight>();
+    sights
+        .iter(world)
+        .map(|sight| SavedSight {
+            caster: sight.caster,
+            look: sight.look.clone(),
+        })
+        .collect()
+}
+
+/// Resumes a loaded save's Gladiator sights on their creatures (#3777, #7343) without waiting
+/// for `Added<Playing>`, falling back to the legacy single hero sight for pre-v176 saves.
+pub(crate) fn again(world: &mut World, sights: Vec<SavedSight>, legacy: Option<GladSight>) {
+    let any_playing = world.query::<&Playing>().iter(world).next().is_some();
+    let entries: Vec<(Entity, GladSight)> = if !sights.is_empty() {
+        sights
+            .into_iter()
+            .filter_map(|saved| Some((crate::names::found(Some(saved.caster))?, saved.look)))
+            .collect()
+    } else if let Some(look) = legacy {
+        let mut heroes = world.query_filtered::<Entity, With<crate::hero::Body>>();
+        heroes
+            .iter(world)
+            .next()
+            .map(|hero| vec![(hero, look)])
+            .unwrap_or_default()
+    } else {
+        Vec::new()
     };
-    let mut heroes = world.query_filtered::<Entity, With<crate::hero::Body>>();
-    if let Some(hero) = heroes.iter(world).next() {
-        world.entity_mut(hero).insert(crate::fx::Resumes(sight));
+    for (caster, look) in entries {
+        if world.get_entity(caster).is_err() {
+            continue;
+        }
+        world.spawn((Unmade { caster, look }, DespawnOnExit(AppState::InGame)));
+        if any_playing && let Ok(mut entity) = world.get_entity_mut(caster) {
+            entity.insert(JustResumed);
+        }
+    }
+}
+
+/// Spawns one Gladiator sight entity for `at` with `look`.
+fn spawn_sight(
+    commands: &mut Commands,
+    (at, look): (Entity, GladSight),
+    (data, assets, looks): (Option<&Data>, &AssetServer, &mut Looks),
+    (effects, meshes): (&mut Assets<Effect>, &mut Assets<Mesh>),
+) {
+    let materials = looks
+        .0
+        .get_or_insert_with(|| {
+            let mut material = |name: &str, whole: bool| {
+                let image = data.and_then(|data| particle_texture(&data.0.assets, assets, name));
+                if image.is_none() {
+                    warn!("glad sights: no texture {name}; its part is not drawn");
+                }
+                image.map(|image| {
+                    effects.add(if whole {
+                        whole_material(image)
+                    } else {
+                        particle_material(image, AlphaMode::Blend)
+                    })
+                })
+            };
+            let [sparks, glow, aura, star] = GLAD_TEXTURES;
+            [
+                material(sparks, true),
+                material(glow, true),
+                material(aura, false),
+                material(star, true),
+            ]
+        })
+        .clone();
+    let parts: [Handle<Mesh>; 4] = std::array::from_fn(|_| meshes.add(empty()));
+    let mut sight = commands.spawn((
+        Transform::IDENTITY,
+        Visibility::default(),
+        DespawnOnExit(AppState::InGame),
+    ));
+    for (mesh, material) in parts.iter().zip(materials) {
+        if let Some(material) = material {
+            sight.with_child((
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(material),
+                Transform::IDENTITY,
+                NoFrustumCulling,
+                RenderLayers::layer(iso::UNTINTED),
+            ));
+        }
+    }
+    sight.insert(Sight {
+        caster: at,
+        look,
+        meshes: parts,
+    });
+}
+
+/// Spawns loaded Gladiator sights queued by [`again`] immediately on their creatures.
+fn resume(
+    mut commands: Commands,
+    unmade: Query<(Entity, &Unmade)>,
+    places: Query<&GlobalTransform>,
+    (data, assets, mut looks): (Option<Res<Data>>, Res<AssetServer>, ResMut<Looks>),
+    (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
+) {
+    for (entity, unmade) in &unmade {
+        commands.entity(entity).despawn();
+        if !places.contains(unmade.caster) {
+            continue;
+        }
+        spawn_sight(
+            &mut commands,
+            (unmade.caster, unmade.look.clone()),
+            (data.as_deref(), &assets, &mut looks),
+            (&mut effects, &mut meshes),
+        );
     }
 }
 
 /// Makes the sight of each of the Gladiator's three arts whose clip starts (`0x5035A1`,
 /// `0x5036A0`, `0x50375D`: the event `0x41`, at the art's first run).
-#[expect(
-    clippy::type_complexity,
-    reason = "a Bevy system takes its resources and queries as arguments"
-)]
 fn start(
     mut commands: Commands,
-    started: Query<(Entity, &Making, Option<&crate::fx::Resumes<GladSight>>), Added<Playing>>,
+    started: Query<(Entity, &Making), Added<Playing>>,
+    resumed: Query<Entity, With<JustResumed>>,
     (data, assets, mut looks): (Option<Res<Data>>, Res<AssetServer>, ResMut<Looks>),
     (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
 ) {
-    for (caster, making, resumed) in &started {
-        // A loaded sight goes on as it went (#3777).
-        let look = match resumed {
-            Some(crate::fx::Resumes(look)) => {
-                commands
-                    .entity(caster)
-                    .remove::<crate::fx::Resumes<GladSight>>();
-                look.clone()
-            }
-            None => {
-                let Some(look) = GladSight::new(making.art) else {
-                    continue;
-                };
-                look
-            }
-        };
-        let materials = looks
-            .0
-            .get_or_insert_with(|| {
-                let mut material = |name: &str, whole: bool| {
-                    let image = data
-                        .as_deref()
-                        .and_then(|data| particle_texture(&data.0.assets, &assets, name));
-                    if image.is_none() {
-                        warn!("glad sights: no texture {name}; its part is not drawn");
-                    }
-                    image.map(|image| {
-                        effects.add(if whole {
-                            whole_material(image)
-                        } else {
-                            particle_material(image, AlphaMode::Blend)
-                        })
-                    })
-                };
-                let [sparks, glow, aura, star] = GLAD_TEXTURES;
-                [
-                    material(sparks, true),
-                    material(glow, true),
-                    material(aura, false),
-                    material(star, true),
-                ]
-            })
-            .clone();
-        let parts: [Handle<Mesh>; 4] = std::array::from_fn(|_| meshes.add(empty()));
-        let mut sight = commands.spawn((
-            Transform::IDENTITY,
-            Visibility::default(),
-            DespawnOnExit(AppState::InGame),
-        ));
-        for (mesh, material) in parts.iter().zip(materials) {
-            if let Some(material) = material {
-                sight.with_child((
-                    Mesh3d(mesh.clone()),
-                    MeshMaterial3d(material),
-                    Transform::IDENTITY,
-                    NoFrustumCulling,
-                    RenderLayers::layer(iso::UNTINTED),
-                ));
-            }
-        }
+    for (caster, making) in &started {
         // The awe about the friend it is made on, its root (`0x5490B0`, #3124).
         let at = if making.art == AWE {
             making.target
         } else {
             caster
         };
-        sight.insert(Sight {
-            caster: at,
-            look,
-            meshes: parts,
-        });
+        if resumed.contains(at) {
+            continue;
+        }
+        let Some(look) = GladSight::new(making.art) else {
+            continue;
+        };
+        spawn_sight(
+            &mut commands,
+            (at, look),
+            (data.as_deref(), &assets, &mut looks),
+            (&mut effects, &mut meshes),
+        );
         debug!("glad sights: {caster}'s {} shows", making.art);
+    }
+    for entity in &resumed {
+        commands.entity(entity).remove::<JustResumed>();
     }
 }
 
@@ -243,7 +322,8 @@ impl Plugin for GladSightsPlugin {
             .init_resource::<Dice>()
             .add_systems(
                 Update,
-                start
+                (resume, start)
+                    .chain()
                     .in_set(Running)
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
@@ -256,5 +336,91 @@ impl Plugin for GladSightsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_glad_sights_preserve_all_casters_and_resume_without_playing() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_resource::<Looks>()
+            .init_resource::<Dice>()
+            .add_systems(Update, (resume, start).chain());
+
+        let hero = app
+            .world_mut()
+            .spawn((
+                crate::hero::Body::standing(),
+                GlobalTransform::from_translation(Vec3::ZERO),
+            ))
+            .id();
+        let friend = app
+            .world_mut()
+            .spawn(GlobalTransform::from_translation(Vec3::new(10.0, 0.0, 0.0)))
+            .id();
+        let mut hand = GladSight::new(1012).expect("hand of god");
+        hand.update(0.8, [0.0; 3], &mut Rng::of(1, 2, 3));
+        let mut awe = GladSight::new(AWE).expect("awe");
+        awe.update(0.5, [0.0; 3], &mut Rng::of(4, 5, 6));
+        let empty_parts = || std::array::from_fn(|_| Handle::default());
+        app.world_mut().spawn(Sight {
+            caster: hero,
+            look: hand.clone(),
+            meshes: empty_parts(),
+        });
+        app.world_mut().spawn(Sight {
+            caster: friend,
+            look: awe.clone(),
+            meshes: empty_parts(),
+        });
+
+        let kept = saved(app.world_mut());
+        assert_eq!(kept.len(), 2);
+        for entity in app
+            .world_mut()
+            .query_filtered::<Entity, With<Sight>>()
+            .iter(app.world())
+            .collect::<Vec<_>>()
+        {
+            app.world_mut().entity_mut(entity).despawn();
+        }
+
+        // Reload without `Playing`: both sights must resume immediately on their own casters.
+        again(app.world_mut(), kept, None);
+        app.update();
+        let mut resumed: Vec<_> = app
+            .world_mut()
+            .query::<&Sight>()
+            .iter(app.world())
+            .map(|s| (s.caster, s.look.clone()))
+            .collect();
+        resumed.sort_by_key(|(caster, _)| *caster);
+        let mut expected = vec![(hero, hand.clone()), (friend, awe.clone())];
+        expected.sort_by_key(|(caster, _)| *caster);
+        assert_eq!(resumed, expected);
+
+        // A later cast of 1015 (heroism) starts fresh without being hijacked.
+        app.world_mut().entity_mut(hero).insert((
+            Making {
+                art: 1015,
+                target: hero,
+                point: None,
+                level: None,
+            },
+            Playing::stand_in(hero),
+        ));
+        app.update();
+        let all: Vec<_> = app
+            .world_mut()
+            .query::<&Sight>()
+            .iter(app.world())
+            .collect();
+        assert_eq!(all.len(), 3);
     }
 }

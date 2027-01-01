@@ -735,6 +735,7 @@ fn run_ribbons(
     mut commands: Commands,
     time: Res<Time>,
     mut ribbons: Query<(Entity, &mut Ribbon, &Transform)>,
+    paths: Query<(), With<RibbonPath>>,
     mut lights: Query<&mut Transform, (With<crate::fx_lights::FxLight>, Without<Ribbon>)>,
     (children, bones, worn): (
         Query<&Children>,
@@ -748,11 +749,16 @@ fn run_ribbons(
     let ramps = VampRibbon::ramps();
     for (entity, mut ribbon, at) in &mut ribbons {
         let ribbon = &mut *ribbon;
-        let point =
+        let bone =
             crate::making::bone(ribbon.path, &[VAMP_RIBBON_BONE], &children, (&bones, &worn))
-                .map(|point| ribbon.look.turned([point.x, point.z, point.y]))
-                .or(ribbon.before);
-        let Some(head) = point else {
+                .map(|point| ribbon.look.turned([point.x, point.z, point.y]));
+        if let Some(head) = bone {
+            ribbon.before = Some(head);
+        }
+        let Some(head) = bone.or(ribbon.before) else {
+            if !paths.contains(ribbon.path) {
+                commands.entity(entity).despawn();
+            }
             continue;
         };
         ribbon.look.update(dt, head, &mut dice.0);
@@ -822,5 +828,111 @@ impl Plugin for VampCastsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bevy::time::TimeUpdateStrategy;
+
+    use super::*;
+
+    #[test]
+    fn run_ribbons_records_before_and_despawns_after_path_ends() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                100,
+            )))
+            .init_asset::<Mesh>()
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_resource::<Dice>()
+            .init_resource::<crate::models::Anchors>()
+            .add_systems(Update, run_ribbons);
+
+        let path = app
+            .world_mut()
+            .spawn((
+                RibbonPath {
+                    playing: true,
+                    left: 5.0,
+                    from: 0.0,
+                },
+                Transform::IDENTITY,
+                GlobalTransform::IDENTITY,
+            ))
+            .id();
+        app.world_mut().spawn((
+            ChildOf(path),
+            Name::new(VAMP_RIBBON_BONE),
+            GlobalTransform::from_translation(Vec3::new(10.0, 20.0, 30.0)),
+        ));
+        let light = app
+            .world_mut()
+            .spawn(crate::fx_lights::light(
+                crate::fx_lights::PALE_BLUE,
+                crate::fx_lights::LOW,
+                Vec3::ZERO,
+                path,
+                (None, Vec3::ZERO),
+            ))
+            .id();
+        let ribbon = app
+            .world_mut()
+            .spawn((
+                Ribbon {
+                    path,
+                    look: VampRibbon::new(0.0, 1.0),
+                    before: None,
+                    meshes: [Handle::default(), Handle::default(), Handle::default()],
+                    light,
+                },
+                Transform::IDENTITY,
+            ))
+            .id();
+
+        // Step once with the bone present: `ribbon.before` must capture the resolved head.
+        app.update();
+        let before = app
+            .world()
+            .get::<Ribbon>(ribbon)
+            .expect("ribbon still alive")
+            .before;
+        assert!(before.is_some(), "expected ribbon.before to be saved");
+
+        // Despawn `RibbonPath` before the ribbon finishes and advance until it completes cleanly.
+        app.world_mut().entity_mut(path).despawn();
+        for _ in 0..80 {
+            if app.world().get_entity(ribbon).is_err() {
+                break;
+            }
+            app.update();
+        }
+        assert!(
+            app.world().get_entity(ribbon).is_err(),
+            "ribbon should despawn after RibbonPath disappears using saved before head"
+        );
+
+        // A ribbon whose `RibbonPath` disappears before any bone ever resolved also despawns.
+        let orphan = app
+            .world_mut()
+            .spawn((
+                Ribbon {
+                    path,
+                    look: VampRibbon::new(0.0, 1.0),
+                    before: None,
+                    meshes: [Handle::default(), Handle::default(), Handle::default()],
+                    light,
+                },
+                Transform::IDENTITY,
+            ))
+            .id();
+        app.update();
+        assert!(
+            app.world().get_entity(orphan).is_err(),
+            "orphan ribbon with missing RibbonPath and no before head must despawn"
+        );
     }
 }
