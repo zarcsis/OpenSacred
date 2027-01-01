@@ -329,7 +329,9 @@ The column's controls (**seen**, docs/re/evidence/interface.md, "The interface's
 
 - Column draw (`0x6D70F0`) fills the four followers' entries anew each frame from the hero's list (`+0x39C`, 9-byte entries: `+0` id, `+4` word, `+8` byte; skipped if count ≥ 100), in list order.
   An entry with non-zero id and byte `+8` whose creature has a master (`+0x251 > 0`) or `+0x1F4` bit 4 or `0x100` takes the next column slot; one with byte `+8` lacking all three is dismissed (`0x54D380(creature, 1)`), and one with byte 0 is skipped.
-  The entries are not bounded: a fifth such follower's id goes past the fourth entry, onto the column's `+0x938` (a quirk; whether the play ever gives the hero five is not read).
+  The entries are not bounded: `0x6D70F0`'s loop (`0x6D7165`–`0x6D72E4`) writes a fifth kept follower's id past the fourth entry onto the column's `+0x938` (suppressing the hero's low-health sonar while five are active) and a sixth's onto `+0xACC` past the `0x944`-byte object every frame.
+  The draw loop (`0x6D72E9`–`0x6D7313`) and input handler (`0x6D6C70`) stop at four followers.
+  Campaign scripts do give the hero five or more kept followers: quests 403, 901, 2103, 2403 and 9514 hire four (reaching five alongside a companion such as Wilbur), quest 7624 hires five, and quest 5002 hires six.
 - The list's order: `sdk_HIRE` (`0x54CF70`) appends its creature at the end unless already listed (`0x54B200`), and a follower leaving (`0x54D380`: deaths `0x53E7C0`/`0x53ECA0`, column dismissal, etc.) moves the last entry into its place.
   So entries stand in hiring order, with the last follower replacing one that dies or leaves (**seen**, docs/re/evidence/interface.md, "The followers' entries of the Vampiress").
 - Byte `+8` is `sdk_HIRE`'s third argument: 1 for script hires (`sdk_DIALOG_APPLY` `0x462A40`, `0x462A63`, `0x462A94`; `sdk_CREATENPC` `0x4847AB`), the saved byte for an exported hero import's party (`cEngine_ctor`, `0x60BB3C`), and 0 for summoned (`0x5B4680`: Wood Elf's unicorn, Vampiress's wolf), Vampiress's art hires (`0x50E6C0`'s four) and raised dead (`0x52F545`, `0x534DD9`).

@@ -325,11 +325,11 @@ fn press(
         return;
     };
     let Some(k) = bar::column_point(&pointer, &ui_scale, &windows)
-        .and_then(|at| bar::entry_under(at, entries.0.len() + 1))
+        .and_then(|at| bar::entry_under(at, entries.layout()))
     else {
         return;
     };
-    let Some(&follower) = k.checked_sub(1).and_then(|k| entries.0.get(k)) else {
+    let Some(follower) = entries.follower(k) else {
         return;
     };
     let Ok(((arms, mind, mut health, combat), (given, own), (name, called))) =
@@ -834,7 +834,7 @@ mod tests {
                     )),
                 ))
                 .id();
-            world.insert_resource(Entries(vec![follower]));
+            world.insert_resource(Entries::of(vec![follower]));
             let mut buttons = ButtonInput::<MouseButton>::default();
             buttons.press(MouseButton::Left);
             world.insert_resource(buttons);
