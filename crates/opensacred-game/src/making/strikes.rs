@@ -4,6 +4,16 @@
 
 use super::*;
 
+/// Whether `target` stands on the hero's building floor (`0x4EA48A`–`0x4EA492` in `0x4EA3F0`:
+/// hits are dropped when attacker and target floors differ).
+fn same_floor(
+    hero_level: crate::terrain::Level,
+    ways: &Query<&crate::crowd::InTheWay>,
+    target: Entity,
+) -> bool {
+    ways.get(target).ok().and_then(|way| way.level) == hero_level
+}
+
 /// The Dwarf's sweep: below its first hit point its target and every hostile about it are
 /// struck once (`0x514790` at `0x517BB5`).
 pub(super) fn sweep(around: &mut Around, parts: &mut Parts, act: &mut Act) {
@@ -11,6 +21,7 @@ pub(super) fn sweep(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let hit = parts.hit();
     let due = act.due();
     let combo = around.combo_runs();
+    let hero_level = parts.body.level();
     let Around {
         commands,
         creatures,
@@ -79,13 +90,15 @@ pub(super) fn sweep(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             Some((at.translation(), level))
         });
     if let (Some(record), Some((centre, target_level))) = (record, target) {
-        if creatures.contains(playing.target) {
-            blows.write(crate::sfx::Blow::Swing {
-                striker: hero,
-                air: None,
-            });
+        if target_level == hero_level {
+            if creatures.contains(playing.target) {
+                blows.write(crate::sfx::Blow::Swing {
+                    striker: hero,
+                    air: None,
+                });
+            }
+            hits.write(hit(playing.target, playing));
         }
-        hits.write(hit(playing.target, playing));
         sparks.write(Spark {
             art: making.art,
             by: hero,
@@ -109,14 +122,16 @@ pub(super) fn sweep(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             about.len()
         );
         for entity in about {
-            blows.write(crate::sfx::Blow::Swing {
-                striker: hero,
-                air: None,
-            });
-            hits.write(fight::Hit {
-                share: part,
-                ..hit(entity, playing)
-            });
+            if target_level == hero_level {
+                blows.write(crate::sfx::Blow::Swing {
+                    striker: hero,
+                    air: None,
+                });
+                hits.write(fight::Hit {
+                    share: part,
+                    ..hit(entity, playing)
+                });
+            }
             sparks.write(Spark {
                 art: making.art,
                 by: hero,
@@ -154,9 +169,11 @@ pub(super) fn smite(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         hits,
         blows,
         nearest,
+        ways,
         sparks,
         ..
     } = around;
+    let hero_level = parts.body.level();
     let Parts {
         hero,
         making,
@@ -218,11 +235,13 @@ pub(super) fn smite(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         }
         info!("making: {} strikes {} creatures", making.art, struck.len());
         for entity in struck {
-            blows.write(crate::sfx::Blow::Swing {
-                striker: hero,
-                air: None,
-            });
-            hits.write(hit(entity, playing));
+            if same_floor(hero_level, ways, entity) {
+                blows.write(crate::sfx::Blow::Swing {
+                    striker: hero,
+                    air: None,
+                });
+                hits.write(hit(entity, playing));
+            }
             sparks.write(Spark {
                 art: making.art,
                 by: hero,
@@ -244,6 +263,7 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let hit = parts.hit();
     let due = act.due();
     let ready = act.ready();
+    let hero_level = parts.body.level();
     let Around {
         commands,
         speed,
@@ -253,6 +273,7 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         hits,
         blows,
         fires,
+        ways,
         sparks,
         places,
         nearest,
@@ -323,7 +344,7 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         if playing.struck == 0 {
             arts.start(making.art);
         }
-        if creatures.contains(playing.target) {
+        if creatures.contains(playing.target) && same_floor(hero_level, ways, playing.target) {
             blows.write(crate::sfx::Blow::Swing {
                 striker: hero,
                 air: None,
@@ -443,11 +464,13 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     if playing.struck == 0 {
         arts.start(making.art);
     }
-    blows.write(crate::sfx::Blow::Swing {
-        striker: hero,
-        air: None,
-    });
-    hits.write(hit(chosen, playing));
+    if same_floor(hero_level, ways, chosen) {
+        blows.write(crate::sfx::Blow::Swing {
+            striker: hero,
+            air: None,
+        });
+        hits.write(hit(chosen, playing));
+    }
     sparks.write(Spark {
         art: making.art,
         by: hero,
@@ -520,9 +543,11 @@ pub(super) fn hardhit(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         hits,
         blows,
         fires,
+        ways,
         sparks,
         ..
     } = around;
+    let hero_level = parts.body.level();
     let Parts {
         hero,
         making,
@@ -548,14 +573,16 @@ pub(super) fn hardhit(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             fires.write(crate::sfx::Gunfire { shooter: hero });
         }
         if creatures.get(playing.target).is_ok() {
-            blows.write(crate::sfx::Blow::Swing {
-                striker: hero,
-                air: None,
-            });
-            hits.write(fight::Hit {
-                ranged: making.art == arts::DWARF_HARDHIT && gun_held,
-                ..hit(playing.target, playing)
-            });
+            if same_floor(hero_level, ways, playing.target) {
+                blows.write(crate::sfx::Blow::Swing {
+                    striker: hero,
+                    air: None,
+                });
+                hits.write(fight::Hit {
+                    ranged: making.art == arts::DWARF_HARDHIT && gun_held,
+                    ..hit(playing.target, playing)
+                });
+            }
             sparks.write(Spark {
                 art: making.art,
                 by: hero,
@@ -606,6 +633,7 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let hit = parts.hit();
     let due = act.due();
     let ready = act.ready();
+    let hero_level = parts.body.level();
     let Around {
         commands,
         tick,
@@ -616,6 +644,7 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         hits,
         blows,
         ranks,
+        ways,
         fires,
         sparks,
         worn,
@@ -669,7 +698,7 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             );
             fires.write(crate::sfx::Gunfire { shooter: hero });
             if let Some(whom) = whom {
-                if creatures.contains(whom) {
+                if creatures.contains(whom) && same_floor(hero_level, ways, whom) {
                     blows.write(crate::sfx::Blow::Swing {
                         striker: hero,
                         air: None,
@@ -780,11 +809,13 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             .and_then(|id| usize::try_from(id).ok())
             .and_then(|index| found.get(index))
         {
-            blows.write(crate::sfx::Blow::Swing {
-                striker: hero,
-                air: None,
-            });
-            hits.write(hit(chosen, playing));
+            if same_floor(hero_level, ways, chosen) {
+                blows.write(crate::sfx::Blow::Swing {
+                    striker: hero,
+                    air: None,
+                });
+                hits.write(hit(chosen, playing));
+            }
             sparks.write(Spark {
                 art: making.art,
                 by: hero,

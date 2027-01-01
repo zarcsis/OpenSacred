@@ -162,21 +162,31 @@ fn hop(
 )]
 fn strike(
     mut hopping: Query<
-        (Entity, &mut Hops),
+        (Entity, &mut Hops, Option<&crate::crowd::InTheWay>),
         (
             Without<crate::npcs::Dies>,
             Without<crate::sectors::OffTimer>,
         ),
     >,
     heroes: Query<Entity, With<crate::hero::Body>>,
+    levels: Query<(Option<&crate::hero::Body>, Option<&crate::crowd::InTheWay>)>,
     mut hits: MessageWriter<crate::fight::Hit>,
 ) {
-    for (spider, mut hops) in &mut hopping {
+    for (spider, mut hops, way) in &mut hopping {
         if hops.struck || hops.flight.height <= casts::SPIDER_STRIKES_ABOVE {
             continue;
         }
         hops.struck = true;
-        let target = hops.target.or_else(|| heroes.iter().next());
+        let spider_level = way.and_then(|way| way.level);
+        // `0x4EA3F0` drops hits across building floors (`0x4EA48A`); the self-hit stays on the
+        // spider's own floor.
+        let target = hops.target.or_else(|| heroes.iter().next()).filter(|&e| {
+            let target_level = levels.get(e).ok().and_then(|(body, way)| {
+                body.map(crate::hero::Body::level)
+                    .unwrap_or_else(|| way.and_then(|way| way.level))
+            });
+            target_level == spider_level
+        });
         for target in target.into_iter().chain([spider]) {
             hits.write(crate::fight::Hit {
                 attacker: spider,

@@ -347,20 +347,34 @@ pub(super) fn knock(
 /// The least health of a creature that the stop ends what it does at (`0x54E788`).
 pub(crate) const STOPPED_FROM: u32 = 2;
 
-/// Stops the creature `creature` as a knock does, before its [`Knocked`] (the event 3's stop
-/// `0x54E6D0(0, 1)`; docs/re/arts.md, "The kicks"): its walk, its strikes, its art ordered or in
-/// course and its cast end, the art's or the cast's clip with them, so that it strikes and casts
-/// no more and takes its standing clip at once (`npcs::stance`); one in none of them, idle, it
-/// leaves as it is, and so one of a health below [`STOPPED_FROM`].
-pub(crate) fn stop(mut creature: EntityWorldMut) {
+/// Stops the creature `creature` as a knock or stun does (`0x54E6D0`; docs/re/arts.md, "The
+/// kicks"): its walk, its strikes, its art ordered or in course, its cast, and its script or
+/// defending clip end, and a non-idle creature clears its deaf bit (`+0x200` bit `0x10`) so it
+/// takes its standing clip at once (`npcs::stance`); one in none of them, idle, is left as it
+/// is, and so one of a health below [`STOPPED_FROM`]. Returns `false` if health was below
+/// [`STOPPED_FROM`].
+fn stop_entity(creature: &mut EntityWorldMut) -> bool {
     if creature
         .get::<fight::Health>()
         .is_some_and(|health| health.current < STOPPED_FROM)
     {
-        return;
+        return false;
     }
-    let acting = creature.contains::<crate::creature_arts::Makes>()
-        || creature.contains::<crate::creature_casts::Casting>();
+    let non_fidget_clip = creature
+        .get::<crate::npcs::ScriptClip>()
+        .is_some_and(|clip| !clip.is_fidget());
+    let busy = creature.contains::<crate::npcs::Walk>()
+        || creature.contains::<crate::npcs::Strikes>()
+        || creature.contains::<crate::creature_arts::Ordered>()
+        || creature.contains::<crate::creature_arts::Makes>()
+        || creature.contains::<crate::creature_casts::Casting>()
+        || creature.contains::<crate::creature_casts::ShotHeld>()
+        || creature.contains::<crate::npcs::ClipActs>()
+        || creature.contains::<crate::npcs::DefendBlendOut>()
+        || non_fidget_clip;
+    if !busy {
+        return true;
+    }
     creature.remove::<(
         crate::npcs::Walk,
         crate::npcs::Strikes,
@@ -369,9 +383,31 @@ pub(crate) fn stop(mut creature: EntityWorldMut) {
         crate::creature_casts::Casting,
         crate::creature_casts::ShotHeld,
         crate::npcs::ClipActs,
+        crate::npcs::ScriptClip,
+        crate::npcs::DefendBlendOut,
     )>();
-    if acting {
-        creature.remove::<crate::npcs::ScriptClip>();
+    if let Some(mut mind) = creature.get_mut::<Mind>() {
+        mind.clear_deaf();
+    }
+    true
+}
+
+/// Stops the creature `creature` as a knock or stun does, before its [`Knocked`] or hold
+/// (`0x54E6D0`; docs/re/arts.md, "The kicks").
+pub(crate) fn stop(mut creature: EntityWorldMut) {
+    stop_entity(&mut creature);
+}
+
+/// Stops a near hostile creature when the player's hero is knocked down (`0x54E6D0(1, 0)` on each
+/// of `0xAD3CE0`; `crate::knock_down`): cancels its active actions/clips/deaf bit and resets its
+/// mind via [`opensacred_rules::minds::Mind::hero_falls`] unless its health is below
+/// [`STOPPED_FROM`].
+pub(crate) fn stop_for_hero_fall(mut creature: EntityWorldMut) {
+    if !stop_entity(&mut creature) {
+        return;
+    }
+    if let Some(mut mind) = creature.get_mut::<Mind>() {
+        mind.hero_falls();
     }
 }
 

@@ -160,6 +160,19 @@ pub struct Picking {
     taken: bool,
 }
 
+#[cfg(test)]
+impl Picking {
+    /// A pick-up clip in progress for other modules' tests.
+    pub(crate) fn for_test(item: Entity) -> Self {
+        Self {
+            item,
+            node: AnimationNodeIndex::new(0),
+            length: 1.0,
+            taken: false,
+        }
+    }
+}
+
 /// The pick-up's clip's rate over the attack speed's, which the other motions of the standing
 /// action's order play at alone (`0x544BD2`, #1255).
 const RATE: f32 = 1.8;
@@ -1634,14 +1647,17 @@ pub(crate) fn picking(
     }
 }
 
-/// A hero that fights, shoots, makes an art or talks, for which the collecting does not start and
-/// ends (`0x530C9F`: the AI's states 4, 6, 8, 10 and 11 and the action 7), or that dies.
+/// A hero that fights, shoots, makes an art, talks, is knocked down or held, or dies, for which
+/// collecting does not start and ends (`0x530C9F`: AI states 4, 6, 8, 10 and 11, action 7, and
+/// hold bit `0x40000`).
 type Busy = Or<(
     With<attack::Attack>,
     With<attack::Striking>,
     With<crate::making::Making>,
     With<crate::making::Playing>,
     With<crate::talk::Talking>,
+    With<crate::fight::Downed>,
+    With<crate::knock_down::KnockHeld>,
     With<crate::npcs::Dies>,
 )>;
 

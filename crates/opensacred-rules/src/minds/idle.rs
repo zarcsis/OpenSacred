@@ -1076,12 +1076,20 @@ impl Mind {
         self.fled
     }
 
-    /// Stopped by a knock-back or a stun (`0x54E6D0`): it leaves its fight, and where it fought, the
+    /// Clears `+0x200` bit `0x10` when a stop (`0x54E6D0`) cancels a non-idle action such as a
+    /// cast, a weapon art, a walk, or a strike (docs/re/fight.md, "Sides").
+    pub fn clear_deaf(&mut self) {
+        self.deaf = false;
+    }
+
+    /// Stopped by a knock-back, a stun, or the hero's knock-down (`0x54E6D0`): it leaves its
+    /// fight and door walk, and when it was in a non-idle AI state (`fighting` or `to_door`), the
     /// stop clears `+0x200` bit `0x10` too.
     pub(super) fn stops(&mut self) {
-        if self.fighting {
+        if self.fighting || self.to_door {
             self.deaf = false;
         }
+        self.to_door = false;
         self.leaves_fight();
     }
 

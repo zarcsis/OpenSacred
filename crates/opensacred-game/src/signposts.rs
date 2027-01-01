@@ -25,6 +25,14 @@ const STOP: f32 = 50.0;
 #[derive(Component)]
 pub struct Reads(Entity);
 
+#[cfg(test)]
+impl Reads {
+    /// A hero walking to read `signpost`, for other modules' tests.
+    pub(crate) fn for_test(signpost: Entity) -> Self {
+        Self(signpost)
+    }
+}
+
 /// The hero's walk to read a signpost as a save keeps it (`doings`): the signpost by its name.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedReads {

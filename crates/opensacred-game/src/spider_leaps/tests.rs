@@ -135,3 +135,27 @@ fn a_spider_with_no_target_strikes_the_hero() {
     tick(&mut world);
     assert_eq!(tick(&mut world), [(spider, hero), (spider, spider)]);
 }
+
+#[test]
+fn spider_leap_drops_target_hit_across_floors_but_keeps_self_hit() {
+    // #7290 (`0x4EA48A`): spider leap skips target hit on another building floor while keeping
+    // the spider's own self-hit.
+    let mut world = World::new();
+    world.insert_resource(ground());
+    world.init_resource::<Time>();
+    world.init_resource::<Messages<Hit>>();
+    let hero = world
+        .spawn(crate::hero::Body::standing_on(Some((0, 0, 1))))
+        .id();
+    let spider = world
+        .spawn((
+            Transform::from_translation(crate::iso::ground(5.5, 5.5)),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    let mut commands = world.commands();
+    leap(&mut commands, spider, Some(hero), ([0.0, 0.0], [0.0; 3]));
+    world.flush();
+    tick(&mut world);
+    assert_eq!(tick(&mut world), [(spider, spider)]);
+}

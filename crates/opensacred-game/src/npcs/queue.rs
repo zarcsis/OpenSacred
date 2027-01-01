@@ -328,9 +328,16 @@ impl crate::doings::Saves for ScriptClip {
             blend: CLIP_IN.as_secs_f32(),
             blended_in: 0.0,
             played_rate: 1.0,
+            defending_on: false,
         })
     }
 }
+
+/// Remaining standing blend-out seconds during which a creature's defending slot (`53..=65`)
+/// stays in play (`+0x64`) after its defending [`ScriptClip`] ended (`0x545204`, `0x544F06`,
+/// `0x56B96A`). Not serialised.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct DefendBlendOut(pub f32);
 
 #[derive(Component, Debug)]
 pub struct ScriptClip {
@@ -367,10 +374,13 @@ pub struct ScriptClip {
     /// Actual blend duration in seconds computed when this clip started playing (`0.0` when
     /// unblended), used to gate [`ClipActs`] and [`ArtHit`] until blend-in finishes (`0x51D472`).
     pub(super) blended_in: f32,
-    /// The clip speed factor (before `GameSpeed`) applied when this clip started playing, used to
-    /// convert defending cutoff and remaining-time caps between clip seconds and game seconds
-    /// (`0x544C58`).
+    /// The effective clip playback speed (`GameSpeed * rate * npc.time`, or `GameSpeed * rate`
+    /// for the hero) applied when this clip started playing, used to convert defending cutoff and
+    /// remaining-time caps between clip seconds and game seconds (`0x544C58`, `0x545204`).
     pub(super) played_rate: f32,
+    /// Whether a defending slot (`53..=65`) has finished blending in so `+0x64` holds the
+    /// defending slot (`0x544C62`–`0x544C88`, `0x56B96A`).
+    pub(super) defending_on: bool,
 }
 
 /// A hit point of a creature's art's clip that its clip passed, the `n`-th from 0
@@ -436,6 +446,7 @@ impl ScriptClip {
             blend: CLIP_IN.as_secs_f32(),
             blended_in: 0.0,
             played_rate: 1.0,
+            defending_on: false,
         }
     }
 
@@ -502,10 +513,17 @@ impl ScriptClip {
         self.parry
     }
 
-    /// Whether it is a defending clip, the slots 53 to 65, a parry's or a script's, by which its
-    /// creature's defence doubles against a strike (`0x56B96A`–`0x56B9A5`, #2487).
+    /// Whether it is an idle fidget (`0x54EA30`), which `0x54E6D0` spares on an otherwise idle
+    /// creature.
+    pub(crate) fn is_fidget(&self) -> bool {
+        self.fidget
+    }
+
+    /// Whether a defending slot (`53..=65`) is currently in play (`+0x64`), after blend-in has
+    /// completed, granting `2× D` for NPCs or `8× D` and `2×` resistances for a hero
+    /// (`0x544C62`–`0x544C88`, `0x56B96A`–`0x56B9A5`, #2487).
     pub(crate) fn defends(&self) -> bool {
-        DEFENDING.contains(&self.slot)
+        DEFENDING.contains(&self.slot) && self.defending_on
     }
 
     /// Whether it is a clip of the standing action (`+0x152 >= 100`: a fidget, a parry or a

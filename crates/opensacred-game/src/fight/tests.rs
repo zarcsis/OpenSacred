@@ -5454,3 +5454,306 @@ fn terrify_spares_hostile_held_by_non_prefix_on_death_script() {
     assert!(app.world().get::<Dies>(sight_only_npc).is_some());
     assert!(app.world().get::<Dies>(plain_npc).is_some());
 }
+
+#[test]
+fn stun_cancels_casting_makes_script_clip_clears_deaf_before_wounds_and_skips_at_1_hp() {
+    // #7272 (`0x56D70A`–`0x56D805`, `0x54E6D0`, `0x54E788`): stun runs at health >= 2 before
+    // `wound_rolls`/`set_blow`, clears `Casting`/`Makes`/`Ordered`/`ShotHeld`/`ClipActs`/
+    // `ScriptClip` and `deaf`, and skips at `health.current == 1`.
+    let make_hero = |world: &mut World, stun_value: i16, wound_value: i16, sets_flags: u32| {
+        let mut items = vec![item_of((0, opensacred_rules::fight::STUN, stun_value))];
+        if wound_value > 0 {
+            items.push(item_of((
+                0,
+                opensacred_rules::fight::OPEN_WOUNDS,
+                wound_value,
+            )));
+        }
+        let mut holds = opensacred_rules::fight::Holds {
+            weapon: true,
+            items,
+            ..Default::default()
+        };
+        holds.sets.flags = sets_flags;
+        world
+            .spawn((
+                Body::standing(),
+                fighter(500.0, 10.0, 2.0),
+                Holding(holds),
+                GlobalTransform::default(),
+            ))
+            .id()
+    };
+
+    // 1. Target left at >= 2 HP with `Casting`, `Makes`, `Ordered`, `ShotHeld`, `ClipActs`,
+    //    `ScriptClip::parry(54)` and `deaf == true`: stun cancels all of them, clears `deaf`,
+    //    and allows `SetBlow` to fire on the same hit despite prior `deaf` bit `0x10`.
+    let mut app = resolving();
+    let world = app.world_mut();
+    let hero = make_hero(world, i16::MAX, 0, opensacred_rules::set_bonuses::FIREBALLS);
+    let mut mind = crate::ai::Mind::new(
+        Vec3::ZERO,
+        opensacred_rules::ways::HOSTILE,
+        (false, false),
+        None,
+        [70.0, 180.0],
+        (76, 2),
+    );
+    assert!(mind.sent_at());
+    mind.thinks.emerges();
+    let target = world
+        .spawn((
+            fighter(10.0, 1.0, 10.0),
+            Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+            mind,
+            GlobalTransform::default(),
+            crate::npcs::Walk::to(Vec3::X, None, 100.0),
+            crate::creature_casts::Casting::new(1, 0, hero, Vec3::ZERO),
+            crate::creature_casts::ShotHeld(Some(1)),
+            crate::creature_arts::Ordered {
+                art: 1058,
+                target: hero,
+            },
+            crate::creature_arts::Makes::for_test(1058, hero, false),
+            crate::npcs::ClipActs,
+            crate::npcs::ScriptClip::parry(54),
+        ))
+        .id();
+    // Run several hits until stun fires (75% cap at high value).
+    let mut stunned_and_blew = false;
+    for _ in 0..16 {
+        app.world_mut().get_mut::<Health>(target).unwrap().current = 50;
+        app.world_mut().write_message(Hit {
+            attacker: hero,
+            target,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: None,
+            kind: Kind::Plain,
+            word: Word::None,
+            ward: false,
+            object: false,
+            weapon: None,
+        });
+        app.update();
+        let entity = app.world().entity(target);
+        if entity.get::<crate::ai::Mind>().unwrap().held() {
+            assert!(!entity.contains::<crate::npcs::Walk>());
+            assert!(!entity.contains::<crate::creature_casts::Casting>());
+            assert!(!entity.contains::<crate::creature_casts::ShotHeld>());
+            assert!(!entity.contains::<crate::creature_arts::Ordered>());
+            assert!(!entity.contains::<crate::creature_arts::Makes>());
+            assert!(!entity.contains::<crate::npcs::ClipActs>());
+            assert!(!entity.contains::<crate::npcs::ScriptClip>());
+            assert!(!entity.get::<crate::ai::Mind>().unwrap().thinks.deaf());
+            let blows = app
+                .world()
+                .resource::<Messages<SetBlow>>()
+                .iter_current_update_messages()
+                .count();
+            assert!(
+                blows > 0,
+                "stun clearing bit 0x10 must allow set_blow on the same hit"
+            );
+            stunned_and_blew = true;
+            break;
+        }
+    }
+    assert!(stunned_and_blew, "expected stun to fire within 16 hits");
+
+    // 2. Target brought to `health.current == 1`: stun is skipped (`STOPPED_FROM = 2`), keeping
+    //    `Casting`, `ScriptClip`, and unheld mind.
+    let mut app = resolving();
+    let world = app.world_mut();
+    let hero = world
+        .spawn((
+            Body::standing(),
+            fighter(500.0, 10.0, 1.0),
+            Holding(opensacred_rules::fight::Holds {
+                weapon: true,
+                items: vec![item_of((0, opensacred_rules::fight::STUN, i16::MAX))],
+                ..Default::default()
+            }),
+            GlobalTransform::default(),
+        ))
+        .id();
+    let mut mind = crate::ai::Mind::new(
+        Vec3::ZERO,
+        opensacred_rules::ways::HOSTILE,
+        (false, false),
+        None,
+        [70.0, 180.0],
+        (76, 2),
+    );
+    assert!(mind.sent_at());
+    let target = world
+        .spawn((
+            fighter(10.0, 1.0, 10.0),
+            Health {
+                current: 2,
+                most: 50,
+                level: 1,
+            },
+            mind,
+            GlobalTransform::default(),
+            crate::creature_casts::Casting::new(1, 0, hero, Vec3::ZERO),
+            crate::npcs::ScriptClip::parry(54),
+        ))
+        .id();
+    for _ in 0..16 {
+        app.world_mut().get_mut::<Health>(target).unwrap().current = 2;
+        app.world_mut().write_message(Hit {
+            attacker: hero,
+            target,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: None,
+            kind: Kind::Plain,
+            word: Word::None,
+            ward: false,
+            object: false,
+            weapon: None,
+        });
+        app.update();
+        assert_eq!(app.world().get::<Health>(target).unwrap().current, 1);
+        let entity = app.world().entity(target);
+        assert!(!entity.get::<crate::ai::Mind>().unwrap().held());
+        assert!(entity.contains::<crate::creature_casts::Casting>());
+        assert!(entity.contains::<crate::npcs::ScriptClip>());
+    }
+}
+
+#[test]
+fn flying_arrow_stun_reads_hit_weapon_after_bow_unequipped() {
+    // #7272 (`0x56D4D1`): a flying arrow carries its bow in `hit.weapon` so stun still rolls even
+    // after the hero unequips the bow (`holding.0.weapon == false`).
+    let mut app = resolving();
+    let world = app.world_mut();
+    let hero = world
+        .spawn((
+            Body::standing(),
+            fighter(500.0, 10.0, 2.0),
+            Holding(opensacred_rules::fight::Holds {
+                weapon: false,
+                items: vec![item_of((0, opensacred_rules::fight::STUN, i16::MAX))],
+                ..Default::default()
+            }),
+            GlobalTransform::default(),
+        ))
+        .id();
+    let target = world
+        .spawn((
+            fighter(10.0, 1.0, 10.0),
+            Health {
+                current: 500,
+                most: 500,
+                level: 1,
+            },
+            crate::ai::Mind::new(
+                Vec3::ZERO,
+                opensacred_rules::ways::HOSTILE,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (76, 2),
+            ),
+            GlobalTransform::default(),
+        ))
+        .id();
+    let mut stunned = false;
+    for _ in 0..16 {
+        app.world_mut().write_message(Hit {
+            attacker: hero,
+            target,
+            share: 1.0,
+            ranged: true,
+            art: None,
+            fixed: None,
+            kind: Kind::Plain,
+            word: Word::None,
+            ward: false,
+            object: false,
+            weapon: Some(500),
+        });
+        app.update();
+        if app.world().get::<crate::ai::Mind>(target).unwrap().held() {
+            stunned = true;
+            break;
+        }
+    }
+    assert!(
+        stunned,
+        "arrow carrying hit.weapon must stun even with holding.0.weapon == false"
+    );
+}
+
+#[test]
+fn defend_blend_out_doubles_npc_defence_after_parry_clip_ends() {
+    // #7294 (`0x545204`, `0x56B96A`): `DefendBlendOut` preserves the NPC's `2× D` parry bonus
+    // while the standing clip blends back in after `ScriptClip` is removed.
+    let landed_hits = |with_blend_out: bool| -> usize {
+        let mut app = resolving();
+        let world = app.world_mut();
+        let hero = world
+            .spawn((
+                Body::standing(),
+                fighter(100.0, 100.0, 10.0),
+                GlobalTransform::default(),
+            ))
+            .id();
+        let mut target_cmd = world.spawn((
+            fighter(100.0, 100.0, 10.0),
+            Health {
+                current: 50_000,
+                most: 50_000,
+                level: 1,
+            },
+            crate::ai::Mind::new(
+                Vec3::ZERO,
+                opensacred_rules::ways::HOSTILE,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (76, 2),
+            ),
+            GlobalTransform::default(),
+        ));
+        if with_blend_out {
+            target_cmd.insert(crate::npcs::DefendBlendOut(0.15));
+        }
+        let target = target_cmd.id();
+        for _ in 0..200 {
+            app.world_mut().write_message(Hit {
+                attacker: hero,
+                target,
+                share: 1.0,
+                ranged: false,
+                art: None,
+                fixed: None,
+                kind: Kind::Plain,
+                word: Word::None,
+                ward: false,
+                object: false,
+                weapon: None,
+            });
+        }
+        app.update();
+        app.world()
+            .resource::<Messages<Struck>>()
+            .iter_current_update_messages()
+            .filter(|struck| struck.damage > 0)
+            .count()
+    };
+    let plain = landed_hits(false);
+    let blending = landed_hits(true);
+    assert!(
+        blending < plain - 20,
+        "DefendBlendOut must double NPC defence ({blending} vs {plain})"
+    );
+}

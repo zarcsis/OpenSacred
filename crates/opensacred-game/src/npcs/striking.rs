@@ -675,7 +675,7 @@ pub(super) fn strike(
                 fires.write(crate::sfx::Gunfire { shooter: entity });
                 if gun {
                     let attacker_level = way.and_then(|way| way.level);
-                    let target_at = places.get(strikes.target).ok().and_then(
+                    let target_info = places.get(strikes.target).ok().and_then(
                         |(target, _, _, (health, dead, target_way, body))| {
                             if dead || health.is_some_and(|health| health.current == 0) {
                                 return None;
@@ -683,16 +683,18 @@ pub(super) fn strike(
                             let target_level = body
                                 .map(hero::Body::level)
                                 .unwrap_or_else(|| target_way.and_then(|way| way.level));
-                            (target_level == attacker_level).then(|| target.translation())
+                            Some((target.translation(), target_level))
                         },
                     );
-                    if let Some(hit) = crate::attack::gun_strike(
-                        entity,
-                        (at.translation(), attacker_level),
-                        (Some(strikes.target), target_at),
-                        npc.hits.share,
-                        &sight,
-                    ) {
+                    if let Some((target_at, target_level)) = target_info
+                        && let Some(hit) = crate::attack::gun_strike(
+                            entity,
+                            (at.translation(), attacker_level),
+                            (Some(strikes.target), Some(target_at), target_level),
+                            npc.hits.share,
+                            &sight,
+                        )
+                    {
                         blows.write(crate::sfx::Blow::Swing {
                             striker: entity,
                             air: None,

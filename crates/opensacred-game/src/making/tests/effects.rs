@@ -162,10 +162,15 @@ fn the_dwarfs_sweep_strikes_its_target_and_the_hostiles_about_it_and_ends_at_the
     stage.run(0.4, true);
     assert!(stage.playing().is_none());
 
-    // On a dead target on floor 1 (`Dies` + `Stashed`): strikes the corpse and hostiles about it
-    // on floor 1 alone, skipping those on the ground (#5382).
+    // On a dead target on floor 1 (`Dies` + `Stashed`) with the hero on floor 1: strikes the
+    // corpse and hostiles about it on floor 1 alone, skipping those on the ground (#5382).
     let mut stage = Stage::new(8, record.clone());
     let floor = Some((0, 0, 1));
+    stage
+        .app
+        .world_mut()
+        .entity_mut(stage.hero)
+        .insert(Body::standing_on(floor));
     let corpse = stage.creature(at, true, 0);
     let world = stage.app.world_mut();
     let mind = world.entity_mut(corpse).take::<Mind>().unwrap();

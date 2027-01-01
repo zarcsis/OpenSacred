@@ -59,6 +59,9 @@ enum Next {
     Holds,
     /// Its clip starts.
     Starts,
+    /// Its defending clip ended on this tick (`0x545204` / `0x544F06`); start the standing clip
+    /// transition immediately over this blend duration (`STANDS_BLEND` or `PASSED_BLEND`).
+    StandBlend(f32),
     /// It is over.
     Ends,
 }
@@ -120,13 +123,17 @@ impl Defending {
                     return Next::Ends;
                 };
                 self.on = elapsed >= blend;
-                if ticked && left < ENDS_LEFT {
-                    self.held = match (self.on, left > 0.0) {
-                        (false, _) => 0.0,
-                        (true, true) => STANDS_BLEND,
-                        (true, false) => PASSED_BLEND,
+                // Sub-state `0x66` waits while blend-in runs (`+0x64 != slot`, `0x544C62`–`0x544C88`)
+                // before testing `< 0.2 s` (`0x545204`) or clip end (`0x544E36`).
+                if ticked && self.on && left < ENDS_LEFT {
+                    let stand_blend = if left > 0.0 {
+                        STANDS_BLEND
+                    } else {
+                        PASSED_BLEND
                     };
+                    self.held = stand_blend;
                     self.stage = Stage::Ended { stance, left };
+                    return Next::StandBlend(stand_blend);
                 }
                 Next::Holds
             }
@@ -166,13 +173,14 @@ fn defend(
     keys: crate::controls::Keys,
     buttons: Res<ButtonInput<MouseButton>>,
     nearest: Res<crate::crowd::Nearest>,
-    (clips, speed, animations, the_hero, rules, factors): (
+    (clips, speed, animations, the_hero, rules, factors, graphs): (
         Option<Res<Clips>>,
         Res<GameSpeed>,
         Res<Assets<AnimationClip>>,
         Option<Res<crate::hero::Hero>>,
         Option<Res<crate::fight::Rules>>,
         Option<Res<crate::motions::Factors>>,
+        Option<Res<Assets<AnimationGraph>>>,
     ),
     mut heroes: Query<
         (
@@ -188,9 +196,22 @@ fn defend(
             (
                 Has<crate::attack::Attack>,
                 Has<crate::attack::Striking>,
+                Has<crate::making::Making>,
                 Has<crate::making::Playing>,
+                Has<crate::making::Leap>,
                 Has<crate::npcs::Dies>,
                 Has<crate::fight::Downed>,
+            ),
+            (
+                Has<crate::pickup::Picking>,
+                Has<crate::pickup::Collects>,
+                Has<crate::npcs::ScriptClip>,
+                Has<crate::talk::Talking>,
+                Has<crate::knock_down::KnockHeld>,
+                Has<crate::hero_held::HeroHeld>,
+                Has<crate::fight::Pushed>,
+                Has<crate::doors::Opens>,
+                Has<crate::containers::Opens>,
             ),
             (Has<crate::ai::Shoos>, Option<&crate::riding::Seat>),
         ),
@@ -219,15 +240,44 @@ fn defend(
         body,
         defending,
         (holding, combat, frenzy, effects),
-        (attack, striking, making, dies, downed),
+        (attack, striking, making_order, making, leap, dies, downed),
+        (
+            picking,
+            collects,
+            script_clip,
+            talking,
+            knock_held,
+            hero_held,
+            pushed,
+            door_opens,
+            container_opens,
+        ),
         (shooed, seat),
     ) in &mut heroes
     {
-        // An order, a walk, mounting/riding or a fall ends it at once (`0x5467A0(5)` returns
-        // 169/166 rather than 53..=65 while mounted).
+        // Only the standing action in AI state 0 may defend (`0x5460EB`–`0x546467`): any combat,
+        // art, leap, pickup, script clip, talk, hold, push, door/container open, mount or move
+        // prevents or ends it at once (`0x5467A0(5)` returns 169/166 rather than 53..=65 while
+        // mounted).
         let mounted = seat.is_some_and(|seat| seat.ridden().is_some() || seat.busy());
-        let busy =
-            attack || striking || making || dies || downed || mounted || body.moving().is_some();
+        let busy = attack
+            || striking
+            || making_order
+            || making
+            || leap
+            || dies
+            || downed
+            || picking
+            || collects
+            || script_clip
+            || talking
+            || knock_held
+            || hero_held
+            || pushed
+            || door_opens
+            || container_opens
+            || mounted
+            || body.moving().is_some();
         let stance = hero::in_stance(&nearest, holding, shooed);
         let ordered =
             !busy && stance && !button && keys.pressed(crate::controls::Action::Walk) && ticked;
@@ -267,6 +317,18 @@ fn defend(
                     .set_speed(speed.0 * rate * factor);
                 defending.start(blend);
             }
+            Next::StandBlend(blend) => {
+                // Start the standing clip in the same tick the defending clip ends (`0x545234`–
+                // `0x545258` at 0.15 s, or `0x544F06`–`0x544F37` at 0.05 s when its end passed).
+                let standing = clips.standing(&nearest, holding, (false, effects, shooed));
+                let factor = factors.as_deref().map_or(1.0, |factors| {
+                    factors.of_node(graphs.as_deref(), clips.graph(), standing)
+                });
+                transitions
+                    .play(&mut player, standing, Duration::from_secs_f32(blend))
+                    .repeat()
+                    .set_speed(speed.0 * factor);
+            }
             Next::Ends => {
                 commands.entity(hero).remove::<Defending>();
             }
@@ -303,25 +365,44 @@ mod tests {
     /// and its model's player, each frame a tenth of a second: the app, the hero and the player.
     fn standing(speed: f32) -> (App, Entity, Entity) {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
-            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
-                100,
-            )))
-            .init_resource::<WorldTick>()
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .init_resource::<Assets<AnimationClip>>()
-            .insert_resource(GameSpeed(1.25))
-            .add_systems(Update, defend);
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::animation::AnimationPlugin,
+        ))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .init_resource::<WorldTick>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .insert_resource(GameSpeed(1.25))
+        .add_systems(Update, defend);
         let world = app.world_mut();
+        let mut idle_clip = AnimationClip::default();
+        idle_clip.set_duration(1.0);
+        let idle_handle = world.resource_mut::<Assets<AnimationClip>>().add(idle_clip);
         let mut clip = AnimationClip::default();
         clip.set_duration(LENGTH);
         let clip = world.resource_mut::<Assets<AnimationClip>>().add(clip);
+        let mut graph = AnimationGraph::new();
+        let root = graph.root;
+        let idle_node = graph.add_clip(idle_handle, 1.0, root);
+        let _ = graph.add_clip(clip.clone(), 1.0, root);
+        let _ = graph.add_clip(clip.clone(), 1.0, root);
+        let _ = graph.add_clip(clip.clone(), 1.0, root);
+        let defend_node = graph.add_clip(clip.clone(), 1.0, root);
+        assert_eq!(defend_node, AnimationNodeIndex::new(5));
+        let graph_handle = world.resource_mut::<Assets<AnimationGraph>>().add(graph);
         let player = world
-            .spawn((AnimationPlayer::default(), AnimationTransitions::new()))
+            .spawn((
+                AnimationPlayer::default(),
+                AnimationTransitions::new(),
+                AnimationGraphHandle(graph_handle.clone()),
+            ))
             .id();
-        let mut clips = Clips::played_by(player);
-        clips.defend = Some((AnimationNodeIndex::new(5), clip));
+        let mut clips = Clips::played_by(player).with_graph(graph_handle, idle_node);
+        clips.defend = Some((defend_node, clip));
         world.insert_resource(clips);
         let mut nearest = crate::crowd::Nearest::default();
         nearest.found = true;
@@ -525,6 +606,9 @@ mod tests {
             .remove::<crate::ai::Shoos>();
         frame(&mut app, true);
         assert!(app.world().get::<Defending>(hero).unwrap().plays());
+        // Advance past blend-in (`0.25 / 1.54 ≈ 0.162 s`) before checking `< 0.2 s` end.
+        frame(&mut app, false);
+        frame(&mut app, false);
         app.world_mut()
             .get_mut::<AnimationPlayer>(player)
             .unwrap()
@@ -555,10 +639,15 @@ mod tests {
                 .seek_to(LENGTH - left * rate);
         };
         let stage = |app: &App| app.world().get::<Defending>(hero).map(|d| d.stage);
+        // Advance past blend-in (`0.162 s`) first; during blend-in (`0x544C62`), `< 0.2 s` does
+        // not end the clip early.
+        frame(&mut app, false);
+        frame(&mut app, false);
         // 0.15 s of its clip left between the ticks: it plays on until the tick.
         seek(&mut app, 0.15);
         frame(&mut app, false);
         assert!(app.world().get::<Defending>(hero).unwrap().plays());
+        seek(&mut app, 0.15);
         frame(&mut app, true);
         assert!(matches!(
             stage(&app),
@@ -569,7 +658,7 @@ mod tests {
         frame(&mut app, true);
         assert!(app.world().get::<Defending>(hero).unwrap().plays());
         let played = app.world().get::<AnimationPlayer>(player).unwrap();
-        assert!(played.animation(node).unwrap().seek_time() < 0.01);
+        assert!(played.animation(node).unwrap().seek_time() < 0.25);
         // An order ends it at once.
         let foe = app.world_mut().spawn_empty().id();
         app.world_mut()
@@ -625,7 +714,7 @@ mod tests {
             at,
             [
                 (true, Next::Holds),
-                (true, Next::Holds),
+                (true, Next::StandBlend(STANDS_BLEND)),
                 (true, Next::Holds),
                 (true, Next::Holds),
                 (false, Next::Holds),
@@ -671,11 +760,21 @@ mod tests {
             defending.step((0.06, false), None, (true, false)),
             Next::Ends
         );
-        // Ended before its blend was over: never in play.
+        // Before blend-in finishes (`elapsed < blend`, `0x544C62`–`0x544C88`), `< 0.2 s` left
+        // does not end the clip early and `on` stays false; once `elapsed >= blend`, it ends.
         let mut defending = Defending::playing(false);
         defending.stage = Stage::Plays { blend: 0.16 };
-        defending.step((0.1, true), Some((0.15, 0.1)), (true, true));
+        assert_eq!(
+            defending.step((0.1, true), Some((0.15, 0.1)), (true, true)),
+            Next::Holds
+        );
         assert!(!defending.on);
+        assert_eq!(defending.stage, Stage::Plays { blend: 0.16 });
+        assert_eq!(
+            defending.step((0.1, true), Some((0.15, 0.2)), (true, true)),
+            Next::StandBlend(STANDS_BLEND)
+        );
+        assert!(defending.on);
         // Another clip in its place ends it.
         let mut defending = Defending::playing(true);
         assert_eq!(defending.step((0.1, false), None, (true, true)), Next::Ends);
@@ -759,5 +858,159 @@ mod tests {
             "expected {}, got {speed}",
             1.25 * 1.54 * 1.5
         );
+    }
+
+    #[test]
+    fn hero_shift_defence_rejects_busy_and_held_states_and_starts_standing_blend_immediately() {
+        // #7294 (`0x5460EB`–`0x546467`, `0x545234`–`0x545258`, `0x544F06`):
+        // 1. Busy / held / open / script-clip states prevent Shift defence from starting.
+        let dummy = Entity::from_raw_u32(77).unwrap();
+        type Setup = Box<dyn FnOnce(&mut World, Entity)>;
+        let blocked_cases: Vec<(&str, Setup)> = vec![
+            (
+                "Making",
+                Box::new(move |world, hero| {
+                    world.entity_mut(hero).insert(crate::making::Making {
+                        art: 1059,
+                        target: dummy,
+                        point: None,
+                        level: None,
+                    });
+                }),
+            ),
+            (
+                "Leap",
+                Box::new(|world, hero| {
+                    world.entity_mut(hero).insert(crate::making::Leap {
+                        from: Vec3::ZERO,
+                        to: Vec3::X * 100.0,
+                        time: 1.0,
+                        flown: 0.0,
+                        peak: 50.0,
+                        stops: false,
+                    });
+                }),
+            ),
+            (
+                "Picking",
+                Box::new(move |world, hero| {
+                    world
+                        .entity_mut(hero)
+                        .insert(crate::pickup::Picking::for_test(dummy));
+                }),
+            ),
+            (
+                "Collects",
+                Box::new(|world, hero| {
+                    world
+                        .entity_mut(hero)
+                        .insert(crate::pickup::Collects::seeking());
+                }),
+            ),
+            (
+                "ScriptClip",
+                Box::new(|world, hero| {
+                    world
+                        .entity_mut(hero)
+                        .insert(crate::npcs::ScriptClip::played(172, 1));
+                }),
+            ),
+            (
+                "Talking",
+                Box::new(move |world, hero| {
+                    world
+                        .entity_mut(hero)
+                        .insert(crate::talk::Talking::with(dummy, true));
+                }),
+            ),
+            (
+                "KnockHeld",
+                Box::new(|world, hero| {
+                    world
+                        .entity_mut(hero)
+                        .insert(crate::knock_down::KnockHeld(3.0));
+                }),
+            ),
+            (
+                "HeroHeld",
+                Box::new(|world, hero| {
+                    world.entity_mut(hero).insert(crate::hero_held::HeroHeld);
+                }),
+            ),
+            (
+                "Pushed",
+                Box::new(move |world, hero| {
+                    world.entity_mut(hero).insert(crate::fight::Pushed {
+                        by: dummy,
+                        left: 50.0,
+                    });
+                }),
+            ),
+            (
+                "doors::Opens",
+                Box::new(move |world, hero| {
+                    world
+                        .entity_mut(hero)
+                        .insert(crate::doors::Opens::for_test(dummy));
+                }),
+            ),
+            (
+                "containers::Opens",
+                Box::new(move |world, hero| {
+                    world
+                        .entity_mut(hero)
+                        .insert(crate::containers::Opens::for_test(dummy));
+                }),
+            ),
+        ];
+        for (name, apply) in blocked_cases {
+            assert_eq!(
+                defends_at(154.0, apply),
+                None,
+                "Shift defence must be blocked while {name} is active"
+            );
+        }
+
+        // 2. On the exact `Plays -> Ended` tick, `defend` immediately transitions to the standing
+        //    clip (no 1-frame delay) at `STANDS_BLEND` (0.15 s) on early end and `PASSED_BLEND`
+        //    (0.05 s) when the clip's end already passed.
+        let node = AnimationNodeIndex::new(5);
+        let rate = 1.25 * 1.54;
+        for (remaining, expected_blend) in [(0.15, STANDS_BLEND), (0.0, PASSED_BLEND)] {
+            let (mut app, hero, player) = standing(154.0);
+            frame(&mut app, true);
+            frame(&mut app, true);
+            // Advance past blend-in (`0.162 s`).
+            frame(&mut app, false);
+            frame(&mut app, false);
+            app.world_mut()
+                .get_mut::<AnimationPlayer>(player)
+                .unwrap()
+                .animation_mut(node)
+                .unwrap()
+                .seek_to(LENGTH - remaining * rate);
+            frame(&mut app, true);
+            let main = app
+                .world()
+                .get::<AnimationTransitions>(player)
+                .unwrap()
+                .get_main_animation();
+            let idle = app.world().resource::<Clips>().standing(
+                app.world().resource::<crate::crowd::Nearest>(),
+                None,
+                (false, None, false),
+            );
+            assert_eq!(
+                main,
+                Some(idle),
+                "standing clip must start on the exact Plays -> Ended tick (remaining={remaining})"
+            );
+            let defending = app.world().get::<Defending>(hero).unwrap();
+            assert!(
+                (defending.held - expected_blend).abs() < 1e-5,
+                "expected held={expected_blend}, got {}",
+                defending.held
+            );
+        }
     }
 }

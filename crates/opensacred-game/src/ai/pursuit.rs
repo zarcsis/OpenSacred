@@ -1017,26 +1017,30 @@ pub(super) fn pursue(
             }
             Pursues::Passes { to } => {
                 debug!("ai: {entity} strikes the hero in passing");
-                // A plain strike with no clip, and the 842's sparks at its target, their light
-                // there (`0x4E2FE6`–`0x4E308D`, [`PASS_SPARKS`]).
+                // A plain strike with no clip (`0x4EA3F0`, gated on matching floors at
+                // `0x4EA48A`), and the 842's sparks at its target, their light there
+                // (`0x4E2FE6`–`0x4E308D`, [`PASS_SPARKS`]).
+                let levels_meet = sight.levels_meet;
                 commands.queue(move |world: &mut World| {
-                    world.write_message(crate::sfx::Blow::Swing {
-                        striker: entity,
-                        air: None,
-                    });
-                    world.write_message(crate::fight::Hit {
-                        attacker: entity,
-                        target: aimed,
-                        share: 1.0,
-                        ranged: false,
-                        art: None,
-                        fixed: None,
-                        kind: crate::fight::Kind::Plain,
-                        word: crate::fight::Word::None,
-                        ward: false,
-                        object: false,
-                        weapon: None,
-                    });
+                    if levels_meet {
+                        world.write_message(crate::sfx::Blow::Swing {
+                            striker: entity,
+                            air: None,
+                        });
+                        world.write_message(crate::fight::Hit {
+                            attacker: entity,
+                            target: aimed,
+                            share: 1.0,
+                            ranged: false,
+                            art: None,
+                            fixed: None,
+                            kind: crate::fight::Kind::Plain,
+                            word: crate::fight::Word::None,
+                            ward: false,
+                            object: false,
+                            weapon: None,
+                        });
+                    }
                     world.write_message(crate::hit_sparks::Spark::at_struck(PASS_SPARKS, aimed));
                 });
                 commands
@@ -1054,7 +1058,8 @@ pub(super) fn pursue(
                     walk.is_some()
                 );
                 // Its pass strikes its target once with no clip as it flies on beyond it
-                // (`0x4EA3F0` at the sub-state 7, #3589); its flight at the gait 2, aloft.
+                // (`0x4EA3F0` at the sub-state 7, gated on matching floors at `0x4EA48A`, #3589);
+                // its flight at the gait 2, aloft.
                 if strikes {
                     debug!("ai: {entity} swoops through {aimed}");
                     passes.write(SwoopPassed {
@@ -1067,23 +1072,25 @@ pub(super) fn pursue(
                         world
                             .write_message(crate::hit_sparks::Spark::at_struck(PASS_SPARKS, aimed));
                     });
-                    blows.write(crate::sfx::Blow::Swing {
-                        striker: entity,
-                        air: None,
-                    });
-                    hits.write(crate::fight::Hit {
-                        attacker: entity,
-                        target: aimed,
-                        share: 1.0,
-                        ranged: false,
-                        art: None,
-                        fixed: None,
-                        kind: crate::fight::Kind::Plain,
-                        word: crate::fight::Word::None,
-                        ward: false,
-                        object: false,
-                        weapon: None,
-                    });
+                    if sight.levels_meet {
+                        blows.write(crate::sfx::Blow::Swing {
+                            striker: entity,
+                            air: None,
+                        });
+                        hits.write(crate::fight::Hit {
+                            attacker: entity,
+                            target: aimed,
+                            share: 1.0,
+                            ranged: false,
+                            art: None,
+                            fixed: None,
+                            kind: crate::fight::Kind::Plain,
+                            word: crate::fight::Word::None,
+                            ward: false,
+                            object: false,
+                            weapon: None,
+                        });
+                    }
                 }
                 commands
                     .entity(entity)
@@ -1363,17 +1370,25 @@ pub(super) fn pursue(
                 mind.orders(spell, true);
             }
             // The stone and the cage at a hero above their bound of levels (`0x51D90D`, #3239); one
-            // on an enemy, on the ground or on the dead at a target on another level than its own
-            // (`0x51D840` at `0x449930`, docs/re/fight.md, "Across a building's levels", #3852).
+            // on an enemy, on the ground or on the dead (including weapon-art pseudo-spells
+            // `1043`/`1049`/`1052`) at a target on another level than its own (`0x51D840` at
+            // `0x449930`, docs/re/fight.md, "Across a building's levels", #3852).
             Pursues::Casts { spell, .. }
                 if arts.as_deref().is_some_and(|arts| {
-                    arts.tables
+                    let launch = arts
+                        .tables
                         .spells
                         .iter()
                         .find(|known| known.id == spell)
-                        .is_some_and(|known| {
-                            decision_refused(known.launch, way.level, target_level)
-                        })
+                        .map(|known| known.launch)
+                        .or_else(|| {
+                            arts.tables
+                                .weapon_arts
+                                .iter()
+                                .find(|known| known.id == spell)
+                                .map(|known| u16::from(known.launch))
+                        });
+                    launch.is_some_and(|launch| decision_refused(launch, way.level, target_level))
                 }) || rules.as_deref().is_some_and(|rules| {
                     let rank = rank.map_or(crate::fight::Rank::Common, |rank| rank.0);
                     let level = rules.creature_spell_level(mind.level, rank);
@@ -1393,9 +1408,6 @@ pub(super) fn pursue(
                 refused(&mut commands, entity, &mut mind, true);
             }
             Pursues::Casts { spell, variant } => {
-                // Its cast's start writes its count, whether its launch test refuses it below, and
-                // an art of its marks' (the flowers' leap) as its order first runs.
-                mind.orders(spell, true);
                 // A heal or a shield on its friend (#1854), else at its target: the aid's on the
                 // friend it found, its type's own on the friend of the least share of health or of
                 // the greatest, itself first, Sharifa's heal too, whom the hero never takes
@@ -1418,41 +1430,59 @@ pub(super) fn pursue(
                         here,
                     )
                 };
-                // A friend on another level the launch test refuses, the caster itself passing
-                // (`0x51D840`; docs/re/fight.md, "A friend on another level", #3857): it casts
+                // A friend or redirected foe (such as a mark-8 magician redirected from a follower
+                // to `the_hero`) on another level is refused by `0x51D840`, the caster itself
+                // passing (docs/re/fight.md, "Across a building's levels", #3857): it casts
                 // nothing, stops and leaves its fight awake, its next thought taking its target up
                 // again (#4381).
-                let friend_level = if aimed == entity {
+                let aimed_level = if aimed == entity {
                     way.level
                 } else if aimed == the_hero {
                     hero_layer
                 } else {
                     foes.get(&aimed).map_or(way.level, |info| info.layer)
                 };
+                let launch_raw = arts.as_deref().and_then(|arts| {
+                    arts.tables
+                        .spells
+                        .iter()
+                        .find(|known| known.id == spell)
+                        .map(|known| known.launch)
+                        .or_else(|| {
+                            arts.tables
+                                .weapon_arts
+                                .iter()
+                                .find(|known| known.id == spell)
+                                .map(|known| u16::from(known.launch))
+                        })
+                });
+                let launch = launch_raw.and_then(|launch| u8::try_from(launch).ok());
+                let floor_refused = if opensacred_rules::casts::on_a_friend(spell) {
+                    opensacred_rules::arts::launch_refused(
+                        2,
+                        way.level,
+                        (aimed != entity).then_some(aimed_level),
+                    )
+                } else if opensacred_rules::casts::on_itself(spell) {
+                    false
+                } else {
+                    launch_raw
+                        .is_some_and(|launch| decision_refused(launch, way.level, aimed_level))
+                };
+                // Its cast's start writes its count (with `launched = false` when refused, so an
+                // art >= 1000 does not count a refused launch; `0x4FE0EC`, `0x51D1B4`).
+                mind.orders(spell, !floor_refused);
                 // It faces its target as it casts (docs/decisions/arts.md, "A creature's every
                 // cast faces its target"), and keeps its facing for one on itself.
                 if (hero - here).xz().length() > f32::EPSILON {
                     transform.rotation = crate::hero::facing(hero - here);
                 }
-                let launch = arts.as_deref().and_then(|arts| {
-                    arts.tables
-                        .spells
-                        .iter()
-                        .find(|known| known.id == spell)
-                        .and_then(|known| u8::try_from(known.launch).ok())
-                });
                 let locked = cast_locked(
                     (spell, launch),
                     (entity, effects),
                     (aimed, bearers.get(aimed).ok()),
                 );
-                if opensacred_rules::casts::on_a_friend(spell)
-                    && opensacred_rules::arts::launch_refused(
-                        2,
-                        way.level,
-                        (aimed != entity).then_some(friend_level),
-                    )
-                {
+                if floor_refused {
                     debug!("ai: {entity} would cast {spell} at {aimed} on another level, refused");
                     refused(&mut commands, entity, &mut mind, true);
                 } else if locked {
@@ -1603,23 +1633,26 @@ pub(super) fn pursue(
             Pursues::DashStrikes => {
                 transform.rotation = crate::hero::facing(hero - here);
                 debug!("ai: {entity} dashes into {aimed}");
-                blows.write(crate::sfx::Blow::Swing {
-                    striker: entity,
-                    air: None,
-                });
-                hits.write(crate::fight::Hit {
-                    attacker: entity,
-                    target: aimed,
-                    share: 1.0,
-                    ranged: false,
-                    art: None,
-                    fixed: None,
-                    kind: crate::fight::Kind::Plain,
-                    word: crate::fight::Word::None,
-                    ward: false,
-                    object: false,
-                    weapon: None,
-                });
+                // `0x4EA3F0` drops hits across building floors (`0x4EA48A`–`0x4EA492`).
+                if sight.levels_meet {
+                    blows.write(crate::sfx::Blow::Swing {
+                        striker: entity,
+                        air: None,
+                    });
+                    hits.write(crate::fight::Hit {
+                        attacker: entity,
+                        target: aimed,
+                        share: 1.0,
+                        ranged: false,
+                        art: None,
+                        fixed: None,
+                        kind: crate::fight::Kind::Plain,
+                        word: crate::fight::Word::None,
+                        ward: false,
+                        object: false,
+                        weapon: None,
+                    });
+                }
                 if aimed == the_hero {
                     commands.queue(move |world: &mut World| {
                         world.write_message(crate::knock_down::Knock {

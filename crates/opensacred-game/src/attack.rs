@@ -519,11 +519,14 @@ pub(crate) type GunSight<'w, 's> = (
 pub(crate) fn gun_strike(
     hero: Entity,
     (here, level): (Vec3, crate::terrain::Level),
-    (target, at): (Option<Entity>, Option<Vec3>),
+    (target, at, target_level): (Option<Entity>, Option<Vec3>, crate::terrain::Level),
     share: f32,
     (children, bones, worn, heights, dungeons): &GunSight,
 ) -> Option<fight::Hit> {
     let (target, at) = (target?, at?);
+    if level != target_level {
+        return None;
+    }
     crate::gun_fires::muzzle(hero, children, (bones, worn))?;
     let heights = heights.as_deref()?;
     let dungeon = dungeons
@@ -978,18 +981,20 @@ fn engage(
                 && shot_done
                 && attack.held
                 && minds::held_shot_goes_on(left)
-                && let Some((next_foe, at)) = under
+                && let Some((next_foe, at, next_onto)) = under
                     .0
                     .filter(|&foe| Some(foe) != attack.target && foe != hero)
                     .and_then(|foe| {
-                        let (at, health, mind, _) = targets.get(foe).ok()?;
+                        let (at, health, mind, way) = targets.get(foe).ok()?;
                         (health.current > 0 && mind.is_some_and(|mind| mind.hostile()))
-                            .then(|| (foe, at.translation()))
+                            .then(|| (foe, at.translation(), way.map(|way| way.level)))
                     })
             {
                 debug!("attack: the hero's held shot turns to {next_foe} under the cursor");
                 attack.target = Some(next_foe);
                 target = Some(at);
+                onto = next_onto;
+                levels_meet = onto.is_none_or(|onto| onto == body.level());
                 foe = true;
                 if riding {
                     turn_mount(&mut transform, at);
@@ -1045,7 +1050,7 @@ fn engage(
                         && let Some(hit) = gun_strike(
                             hero,
                             (here, body.level()),
-                            (attack.target, target),
+                            (attack.target, target, onto.flatten()),
                             share,
                             &sight,
                         )
@@ -1201,7 +1206,7 @@ fn engage(
             {
                 let distance = (at - here).with_y(0.0).length();
                 let arrived = if ranged {
-                    !minds::hero_comes_on_to_shoot(false, distance, true)
+                    true
                 } else {
                     minds::hero_come_on_arrives(distance, reach, levels_meet)
                 };
@@ -1258,8 +1263,10 @@ fn engage(
             chain.0 = 1.0;
         }
         let distance = (aimed - here).with_y(0.0).length();
+        // A hero's class 1 never walks in to shoot a ranged weapon (`0x4DC5FC`–`0x4DC627`,
+        // `0x4DC98D`–`0x4DC99D`; docs/re/fight.md, "A player's follower at range").
         let comes_on = if ranged {
-            minds::hero_comes_on_to_shoot(attack.at_once, distance, attack.phase == Phase::ComesOn)
+            false
         } else {
             minds::hero_comes_on(attack.at_once, distance, reach, levels_meet)
         };
@@ -1303,9 +1310,15 @@ fn engage(
                 transform.rotation = facing;
             }
         }
-        if !now && attack.phase == Phase::Deciding && !attack.in_the_air() {
-            // Deciding in the band (sub-state 0 -> 2, `0x4E139C`), turned to its target, it
-            // strikes at the next tick; coming on (already in sub-state 2, `0x4E210A`), it
+        if !now
+            && attack.phase == Phase::Deciding
+            && !attack.in_the_air()
+            && !(ranged && minds::hero_shoots_on_decision(distance))
+        {
+            // Deciding in the band (melee sub-state 0 -> 2, `0x4E139C`; ranged outside
+            // `HERO_SHOT_IMMEDIATE` sub-state 0 -> 1, `0x4DCB31`), turned to its target, it
+            // strikes/shoots at the next tick; ranged within `250..=650` shoots on this
+            // decision tick (`0x4DC9A3`), and coming on (already in sub-state 2, `0x4E210A`)
             // strikes at once (`0x4E4536`–`0x4E46C0`).
             attack.phase = Phase::InBand;
             continue;
@@ -1416,7 +1429,7 @@ fn engage(
                 && let Some(hit) = gun_strike(
                     hero,
                     (here, body.level()),
-                    (attack.target, target),
+                    (attack.target, target, onto.flatten()),
                     share,
                     &sight,
                 )

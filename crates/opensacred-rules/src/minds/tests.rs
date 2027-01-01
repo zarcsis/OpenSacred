@@ -3029,6 +3029,44 @@ fn shifted(d: f32, targeted: bool) -> Pursuit {
     }
 }
 
+#[test]
+fn stops_and_hero_falls_clear_deaf_and_to_door_for_non_idle_ai() {
+    // docs/re/fight.md, "Sides" & "A knock-down" (`0x54E6D0`, `0x56E366`–`0x56E8CC`): stopping a
+    // creature walking to a door (`to_door`) or fighting clears `deaf` and `to_door`; `clear_deaf`
+    // clears it when cancelling a non-idle action.
+    let mut door_walker = on_guard();
+    door_walker.emerges();
+    door_walker.to_door = true;
+    door_walker.hero_falls();
+    assert!(!door_walker.deaf());
+    assert!(!door_walker.to_door);
+
+    let mut fighter = on_guard();
+    assert!(fighter.guards(Spot::default(), at(100.0, 0.0)));
+    fighter.emerges();
+    fighter.hero_falls();
+    assert!(!fighter.deaf());
+    assert!(!fighter.fighting());
+
+    let mut caster = on_guard();
+    caster.emerges();
+    caster.clear_deaf();
+    assert!(!caster.deaf());
+}
+
+#[test]
+fn hero_shoots_on_decision_matches_250_to_650_band() {
+    // docs/re/fight.md, "The hero's attack" (`0x4DC9A3`, `0x4DC5FC`–`0x4DC627`,
+    // `0x4DC98D`–`0x4DC99D`): ranged hero shoots immediately on decision for 250..=650 and
+    // takes sub-state 1 (still where standing, never coming on) nearer or farther.
+    assert!(!hero_shoots_on_decision(249.9));
+    assert!(hero_shoots_on_decision(250.0));
+    assert!(hero_shoots_on_decision(450.0));
+    assert!(hero_shoots_on_decision(650.0));
+    assert!(!hero_shoots_on_decision(650.1));
+    assert!(!hero_shoots_on_decision(900.0));
+}
+
 mod behaviour;
 mod casters;
 mod combat;

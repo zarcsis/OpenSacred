@@ -406,10 +406,10 @@ pub struct SetBlow {
 /// The [`SetBlow`] of `strike`, which its struck one lives through: none where the hero holds no
 /// set's flag that acts on blows, or where the struck one holds `+0x200` bit `0x10`, whose handler
 /// returns before (`0x534FB2`).
-fn set_blow(strike: &Strike, around: &Around) -> Option<SetBlow> {
+fn set_blow(strike: &Strike, around: &Around, cleared: bool) -> Option<SetBlow> {
     use opensacred_rules::set_bonuses::{BOLTS, FIREBALLS};
     let sets = &strike.striker.holding?.0.sets;
-    if sets.flags & (FIREBALLS | BOLTS) == 0 || spared(strike, around) {
+    if sets.flags & (FIREBALLS | BOLTS) == 0 || (!cleared && spared(strike, around)) {
         return None;
     }
     let struck_creature = if strike.struck.hero {
@@ -468,6 +468,12 @@ pub struct Downed {
     pub from: Vec3,
     pub thrown: f32,
 }
+
+/// The live attacker that knocked the hero down (`+0x259`, `0x56E366`–`0x56E8CC`), kept
+/// alongside [`Downed`] so [`crate::knock_down`] tracks its current position while the hero
+/// slides; not serialised, falling back to [`Downed::from`] after a save load.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DownedBy(pub Entity);
 
 /// A player's hero knocked back by a whirlwind's strike or a dash (the event of the kind 3,
 /// `0x531AF7`): its sender (`+0x259`), from whose place of each step it slides, and how far it
@@ -632,6 +638,7 @@ type TargetData = (
             Option<&'static Downed>,
             Option<&'static KnockMarks>,
             Option<&'static crate::npcs::ScriptClip>,
+            Option<&'static crate::npcs::DefendBlendOut>,
             Option<&'static crate::hero_defence::Defending>,
             Has<crate::knock_down::KnockHeld>,
         ),
@@ -682,6 +689,8 @@ pub(crate) struct Around<'w, 's> {
     /// The creatures making a weapon art, some of which hold `+0x200` bit `0x10`
     /// (`creature_arts::Makes::bars_walks`).
     makes: Query<'w, 's, &'static crate::creature_arts::Makes>,
+    /// The creatures mid-cast, which hold `+0x200` bit `0x10` until their cast acts.
+    casting: Query<'w, 's, (), With<crate::creature_casts::Casting>>,
     /// The heroes that talk, and what each talks with.
     talking: Query<'w, 's, (Entity, &'static crate::talk::Talking)>,
     /// Every ridden horse (`Ridden`), whether ridden by a hero or an NPC.
@@ -837,7 +846,8 @@ struct StruckOne<'a> {
     knock_marks: KnockMarks,
     /// Its script's clip.
     clip: Option<&'a crate::npcs::ScriptClip>,
-    /// Whether the hero's defending slot under Shift is the one in play (`hero_defence`).
+    /// Whether a defending slot is in play: the hero's under Shift (`hero_defence`) or a
+    /// defending script clip blending back to standing (`npcs::DefendBlendOut`).
     defends: bool,
     /// Whether it is held, which a knock-down spares.
     knock_held: bool,
@@ -1032,7 +1042,7 @@ fn apply_hit(
                 guarded,
                 struck_arms,
                 seat,
-                (downed, knock_marks, clip, hero_defends, knock_held),
+                (downed, knock_marks, clip, defend_blend_out, hero_defends, knock_held),
                 (followed, rises, talks, on_death, undead_marked, script_name, called),
             ),
         )),
@@ -1086,7 +1096,7 @@ fn apply_hit(
                 .or_else(|| knock_marks.copied())
                 .unwrap_or_default(),
             clip,
-            defends: hero_defends.is_some_and(|defends| defends.on),
+            defends: hero_defends.is_some_and(|defends| defends.on) || defend_blend_out.is_some(),
             knock_held,
             followed,
             rises,
@@ -1118,8 +1128,8 @@ fn apply_hit(
     let (attacker, defender, blow) = weigh(&strike, (striking, defending), around, pack.as_deref());
     let undead_marked = mark_undead(commands, &strike, around.hero_arts.as_deref());
     let landed = land(&strike, (&attacker, &defender, blow), &mut dice.0);
-    let rolls = wound_rolls(&strike, around);
     let Some(landed) = landed else {
+        let rolls = wound_rolls(&strike, around, false);
         if !hit.object {
             signs.blows.write(crate::sfx::Blow::Target {
                 striker: hit.attacker,
@@ -1140,7 +1150,7 @@ fn apply_hit(
             through: None,
         });
         wound(commands, (hit.target, hit.attacker), 0, rolls, &mut dice.0);
-        if let Some(blow) = set_blow(&strike, around) {
+        if let Some(blow) = set_blow(&strike, around, false) {
             signs.set_blows.write(blow);
         }
         return 0;
@@ -1192,7 +1202,7 @@ fn apply_hit(
     show(
         commands,
         &strike,
-        (&landed, damage, rolls),
+        (&landed, damage),
         (&health, health_before),
         (around, &mut dice.0),
         signs,
@@ -1900,7 +1910,7 @@ fn weigh(
     // #1727's M18): its items' effect 862 and its sets' term.
     if striker.hero
         && let Some(holding) = striker.holding
-        && hit.carries_weapon(holding.0.weapon)
+        && hit.carries_weapon(hit.weapon.is_some() || holding.0.weapon)
     {
         let value = opensacred_rules::fight::item_effect(
             &holding.0.items,
@@ -2047,9 +2057,9 @@ fn refuses(
 /// the hero's strike, the attacker's sets' blocks, whether it bleeds already. None where the
 /// struck one holds `+0x200` bit `0x10`, by an art that sets it or as a mind deaf to its foes
 /// (`0x534FB2`; docs/re/fight.md, "A strike at a holder of the bit `0x10`").
-fn wound_rolls(strike: &Strike, around: &Around) -> WoundRolls {
+fn wound_rolls(strike: &Strike, around: &Around, cleared: bool) -> WoundRolls {
     let (striker, struck) = (&strike.striker, &strike.struck);
-    if spared(strike, around) {
+    if !cleared && spared(strike, around) {
         return ((0.0, false), ([None; 2], 1.0), false);
     }
     (
@@ -2326,6 +2336,7 @@ fn rare_effects(
                     from: striker.from,
                     thrown: 0.0,
                 },
+                DownedBy(hit.attacker),
                 next,
             ));
             in_frame.downed.insert(hit.target, next);
@@ -2645,31 +2656,46 @@ fn take_health(
 fn show(
     commands: &mut Commands,
     strike: &Strike,
-    (landed, damage, rolls): (&opensacred_rules::fight::Landed, u32, WoundRolls),
+    (landed, damage): (&opensacred_rules::fight::Landed, u32),
     (health, health_before): (&Health, u32),
     (around, dice): (&Around, &mut Rng),
     signs: &mut Signs,
 ) {
     let hit = strike.hit;
-    if health.current > 0 {
-        wound(commands, (hit.target, hit.attacker), damage, rolls, dice);
-        if let Some(blow) = set_blow(strike, around) {
-            signs.set_blows.write(blow);
-        }
-    }
     // Not followed (#7322): 862 stun also stuns player defenders (0x56D70A–0x56D805).
-    if landed.stunned && health.current > 0 && strike.struck.mind.is_some() {
+    // Stun runs inside `0x56B130` (`0x56D70A`–`0x56D805`) before the handler's post-blow extras
+    // (`0x534FB8`), requires health >= `STOPPED_FROM` (`0x54E788`), and clears `+0x200` bit `0x10`
+    // via `0x54E6D0(1, 0)` when stopping a non-idle creature so wounds and set blows run after.
+    let stunned = landed.stunned
+        && health.current >= crate::making::STOPPED_FROM
+        && strike.struck.mind.is_some();
+    let stun_clears_spared = stunned
+        && (around.makes.contains(hit.target)
+            || around.casting.contains(hit.target)
+            || strike.struck.clip.is_some()
+            || strike
+                .struck
+                .mind
+                .is_some_and(|mind| mind.fighting() || mind.to_door()));
+    if stunned {
         debug!("fight: {} stuns {}", hit.attacker, hit.target);
         crate::holding_sights::burn(
             commands,
             hit.target,
             opensacred_rules::particles::STUN_LIGHT,
         );
-        let mut stunned = commands.entity(hit.target);
-        stunned.remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
-        stunned
+        let mut stunned_entity = commands.entity(hit.target);
+        stunned_entity.queue(crate::making::stop);
+        stunned_entity
             .entry::<crate::ai::Mind>()
             .and_modify(|mut mind| mind.shocked());
+    }
+    if health.current > 0 {
+        let rolls = wound_rolls(strike, around, stun_clears_spared);
+        wound(commands, (hit.target, hit.attacker), damage, rolls, dice);
+        if let Some(blow) = set_blow(strike, around, stun_clears_spared) {
+            signs.set_blows.write(blow);
+        }
     }
     if strike.by_hero()
         && around

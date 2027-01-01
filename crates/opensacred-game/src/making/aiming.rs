@@ -207,16 +207,17 @@ pub(crate) fn aim(
             },
         );
         // What lies under the cursor, for the launch test: a creature alive or dead other than
-        // the hero, and a follower of his alive on his floor, his friend (#3124).
+        // the hero, and a follower of his alive (floor equality is tested by `launch_refused` in
+        // `'refusal` below so unready clicks still walk and ready clicks stop; `0x51D840`, #3124).
         let other = under.filter(|&entity| entity != hero);
         let alive = other.and_then(|entity| {
             let (_, place, _, health) = creatures.get(entity).ok()?;
             (health.current > 0).then(|| (entity, place.translation()))
         });
         let friend = alive.filter(|&(entity, _)| {
-            followers.get(entity).is_ok_and(|(follower, way)| {
-                follower.master == hero && way.is_none_or(|way| way.level == body.level())
-            })
+            followers
+                .get(entity)
+                .is_ok_and(|(follower, _)| follower.master == hero)
         });
         let riding = crate::riding::riding_with(seat, holding);
         // From the saddle an art that may not be made on horseback reaches the horse before any
@@ -242,21 +243,27 @@ pub(crate) fn aim(
                 creature: other.is_some_and(|entity| creatures.contains(entity)),
             },
         );
-        // The order's target, the place the hero walks to where the art is not ready, and its
-        // point; none where he is his own target, so that he keeps his facing.
-        let (target, place, point) = match aimed {
-            Aim::Ground => (hero, ground, Some(ground)),
-            Aim::Toward => (hero, at.translation(), Some(ground)),
-            Aim::Itself => (hero, at.translation(), None),
-            Aim::At((entity, place)) => (entity, place, Some(ground)),
-            Aim::WantsDead => {
-                info!("making: {art} wants a dead creature under the cursor");
-                continue;
-            }
-            Aim::WantsFriend => {
-                info!("making: {art} wants a friend, or the hero himself, under the cursor");
-                continue;
-            }
+        // The order's target, the place the hero walks to where the art is not ready, its point,
+        // and any launch-type refusal (`WantsDead`/`WantsFriend` go through `arts::click` so an
+        // unready click still walks without Ctrl or does nothing under Ctrl, and a ready click
+        // stops via `stand_refused`; `0x51D840`).
+        let (target, place, point, aim_refusal) = match aimed {
+            Aim::Ground => (hero, ground, Some(ground), None),
+            Aim::Toward => (hero, at.translation(), Some(ground), None),
+            Aim::Itself => (hero, at.translation(), None, None),
+            Aim::At((entity, place)) => (entity, place, Some(ground), None),
+            Aim::WantsDead => (
+                other.unwrap_or(hero),
+                alive.or(dead).map_or(ground, |(_, place)| place),
+                Some(ground),
+                Some("wants a dead creature under the cursor"),
+            ),
+            Aim::WantsFriend => (
+                other.unwrap_or(hero),
+                alive.or(dead).map_or(ground, |(_, place)| place),
+                Some(ground),
+                Some("wants a friend, or the hero himself, under the cursor"),
+            ),
             Aim::Nothing => continue,
         };
         // The class of what the hero holds, which the launch test asks (`0x546F80(0)`).
@@ -266,7 +273,13 @@ pub(crate) fn aim(
         // nothing played, nothing told (`arts::click`).
         let ready = arts.arts.get(art).is_none() || arts.arts.ready(art);
         let refusal = 'refusal: {
-            if !ready || skips {
+            if !ready {
+                break 'refusal None;
+            }
+            if let Some(why) = aim_refusal {
+                break 'refusal Some(why);
+            }
+            if skips {
                 break 'refusal None;
             }
             // The launch test's levels (`opensacred_rules::arts::launch_refused`, #3857): the
