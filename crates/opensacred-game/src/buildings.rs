@@ -147,12 +147,27 @@ pub fn follow_layer(commands: &mut Commands, made: Entity, from: Vec<Entity>) {
     layer_from(commands, made, from, true);
 }
 
+/// The building layer of `entity` in `world`: its own [`Layered`] component if present, else the
+/// hero's floor from `(&Body, &GlobalTransform | &Transform)` against [`Heights`] (since the hero
+/// carries no [`Layered`] component of its own; docs/re/effects.md, "Where in the frame").
+pub(crate) fn layered_of(world: &World, entity: Entity) -> Option<Layered> {
+    if let Some(&layered) = world.get::<Layered>(entity) {
+        return Some(layered);
+    }
+    let body = world.get::<Body>(entity)?;
+    let at = world
+        .get::<GlobalTransform>(entity)
+        .map(GlobalTransform::translation)
+        .or_else(|| world.get::<Transform>(entity).map(|at| at.translation))?;
+    let heights = world.get_resource::<Heights>()?;
+    Some(Layered::at(heights, at.x, at.z, body.level()))
+}
+
 fn layer_from(commands: &mut Commands, made: Entity, from: Vec<Entity>, follows: bool) {
     commands.queue(move |world: &mut World| {
-        let found = from.iter().find_map(|&entity| {
-            let layered = world.get::<Layered>(entity).copied()?;
-            Some((entity, layered))
-        });
+        let found = from
+            .iter()
+            .find_map(|&entity| layered_of(world, entity).map(|layered| (entity, layered)));
         if let (Some((of, layered)), Ok(mut made)) = (found, world.get_entity_mut(made)) {
             made.insert(layered);
             if follows {
@@ -169,13 +184,36 @@ pub struct LayerOf(pub Entity);
 
 /// Gives each look that follows a bearer's layer ([`LayerOf`]) the bearer's, which [`enter`]
 /// then shows or hides.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
 pub(crate) fn follow_layers(
+    heights: Option<Res<Heights>>,
     mut looks: Query<(&LayerOf, &mut Layered)>,
-    bearers: Query<&Layered, Without<LayerOf>>,
+    bearers: Query<
+        (
+            Option<&Layered>,
+            Option<&Body>,
+            Option<&GlobalTransform>,
+            Option<&Transform>,
+        ),
+        Without<LayerOf>,
+    >,
 ) {
     for (of, mut layered) in &mut looks {
-        if let Ok(&bearers) = bearers.get(of.0) {
-            layered.set_if_neq(bearers);
+        let Ok((own, body, global, transform)) = bearers.get(of.0) else {
+            continue;
+        };
+        let next = own.copied().or_else(|| {
+            let body = body?;
+            let at = global
+                .map(GlobalTransform::translation)
+                .or_else(|| transform.map(|at| at.translation))?;
+            Some(Layered::at(heights.as_deref()?, at.x, at.z, body.level()))
+        });
+        if let Some(next) = next {
+            layered.set_if_neq(next);
         }
     }
 }
@@ -1052,5 +1090,54 @@ mod tests {
             .open = true;
         app.update();
         assert_eq!(app.world().resource::<Buildings>().state(anchor), INSIDE);
+    }
+
+    #[test]
+    fn hero_made_effects_take_and_follow_heros_building_floor_without_layered_on_body() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let heights = Heights::built_house();
+        let floor1 = Some((0, 0, 1));
+        let inside_place = crate::iso::ground(5.5, 5.5);
+        let outside_place = crate::iso::ground(2.5, 2.5);
+        let floor_layer = Layered::of(&heights, Some((4, 4)), 1);
+
+        let mut world = World::new();
+        world.insert_resource(heights);
+        world.insert_resource(Buildings::default());
+        // Hero carries no `Layered` component of its own (only `Body` + `Transform`).
+        let hero = world
+            .spawn((
+                Body::standing_on(floor1),
+                Transform::from_translation(inside_place),
+            ))
+            .id();
+        let sight = world.spawn(Visibility::Inherited).id();
+        let borne = world.spawn(Visibility::Inherited).id();
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let mut commands = Commands::new(&mut queue, &world);
+        take_layer(&mut commands, sight, vec![hero]);
+        follow_layer(&mut commands, borne, vec![hero]);
+        queue.apply(&mut world);
+
+        assert!(world.get::<Layered>(hero).is_none());
+        assert_eq!(world.get::<Layered>(sight), Some(&floor_layer));
+        assert_eq!(world.get::<Layered>(borne), Some(&floor_layer));
+        assert_eq!(
+            floor_layer.visibility(world.resource::<Buildings>()),
+            Visibility::Hidden
+        );
+
+        // Hero walks outside onto ground: borne effect follows onto layer 0 while placed sight
+        // remains on floor 1 (hidden under closed roof).
+        world
+            .entity_mut(hero)
+            .insert((Body::standing(), Transform::from_translation(outside_place)));
+        world.run_system_once(follow_layers).unwrap();
+        world.run_system_once(enter).unwrap();
+        assert_eq!(world.get::<Layered>(sight), Some(&floor_layer));
+        assert_eq!(world.get::<Visibility>(sight), Some(&Visibility::Hidden));
+        assert_eq!(world.get::<Layered>(borne).unwrap().layer, 0);
+        assert_eq!(world.get::<Visibility>(borne), Some(&Visibility::Inherited));
     }
 }

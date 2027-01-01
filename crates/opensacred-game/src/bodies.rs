@@ -424,7 +424,8 @@ fn puddle(
             continue;
         };
         debug!("bodies: {entity}, a {creature}, lays a puddle of {texture} under its {name}");
-        crate::marks::puddle(&mut commands, place, texture);
+        // Laid on ground level `None` (`0x636520(cell, 0)`; docs/re/fight.md, "The bodies' end").
+        crate::marks::puddle(&mut commands, (place, None), texture);
     }
 }
 

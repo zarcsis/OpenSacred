@@ -1720,10 +1720,15 @@ fn kindle(
         if !fiery {
             continue;
         }
+        let step_layered = layered.copied().or_else(|| {
+            heights
+                .as_deref()
+                .map(|heights| crate::buildings::Layered::at(heights, at.x, at.z, body.level()))
+        });
         light_small_fire(
             &mut commands,
             (&step_fires, &step_fires.fire, &mut meshes),
-            (point, body.level(), layered.copied(), buildings.as_deref()),
+            (point, body.level(), step_layered, buildings.as_deref()),
             (Some(hero), true),
             Some(at),
         );

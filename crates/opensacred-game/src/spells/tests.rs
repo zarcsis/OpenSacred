@@ -3761,3 +3761,120 @@ fn overlapping_delayed_buff_shields_both_fire_and_keep_distinct_effects_and_skin
         "expected both STONE_SKIN and QUICKENING effects: {all_effects:?}"
     );
 }
+
+#[test]
+fn aura_choir_and_mine_sign_track_bearers_floor_level_changes() {
+    let floor1 = Some((0, 0, 1));
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .insert_resource(crate::terrain::Heights::built_house())
+        .insert_resource(Dice(crate::seed::dice(1)))
+        .add_message::<fight::Hit>()
+        .add_message::<fight::Gift>()
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_systems(Update, (auras::strike, mines::mine));
+
+    let here = cell_middle(5.0, 5.0);
+    let hero = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(here),
+            GlobalTransform::from_translation(here),
+            Body::standing_on(floor1),
+            Health {
+                current: 100,
+                most: 100,
+                level: 10,
+            },
+        ))
+        .id();
+    let victim = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(here),
+            GlobalTransform::from_translation(here),
+            InTheWay::of(0, 0, floor1),
+            ai::Mind::new(here, 0x1, (true, false), None, [70.0, 180.0], (76, 5)),
+            Health {
+                current: 50,
+                most: 50,
+                level: 5,
+            },
+        ))
+        .id();
+    // Both a hero-borne Aura and a creature-borne Choir start on ground `None` while their
+    // bearers stand on `floor1`.
+    let hero_aura = app
+        .world_mut()
+        .spawn((
+            Aura {
+                caster: hero,
+                follows: Some(hero),
+                reach: 120.0,
+                classes: &[],
+                damages: Some([0.0, 20.0, 0.0, 0.0]),
+                gives: Vec::new(),
+                key: 0,
+                level: None,
+                left: 5.0,
+                cooldown: 0.0,
+                strikes: auras::Strikes::About,
+            },
+            Transform::from_translation(here),
+        ))
+        .id();
+    let choir = app
+        .world_mut()
+        .spawn((
+            Aura {
+                caster: hero,
+                follows: Some(victim),
+                reach: 120.0,
+                classes: &[],
+                damages: Some([0.0, 15.0, 0.0, 0.0]),
+                gives: Vec::new(),
+                key: 0,
+                level: None,
+                left: 5.0,
+                cooldown: 0.0,
+                strikes: auras::Strikes::Bearer,
+            },
+            Transform::from_translation(here),
+        ))
+        .id();
+    // A Dwarf `MineSign` starts on ground `None` while the Dwarf stands on `floor1`.
+    app.world_mut().spawn((
+        MineSign {
+            caster: hero,
+            damages: [30.0, 0.0, 0.0, 0.0],
+            level: None,
+            left: 2,
+            total: 2,
+            cooldown: 0.0,
+        },
+        Transform::from_translation(here),
+    ));
+
+    app.update();
+
+    assert_eq!(app.world().get::<Aura>(hero_aura).unwrap().level, floor1);
+    assert_eq!(app.world().get::<Aura>(choir).unwrap().level, floor1);
+    let hits: Vec<Entity> = app
+        .world()
+        .resource::<Messages<fight::Hit>>()
+        .iter_current_update_messages()
+        .map(|h| h.target)
+        .collect();
+    assert_eq!(hits, vec![victim, victim]);
+    let mine_levels: Vec<Level> = app
+        .world_mut()
+        .query::<&Mine>()
+        .iter(app.world())
+        .map(|mine| mine.level)
+        .collect();
+    assert_eq!(mine_levels, vec![floor1]);
+}

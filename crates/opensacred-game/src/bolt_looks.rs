@@ -88,6 +88,8 @@ struct Look {
     hero: bool,
     clock: f32,
     place: Vec3,
+    /// The building floor level of the bolt while it flies (or its last known level).
+    level: crate::terrain::Level,
     system: System,
     follows: Option<Entity>,
     parts: Vec<Handle<Mesh>>,
@@ -163,7 +165,7 @@ fn make(
         ResMut<Assets<crate::fx::Effect>>,
         ResMut<Assets<Mesh>>,
     ),
-    places: Query<&Transform>,
+    places: Query<(&Transform, Option<&crate::bolts::Flying>)>,
 ) {
     for (entity, unmade) in &unmade {
         let system = match unmade.kind {
@@ -172,9 +174,11 @@ fn make(
             Kind::Fireball => System::Fireball(Firestrike::new()),
             Kind::Emperor => System::Emperor(Emperor::new()),
         };
-        let place = places
+        let (place, level) = places
             .get(unmade.bolt)
-            .map_or(Vec3::ZERO, |at| at.translation);
+            .map_or((Vec3::ZERO, None), |(at, flying)| {
+                (at.translation, flying.and_then(crate::bolts::Flying::level))
+            });
         let mut look = commands.entity(entity);
         let mut handles = Vec::new();
         for &(texture, mode) in parts(unmade.kind) {
@@ -233,6 +237,7 @@ fn make(
             hero: unmade.hero,
             clock: 0.0,
             place,
+            level,
             system,
             follows: None,
             parts: handles,
@@ -289,7 +294,10 @@ fn run(
     mut commands: Commands,
     time: Res<Time>,
     mut looks: Query<(Entity, &mut Look, &mut Visibility)>,
-    bolts: Query<(&Transform, &Visibility), (Without<Look>, Without<Lamp>)>,
+    bolts: Query<
+        (&Transform, &Visibility, Option<&crate::bolts::Flying>),
+        (Without<Look>, Without<Lamp>),
+    >,
     mut lamps: Query<(&mut Transform, &mut GlobalTransform), (With<Lamp>, LaidApart)>,
     (children, bones, worn): (
         Query<&Children>,
@@ -305,12 +313,15 @@ fn run(
         let look = &mut *look;
         // While its bolt flies, it follows it, hidden as it waits.
         if let Some(bolt) = look.bolt {
-            let Ok((at, shown)) = bolts.get(bolt) else {
+            let Ok((at, shown, flying)) = bolts.get(bolt) else {
                 // Gone without its end told: the look with it.
                 commands.entity(entity).despawn();
                 continue;
             };
             look.place = at.translation;
+            if let Some(flying) = flying {
+                look.level = flying.level();
+            }
             if *shown == Visibility::Hidden {
                 *visibility = Visibility::Hidden;
                 if let Some((lamp, _)) = look.light {
@@ -341,7 +352,7 @@ fn run(
             }
             System::Bfg => {
                 let ground = heights
-                    .standing(look.place.x, look.place.z, None)
+                    .standing(look.place.x, look.place.z, look.level)
                     .unwrap_or(look.place.y - crate::bolts::HEIGHT);
                 bfg(look.place, look.clock, ground, &mut quads);
                 false
@@ -602,5 +613,117 @@ mod tests {
         assert!((positions[0][0] - 20.0 * s).abs() < 1e-3);
         assert!(positions[..4].iter().all(|p| p[1].abs() < 1e-3));
         assert!(positions[4..].iter().all(|p| p[2].abs() < 1e-3));
+    }
+
+    #[test]
+    fn bfg_ground_glow_uses_bolts_floor_level_standing_height() {
+        use opensacred_data::world::{Building, Cell, Layer, LayerCell, SIDE, Sector};
+
+        let mut cells = vec![
+            Cell {
+                tile: 0,
+                overlays: Vec::new(),
+                heights: [0; 4],
+                light: [255; 4],
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: 0x40,
+            };
+            SIDE * SIDE
+        ];
+        cells[5 * SIDE + 5].flags = 0x1;
+        cells[5 * SIDE + 5].offsets = [-1, -1];
+        let floor_cells = vec![
+            LayerCell {
+                heights2: [100; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: 0x40,
+            };
+            9
+        ];
+        let mut heights = crate::terrain::Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: vec![Layer {
+                x: 4,
+                y: 4,
+                width: 3,
+                height: 3,
+                cells: floor_cells,
+            }],
+            buildings: vec![Building {
+                cell: u16::try_from(4 * SIDE + 4).unwrap_or_default(),
+                floors: vec![1],
+                heights: vec![0],
+                open: false,
+            }],
+        });
+        let floor1 = Some((0, 0, 1));
+        let place = crate::iso::ground(5.5, 5.5);
+        let floor_y = heights.standing(place.x, place.z, floor1).unwrap();
+        let ground_y = heights.standing(place.x, place.z, None).unwrap();
+        assert!(floor_y > ground_y + 20.0, "{floor_y} vs {ground_y}");
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(heights)
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<Rolls>()
+            .add_systems(Update, run);
+        let parts: Vec<Handle<Mesh>> = (0..4)
+            .map(|_| app.world_mut().resource_mut::<Assets<Mesh>>().add(empty()))
+            .collect();
+        let ground_mesh = parts[3].clone();
+        let bolt = app
+            .world_mut()
+            .spawn((
+                Transform::from_xyz(place.x, floor_y + crate::bolts::HEIGHT, place.z),
+                Visibility::Inherited,
+            ))
+            .id();
+        app.world_mut().spawn((
+            Look {
+                bolt: Some(bolt),
+                direction: Vec2::X,
+                hero: true,
+                clock: 0.0,
+                place: Vec3::new(place.x, floor_y + crate::bolts::HEIGHT, place.z),
+                level: floor1,
+                system: System::Bfg,
+                follows: None,
+                parts,
+                light: None,
+            },
+            Visibility::Inherited,
+        ));
+        app.update();
+
+        let mesh = app
+            .world()
+            .resource::<Assets<Mesh>>()
+            .get(&ground_mesh)
+            .unwrap();
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("missing BFG ground glow positions");
+        };
+        assert_eq!(positions.len(), 4);
+        for p in positions {
+            assert!(
+                (p[1] - (floor_y + crate::iso::GROUND_LIFT)).abs() < 1e-2,
+                "expected BFG ground glow at floor 1 height {floor_y}, got {}",
+                p[1]
+            );
+        }
     }
 }

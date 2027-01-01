@@ -1662,3 +1662,88 @@ fn stone_hold_refuses_big_creature_types() {
     assert!(run(false, false), "non-big target must be stoned");
     assert!(run(false, true), "non-big self-target must be stoned");
 }
+
+#[test]
+fn cage_hold_refuses_big_creature_types() {
+    let run = |big_target: bool, self_target: bool| -> usize {
+        let cage_record = opensacred_data::tables::Spell {
+            id: spells::CAGE,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            launch: 1,
+            regeneration: [0; 2],
+            effects: [[0; 2]; 13],
+            values: [[3, 0], [1, 0], [0, 0]],
+            caps: [0; 3],
+            element: 0,
+            classes: 0,
+            flags: 0,
+        };
+        let tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: vec![cage_record],
+            weapon_arts: Vec::new(),
+        });
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Heights::row(&[0x40; 8]))
+            .init_resource::<Assets<AnimationClip>>()
+            .init_resource::<crate::fight::Rules>()
+            .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+            .insert_resource(crate::arts::HeroArts {
+                tables,
+                ..default()
+            })
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::sfx::PlayAt>()
+            .add_message::<crate::bolts::Launch>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::spits::Spat>()
+            .add_message::<crate::fx::SmallFire>()
+            .add_systems(Update, act);
+        let here = crate::iso::ground(1.5, 0.5);
+        let mut caster_mind = Mind::new(here, 0, (true, false), None, [70.0, 180.0], (250, 10));
+        if self_target {
+            caster_mind.big = big_target;
+        }
+        let target = if self_target {
+            Entity::PLACEHOLDER
+        } else {
+            let mut target_mind = Mind::new(here, 0, (true, false), None, [70.0, 180.0], (250, 10));
+            target_mind.big = big_target;
+            app.world_mut()
+                .spawn((
+                    Transform::from_translation(here),
+                    target_mind,
+                    crate::effects::Effects::default(),
+                ))
+                .id()
+        };
+        let caster = app
+            .world_mut()
+            .spawn((
+                ClipActs,
+                Transform::from_translation(here),
+                caster_mind,
+                InTheWay::of(2, 0, None),
+                crate::effects::Effects::default(),
+            ))
+            .id();
+        let aimed = if self_target { caster } else { target };
+        app.world_mut()
+            .entity_mut(caster)
+            .insert(Casting::new(spells::CAGE, 0, aimed, here));
+        app.update();
+        app.world_mut()
+            .query::<&DespawnOnExit<AppState>>()
+            .iter(app.world())
+            .count()
+    };
+
+    assert_eq!(run(true, false), 0, "big target must not be caged");
+    assert_eq!(run(true, true), 0, "big self-target must not be caged");
+    assert!(run(false, false) > 0, "non-big target must be caged");
+    assert!(run(false, true) > 0, "non-big self-target must be caged");
+}

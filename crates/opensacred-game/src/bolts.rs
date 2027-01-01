@@ -318,7 +318,7 @@ pub(crate) struct Pops(pub(crate) Entity);
 /// (`sectors::EndsIdle`; docs/re/effects.md, "The set-up: one system per type").
 #[derive(Component)]
 #[require(crate::sectors::EndsIdle)]
-struct Flying {
+pub(crate) struct Flying {
     course: Course,
     shooter: Entity,
     direction: Vec2,
@@ -331,6 +331,13 @@ struct Flying {
     /// Its system's look, and the height it flies level at where it left from its bone.
     kind: Option<crate::bolt_looks::Kind>,
     level_at: Option<f32>,
+}
+
+impl Flying {
+    /// The building floor level the bolt currently flies on (`None` on ground).
+    pub(crate) fn level(&self) -> Level {
+        self.level
+    }
 }
 
 /// A bolt in flight as a save keeps it (#3760; the original's `cObjectFX` keeps its fields and
@@ -898,9 +905,33 @@ fn fly(
             let here = transform.translation.xz();
             (here, paths::cell_of(here.x, here.y))
         } else {
+            // `0x5FCCB0`: keep floor within a building, switch to another building's matching
+            // floor, or drop to ground off any building; only types outside `0x300..=0x39C`
+            // (1159, `Kind::Emperor`) lift from ground onto floor 1 over a building's mass
+            // (docs/re/effects.md, "Where in the frame").
+            if bolt.level.is_some() || bolt.kind == Some(crate::bolt_looks::Kind::Emperor) {
+                bolt.level = heights.flown_level(cell, bolt.level);
+            }
             (ground, cell)
         };
         let standing = heights.standing(ground.x, ground.y, bolt.level);
+        if !outside {
+            let height = bolt
+                .level_at
+                .unwrap_or_else(|| standing.unwrap_or(transform.translation.y - HEIGHT) + HEIGHT);
+            transform.translation = Vec3::new(ground.x, height, ground.y);
+            // Off the building's cells it comes onto the ground's layer for good; 1159 lifting
+            // onto a building's floor 1 takes that floor's layer.
+            if let Some(mut on) = on {
+                let layered = crate::buildings::moved(&heights, on.layered, ground.x, ground.y)
+                    .or_else(|| {
+                        crate::buildings::layer_at(&heights, transform.translation, bolt.level)
+                    });
+                if on.layered != layered {
+                    on.layered = layered;
+                }
+            }
+        }
         // A fireball or the Daemon's bolt under the ground ends at once, after its strike
         // (`+0x74`'s bit `0x1`).
         let under = bolt.kind.is_some_and(ends_underground)
@@ -940,15 +971,16 @@ fn fly(
             Past::For(more) => bolt.flown >= course.life + more,
             Past::Update => before >= course.life,
         };
-        // A bubble that an arrow comes on bursts where it is, striking about it at its factor,
-        // and stands there while its glows live; one burst already bursts no more.
+        // A bubble that an arrow comes on bursts where it stands after its step, striking about
+        // that final place at its factor, and stands there while its glows live; one burst
+        // already bursts no more.
         if popped.contains(&entity)
             && let Some(bubble) = bubble.as_deref_mut()
             && !bubble.stand.is_some_and(|stand| stand.burst)
         {
             debug!("bolts: {entity} of {} bursts", bolt.shooter);
             if let Some((reach, factor)) = course.bursts {
-                for target in foes(reach, transform.translation.xz()) {
+                for target in foes(reach, ground) {
                     debug!("bolts: {entity} bursts on {target}");
                     hits.write(fight::Hit {
                         attacker: bolt.shooter,
@@ -969,19 +1001,6 @@ fn fly(
                 burst: true,
                 left: particles::BUBBLE_GLOWS_LIVE,
             });
-        }
-        if !outside {
-            let height = bolt
-                .level_at
-                .unwrap_or_else(|| standing.unwrap_or(transform.translation.y - HEIGHT) + HEIGHT);
-            transform.translation = Vec3::new(ground.x, height, ground.y);
-            // Off the building's cells it comes onto the ground's layer for good.
-            if let Some(mut on) = on {
-                let layered = crate::buildings::moved(&heights, on.layered, ground.x, ground.y);
-                if on.layered != layered {
-                    on.layered = layered;
-                }
-            }
         }
         bolt.cooldown = (bolt.cooldown - dt).max(0.0);
         // It strikes at its new place before its cell, its time or the ground can end it, so that
@@ -1914,5 +1933,146 @@ mod tests {
         assert_eq!(run(Bolt::Bfg, 1, true, 1), [90.0, 0.0, 0.0, 0.0]);
         // 875 with effect 16 whole 5 (>= 2) takes level 5 (30+100=130).
         assert_eq!(run(Bolt::Bfg, 5, true, 1), [130.0, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn floor_1_bolt_drops_level_off_building_and_emperor_lifts_onto_floor_1() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let heights = Heights::built_house();
+        let floor1 = Some((0, 0, 1));
+        let floor_layer = crate::buildings::Layered::of(&heights, Some((4, 4)), 1);
+        let run = |start_cell: (i32, i32),
+                   level: Level,
+                   layered: Option<crate::buildings::Layered>,
+                   kind: Option<crate::bolt_looks::Kind>| {
+            let mut world = World::new();
+            let mut time = Time::<()>::default();
+            time.advance_by(std::time::Duration::from_secs_f32(0.25));
+            world.insert_resource(time);
+            world.insert_resource(Heights::built_house());
+            world.init_resource::<Messages<Pops>>();
+            world.init_resource::<Messages<fight::Hit>>();
+            world.init_resource::<Messages<crate::bolt_looks::Ended>>();
+            world.init_resource::<Messages<crate::sfx::Play>>();
+            world.init_resource::<Messages<crate::sfx::PlayAt>>();
+            world.init_resource::<Dice>();
+            world.insert_resource(fight::Dice::fixed());
+            let shooter = world.spawn((Transform::default(), Body::standing())).id();
+            let start = paths::centre(start_cell);
+            let course = Course {
+                speed: 400.0,
+                slows: 0.0,
+                life: 5.0,
+                strikes: Strikes::Passing,
+                look: usize::MAX,
+                reach: 20.0,
+                beat: 1.0,
+                bursts: None,
+                knocks: None,
+                sounds: Sounds::default(),
+            };
+            let bolt = world
+                .spawn((
+                    Flying {
+                        course,
+                        shooter,
+                        direction: Vec2::X,
+                        level,
+                        damages: [10.0; 4],
+                        wait: 0.0,
+                        flown: 0.0,
+                        cooldown: 0.0,
+                        kind,
+                        level_at: None,
+                    },
+                    Transform::from_xyz(start.x, HEIGHT, start.y),
+                    Visibility::Inherited,
+                    crate::buildings::OnLayer { of: None, layered },
+                ))
+                .id();
+            world.run_system_once(fly).expect("fly runs");
+            world.get::<Flying>(bolt).map(|flying| {
+                let on = world.get::<crate::buildings::OnLayer>(bolt).unwrap();
+                (flying.level(), on.layered)
+            })
+        };
+
+        // Floor-1 bolt flying east from inside house (6, 5) to outside (7, 5) drops level & layer.
+        assert_eq!(
+            run(
+                (6, 5),
+                floor1,
+                Some(floor_layer),
+                Some(crate::bolt_looks::Kind::Fireball),
+            ),
+            Some((None, None))
+        );
+        // Ground Emperor bolt (1159, outside 0x300..=0x39C) entering house mass (3, 5) -> (4, 5)
+        // lifts onto floor 1 and flies through walkable floor 1.
+        assert_eq!(
+            run((3, 5), None, None, Some(crate::bolt_looks::Kind::Emperor)),
+            Some((floor1, Some(floor_layer)))
+        );
+        // Ground fireball (778, inside 0x300..=0x39C) entering house mass does NOT lift onto
+        // floor 1, so ground mass `0xD1` stops and despawns it.
+        assert_eq!(
+            run((3, 5), None, None, Some(crate::bolt_looks::Kind::Fireball)),
+            None
+        );
+    }
+
+    #[test]
+    fn popped_bubble_gathers_burst_around_post_step_standing_place() {
+        let course = Course {
+            beat: opensacred_rules::spells::BUBBLE_BEAT,
+            bursts: Some(opensacred_rules::spells::BURST),
+            ..lookless(Course::passing(
+                opensacred_rules::spells::BUBBLE_COURSE,
+                BUBBLE_LOOK,
+            ))
+        };
+        let dt = 0.25;
+        let centre = paths::centre((0, 0));
+        let ahead = centre
+            + Vec2::X
+                * flight::bolt_speed(course.speed, 0.0, 0.0)
+                * flight::scale(iso::fx_frame(), iso::spot(Vec2::X))
+                * dt;
+        let (burst_reach, factor) = opensacred_rules::spells::BURST;
+        let foe_size = opensacred_rules::arrows::size(0);
+        // Place foe beyond `burst_reach + foe_size` from pre-step `centre` yet within it from
+        // post-step `ahead` (and beyond normal bubble reach `course.reach + foe_size` from both).
+        let target_x = centre.x + burst_reach + foe_size + 5.0;
+        assert!(target_x - ahead.x < burst_reach + foe_size);
+        assert!(target_x - ahead.x > course.reach + foe_size);
+        let hero = |world: &mut World| world.spawn((Transform::default(), Body::standing())).id();
+        let world = stepped(&[0x40; 8], course, (0.0, dt), Vec2::X, hero, |world| {
+            let bolt = world
+                .query_filtered::<Entity, With<Flying>>()
+                .single(world)
+                .unwrap();
+            world.entity_mut(bolt).insert(Bubble {
+                hero: true,
+                direction: Vec2::X,
+                seconds: course.life,
+                stand: None,
+            });
+            world.spawn(foe_at(Vec3::new(target_x, 0.0, centre.y)));
+            world.resource_mut::<Messages<Pops>>().write(Pops(bolt));
+        });
+        let hits: Vec<_> = world
+            .resource::<Messages<fight::Hit>>()
+            .iter_current_update_messages()
+            .collect();
+        assert_eq!(
+            hits.len(),
+            1,
+            "burst must hit foe entering reach after step"
+        );
+        assert_eq!(
+            hits[0].fixed,
+            Some([0.0, 0.0, (40.0 * factor).trunc(), 0.0])
+        );
     }
 }

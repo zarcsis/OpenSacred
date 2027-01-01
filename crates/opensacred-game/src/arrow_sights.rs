@@ -134,12 +134,12 @@ fn material(
 }
 
 /// Makes a ring of `ring` about `centre` of `material` in `mesh`, its light on the ground at
-/// `lamp` (`+0x9C`), unlit and untinted, added whole (`0x763530`).
+/// `lamp` (`+0x9C`), unlit and untinted, added whole (`0x763530`), returning its entity.
 fn spawn_ring(
     commands: &mut Commands,
     (material, mesh): (Option<Handle<Effect>>, Handle<Mesh>),
     (ring, centre, lamp): (ClubRing, Vec3, Vec3),
-) {
+) -> Entity {
     let mut made = commands.spawn((
         Ring {
             ring,
@@ -164,6 +164,7 @@ fn spawn_ring(
             RenderLayers::layer(iso::UNTINTED),
         ));
     }
+    made.id()
 }
 
 /// Makes each arrow's sight at the bone of the creature it struck, else its root.
@@ -212,11 +213,12 @@ fn make(
                     .get(sight.on)
                     .map_or(point, GlobalTransform::translation)
                     .with_y(0.0);
-                spawn_ring(
+                let ring = spawn_ring(
                     &mut commands,
                     (material, meshes.add(empty())),
                     (ClubRing::default(), point, lamp),
                 );
+                crate::buildings::take_layer(&mut commands, ring, vec![sight.on]);
             }
         }
     }
@@ -269,5 +271,49 @@ impl Plugin for ArrowSightsPlugin {
                     .after(crate::frame::Step::Npcs)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn club_ring_takes_floor_1_layer_and_hides_under_closed_roof() {
+        let heights = crate::terrain::Heights::built_house();
+        let expected = crate::buildings::Layered::of(&heights, Some((4, 4)), 1);
+        let place = crate::iso::ground(5.5, 5.5);
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_resource::<Looks>()
+            .init_resource::<Dice>()
+            .insert_resource(heights)
+            .insert_resource(crate::buildings::Buildings::default())
+            .add_message::<Sight>()
+            .add_systems(Update, (make, crate::buildings::enter).chain());
+
+        let target = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(place),
+                GlobalTransform::from_translation(place),
+                expected,
+            ))
+            .id();
+        app.world_mut().write_message(Sight {
+            on: target,
+            look: Look::Club,
+        });
+        app.update();
+
+        let mut rings = app
+            .world_mut()
+            .query_filtered::<(&crate::buildings::Layered, &Visibility), With<Ring>>();
+        let (layered, visibility) = rings.single(app.world()).expect("club ring spawned");
+        assert_eq!(*layered, expected);
+        assert_eq!(*visibility, Visibility::Hidden);
     }
 }
