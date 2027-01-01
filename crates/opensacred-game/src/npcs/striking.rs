@@ -507,6 +507,7 @@ pub(super) fn strike(
         MessageWriter<crate::sfx::Gunfire>,
         MessageWriter<crate::voices::Speak>,
     ),
+    sight: crate::attack::GunSight,
 ) {
     for (entity, mut npc, mut strikes, walking, transform, at, combat, (mind, arms, way, seat)) in
         &mut strikers
@@ -624,8 +625,9 @@ pub(super) fn strike(
             let length = clips.get(&clip).map_or(1.0, AnimationClip::duration);
             // At its attack speed (`0x4E4CF0`), a shot's times its chain (`0x4DCB80`).
             let attack = combat.map_or(1.0, |combat| combat.clip_speed());
-            // A riding black rider's shot at twice the rate (`0x4DCDCC`, #2288).
+            // A riding black rider's non-bolt shot at twice the rate (`0x4DCDCC`, #2288).
             let doubled = strikes.shot.is_some()
+                && strikes.bolt.is_none()
                 && mind.is_some_and(|mind| mind.rides && mind.creature == minds::BLACK_RIDER);
             let chain = strikes.shot.unwrap_or(1.0) * if doubled { RIDDEN_SHOT } else { 1.0 };
             // The Dwarf's sword strike that begins its attack at its share (`0x4E5229`, #3353).
@@ -633,7 +635,15 @@ pub(super) fn strike(
                 let class = arms.map_or(0, |arms| arms.armed(Some(&*data)).class);
                 opensacred_rules::minds::strike_clip_share(mind.creature, class, strikes.opens)
             });
-            let rate = clip_rate(attack, chain, share, strikes.bolt);
+            let gun = arms.is_some_and(|arms| arms.armed(Some(&*data)).gun);
+            let rate = if strikes.shot.is_some() && strikes.bolt.is_none() && gun {
+                let weapon = arms
+                    .and_then(|arms| arms.in_hand(opensacred_rules::equipment::RIGHT_HAND))
+                    .map_or(0, |(item, _)| item);
+                opensacred_rules::fight::shot_rate(attack, chain, Some(weapon))
+            } else {
+                clip_rate(attack, chain, share, strikes.bolt)
+            };
             // Times its motion's own factor, the bows' and the crossbows' of some types
             // (`0x413610`, #3567); `1.0` for an `0x4118B0` stand-in (`INVALID_MOTION` record 0).
             let factor = if stand_in { 1.0 } else { factors.of(&clip) };
@@ -643,7 +653,6 @@ pub(super) fn strike(
             // Blended in over its blend over `rate * npc.time`, its motion's own factor not in it,
             // at most 0.2 s (`0x593320`): a shot's, a gun's none as no creature takes the stance's
             // bit; a strike's, the first of its attack's or a chained one's.
-            let gun = arms.is_some_and(|arms| arms.armed(Some(&*data)).gun);
             let wanted = if strikes.shot.is_some() {
                 opensacred_rules::minds::shot_blend(strikes.bolt, gun, false)
             } else {
@@ -659,28 +668,37 @@ pub(super) fn strike(
             strikes.release = releases
                 .of(&clip)
                 .filter(|_| strikes.shot.is_some() && !gun && strikes.bolt.is_none());
-            // A shot's clip that starts fires a gun held (`0x4DD1FE`, `0x4DF442`; #1963), which
-            // strikes at once (`0x4DD331`, `0x4EA6FD`); one of bolts fires none.
+            // A shot's clip that starts fires a gun held (`0x4DD12C`–`0x4DD331`, `0x4DF442`;
+            // #1963), which strikes at once when muzzle, floor equality, and LOS hold; one of
+            // bolts fires none.
             if strikes.shot.is_some() && strikes.bolt.is_none() && !strikes.resumed {
                 fires.write(crate::sfx::Gunfire { shooter: entity });
                 if gun {
-                    blows.write(crate::sfx::Blow::Swing {
-                        striker: entity,
-                        air: None,
-                    });
-                    hits.write(fight::Hit {
-                        fixed: None,
-                        kind: fight::Kind::Plain,
-                        word: fight::Word::None,
-                        ward: false,
-                        object: false,
-                        weapon: None,
-                        attacker: entity,
-                        target: strikes.target,
-                        share: npc.hits.share,
-                        ranged: true,
-                        art: None,
-                    });
+                    let attacker_level = way.and_then(|way| way.level);
+                    let target_at = places.get(strikes.target).ok().and_then(
+                        |(target, _, _, (health, dead, target_way, body))| {
+                            if dead || health.is_some_and(|health| health.current == 0) {
+                                return None;
+                            }
+                            let target_level = body
+                                .map(hero::Body::level)
+                                .unwrap_or_else(|| target_way.and_then(|way| way.level));
+                            (target_level == attacker_level).then(|| target.translation())
+                        },
+                    );
+                    if let Some(hit) = crate::attack::gun_strike(
+                        entity,
+                        (at.translation(), attacker_level),
+                        (Some(strikes.target), target_at),
+                        npc.hits.share,
+                        &sight,
+                    ) {
+                        blows.write(crate::sfx::Blow::Swing {
+                            striker: entity,
+                            air: None,
+                        });
+                        hits.write(hit);
+                    }
                 }
             }
             strikes.resumed = false;

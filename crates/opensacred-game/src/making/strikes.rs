@@ -328,7 +328,10 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 striker: hero,
                 air: None,
             });
-            hits.write(hit(playing.target, playing));
+            hits.write(fight::Hit {
+                ranged: true,
+                ..hit(playing.target, playing)
+            });
         }
         if places.contains(playing.target) {
             sparks.write(Spark {
@@ -533,6 +536,7 @@ pub(super) fn hardhit(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         done,
         finished,
         standing,
+        gun_held,
         ref mut playing,
         ..
     } = *act;
@@ -548,7 +552,10 @@ pub(super) fn hardhit(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 striker: hero,
                 air: None,
             });
-            hits.write(hit(playing.target, playing));
+            hits.write(fight::Hit {
+                ranged: making.art == arts::DWARF_HARDHIT && gun_held,
+                ..hit(playing.target, playing)
+            });
             sparks.write(Spark {
                 art: making.art,
                 by: hero,
@@ -667,7 +674,10 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                         striker: hero,
                         air: None,
                     });
-                    hits.write(hit(whom, playing));
+                    hits.write(fight::Hit {
+                        ranged: true,
+                        ..hit(whom, playing)
+                    });
                 }
                 sparks.write(Spark {
                     art: making.art,

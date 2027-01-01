@@ -2239,3 +2239,88 @@ fn right_clicking_a_mounted_foes_horse_redirects_making_to_its_rider_and_not_her
     app.update();
     assert!(app.world().get::<Making>(hero).is_none());
 }
+
+#[test]
+fn dwarf_gun_arts_1078_1079_1080_emit_ranged_hits_while_melee_1079_emits_melee() {
+    // docs/re/arts.md, "The Dwarf's" (#7275): Dwarf gun `Rundum` (1078), `Hardhit` (1079) and
+    // `Attacke` (1080) emit `fight::Hit { ranged: true, .. }`, whereas melee `Hardhit` (1079)
+    // emits `ranged: false`.
+    let gun_holds = || {
+        crate::fight::Holding(opensacred_rules::fight::Holds {
+            weapon: true,
+            ranged: true,
+            gun: true,
+            ..Default::default()
+        })
+    };
+
+    // 1078: Dwarf gun Rundum.
+    let record = weapon_art(arts::DWARF_RUNDUM, [1.5, 0.1], [0.0; 2], ([0; 2], [0; 2]));
+    let mut stage = Stage::new(8, record);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(stage.hero)
+        .insert(gun_holds());
+    let target = stage.creature(Vec3::X * 200.0, true, 40);
+    stage.play(Playing {
+        style: Style::Rundum,
+        points: vec![0.4],
+        level: 1,
+        ..Playing::stand_in(target)
+    });
+    stage.run(0.5, true);
+    let hits = stage.drain::<fight::Hit>();
+    assert_eq!(hits.len(), 1);
+    assert!(
+        hits[0].ranged,
+        "Dwarf gun Rundum (1078) must emit ranged hit"
+    );
+
+    // 1079: Dwarf gun Hardhit vs melee Hardhit.
+    for (gun, expected_ranged) in [(true, true), (false, false)] {
+        let record = weapon_art(arts::DWARF_HARDHIT, [1.5, 0.1], [0.0; 2], ([0; 2], [0; 2]));
+        let mut stage = Stage::new(8, record);
+        if gun {
+            stage
+                .app
+                .world_mut()
+                .entity_mut(stage.hero)
+                .insert(gun_holds());
+        }
+        let target = stage.creature(Vec3::X * 40.0, true, 40);
+        stage.play(Playing {
+            style: Style::Hardhit,
+            points: vec![0.4],
+            level: 1,
+            ..Playing::stand_in(target)
+        });
+        stage.run(0.5, true);
+        let hits = stage.drain::<fight::Hit>();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].ranged, expected_ranged, "gun={gun}");
+    }
+
+    // 1080: Dwarf gun Attacke.
+    let record = weapon_art(arts::DWARF_ATTACKE, [1.5, 0.1], [0.0; 2], ([0; 2], [0; 2]));
+    let mut stage = Stage::new(8, record);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(stage.hero)
+        .insert(gun_holds());
+    let target = stage.creature(Vec3::X * 200.0, true, 40);
+    stage.play(Playing {
+        style: Style::Attacke,
+        points: vec![0.4],
+        level: 1,
+        ..Playing::stand_in(target)
+    });
+    stage.run(0.5, true);
+    let hits = stage.drain::<fight::Hit>();
+    assert_eq!(hits.len(), 1);
+    assert!(
+        hits[0].ranged,
+        "Dwarf gun Attacke (1080) must emit ranged hit"
+    );
+}
