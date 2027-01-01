@@ -123,19 +123,29 @@ impl Mind {
             self.dashing = true;
             return Some(Pursues::Dashes);
         }
-        // A flyer of the mark 2 on the ground outside a dungeon takes its swoop by its roll
-        // (`0x4DB7E0`, `0x63D260` at `0x4D757F`, #3707).
-        if outdoors && !self.flying && self.swoops_by_roll() && rng.below(4) == SWOOP_ROLL {
-            self.flying = true;
-            self.swoop = Swoop::Pass;
+        // Already in swoop (melee sub-states 7 and 8, `0x4E24CC`–`0x4E2E8E`).
+        if self.in_swoop {
+            return self.swoop((here, hero), walk, reach, sight.time, sight.heading);
         }
-        // A creature of a swooping mark on the ground, a dungeon's too, flies at its target and
-        // swoops (`0x4D74F9`–`0x4D765B`, the sub-states 7 and 8; #3589); off it, it takes the
-        // default.
-        if ground && self.swoops() {
-            self.flying = true;
-            self.descends = false;
-            return self.swoop((here, hero), walk, reach);
+        // Fight specials for marks 2, `0x80` and `0x100` (`0x4D74F9`–`0x4D765B`): off the ground
+        // takes the default; on the ground draws `rng.below(4)` unconditionally, grants `flying`
+        // for bats (even in dungeons) or non-bats outside a dungeon on a roll of 3, and enters
+        // sub-state 7 flying at the target without striking on the entry tick.
+        if !striking && ground && self.is_swoop_mark() {
+            let roll = rng.below(4);
+            let is_bat = BATS.contains(&self.creature);
+            if is_bat || (roll == SWOOP_ROLL && outdoors) {
+                self.flying = true;
+            }
+            if self.flying {
+                self.descends = false;
+                self.in_swoop = true;
+                self.swoop = Swoop::Pass;
+                return Some(Pursues::Swoops {
+                    to: hero,
+                    strikes: false,
+                });
+            }
         }
         if self.takes_bow && !striking && d > reach + TAKES_BOW_BEYOND {
             return Some(self.takes_a_bow(rng));
@@ -735,24 +745,25 @@ impl Mind {
     }
 
     /// Where it parts to at this tick of the world, standing at `here`, given [`Parting`]
-    /// (`0x544890`, `0x54FCB0`, `0x5454E5`–`0x545B2A`): unless it stays (`CreateNPC`'s tag `0x74`),
-    /// has a dialogue, is a trader, fights, holds `+0x200` bit `0x10` (deaf or casting/making), is
+    /// (`0x544890`, `0x54FCB0`, `0x5454E5`–`0x545B2A`): idle in AI state 0 ([`Self::idle`]),
+    /// unless it stays (`CreateNPC`'s tag `0x74`), has a dialogue or stable stamp, is a trader,
+    /// holds `+0x200` bit `0x10` (deaf or casting/making), is held by a script (`0x4A71F0`), is
     /// ridden, is the black horse ([`BLACK_HORSE`]), is one of the prince's guards
     /// ([`casts::PRINCES_GUARDS_MARK`]), or the local hero is in the AI's state 1 or 10 (going to a
     /// target or talking), in one tick of 6, to a point by [`parting`]. The parting wakes it: the
     /// AI's sub-state 1 written with its walk (`0x545CD2`–`0x545D0D`), it takes its awake part at
     /// its next tick as at any wake, its timer's count kept. A type that flies takes its flight to
-    /// part where it stands `on_ground`, on no building's floor (`0x545D36`, #2569). A script's
-    /// hold keeps none from parting (docs/decisions/ai.md, "A script's hold keeps none from
-    /// parting").
+    /// part where it stands `on_ground`, on no building's floor (`0x545D36`, #2569).
     pub fn parts(&mut self, here: Spot, around: Parting, rng: &mut impl Dice) -> Option<Spot> {
         let to = (around.crowded
             && self.flags & STAYS == 0
             && !self.dialogue
+            && !around.stabled
             && !self.trader
-            && !self.fighting
+            && self.idle()
             && !self.deaf
             && !around.busy
+            && !around.script_held
             && !around.ridden
             && self.creature != BLACK_HORSE
             && self.mark() != casts::PRINCES_GUARDS_MARK
@@ -829,8 +840,18 @@ impl Mind {
         if self.still {
             return None;
         }
-        let strolls = rng.below(STROLLS) == 0 || (crowded && self.is_animal());
-        let mut chosen = behaviour(self, here, fear, (strolls, walking), rng);
+        let takes_off_fleeing = walking.is_none()
+            && self.flies
+            && outdoors
+            && self.is_wild_animal()
+            && fear.is_some_and(|at| (here - at).length() < TAKES_OFF_WILD);
+        let chosen = if let Some(at) = fear.filter(|_| takes_off_fleeing) {
+            self.flying = true;
+            Some((take_off(here, at, rng), Why::Flees))
+        } else {
+            let strolls = rng.below(STROLLS) == 0 || (crowded && self.is_animal());
+            behaviour(self, here, fear, (strolls, walking), rng)
+        };
         // The animals' doings as they decide standing (`0x4F092A`, `0x4F0A5C`, `0x4F0457`,
         // `0x4F054C`, `0x4F058F`; #3424): a farm animal's step away and stroll, a wild one's
         // flight, its walk back or its stroll, and the wild one's 0 where it does none.
@@ -853,17 +874,12 @@ impl Mind {
         if self.flies
             && outdoors
             && self.is_animal()
-            && let Some((to, why)) = chosen.as_mut()
+            && let Some((_, why)) = chosen
         {
-            let near = |within| fear.filter(|&at| (here - at).length() < within);
-            match *why {
-                Why::Flees => {
-                    if let Some(fear) = near(TAKES_OFF_WILD) {
-                        *to = take_off(here, fear, rng);
-                        self.flying = true;
-                    }
+            match why {
+                Why::StepsAway => {
+                    self.flying |= fear.is_some_and(|at| (here - at).length() < TAKES_OFF_FARM);
                 }
-                Why::StepsAway => self.flying |= near(TAKES_OFF_FARM).is_some(),
                 Why::Strolls | Why::GoesBack => self.flying = true,
                 _ => {}
             }
@@ -871,14 +887,13 @@ impl Mind {
         chosen
     }
 
-    /// The gait of the walk it takes for `why` by its behaviour, `outdoors` as for
-    /// [`Self::behaves`]: aloft, it flies, at [`FLIES_AT`] by its pace (`0x4F75F0`); else a
-    /// flight from what it fears goes at a run, but a flyer's on the ground outside a dungeon at a
-    /// walk (`0x4F039B`), and the rest at a walk (`0x4EF150`).
-    pub fn gait(&self, why: Why, outdoors: bool) -> Gait {
+    /// The gait of the walk it takes for `why` by its behaviour: aloft, it flies, at [`FLIES_AT`]
+    /// by its pace (`0x4F75F0`); else a flight from what it fears goes at a run, but a flyer's on
+    /// the ground at a walk, in dungeons too (`0x4F039B`), and the rest at a walk (`0x4EF150`).
+    pub fn gait(&self, why: Why) -> Gait {
         if self.flying {
             Gait::Flies
-        } else if why == Why::Flees && !(self.flies && outdoors) {
+        } else if why == Why::Flees && !self.flies {
             Gait::Runs
         } else {
             Gait::Walks
@@ -999,8 +1014,12 @@ pub struct Pursuit {
     /// Its target's level, against which its own weighs its dodge ([`dodges`]).
     pub target_level: u32,
     /// Its clips' factor (`+0x2C9`), its time's ([`crate::fight::time_factor`]), 1.0 where no
-    /// effect 15 slows it: at [`casts::SLOWED_TO`] or below it takes no band's walk.
+    /// effect 15 slows it: at [`casts::SLOWED_TO`] or below it takes no band's walk, and at
+    /// [`SWOOP_MIN_TIME`] or below a swoop pass does not strike (`0x4E24EF`).
     pub time: f32,
+    /// Its facing direction on the ground (`+0x70`, `+0x74`, unit direction in world xz),
+    /// used by a swooping flyer's turn (`0x4E2E11`).
+    pub heading: Spot,
 }
 
 impl Pursuit {
@@ -1031,6 +1050,10 @@ pub struct Parting {
     pub ridden: bool,
     /// Whether it holds `+0x200` bit `0x10` in the world (casting or making an art that bars walks).
     pub busy: bool,
+    /// Whether it carries a stable stamp (`+0x245` of 160,000 or 170,000, `stables::Stabled`).
+    pub stabled: bool,
+    /// Whether a script holds it (`0x4A71F0`, `quests::DeathFunctions::holds`).
+    pub script_held: bool,
     /// Whether the local hero is in the AI's state 1 (going to a target) or 10 (talking).
     pub hero_busy: bool,
 }

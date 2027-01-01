@@ -78,6 +78,12 @@ pub(super) struct PartnerInfo<'w, 's> {
 }
 
 impl PartnerInfo<'_, '_> {
+    /// Whether `entity` is in an attacking action or spell/art state (`0x4EB890`: action 3 or 5,
+    /// or AI state 6 or `0xB`).
+    pub(super) fn is_acting(&self, entity: Entity) -> bool {
+        self.acting.contains(entity)
+    }
+
     /// Builds a [`Partner`] snapshot for the creature `partner` at `at` on `level`.
     pub(super) fn creature(
         &self,

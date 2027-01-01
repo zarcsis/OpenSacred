@@ -764,7 +764,7 @@ pub(super) fn behaviour(
         }
         let from_post = (here - mind.home).abs();
         let back = from_post.x > POST || from_post.y > POST;
-        return (back && walking != Some(mind.home)).then_some((mind.home, Why::GoesBack));
+        return back.then_some((mind.home, Why::GoesBack));
     }
     None
 }

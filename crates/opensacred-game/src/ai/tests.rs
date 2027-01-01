@@ -139,7 +139,38 @@ fn a_swooping_bat_turned_aloft_may_fall_and_a_blow_of_nothing_never_fells_it() {
         );
         mind.thinks.distracts();
         assert!(mind.thinks.sent_at());
-        mind.thinks.flying = swooping;
+        if swooping {
+            let sight = minds::Pursuit {
+                here: Spot::default(),
+                hero: Spot::new(500.0, 0.0),
+                walk: None,
+                striking: false,
+                health: None,
+                target_makes: false,
+                listed: None,
+                targeted: false,
+                hero_size: minds::SIZE,
+                outdoors: true,
+                fly_slot: true,
+                ghost: false,
+                ground: true,
+                strikes_down: false,
+                levels_meet: true,
+                way: true,
+                held: None,
+                hired: false,
+                boss: false,
+                target_level: 1,
+                time: 1.0,
+                heading: Spot::new(1.0, 0.0),
+            };
+            let _ = mind.thinks.pursue(
+                &sight,
+                || true,
+                &mut opensacred_rules::spawning::Script::new(vec![3; 4]),
+            );
+            assert!(mind.swooping());
+        }
         let health = crate::fight::Health {
             current: 0,
             most: 100,
@@ -225,7 +256,35 @@ fn a_gargoyle_turned_aloft_on_the_hero_may_fall_by_her_blow_and_a_held_one_never
             (61, 0),
         );
         assert!(mind.thinks.sent_at());
-        mind.thinks.flying = true;
+        let sight = minds::Pursuit {
+            here: Spot::default(),
+            hero: Spot::new(500.0, 0.0),
+            walk: None,
+            striking: false,
+            health: None,
+            target_makes: false,
+            listed: None,
+            targeted: false,
+            hero_size: minds::SIZE,
+            outdoors: true,
+            fly_slot: true,
+            ghost: false,
+            ground: true,
+            strikes_down: false,
+            levels_meet: true,
+            way: true,
+            held: None,
+            hired: false,
+            boss: false,
+            target_level: 1,
+            time: 1.0,
+            heading: Spot::new(1.0, 0.0),
+        };
+        let _ = mind.thinks.pursue(
+            &sight,
+            || true,
+            &mut opensacred_rules::spawning::Script::new(vec![3; 4]),
+        );
         if held {
             mind.thinks.held_at_least(1.0);
         }
@@ -801,6 +860,7 @@ fn a_guard_takes_the_nearest_creature_hostile_to_it_of_the_sectors_about_it() {
         turned: false,
         fighting: false,
         tagged: false,
+        hero: false,
     };
     let me = Entity::from_raw_u32(1).unwrap();
     let side = crate::iso::CELL * 64.0;
@@ -1113,6 +1173,7 @@ fn shot_archer(group: Option<u32>, rng: &mut Rng) -> Mind {
         boss: false,
         target_level: 1,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     let shot = archer.thinks.pursue(&sight, || true, rng);
     assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");

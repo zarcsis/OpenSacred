@@ -639,6 +639,10 @@ pub(super) fn pursue(
             time: effects.map_or(1.0, |effects| {
                 opensacred_rules::fight::time_factor(&effects.list())
             }),
+            heading: {
+                let facing = transform.rotation * Vec3::X;
+                Spot::new(facing.x, facing.z)
+            },
         };
         // The hero itself, which a magician casts at in place of its follower (#1869).
         let heros_place = hero;
@@ -1119,7 +1123,7 @@ pub(super) fn pursue(
                 commands
                     .entity(entity)
                     .remove::<Strikes>()
-                    .insert(Walk::fly(point(to, here.y), way.level, mind.fly));
+                    .insert(Walk::fly(point(to, here.y), way.level, mind.fly).onto(target_level));
             }
             Pursues::RidesAway { to } => {
                 commands

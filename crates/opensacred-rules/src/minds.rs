@@ -522,7 +522,8 @@ const TOWNSFOLK: u32 = 0x8;
 const CITIZEN: u32 = 0x400;
 /// `CreateNPC`'s tag `0x4C`, which the behaviours take as 8 (`0x4EE030`).
 const TOWNSFOLK_TOO: u32 = 0x8000;
-const TOWNSFOLKS: u32 = TOWNSFOLK | CITIZEN | TOWNSFOLK_TOO | JUGGLER;
+const EARLY_TOWNSFOLKS: u32 = TOWNSFOLK | TOWNSFOLK_TOO | JUGGLER;
+const TOWNSFOLKS: u32 = EARLY_TOWNSFOLKS | CITIZEN;
 const BEHAVIOURS: u32 = WILD | WILD_TOO | FARM | FARM_LOOSE | GUARD | TOWNSFOLKS | STANDING;
 /// The wild animals' flags, [`WILD`] and [`WILD_TOO`], and the farm animals', [`FARM`] and
 /// [`FARM_LOOSE`].
@@ -818,6 +819,9 @@ const SWOOPS: [u16; 2] = [0x80, 0x100];
 const SWOOPS_BY_ROLL: u16 = 0x2;
 const SWOOP_ROLL: u32 = 3;
 const SWOOP_NEAREST: f32 = 1.0;
+/// The minimum clips' time factor (`+0x2C9`, double at `0x890DB0`, tested at `0x4E24EF`) above
+/// which a swooping flyer's pass strikes, moves its home, and flies beyond its target.
+const SWOOP_MIN_TIME: f32 = 0.2;
 /// A swooping flyer's band of its target, the two creatures' reach less this (`0x4DBC60` less
 /// 15), within which its pass strikes, and how far beyond its target the pass takes it
 /// (`0x4E24CC`–`0x4E2B7B`).
@@ -1368,6 +1372,14 @@ pub struct Mind {
     charge: Charge,
     /// A swooping flyer's step in melee ([`Swoop`], #3589).
     swoop: Swoop,
+    /// Whether it is in its swoop sub-states 7 or 8 (`0x4D761F`, `0x4E24CC`–`0x4E2E8E`), which a
+    /// save keeps not: a load takes its fight up anew.
+    #[serde(skip)]
+    in_swoop: bool,
+    /// Whether [`Self::wakes_crowded`] woke it during this tick's standing action (`0x54646C`),
+    /// which skips the dialogue turn in that run (`0x54656A`); a save keeps it not.
+    #[serde(skip)]
+    crowded_wake: bool,
     /// The type 56's dash at its target, the melee's sub-state 13 (#4133), which a save keeps
     /// not: a load takes its fight up anew.
     #[serde(skip)]
@@ -1547,6 +1559,8 @@ impl Mind {
             rides: false,
             charge: Charge::None,
             swoop: Swoop::Pass,
+            in_swoop: false,
+            crowded_wake: false,
             dashing: false,
             runs_at_range: false,
             shots: Chain::default(),
@@ -2054,8 +2068,8 @@ impl Mind {
             || d > GIVES_UP
             || self.dashing
             || self.creature == DASHER
-            || self.swoops()
-            || self.swoops_by_roll()
+            || self.in_swoop
+            || self.is_swoop_mark()
             || (self.takes_bow && d > reach + TAKES_BOW_BEYOND)
             || (self.rides && self.creature == BLACK_RIDER)
             || self.creature == casts::HUNTER
@@ -2123,7 +2137,7 @@ impl Mind {
         if self.flying
             && !casts::HORNETS.contains(&self.creature)
             && !((self.fled || self.in_flight) && sight.walk.is_some())
-            && !self.swoops()
+            && !self.in_swoop
         {
             self.flying = false;
             self.descends = true;
@@ -2245,6 +2259,12 @@ impl Mind {
     /// Whether it is a townsperson by its behaviour.
     pub fn is_townsperson(&self) -> bool {
         self.flags & TOWNSFOLKS != 0
+    }
+
+    /// Whether its flags hold a townsfolk/juggler bit (`0x8`, `0x8000`, `0x10000000`) dispatched
+    /// before animals and guards in `0x4EE030` (unlike citizen `0x400`, which runs after guards).
+    pub fn is_early_townsperson(&self) -> bool {
+        self.flags & EARLY_TOWNSFOLKS != 0
     }
 
     /// Whether it is a child, by its type.

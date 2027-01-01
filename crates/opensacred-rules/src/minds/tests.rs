@@ -768,6 +768,7 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
         boss: false,
         target_level: 1,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     let cast = CastSight {
         ranged_target: false,
@@ -1021,6 +1022,7 @@ fn a_dragon_casts_its_meteors_from_beyond_its_reach() {
         boss: false,
         target_level: 1,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     let cast = CastSight {
         ranged_target: false,
@@ -1144,6 +1146,7 @@ fn the_medium_spider_shoots_at_each_decision_of_its_melee() {
         boss: false,
         target_level: 1,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     let cast = CastSight {
         ranged_target: false,
@@ -1242,6 +1245,7 @@ fn the_giant_spider_and_the_crab_queen_spit_at_their_melee_decisions() {
         boss: false,
         target_level: 1,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     let cast = |ranged_target| CastSight {
         ranged_target,
@@ -1417,6 +1421,7 @@ fn a_big_demon_casts_coming_on_and_standing_and_fights_without_a_way() {
         boss: false,
         target_level: 1,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     let cast = CastSight {
         ranged_target: false,
@@ -1510,6 +1515,7 @@ fn hornets_sight(distance: f32, targeted: bool) -> Pursuit {
         boss: false,
         target_level: 1,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     }
 }
 
@@ -2879,6 +2885,7 @@ fn at_range(d: f32, walk: Option<Walking>) -> Pursuit {
         listed: None,
         targeted: false,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     }
 }
 
@@ -2988,6 +2995,7 @@ fn listed(here: Spot, index: usize, first: Spot) -> Pursuit {
         listed: Some((index, first)),
         targeted: false,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     }
 }
 
@@ -3853,6 +3861,7 @@ fn turned_and_behaviour_mask_rules_match_original() {
         boss: false,
         target_level: 1,
         time: 1.0,
+        heading: Spot::new(1.0, 0.0),
     };
     let _ = pruned_hostile.pursue(&pursuit, || true, &mut rng);
     assert!(!pruned_hostile.deciding());
