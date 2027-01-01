@@ -220,7 +220,12 @@ pub(super) fn strike(
         Option<&TrapFactor>,
     )>,
     bearers: Query<
-        (&GlobalTransform, Has<crate::sectors::OffTimer>),
+        (
+            &GlobalTransform,
+            Has<crate::sectors::OffTimer>,
+            Option<&Body>,
+            Option<&InTheWay>,
+        ),
         (Without<Aura>, Without<Dies>),
     >,
     (bodies, minds): (
@@ -260,14 +265,19 @@ pub(super) fn strike(
             commands.entity(entity).despawn();
             continue;
         }
-        if let Some(Ok((bearer, _))) = bearer {
+        if let Some(Ok((bearer, _, body, way))) = bearer {
             transform.translation = bearer.translation();
+            if let Some(body) = body {
+                aura.level = body.level();
+            } else if let Some(way) = way {
+                aura.level = way.level;
+            }
         }
         aura.cooldown = (aura.cooldown - dt).max(0.0);
         // A bearer off the timer takes it off with its sector: it strikes nothing while its time
         // and its cooldown run on, and strikes at once as its bearer runs again where its
         // cooldown ran out (docs/re/effects.md, "The set-up: one system per type").
-        let idle = matches!(bearer, Some(Ok((_, true))));
+        let idle = matches!(bearer, Some(Ok((_, true, _, _))));
         if aura.cooldown > 0.0 || idle {
             continue;
         }

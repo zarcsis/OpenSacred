@@ -170,13 +170,13 @@ pub(crate) fn lay(
     ));
 }
 
-/// Lays a body's blood puddle of `texture` on the ground at `place` (907, `0x76E150`).
-pub(crate) fn puddle(commands: &mut Commands, place: Vec3, texture: &'static str) {
+/// Lays a body's blood puddle of `texture` at `place` on the level `on` (907, `0x76E150`).
+pub(crate) fn puddle(commands: &mut Commands, (place, on): (Vec3, Level), texture: &'static str) {
     commands.spawn((
         Unmade {
             texture,
             kind: Kind::Puddle,
-            on: None,
+            on,
         },
         Transform::from_translation(place),
         DespawnOnExit(AppState::InGame),
@@ -197,25 +197,47 @@ pub(crate) fn splashes(commands: &mut Commands, (place, on): (Vec3, Level), colo
     ));
 }
 
+/// The mark's material: list 0's `Layer::Underlays` on the ground, list 3's `Layer::Objects`
+/// (`fx::among_objects`) on a building's floor (`0x4280D0`; docs/re/effects.md, "Where in the
+/// frame").
+fn material_for(image: Handle<Image>, listed: bool) -> Effect {
+    let material = particle_material(image, AlphaMode::Blend);
+    if listed {
+        layered(material, Layer::Underlays)
+    } else {
+        crate::fx::among_objects(material)
+    }
+}
+
 /// Gives each new mark its look, its turn at random (`rand()/32767 · 2π`), its mesh and its
-/// material (`0x76DD40`), in list 0's layer on the ground; a puddle and a blow's splashes no turn
-/// (`0x76E150`, `0x7A5C30`).
+/// material (`0x76DD40`), in list 0's layer on the ground and list 3's (`fx::among_objects`) with
+/// its building floor's [`crate::buildings::Layered`] on a building's floor; a puddle and a blow's
+/// splashes no turn (`0x76E150`, `0x7A5C30`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments"
 )]
 fn make(
     mut commands: Commands,
-    unmade: Query<(Entity, &Unmade, Option<&crate::fx::Resumes<(Look, f32)>>)>,
+    unmade: Query<(
+        Entity,
+        &Unmade,
+        &Transform,
+        Option<&crate::fx::Resumes<(Look, f32)>>,
+    )>,
     (data, assets, mut looks, mut dice): (
         Option<Res<Data>>,
         Res<AssetServer>,
         ResMut<Looks>,
         ResMut<Dice>,
     ),
+    (heights, buildings): (
+        Option<Res<crate::terrain::Heights>>,
+        Option<Res<crate::buildings::Buildings>>,
+    ),
     (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
 ) {
-    for (entity, unmade, resumed) in &unmade {
+    for (entity, unmade, at, resumed) in &unmade {
         let listed = unmade.on.is_none();
         let material = looks
             .0
@@ -230,14 +252,7 @@ fn make(
                         unmade.texture
                     );
                 }
-                image.map(|image| {
-                    let material = particle_material(image, AlphaMode::Blend);
-                    effects.add(if listed {
-                        layered(material, Layer::Underlays)
-                    } else {
-                        material
-                    })
-                })
+                image.map(|image| effects.add(material_for(image, listed)))
             })
             .clone();
         // A loaded mark goes on as it went (#3812).
@@ -256,6 +271,14 @@ fn make(
             }
         };
         let mesh = meshes.add(empty());
+        let floor = heights
+            .as_deref()
+            .and_then(|heights| crate::buildings::layer_at(heights, at.translation, unmade.on));
+        let visibility = floor
+            .zip(buildings.as_deref())
+            .map_or(Visibility::default(), |(floor, buildings)| {
+                floor.visibility(buildings)
+            });
         let mut made = commands.entity(entity);
         made.remove::<(Unmade, crate::fx::Resumes<(Look, f32)>)>()
             .insert((
@@ -266,8 +289,11 @@ fn make(
                     mesh: mesh.clone(),
                     on: unmade.on,
                 },
-                Visibility::default(),
+                visibility,
             ));
+        if let Some(floor) = floor {
+            made.insert(floor);
+        }
         if let Some(material) = material {
             made.with_child((
                 Mesh3d(mesh),
@@ -433,5 +459,44 @@ mod tests {
                 (Look::Puddle(puddle), 1.25)
             )]
         );
+    }
+
+    #[test]
+    fn floor_1_mark_and_puddle_get_layered_and_sort_in_layer_objects() {
+        let heights = crate::terrain::Heights::built_house();
+        let floor1 = Some((0, 0, 1));
+        let expected = crate::buildings::Layered::of(&heights, Some((4, 4)), 1);
+        let place = crate::iso::ground(5.5, 5.5);
+
+        let ground_mat = material_for(Handle::default(), true);
+        let floor_mat = material_for(Handle::default(), false);
+        assert_eq!(ground_mat.base.depth_bias, Layer::Underlays.bias());
+        assert_eq!(floor_mat.base.depth_bias, Layer::Objects.bias());
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_resource::<Looks>()
+            .init_resource::<Dice>()
+            .insert_resource(heights)
+            .insert_resource(crate::buildings::Buildings::default())
+            .add_systems(Update, make);
+
+        let mut commands = app.world_mut().commands();
+        lay(&mut commands, (place, floor1), (SPLASH_TEXTURE, 10.0, 20.0));
+        puddle(&mut commands, (place, floor1), SPLASH_TEXTURE);
+        app.update();
+
+        let shown: Vec<(Option<&crate::buildings::Layered>, &Visibility)> = app
+            .world_mut()
+            .query_filtered::<(Option<&crate::buildings::Layered>, &Visibility), With<Shown>>()
+            .iter(app.world())
+            .collect();
+        assert_eq!(shown.len(), 2);
+        for (layered, visibility) in shown {
+            assert_eq!(layered, Some(&expected));
+            assert_eq!(*visibility, Visibility::Hidden);
+        }
     }
 }

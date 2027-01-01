@@ -415,7 +415,8 @@ fn fly(
     time: Res<Time>,
     mut flights: Query<(Entity, &mut Flight, &Transform)>,
     mut models: Query<&mut Transform, Without<Flight>>,
-    minds: Query<&ai::Mind, Without<Dies>>,
+    minds: Query<&ai::Mind>,
+    stashed: Query<&crate::npcs::Stashed>,
     hero: Query<(Entity, &GlobalTransform, &Body, &Health), (Without<Flight>, Without<Dies>)>,
     creatures: Query<
         (
@@ -490,9 +491,13 @@ fn fly(
             commands.entity(entity).despawn();
             continue;
         }
-        // The creatures it touches, hostile to its spitter and alive (`0x5AB490`, `0x548F30`).
+        // The creatures it touches, hostile to its spitter and alive (`0x5AB490`, `0x548F30`),
+        // even after its spitter dies (falling back to `Stashed::mind` moved there by `die`).
         if spit.flies()
-            && let Ok(spitter_mind) = minds.get(*spitter)
+            && let Some(spitter_mind) = minds
+                .get(*spitter)
+                .ok()
+                .or_else(|| stashed.get(*spitter).ok().map(|s| &s.mind))
         {
             let within = |at: Vec3, size: f32| (at - head).xz().length() < SPIT_SIZE + size;
             let mut touched: Vec<Entity> = Vec::new();
@@ -697,5 +702,83 @@ mod tests {
         assert!(world.get_entity(far).is_err());
         assert!(world.get_entity(model).is_err());
         assert!(world.get_entity(near).is_ok());
+    }
+
+    #[test]
+    fn spit_in_flight_still_hits_after_spitter_dies_and_moves_mind_to_stashed() {
+        use std::time::Duration;
+
+        use bevy::time::TimeUpdateStrategy;
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )))
+            .insert_resource(Heights::row(&[0x40; 8]))
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<Dice>()
+            .add_message::<fight::Hit>()
+            .add_message::<crate::sfx::PlayAt>()
+            .add_systems(Update, fly);
+
+        let origin = crate::iso::ground(1.5, 0.5);
+        // Spitter has already died and `npcs::dying::die` moved its `Mind` into `Stashed`.
+        let spitter_mind = ai::Mind::new(
+            origin,
+            opensacred_rules::ways::HOSTILE,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (74, 5),
+        );
+        let spitter = app
+            .world_mut()
+            .spawn((
+                Dies::default(),
+                crate::npcs::Stashed {
+                    mind: spitter_mind,
+                    way: InTheWay::of(0, 0, None),
+                    lain: 0.0,
+                },
+            ))
+            .id();
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(origin),
+                GlobalTransform::from_translation(origin),
+                Body::standing(),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 5,
+                },
+            ))
+            .id();
+        app.world_mut().spawn((
+            Transform::from_translation(origin),
+            Flight {
+                spit: Spit::new(false, ([0.0; 3], [100.0, 0.0, 0.0]), &mut Rng::of(1, 2, 3)),
+                spitter,
+                damages: [3.0, 0.0, 0.0, 7.0],
+                level: None,
+                model: None,
+                mesh: Handle::default(),
+                part: 0,
+            },
+        ));
+
+        app.update();
+
+        let hits: Vec<Entity> = app
+            .world()
+            .resource::<Messages<fight::Hit>>()
+            .iter_current_update_messages()
+            .map(|h| h.target)
+            .collect();
+        assert_eq!(hits, vec![hero]);
     }
 }

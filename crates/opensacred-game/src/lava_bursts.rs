@@ -19,7 +19,7 @@ use crate::game::{AppState, Data};
 use crate::npcs::Retexture;
 use crate::sfx::{Of, Play, Roll};
 use crate::spawning::Rng;
-use crate::terrain::Heights;
+use crate::terrain::{Heights, Level};
 use crate::{bolt_looks, daynight, iso, models, npcs};
 
 /// The middles of a sector's cells of deep lava (`liquids`), whence the bursts come; it goes with
@@ -50,6 +50,8 @@ pub struct Thrown {
     pub bearer: Vec3,
     /// Where its shooter stands.
     pub shooter: Vec3,
+    /// The building floor level on which the arrow was deflected (`None` on ground).
+    pub level: Level,
 }
 
 /// The rock's and the thrown arrow's models and their texture, relative to the asset directory,
@@ -71,6 +73,8 @@ struct Looks {
 #[derive(Component)]
 struct Burst {
     burst: LavaBurst,
+    /// The building floor level of the arc's cell and landing tests (`None` on ground).
+    level: Level,
     rock: Option<Entity>,
     /// Its object, which follows the arc's place on the ground through the flights' frame
     /// (`0x5A7140`; docs/re/effects.md, "The lava bursts") and which its sound follows.
@@ -171,7 +175,7 @@ fn make_looks(
 /// times its size, textured as the rock ([`Looks`]).
 fn launch(
     commands: &mut Commands,
-    point: Vec3,
+    (point, level): (Vec3, Level),
     (burst, model, scale): (LavaBurst, Option<&str>, f32),
     looks: &Looks,
     (assets, meshes): (&AssetServer, &mut Assets<Mesh>),
@@ -207,6 +211,7 @@ fn launch(
     });
     commands.entity(shown).insert(Burst {
         burst,
+        level,
         rock,
         object,
         sounds: true,
@@ -245,7 +250,12 @@ fn throw(
         ResMut<Assets<Mesh>>,
     ),
 ) {
-    for &Thrown { bearer, shooter } in thrown.read() {
+    for &Thrown {
+        bearer,
+        shooter,
+        level,
+    } in thrown.read()
+    {
         let Some(data) = data.as_deref() else {
             continue;
         };
@@ -260,7 +270,7 @@ fn throw(
         let arrow = looks.arrow.clone();
         launch(
             &mut commands,
-            point,
+            (point, level),
             (burst, arrow.as_deref(), particles::THROWN_ARROW_SCALE),
             &looks,
             (&assets, &mut meshes),
@@ -322,7 +332,7 @@ fn vent(
     let rock = looks.model.clone();
     launch(
         &mut commands,
-        point,
+        (point, None),
         (burst, rock.as_deref(), particles::METEOR_SCALE),
         &looks,
         (&assets, &mut meshes),
@@ -351,6 +361,7 @@ fn fly(
         let origin = place.translation;
         let Burst {
             burst,
+            level,
             rock,
             object,
             sounds,
@@ -368,7 +379,7 @@ fn fly(
             let [x, y, _] = burst.place();
             let landing = origin + iso::flight([x, y]);
             let ground = heights
-                .standing(landing.x, landing.z, None)
+                .standing(landing.x, landing.z, *level)
                 .unwrap_or(origin.y);
             flames(
                 &mut commands,
@@ -380,7 +391,7 @@ fn fly(
         let head = bolt_looks::world(burst.place());
         let [x, y, _] = burst.place();
         let at = origin + iso::flight([x, y]);
-        let barred = burst.flies() && !heights.passes(crate::paths::cell_of(at.x, at.z), None);
+        let barred = burst.flies() && !heights.passes(crate::paths::cell_of(at.x, at.z), *level);
         if barred {
             debug!("lava bursts: an arc ends over a barred cell at {at}");
         }
@@ -549,8 +560,8 @@ mod tests {
         thrown_as(heights, LavaBurst::new(&mut crate::seed::dice(1)))
     }
 
-    /// [`thrown`], the burst `burst`.
-    fn thrown_as(heights: Heights, burst: LavaBurst) -> (App, [Entity; 3]) {
+    /// [`thrown`], the burst `burst` on `level`.
+    fn thrown_on(heights: Heights, burst: LavaBurst, level: Level) -> (App, [Entity; 3]) {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
@@ -577,6 +588,7 @@ mod tests {
                 Transform::from_translation(point),
                 Burst {
                     burst,
+                    level,
                     rock: Some(rock),
                     object,
                     sounds: true,
@@ -587,6 +599,11 @@ mod tests {
             ))
             .id();
         (app, [burst, rock, object])
+    }
+
+    /// [`thrown`], the burst `burst` on ground.
+    fn thrown_as(heights: Heights, burst: LavaBurst) -> (App, [Entity; 3]) {
+        thrown_on(heights, burst, None)
     }
 
     /// Flies a burst thrown from [`VENT`]'s middle with a rock over `heights` for 4 s: whether its
@@ -702,5 +719,96 @@ mod tests {
             }
         });
         assert_eq!(flown(barred), (false, false, false, 0));
+    }
+
+    #[test]
+    fn thrown_fire_skin_arrow_queries_its_deflected_floor_level() {
+        use opensacred_data::world::{Building, Layer, LayerCell};
+
+        let make_heights = || {
+            let cells = vec![
+                Cell {
+                    tile: 0,
+                    overlays: Vec::new(),
+                    heights: [0; 4],
+                    light: [255; 4],
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0x1,
+                    // Barred on the ground so a ground-level burst terminates without landing.
+                    ground: 0x41,
+                };
+                SIDE * SIDE
+            ];
+            let floor_cells = vec![
+                LayerCell {
+                    heights2: [100; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0x40,
+                };
+                SIDE * SIDE
+            ];
+            let mut heights = Heights::default();
+            heights.add(&Sector {
+                x: 0,
+                y: 0,
+                id: 0,
+                liquids: [0; 2],
+                cells,
+                statics: Vec::new(),
+                layers: vec![Layer {
+                    x: 0,
+                    y: 0,
+                    width: u32::try_from(SIDE).unwrap(),
+                    height: u32::try_from(SIDE).unwrap(),
+                    cells: floor_cells,
+                }],
+                buildings: vec![Building {
+                    cell: 0,
+                    floors: vec![1],
+                    heights: vec![0],
+                    open: false,
+                }],
+            });
+            heights
+        };
+        let floor1 = Some((0, 0, 1));
+        let expected_y = make_heights()
+            .standing(
+                crate::paths::centre(VENT).x,
+                crate::paths::centre(VENT).y,
+                floor1,
+            )
+            .unwrap();
+        assert!(expected_y > 20.0);
+
+        // On floor 1: flies over walkable floor 1 and lands flames at floor 1 standing height.
+        let burst = LavaBurst::thrown([0.0, 200.0, 0.0], &mut crate::seed::dice(1));
+        let (mut app, _) = thrown_on(make_heights(), burst, floor1);
+        let mut flame_y = None;
+        for _ in 0..40 {
+            app.update();
+            let mut flames = app.world_mut().query::<(&Flames, &Transform)>();
+            if let Some((_, at)) = flames.iter(app.world()).next() {
+                flame_y = Some(at.translation.y);
+                break;
+            }
+        }
+        assert!(
+            flame_y.is_some_and(|y| (y - expected_y).abs() < 1e-2),
+            "expected floor-1 flames at {expected_y}, got {flame_y:?}"
+        );
+
+        // On ground (`None`): ground cells are barred (`0x41`), so it ends with no fire.
+        let burst = LavaBurst::thrown([0.0, 200.0, 0.0], &mut crate::seed::dice(1));
+        let (mut app, _) = thrown_on(make_heights(), burst, None);
+        for _ in 0..40 {
+            app.update();
+        }
+        assert_eq!(
+            app.world_mut().query::<&Flames>().iter(app.world()).count(),
+            0
+        );
     }
 }

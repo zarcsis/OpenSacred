@@ -89,7 +89,7 @@ pub(super) fn lightning(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
 }
 
 /// The flesh to stone or the plant cage on the target as a creature's cast acts, unless one
-/// holds it already or stone targets a big creature type (`0x52494F`, `0x426CB0`).
+/// holds it already or it targets a big creature type (`0x52494F`, `0x426CB0`).
 pub(super) fn hold(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     let Acts {
         commands,
@@ -115,7 +115,7 @@ pub(super) fn hold(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     } else {
         target_minds.get(cast.target).is_ok_and(|target| target.big)
     };
-    if cast.spell == spells::STONE && target_big {
+    if target_big {
         return;
     }
     let seconds = f32::from(u16::try_from(spells::holds(record, level, false)).unwrap_or(3));

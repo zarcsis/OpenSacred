@@ -90,6 +90,9 @@ pub enum SavedDragonFire {
         damages: [f32; 4],
         struck: bool,
         at: Vec3,
+        /// The building floor level on which the ground fire was laid (`None` on ground).
+        #[serde(default)]
+        level: crate::terrain::Level,
     },
 }
 
@@ -123,6 +126,7 @@ pub(crate) fn saved(world: &mut World) -> Vec<SavedDragonFire> {
                 damages: ground.damages,
                 struck: ground.struck,
                 at: at.translation,
+                level: ground.level,
             }),
     );
     fires
@@ -175,10 +179,11 @@ fn fires_again(
                 damages,
                 struck,
                 at,
+                level,
             } => {
                 let entity = lay(
                     &mut commands,
-                    (at, fire.variant),
+                    (at, level, fire.variant),
                     (caster, damages),
                     (data.as_deref(), &assets),
                     (&mut made, &mut materials, &mut meshes),
@@ -232,8 +237,9 @@ struct Breath {
 }
 
 /// A fire on the ground: its flames in the frame of its place, their mesh, the dragon that laid
-/// it, its damages, and whether it has struck; ends as its sector leaves the 3 × 3 about the hero,
-/// as the original's 923 does (`0x4954C0`, `0x5A6210`; [`crate::sectors::EndsIdle`]).
+/// it, its damages, its floor level, and whether it has struck; ends as its sector leaves the
+/// 3 × 3 about the hero, as the original's 923 does (`0x4954C0`, `0x5A6210`;
+/// [`crate::sectors::EndsIdle`]).
 #[derive(Component)]
 #[require(crate::sectors::EndsIdle)]
 struct OnTheGround {
@@ -242,6 +248,7 @@ struct OnTheGround {
     mesh: Handle<Mesh>,
     caster: Entity,
     damages: [f32; 4],
+    level: crate::terrain::Level,
     struck: bool,
 }
 
@@ -375,7 +382,11 @@ fn breathe_on(
         ResMut<Dice>,
     ),
     (dragons, rules): (
-        Query<(&crate::ai::Mind, Option<&crate::npcs::Arms>)>,
+        Query<(
+            &crate::ai::Mind,
+            Option<&crate::npcs::Arms>,
+            Option<&crate::crowd::InTheWay>,
+        )>,
         Res<crate::fight::Rules>,
     ),
 ) {
@@ -408,14 +419,20 @@ fn breathe_on(
         }
         if lays {
             let point = head.translation().with_y(dragon.translation().y);
-            // Its damages by the dragon's level and its skill 2 (`0x5AF75D`).
-            let damages = dragons.get(caster).map_or([0.0; 4], |(mind, arms)| {
-                let skill_2 = arms.map_or(0, |arms| arms.skill_level(mind.level, 2));
-                rules.0.ground_fire_damages(mind.level, skill_2)
-            });
+            // Its damages by the dragon's level and its skill 2 (`0x5AF75D`), on the dragon's floor.
+            let (damages, level) =
+                dragons
+                    .get(caster)
+                    .map_or(([0.0; 4], None), |(mind, arms, way)| {
+                        let skill_2 = arms.map_or(0, |arms| arms.skill_level(mind.level, 2));
+                        (
+                            rules.0.ground_fire_damages(mind.level, skill_2),
+                            way.and_then(|way| way.level),
+                        )
+                    });
             lay(
                 &mut commands,
-                (point, fire.variant),
+                (point, level, fire.variant),
                 (caster, damages),
                 (data.as_deref(), &assets),
                 (&mut made, &mut materials, &mut meshes),
@@ -445,11 +462,11 @@ fn frame(frame: u8, grid: u8) -> (Vec2, f32) {
     (corner / f32::from(side), 1.0 / f32::from(side))
 }
 
-/// Lays a fire on the ground of the variant `variant` at `point` (the system's action 1,
-/// `0x5B2600`), lit by 200, of the dragon `caster` and its damages `damages`.
+/// Lays a fire on the ground of the variant `variant` at `point` on `level` (the system's action
+/// 1, `0x5B2600`), lit by 200, of the dragon `caster` and its damages `damages`.
 fn lay(
     commands: &mut Commands,
-    (point, variant): (Vec3, u8),
+    (point, level, variant): (Vec3, crate::terrain::Level, u8),
     (caster, damages): (Entity, [f32; 4]),
     (data, assets): (Option<&Data>, &AssetServer),
     (made, materials, meshes): (
@@ -478,26 +495,43 @@ fn lay(
         mesh,
         caster,
         damages,
+        level,
         struck: false,
     });
     entity
 }
 
-/// Strikes, at each fire's first frame with targets about it (`0x5AF75D`, `+0x11C`), the hero and
-/// the hero's followers alive nearer it than the sum of their sizes, once, by the dragon's damages
-/// as a spell's (the event 5 of `0x51CB00`).
+/// Strikes, at each fire's first frame with targets about it (`0x5AF75D`, `+0x11C`), each living
+/// foe of its dragon on its floor nearer it than the sum of their sizes (hero, followers, and
+/// hostile NPCs alike through [`crate::fight::object_foes`]), once, by the dragon's damages as a
+/// spell's (the event 5 of `0x51CB00`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
 )]
 fn strike(
     mut fires: Query<(&mut OnTheGround, &Transform)>,
-    targets: Query<
-        (Entity, &GlobalTransform, Option<&crate::arrows::Size>),
+    heroes: Query<
         (
-            Or<(With<crate::hero::Body>, With<crate::followers::Follower>)>,
-            Without<crate::npcs::Dies>,
+            Entity,
+            &GlobalTransform,
+            &crate::hero::Body,
+            &crate::fight::Health,
         ),
+        Without<crate::npcs::Dies>,
+    >,
+    minds: Query<&crate::ai::Mind>,
+    stashed: Query<&crate::npcs::Stashed>,
+    creatures: Query<
+        (
+            Entity,
+            &GlobalTransform,
+            &crate::crowd::InTheWay,
+            &crate::ai::Mind,
+            &crate::fight::Health,
+            Option<&crate::arrows::Size>,
+        ),
+        (Without<crate::hero::Body>, Without<crate::npcs::Dies>),
     >,
     size: Res<FireSize>,
     mut hits: MessageWriter<crate::fight::Hit>,
@@ -507,14 +541,27 @@ fn strike(
             continue;
         }
         let here = at.translation.xz();
-        let within: Vec<Entity> = targets
-            .iter()
-            .filter(|(_, place, other)| {
-                let other = other.map_or(opensacred_rules::arrows::size(0), |other| other.0);
-                (place.translation().xz() - here).length() < size.0 + other
-            })
-            .map(|(target, ..)| target)
-            .collect();
+        let caster_mind = minds
+            .get(fire.caster)
+            .ok()
+            .or_else(|| stashed.get(fire.caster).ok().map(|s| &s.mind));
+        let shooter = (fire.caster, heroes.contains(fire.caster), caster_mind);
+        let within: Vec<Entity> = crate::fight::object_foes(
+            shooter,
+            heroes
+                .iter()
+                .map(|(hero, place, body, health)| (hero, place.translation(), body, health)),
+            creatures
+                .iter()
+                .map(|(target, place, way, mind, health, other)| {
+                    (target, place.translation(), way, mind, health, other)
+                }),
+            fire.level,
+        )
+        .into_iter()
+        .filter(|&(_, place, other)| (place - here).length() < size.0 + other)
+        .map(|(target, ..)| target)
+        .collect();
         if within.is_empty() {
             continue;
         }
@@ -663,6 +710,7 @@ mod tests {
                     mesh: Handle::default(),
                     caster: dragon,
                     damages: [10.0; 4],
+                    level: None,
                     struck: false,
                 },
             ))
@@ -676,6 +724,7 @@ mod tests {
                     mesh: Handle::default(),
                     caster: dragon,
                     damages: [10.0; 4],
+                    level: None,
                     struck: false,
                 },
             ))
@@ -687,5 +736,100 @@ mod tests {
             assert!(world.get_entity(far).is_err());
         }
         assert!(world.get_entity(near).is_ok());
+    }
+
+    #[test]
+    fn dragon_ground_fire_strikes_hostile_npcs_and_respects_floor_level() {
+        let floor1 = Some((0, 0, 1));
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<FireSize>()
+            .add_message::<crate::fight::Hit>()
+            .add_systems(Update, strike);
+
+        let health = crate::fight::Health {
+            current: 100,
+            most: 100,
+            level: 10,
+        };
+        let make_mind = |side: u8, flags: u32| {
+            let mut mind = crate::ai::Mind::new(
+                Vec3::ZERO,
+                flags,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (76, 10),
+            );
+            mind.thinks.side = side;
+            mind
+        };
+        // Hostile dragon on side 2, floor 1.
+        let dragon = app
+            .world_mut()
+            .spawn((
+                Transform::IDENTITY,
+                GlobalTransform::IDENTITY,
+                crate::crowd::InTheWay::of(0, 0, floor1),
+                make_mind(2, opensacred_rules::ways::HOSTILE),
+                health,
+            ))
+            .id();
+        // Hostile NPC (side 3) on floor 1: must be hit.
+        let foe_floor1 = app
+            .world_mut()
+            .spawn((
+                Transform::IDENTITY,
+                GlobalTransform::IDENTITY,
+                crate::crowd::InTheWay::of(0, 0, floor1),
+                make_mind(3, 0),
+                health,
+            ))
+            .id();
+        // Hostile NPC (side 3) on ground: wrong floor, must NOT be hit.
+        app.world_mut().spawn((
+            Transform::IDENTITY,
+            GlobalTransform::IDENTITY,
+            crate::crowd::InTheWay::of(0, 0, None),
+            make_mind(3, 0),
+            health,
+        ));
+        // Friendly NPC (same side 2) on floor 1: ally, must NOT be hit.
+        app.world_mut().spawn((
+            Transform::IDENTITY,
+            GlobalTransform::IDENTITY,
+            crate::crowd::InTheWay::of(0, 0, floor1),
+            make_mind(2, opensacred_rules::ways::HOSTILE),
+            health,
+        ));
+        // Hero on ground: wrong floor, must NOT be hit.
+        app.world_mut().spawn((
+            Transform::IDENTITY,
+            GlobalTransform::IDENTITY,
+            crate::hero::Body::standing(),
+            health,
+        ));
+        app.world_mut().spawn((
+            Transform::IDENTITY,
+            OnTheGround {
+                fire: GroundFire::new(0),
+                ramp: GroundFire::ramp(),
+                mesh: Handle::default(),
+                caster: dragon,
+                damages: [0.0, 25.0, 0.0, 0.0],
+                level: floor1,
+                struck: false,
+            },
+        ));
+
+        app.update();
+
+        let targets: Vec<Entity> = app
+            .world()
+            .resource::<Messages<crate::fight::Hit>>()
+            .iter_current_update_messages()
+            .map(|h| h.target)
+            .collect();
+        assert_eq!(targets, vec![foe_floor1]);
     }
 }

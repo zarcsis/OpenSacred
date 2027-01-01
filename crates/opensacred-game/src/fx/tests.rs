@@ -1532,3 +1532,48 @@ fn scorch_scales_small_fire_damage_by_base_multipliers_p_not_weapon_multipliers(
         ))
     );
 }
+
+#[test]
+fn hero_step_fire_on_floor_1_gets_layered_and_hides_under_closed_roof() {
+    let heights = crate::terrain::Heights::built_house();
+    let floor1 = Some((0, 0, 1));
+    let expected = crate::buildings::Layered::of(&heights, Some((4, 4)), 1);
+    let place = crate::iso::ground(5.5, 5.5);
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<Assets<Mesh>>()
+        .insert_resource(heights)
+        .insert_resource(crate::buildings::Buildings::default())
+        .insert_resource(StepFires {
+            fire: Arc::new(small_fire()),
+            breath: Arc::new(breath_small_fire()),
+            layers: Vec::new(),
+            ground: None,
+        })
+        .add_message::<crate::sound::HeroStep>()
+        .add_message::<SmallFire>()
+        .add_systems(Update, kindle);
+
+    let mut holds = opensacred_rules::fight::Holds::default();
+    holds.sets.worn =
+        opensacred_rules::set_bonuses::Worn::of_items((1..=6).map(|i| ((i, 23_u8), Vec::new())));
+    assert!(holds.sets.fiery_steps());
+    // Hero has no `Layered` component of its own.
+    app.world_mut().spawn((
+        crate::hero::Body::standing_on(floor1),
+        crate::fight::Holding(holds),
+    ));
+    app.world_mut().write_message(crate::sound::HeroStep {
+        at: place,
+        point: place,
+    });
+    app.update();
+
+    let mut fires = app
+        .world_mut()
+        .query_filtered::<(&crate::buildings::Layered, &Visibility), With<StepFire>>();
+    let (layered, visibility) = fires.single(app.world()).expect("hero step fire spawned");
+    assert_eq!(*layered, expected);
+    assert_eq!(*visibility, Visibility::Hidden);
+}

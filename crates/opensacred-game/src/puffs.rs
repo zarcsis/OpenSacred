@@ -214,7 +214,7 @@ fn put_on_layer(world: &mut World, made: Entity, on: On) {
 fn layer_of(world: &World, entity: Entity) -> Option<(Entity, Layered)> {
     let mut at = entity;
     loop {
-        if let Some(&layered) = world.get::<Layered>(at) {
+        if let Some(layered) = crate::buildings::layered_of(world, at) {
             return Some((at, layered));
         }
         at = world.get::<ChildOf>(at)?.parent();

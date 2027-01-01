@@ -79,7 +79,7 @@ pub(super) fn mine(
     time: Res<Time>,
     mut signs: Query<(Entity, &mut MineSign, &mut Transform), Without<Mine>>,
     mut mines: Query<(Entity, &mut Mine, &Transform), Without<MineSign>>,
-    casters: Query<&GlobalTransform, (With<Body>, Without<Dies>)>,
+    casters: Query<(&GlobalTransform, &Body), Without<Dies>>,
     creatures: Query<
         (
             Entity,
@@ -99,12 +99,13 @@ pub(super) fn mine(
     let dt = time.delta_secs();
     let laid: Vec<Vec3> = mines.iter().map(|(_, _, at)| at.translation).collect();
     for (entity, mut sign, mut transform) in &mut signs {
-        let Ok(caster) = casters.get(sign.caster) else {
+        let Ok((caster, body)) = casters.get(sign.caster) else {
             commands.entity(entity).despawn();
             unlock_mines(&mut commands, sign.caster);
             continue;
         };
         transform.translation = caster.translation();
+        sign.level = body.level();
         sign.cooldown = (sign.cooldown - dt).max(0.0);
         let here = transform.translation;
         let near = laid
@@ -153,7 +154,7 @@ pub(super) fn mine(
     for (entity, mut mine, at) in &mut mines {
         mine.left -= dt;
         let centre = at.translation.xz();
-        let away = casters.get(mine.caster).map_or(true, |caster| {
+        let away = casters.get(mine.caster).map_or(true, |(caster, _)| {
             (caster.translation().xz() - centre).length() >= spells::MINE_SAFE
         });
         let touched = away

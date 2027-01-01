@@ -112,7 +112,7 @@ use crate::{arts, drops, making};
 /// save is a ZIP of RON parts read by field name, and a load refuses one only where a part does
 /// not read, never for its version alone (docs/decisions/saves.md, "A save of any version
 /// loaded").
-pub const VERSION: u32 = 176;
+pub const VERSION: u32 = 177;
 
 /// The first save version whose entity references use version-independent 1-based [`Refs`]
 /// indices rather than opaque Bevy 0.20 `Entity::to_bits()` values.

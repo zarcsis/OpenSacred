@@ -1029,6 +1029,7 @@ fn fly(
                             thrown.write(crate::lava_bursts::Thrown {
                                 bearer,
                                 shooter: shooter.translation(),
+                                level: arrow.level,
                             });
                         }
                     }
