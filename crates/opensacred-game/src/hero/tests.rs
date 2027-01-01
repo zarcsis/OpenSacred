@@ -1105,6 +1105,19 @@ fn order_target_and_steer_fall_back_to_ground_height_zero_and_remap_treppe_stair
         order_target(hit_ray, &heights, &buildings, Some(&tables), (0.0, None));
     assert_eq!(remapped_level, None);
     assert_eq!(paths::cell_of(remapped.x, remapped.z), (7, 0));
+    // (2b) Clicking an unwalkable `nib == 2` pit cell adjacent to a walkable `treppe.bin` key
+    // remaps to the key's target cell (#7598, #7609).
+    let pit_heights = Heights::row(&[0x40, 0x40, 0x40, 0x02, 0x02, 0x40, 0x40, 0x40]);
+    let pit_ray = sight(4.5, 0.5, 0.0);
+    let (pit_target, pit_level) = order_target(
+        pit_ray,
+        &pit_heights,
+        &buildings,
+        Some(&tables),
+        (0.0, None),
+    );
+    assert_eq!(pit_level, None);
+    assert_eq!(paths::cell_of(pit_target.x, pit_target.z), (7, 0));
     // (3) `Body::send_onto(miss_point, miss_level)` followed by `take_orders` orders
     // `onto = Some(None)` (explicit ground floor), not `onto = None` (keep floor 1).
     let mut world = World::new();
