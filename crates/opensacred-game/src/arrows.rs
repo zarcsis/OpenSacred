@@ -339,11 +339,11 @@ pub fn again(world: &mut World, (arrows, stuck): (Vec<SavedArrow>, Vec<SavedStuc
                 .or_else(|| holder.get::<Transform>().map(|t| t.translation))
                 .unwrap_or(saved.at);
             let level = holder
-                .get::<InTheWay>()
-                .map(|way| way.level)
+                .get::<Body>()
+                .map(Body::level)
+                .or_else(|| holder.get::<InTheWay>().map(|way| way.level))
                 .or_else(|| holder.get::<crate::npcs::Corpse>().map(|c| c.level))
                 .or_else(|| holder.get::<crate::npcs::Stashed>().map(|s| s.way.level))
-                .or_else(|| holder.get::<Body>().map(Body::level))
                 .flatten();
             let holder_plane = holder.get::<crate::shadows::Plane>().map(|p| p.0);
             world
@@ -541,7 +541,7 @@ fn loose(
         crate::making::Worn,
     ),
     places: Query<&GlobalTransform>,
-    ways: Query<&InTheWay>,
+    ways: Query<(Option<&InTheWay>, Option<&Body>)>,
     (holdings, arms, nearest, heights): (
         Query<&fight::Holding>,
         Query<&crate::npcs::Arms>,
@@ -581,7 +581,11 @@ fn loose(
             ),
         };
         let first = arrows::Arrow::new(iso::point(from), iso::point(toward), iso::fx_frame());
-        let level = ways.get(shot.shooter).ok().and_then(|way| way.level);
+        let level = ways
+            .get(shot.shooter)
+            .ok()
+            .and_then(|(way, body)| body.map(Body::level).or_else(|| way.map(|way| way.level)))
+            .flatten();
         let art = shot.special.map(|special| special.art);
         let kind = arrows::projectile(art);
         let Some((model, texture, size)) = npcs.arrow(kind) else {
@@ -2242,5 +2246,90 @@ mod tests {
             .0;
         assert_eq!(reloaded_flying, from.y);
         assert_eq!(reloaded_stuck, to.y);
+    }
+
+    #[test]
+    fn hero_loose_and_reload_stuck_arrows_read_body_level_even_when_in_the_way_is_stale() {
+        // #7285: hero arrows (plain and `Hardhit` ray) and reloaded stuck arrows on the hero must
+        // resolve their level from `Body::level()` rather than a stale `InTheWay.level`.
+        use bevy::asset::AssetApp;
+        let plain = arrows::projectile(None);
+        let hard = arrows::projectile(Some(1062));
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .add_message::<Loose>()
+            .insert_resource(Heights::row(&[]))
+            .init_resource::<crate::crowd::Nearest>()
+            .insert_resource(Npcs::bare(&[plain, hard]))
+            .add_systems(Update, loose);
+        let floor1 = Some((1, 2, 1));
+        let world = app.world_mut();
+        let hero = world
+            .spawn((
+                crate::hero::Body::standing_on(floor1),
+                InTheWay::of(0, 0, None),
+                Transform::from_xyz(100.0, 0.0, 100.0),
+                GlobalTransform::from_xyz(100.0, 0.0, 100.0),
+            ))
+            .id();
+        let target = world
+            .spawn((
+                Transform::from_xyz(300.0, 0.0, 100.0),
+                GlobalTransform::from_xyz(300.0, 0.0, 100.0),
+            ))
+            .id();
+        world.write_message(Loose {
+            shooter: hero,
+            target,
+            at: None,
+            special: None,
+        });
+        world.write_message(Loose {
+            shooter: hero,
+            target,
+            at: None,
+            special: Some(Special {
+                art: 1062,
+                level: 1,
+                factor: 1.0,
+                seconds: None,
+                count: 1,
+            }),
+        });
+        app.update();
+
+        let levels: Vec<crate::terrain::Level> = app
+            .world_mut()
+            .query::<&Arrow>()
+            .iter(app.world())
+            .map(|arrow| arrow.level)
+            .collect();
+        assert_eq!(levels, [floor1, floor1]);
+
+        // Reloading a stuck arrow attached to the hero resolves `Body::level()` before `InTheWay`.
+        let stuck = app
+            .world_mut()
+            .spawn((
+                Transform::from_xyz(0.0, 20.0, 0.0),
+                Stuck {
+                    left: 4.0,
+                    point: Vec3::new(0.0, 20.0, 0.0),
+                    direction: Vec3::X,
+                },
+                Projectile(plain),
+                ChildOf(hero),
+            ))
+            .id();
+        let (_, saved_stuck) = saved(app.world_mut());
+        assert_eq!(saved_stuck.len(), 1);
+        app.world_mut().despawn(stuck);
+        again(app.world_mut(), (Vec::new(), saved_stuck));
+        let reloaded = app
+            .world_mut()
+            .query_filtered::<&crate::shadows::Plane, With<Stuck>>()
+            .single(app.world());
+        assert!(reloaded.is_ok());
     }
 }

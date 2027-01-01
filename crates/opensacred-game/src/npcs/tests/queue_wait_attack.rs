@@ -1056,7 +1056,20 @@ fn npc_melee_swing_and_hit_suppressed_for_dead_or_other_floor_target() {
 #[test]
 fn npc_gun_fires_immediate_hit_without_blow_shot_or_arrow() {
     let (mut app, graph, node, clip) = strike_app();
-    let target = app.world_mut().spawn(GlobalTransform::default()).id();
+    app.world_mut()
+        .insert_resource(crate::terrain::Heights::row(&[]));
+    let target = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::from_translation(crate::iso::ground(9.5, 5.5)),
+            fight::Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+            crowd::InTheWay::of(0, 0, None),
+        ))
+        .id();
     let gun_arms = Arms {
         base: fight::Base::default(),
         plain: false,
@@ -1075,13 +1088,21 @@ fn npc_gun_fires_immediate_hit_without_blow_shot_or_arrow() {
     };
     let (gun_npc, gun_player) = striking_npc(
         &mut app,
-        graph,
+        graph.clone(),
         node,
-        clip,
+        clip.clone(),
         Strikes::shot(target, 0, 1.0),
-        Some(gun_arms),
+        Some(gun_arms.clone()),
         None,
     );
+    *app.world_mut().get_mut::<GlobalTransform>(gun_npc).unwrap() =
+        GlobalTransform::from_translation(crate::iso::ground(5.5, 5.5));
+    let arm = app.world_mut().spawn(ChildOf(gun_npc)).id();
+    app.world_mut().spawn((
+        Name::new("Canon_fx01"),
+        GlobalTransform::from_translation(Vec3::Y * 100.0),
+        ChildOf(arm),
+    ));
 
     // Clip start emits Gunfire and an immediate ranged Hit (`0x4DD331`), with no arrow release.
     app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
@@ -1108,6 +1129,46 @@ fn npc_gun_fires_immediate_hit_without_blow_shot_or_arrow() {
             .unwrap()
             .release
             .is_none()
+    );
+
+    // #7289(d): without muzzle bone or across floors, NPC gun fires no immediate Hit.
+    let (no_muzzle, _) = striking_npc(
+        &mut app,
+        graph.clone(),
+        node,
+        clip.clone(),
+        Strikes::shot(target, 0, 1.0),
+        Some(gun_arms.clone()),
+        None,
+    );
+    *app.world_mut()
+        .get_mut::<GlobalTransform>(no_muzzle)
+        .unwrap() = GlobalTransform::from_translation(crate::iso::ground(5.5, 5.5));
+    let (other_floor, _) = striking_npc(
+        &mut app,
+        graph,
+        node,
+        clip,
+        Strikes::shot(target, 0, 1.0),
+        Some(gun_arms),
+        Some((0, 0, 1)),
+    );
+    let other_arm = app.world_mut().spawn(ChildOf(other_floor)).id();
+    app.world_mut().spawn((
+        Name::new("Canon_fx01"),
+        GlobalTransform::from_translation(Vec3::Y * 100.0),
+        ChildOf(other_arm),
+    ));
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.world_mut().run_system_cached(striking::strike).unwrap();
+    let blocked_hits: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<fight::Hit>>()
+        .drain()
+        .collect();
+    assert!(
+        blocked_hits.is_empty(),
+        "muzzle and same-floor checks must gate NPC gun Hit"
     );
 
     // Advance past clip release fraction 0.5: neither Blow::Shot nor arrows::Loose is emitted.
@@ -1210,4 +1271,101 @@ fn mounted_striker_updates_mount_facing_across_ticks_as_target_moves() {
             );
         }
     }
+}
+
+#[test]
+fn npc_gun_uses_shot_rate_and_black_rider_bolt_does_not_double() {
+    // #7289(d): NPC gun shot uses `fight::shot_rate` (ignoring `chain` multiplier for guns and
+    // applying slow-gun scaling), and a riding black rider's bolt shot (`strikes.bolt.is_some()`)
+    // does not double clip speed (`0x4DCDCC`).
+    let (mut app, graph, node, clip) = strike_app();
+    let target = app.world_mut().spawn(GlobalTransform::default()).id();
+    let gun_arms = Arms {
+        base: fight::Base::default(),
+        plain: false,
+        model: String::new(),
+        holding: vec![(
+            InHand {
+                hand: Hand::Right,
+                item: 7999,
+                category: WEAPON,
+                kind: Some(GUNS[0]),
+            },
+            None,
+        )],
+        worn: Vec::new(),
+        mounted: false,
+    };
+    let (gun_npc, gun_player) = striking_npc(
+        &mut app,
+        graph.clone(),
+        node,
+        clip.clone(),
+        Strikes::shot(target, 0, 1.5),
+        Some(gun_arms),
+        None,
+    );
+    let _ = gun_npc;
+
+    // Riding black rider shooting a bolt (`Bolt::Bfg`) vs plain bow shot (`bolt: None`).
+    let mut bolt_strike = Strikes::shot(target, 0, 1.0);
+    bolt_strike.bolt = Some(opensacred_rules::arts::Bolt::Bfg);
+    let (rider_bolt, rider_bolt_player) = striking_npc(
+        &mut app,
+        graph.clone(),
+        node,
+        clip.clone(),
+        bolt_strike,
+        None,
+        None,
+    );
+    let (rider_bow, rider_bow_player) = striking_npc(
+        &mut app,
+        graph,
+        node,
+        clip,
+        Strikes::shot(target, 0, 1.0),
+        None,
+        None,
+    );
+    for rider in [rider_bolt, rider_bow] {
+        let mut mind = ai::Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (true, false),
+            None,
+            [100.0, 200.0],
+            (minds::BLACK_RIDER, 2),
+        );
+        mind.thinks.rides = true;
+        app.world_mut().entity_mut(rider).insert(mind);
+    }
+
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.world_mut().run_system_cached(striking::strike).unwrap();
+
+    let speed_of = |player| {
+        app.world()
+            .get::<AnimationPlayer>(player)
+            .unwrap()
+            .animation(node)
+            .unwrap()
+            .speed()
+    };
+    // `strike_app()` sets `GameSpeed(1.0)`.
+    // Gun with chain `1.5`: `shot_rate(1.0, 1.5, Some(7999)) == 1.0` -> `1.0 * 1.0 = 1.0`
+    // (whereas `clip_rate` would have multiplied by `chain = 1.5` -> `1.5`).
+    let gun_speed = speed_of(gun_player);
+    assert!(
+        (gun_speed - 1.0).abs() < 1e-4,
+        "NPC gun must use shot_rate (1.0), got {gun_speed}"
+    );
+    // Riding black rider bow doubles (`1.0 * 2.0 = 2.0`), while bolt does NOT (`1.0`).
+    let bow_speed = speed_of(rider_bow_player);
+    let bolt_speed = speed_of(rider_bolt_player);
+    assert!((bow_speed - 2.0).abs() < 1e-4, "bow speed={bow_speed}");
+    assert!(
+        (bolt_speed - 1.0).abs() < 1e-4,
+        "black rider bolt must not double (`0x4DCDCC`), got {bolt_speed}"
+    );
 }

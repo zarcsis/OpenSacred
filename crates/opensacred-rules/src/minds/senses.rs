@@ -1231,6 +1231,18 @@ pub fn parry(
         .filter(|&slot| slot > PARRY_SLOTS_ABOVE)
 }
 
+/// The extra reach over `R` within which a held melee strike chains directly onto a hostile under
+/// the cursor when its target dies (`< R + 30`, `0x4E6D97`; docs/re/fight.md, "The hero's
+/// attack").
+pub const HELD_MELEE_RETARGET_BAND: f32 = 30.0;
+
+/// Whether a held melee strike whose target died chains directly onto a hostile under the cursor
+/// at ground `distance` and `reach` on the same floor (`levels_meet`): strictly nearer than
+/// `R + HELD_MELEE_RETARGET_BAND` (`0x4E6D97`); else it pursues that hostile (`0x4E71AC`).
+pub fn melee_retarget_chains(distance: f32, reach: u32, levels_meet: bool) -> bool {
+    levels_meet && distance < units(reach) + HELD_MELEE_RETARGET_BAND
+}
+
 /// Whether the hero's attack ends with the strike that ends: a strike at once or in the air is
 /// one, a click elsewhere ends it, and so does its target's death (not `alive`); else it strikes
 /// again while the player asks for it (`asked`: the button that sent it still held, or a click

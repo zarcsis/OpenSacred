@@ -1026,6 +1026,18 @@ fn a_held_strike_gives_way_to_the_next_before_its_clip_ends() {
 }
 
 #[test]
+fn held_melee_retarget_chains_only_on_same_floor_strictly_within_reach_plus_30() {
+    // `0x4E6D97` (#7320): held melee cursor retarget chains immediately only when levels meet and
+    // `distance < units(reach) + HELD_MELEE_RETARGET_BAND` (`R + 30`), otherwise pursuing.
+    assert!(!melee_retarget_chains(0.0, 100, false));
+    assert!(melee_retarget_chains(129.9, 100, true));
+    assert!(!melee_retarget_chains(130.0, 100, true));
+    assert!(!melee_retarget_chains(130.1, 100, true));
+    assert!(melee_retarget_chains(99.9, 70, true));
+    assert!(!melee_retarget_chains(100.0, 70, true));
+}
+
+#[test]
 fn two_weapons_hit_twice_whatever_the_clip() {
     // A clip of one hit point hits once with one weapon, and with two a second time at the
     // step after the first (`0x4EA1F0`, #2748).

@@ -276,11 +276,13 @@ fn a_click_on_a_foe_in_the_band_strikes_at_the_second_tick_after_the_order_and_s
     let striking = |app: &App| app.world().get::<Striking>(hero).is_some();
     assert!(frame::<crate::voices::Speak>(&mut app, true).is_empty());
     assert!(!striking(&app));
-    // Between the ticks the attack waits.
+    // Between the ticks the attack waits, with the shot chain not reset until melee decides.
     assert!(frame::<crate::voices::Speak>(&mut app, false).is_empty());
+    assert!((app.world().get::<ShotChain>(hero).unwrap().0 - 1.5).abs() < 1e-6);
     assert!(frame::<crate::voices::Speak>(&mut app, true).is_empty());
     assert!(!striking(&app));
-    assert!((app.world().get::<ShotChain>(hero).unwrap().0 - 1.5).abs() < 1e-6);
+    // Melee decision (`0x4E1443`) resets `ShotChain` to 1.0 before `ComesOn` or striking.
+    assert!((app.world().get::<ShotChain>(hero).unwrap().0 - 1.0).abs() < 1e-6);
     let spoken = frame::<crate::voices::Speak>(&mut app, true);
     assert!(striking(&app));
     assert_eq!(spoken.len(), 1);
@@ -1093,4 +1095,458 @@ fn clicking_a_mounted_foes_horse_redirects_attack_to_its_rider_and_ignores_hero_
         .press(MouseButton::Left);
     app.update();
     assert!(app.world().get::<Attack>(hero).is_none());
+}
+
+#[test]
+fn dual_pistol_opening_gun_strike_uses_holding_share_half() {
+    // #7287: opening `gun_strike` must pass `holding.0.share()` (`0.5` for dual pistols), not
+    // the shadowed `strike_clip_share` (`1.0`).
+    let (mut app, hero, foe, _) = ordered_at(200.0);
+    app.world_mut().insert_resource(walled());
+    *app.world_mut().get_mut::<Transform>(hero).unwrap() =
+        Transform::from_translation(at_cell(5.0, 5.0));
+    *app.world_mut().get_mut::<GlobalTransform>(foe).unwrap() =
+        GlobalTransform::from_translation(at_cell(9.0, 5.0));
+    app.world_mut()
+        .entity_mut(hero)
+        .insert(crate::fight::Holding(opensacred_rules::fight::Holds {
+            weapon: true,
+            ranged: true,
+            gun: true,
+            two: true,
+            class: opensacred_rules::fight::TWO_WEAPONS_CLASS,
+            ..Default::default()
+        }));
+    let arm = app.world_mut().spawn(ChildOf(hero)).id();
+    app.world_mut().spawn((
+        Name::new("Canon_fx01"),
+        GlobalTransform::from_translation(Vec3::Y * 100.0),
+        ChildOf(arm),
+    ));
+    // Tick 1: Ordered -> Deciding; Tick 2: Deciding -> InBand; Tick 3: fires opening gun strike.
+    assert!(frame::<fight::Hit>(&mut app, true).is_empty());
+    assert!(frame::<fight::Hit>(&mut app, true).is_empty());
+    let hits = frame::<fight::Hit>(&mut app, true);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].share, 0.5);
+    assert!(hits[0].ranged);
+}
+
+#[test]
+fn attack_edge_cases_ctrl_click_bow_art_retarget_chain_reset_and_spoke() {
+    // #7288(b): click during active bow art (`special.is_some()`) preserves `special`, and ground
+    // Ctrl-click during playing melee swing does not overwrite `attack.target`.
+    let (mut app, hero, foe) = aiming(true);
+    let special = crate::arrows::Special {
+        art: 1061,
+        level: 1,
+        factor: 1.0,
+        seconds: None,
+        count: 3,
+    };
+    app.world_mut()
+        .entity_mut(hero)
+        .insert(Attack::shot(foe, special));
+    click(&mut app, true, true);
+    assert_eq!(
+        app.world().get::<Attack>(hero).unwrap().special,
+        Some(special)
+    );
+
+    // Ground Ctrl-click while melee swing is playing preserves `attack.target`.
+    app.world_mut().entity_mut(hero).insert((
+        Attack::ordered(foe),
+        Striking {
+            node: AnimationNodeIndex::new(5),
+            length: 1.0,
+            factor: 1.0,
+            fractions: [0.5, 0.0],
+            release: None,
+            struck: 0,
+            loosed: false,
+            bolt: None,
+            rate: 1.0,
+            resume: false,
+            after: None,
+            over: false,
+        },
+    ));
+    app.world_mut()
+        .resource_mut::<crate::under_cursor::UnderCursor>()
+        .0 = None;
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::ControlLeft);
+    click(&mut app, true, true);
+    assert_eq!(app.world().get::<Attack>(hero).unwrap().target, Some(foe));
+
+    // #7288(d): melee `Phase::Deciding -> Phase::ComesOn` resets `ShotChain` to `1.0`.
+    let (mut app, hero, _, _) = ordered_at(reach() + 200.0);
+    frame::<fight::Hit>(&mut app, true);
+    assert!((app.world().get::<ShotChain>(hero).unwrap().0 - 1.5).abs() < 1e-6);
+    frame::<fight::Hit>(&mut app, true);
+    assert_eq!(
+        app.world().get::<Attack>(hero).unwrap().phase,
+        Phase::ComesOn
+    );
+    assert!((app.world().get::<ShotChain>(hero).unwrap().0 - 1.0).abs() < 1e-6);
+
+    // #7288(a): mid-shot Ctrl-click on a living hostile fires the queued shot instead of ending.
+    let (mut app, hero, foe, player) = ordered_at(200.0);
+    app.world_mut()
+        .entity_mut(hero)
+        .insert(crate::fight::Holding(opensacred_rules::fight::Holds {
+            weapon: true,
+            ranged: true,
+            ..Default::default()
+        }));
+    for _ in 0..3 {
+        frame::<crate::arrows::Loose>(&mut app, true);
+    }
+    seek(&mut app, player, 0.6);
+    assert_eq!(frame::<crate::arrows::Loose>(&mut app, true).len(), 1);
+    {
+        let mut attack = app.world_mut().get_mut::<Attack>(hero).unwrap();
+        attack.at_once = true;
+        attack.asked = true;
+        attack.held = false;
+        attack.target = Some(foe);
+    }
+    // Tick 1 after arrow (`after == 1`): still playing.
+    frame::<crate::arrows::Loose>(&mut app, true);
+    assert!(!app.world().get::<Striking>(hero).unwrap().over);
+    // Tick 2 after arrow (`after == 2`): shot ends (`over = true`) yet keeps `Attack` alive at
+    // `Phase::Ordered` for the queued Ctrl-click instead of dropping it via `attack_ends(true, ...)`.
+    frame::<crate::arrows::Loose>(&mut app, true);
+    assert!(app.world().get::<Striking>(hero).unwrap().over);
+    assert_eq!(
+        app.world().get::<Attack>(hero).map(|a| (a.phase, a.asked)),
+        Some((Phase::Ordered, true))
+    );
+    // Subsequent ticks consume the queued Ctrl-click and start the new shot (`asked = false`).
+    for _ in 0..3 {
+        frame::<crate::arrows::Loose>(&mut app, true);
+    }
+    assert!(app.world().get::<Attack>(hero).is_some());
+    assert!(app.world().get::<Striking>(hero).is_some());
+    assert!(!app.world().get::<Attack>(hero).unwrap().asked);
+
+    // #7288(c): held shot cursor retargeting when old target dies sets `foe = true` and rotates on foot.
+    let (mut app, hero, old_foe, player) = ordered_at(200.0);
+    app.world_mut()
+        .entity_mut(hero)
+        .insert(crate::fight::Holding(opensacred_rules::fight::Holds {
+            weapon: true,
+            ranged: true,
+            ..Default::default()
+        }));
+    for _ in 0..3 {
+        frame::<crate::arrows::Loose>(&mut app, true);
+    }
+    seek(&mut app, player, 0.6);
+    frame::<crate::arrows::Loose>(&mut app, true);
+    let mut mind = Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2));
+    mind.side = 2;
+    let new_foe = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::from_translation(Vec3::Z * 200.0),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+            mind,
+        ))
+        .id();
+    app.world_mut().get_mut::<Health>(old_foe).unwrap().current = 0;
+    app.world_mut()
+        .resource_mut::<crate::under_cursor::UnderCursor>()
+        .0 = Some(new_foe);
+    app.world_mut().get_mut::<Attack>(hero).unwrap().held = true;
+    // Near end of clip (`left < 0.1 s`): retargets `new_foe`, turns toward +Z, and continues shooting.
+    seek(&mut app, player, 0.96);
+    frame::<crate::arrows::Loose>(&mut app, true);
+    let attack = app.world().get::<Attack>(hero).expect("shot keeps going");
+    assert_eq!(attack.target, Some(new_foe));
+    let facing = app.world().get::<Transform>(hero).unwrap().rotation * Vec3::X;
+    assert!(
+        facing.z > 0.9,
+        "hero should face new target along +Z, got {facing:?}"
+    );
+
+    // #7288(e): ground Ctrl-click during a bolt shot raises `ShotChain` (effect 16 fires beyond 200).
+    let (mut app, hero, _, _) = shooting_at(300.0, &[BFG]);
+    assert_eq!(
+        app.world().get::<Striking>(hero).and_then(|s| s.bolt),
+        Some(Bolt::Bfg)
+    );
+    {
+        let mut attack = app.world_mut().get_mut::<Attack>(hero).unwrap();
+        attack.phase = Phase::Ordered;
+        attack.at_once = true;
+        attack.target = None;
+    }
+    frame::<crate::bolts::Fire>(&mut app, true);
+    assert!(app.world().get::<ShotChain>(hero).unwrap().0 > 1.55);
+
+    // #7288(f): subsequent unchained strike resets `spoke = false` at `active.is_finished()` and
+    // speaks `ATTACK` again.
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        bevy::animation::AnimationPlugin,
+    ))
+    .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::from_millis(150),
+    ))
+    .init_resource::<WorldTick>()
+    .insert_resource(Dice(Rng::of(1, 2, 3)))
+    .insert_resource(GameSpeed(1.25))
+    .init_resource::<crate::motions::Factors>()
+    .init_resource::<crate::motions::Releases>()
+    .init_resource::<crate::under_cursor::UnderCursor>()
+    .init_resource::<crate::crowd::Nearest>()
+    .add_message::<fight::Hit>()
+    .add_message::<crate::arrows::Loose>()
+    .add_message::<crate::bolts::Fire>()
+    .add_message::<crate::ai::Push>()
+    .add_message::<crate::voices::Speak>()
+    .add_message::<crate::sfx::Blow>()
+    .add_message::<crate::sfx::Gunfire>()
+    .add_systems(Update, engage);
+    let mut clip = AnimationClip::default();
+    clip.set_duration(0.2);
+    let clip_handle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(clip);
+    let mut graph = AnimationGraph::new();
+    let root = graph.root;
+    let node = graph.add_clip(clip_handle.clone(), 1.0, root);
+    let graph_handle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationGraph>>()
+        .add(graph);
+    let mut anim_player = AnimationPlayer::default();
+    anim_player.start(node);
+    let player = app
+        .world_mut()
+        .spawn((
+            anim_player,
+            AnimationTransitions::new(),
+            AnimationGraphHandle(graph_handle),
+        ))
+        .id();
+    let mut clips = Clips::played_by(player);
+    clips.attacks = vec![(node, clip_handle, [0.5, 0.0])];
+    app.world_mut().insert_resource(clips);
+    let mut mind = Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2));
+    mind.side = 2;
+    let foe = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::from_translation(Vec3::X * reach()),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+            mind,
+        ))
+        .id();
+    let mut attack = Attack::ordered(foe);
+    attack.spoke = true;
+    attack.held = false;
+    attack.asked = true;
+    attack.phase = Phase::Deciding;
+    let hero = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            Body::standing(),
+            attack,
+            Striking {
+                node,
+                length: 1.0,
+                factor: 1.0,
+                fractions: [0.5, 0.0],
+                release: None,
+                struck: 1,
+                loosed: false,
+                bolt: None,
+                rate: 1.0,
+                resume: false,
+                after: None,
+                over: false,
+            },
+        ))
+        .id();
+    // Advance non-tick updates so `AnimationPlugin` completes the 0.2 s clip (`is_finished()`).
+    for _ in 0..3 {
+        frame::<crate::voices::Speak>(&mut app, false);
+    }
+    assert!(
+        app.world()
+            .get::<AnimationPlayer>(player)
+            .unwrap()
+            .animation(node)
+            .unwrap()
+            .is_finished()
+    );
+    let spoken = frame::<crate::voices::Speak>(&mut app, true);
+    assert_eq!(
+        spoken.len(),
+        1,
+        "subsequent unchained strike must speak again"
+    );
+    assert!(app.world().get::<Attack>(hero).unwrap().spoke);
+}
+
+#[test]
+fn ranged_bolt_zero_fraction_railgun_two_bolts_and_gun_post_shot_end_ticks() {
+    // #7289(a): bolt 1 with `fractions[0] = 0.0` looses immediately at `done = 0.0` (`looses`, not `0.5`).
+    let (mut app, hero, _, player) = ordered_at(200.0);
+    let node = AnimationNodeIndex::new;
+    app.world_mut().resource_mut::<Clips>().bolts = [
+        Some((node(6), Handle::default(), [0.0, 0.6])),
+        Some((node(7), Handle::default(), [0.0, 0.6])),
+    ];
+    let mut held = crate::effects::Effects::default();
+    held.add(opensacred_rules::fight::Effect::new(RAILGUN, 1.0), 30.0);
+    app.world_mut().entity_mut(hero).insert(held);
+    for _ in 0..3 {
+        frame::<crate::bolts::Fire>(&mut app, true);
+    }
+    // Seek to 0.0: bolt 0 fires immediately (`0.0 >= 0.0`).
+    app.world_mut()
+        .get_mut::<AnimationPlayer>(player)
+        .unwrap()
+        .animation_mut(node(6))
+        .unwrap()
+        .seek_to(0.0);
+    let fired = frame::<crate::bolts::Fire>(&mut app, true);
+    assert_eq!(fired.len(), 1);
+    assert_eq!(fired[0].only, Some(0));
+
+    // #7289(b): held Railgun with `struck == 1` (< 2) does NOT chain early before bolt 2.
+    // `second_bolt_due(done, second)` fires when `1.0 - done <= second`; with `second = 0.02`,
+    // `done = 0.95` has `left < 0.1 s` yet `1.0 - 0.95 = 0.05 > 0.02`, so bolt 2 is not due yet.
+    app.world_mut().get_mut::<Attack>(hero).unwrap().held = true;
+    app.world_mut().get_mut::<Striking>(hero).unwrap().fractions = [0.0, 0.02];
+    app.world_mut()
+        .get_mut::<AnimationPlayer>(player)
+        .unwrap()
+        .animation_mut(node(6))
+        .unwrap()
+        .seek_to(0.95);
+    let _ = frame::<crate::bolts::Fire>(&mut app, true);
+    assert_eq!(
+        app.world().get::<Striking>(hero).unwrap().struck,
+        1,
+        "held Railgun must wait for 2nd bolt before chaining"
+    );
+
+    // #7289(c): unheld Railgun ends at tick 1 after 2nd bolt (`Bolt::Railgun.ends_after() == 1`).
+    app.world_mut().get_mut::<Attack>(hero).unwrap().held = false;
+    app.world_mut()
+        .get_mut::<AnimationPlayer>(player)
+        .unwrap()
+        .animation_mut(node(6))
+        .unwrap()
+        .seek_to(0.99);
+    let fired2 = frame::<crate::bolts::Fire>(&mut app, true);
+    assert_eq!(fired2.len(), 1);
+    assert_eq!(fired2[0].only, Some(1));
+    assert!(app.world().get::<Attack>(hero).is_some());
+    // Next tick (`after == 1`): ends unheld Railgun shot.
+    frame::<crate::bolts::Fire>(&mut app, true);
+    assert!(app.world().get::<Attack>(hero).is_none());
+    assert!(app.world().get::<Striking>(hero).unwrap().over);
+
+    // #7289(c): unheld gun ends at tick 2 after its clip passes fraction `a` (`0x4DE6BB`, `SHOT_ENDS_AFTER == 2`).
+    let (mut app, hero, foe, player) = ordered_at(200.0);
+    app.world_mut().insert_resource(walled());
+    *app.world_mut().get_mut::<Transform>(hero).unwrap() =
+        Transform::from_translation(at_cell(5.0, 5.0));
+    *app.world_mut().get_mut::<GlobalTransform>(foe).unwrap() =
+        GlobalTransform::from_translation(at_cell(9.0, 5.0));
+    app.world_mut()
+        .entity_mut(hero)
+        .insert(crate::fight::Holding(opensacred_rules::fight::Holds {
+            weapon: true,
+            ranged: true,
+            gun: true,
+            ..Default::default()
+        }));
+    for _ in 0..3 {
+        frame::<fight::Hit>(&mut app, true);
+    }
+    app.world_mut().get_mut::<Attack>(hero).unwrap().held = false;
+    // Clip passes fraction 0.5 -> `due` sets `after = Some(0)`.
+    seek(&mut app, player, 0.6);
+    frame::<fight::Hit>(&mut app, true);
+    assert!(app.world().get::<Attack>(hero).is_some());
+    // Tick 1 after loose (`after = 1`): still alive.
+    frame::<fight::Hit>(&mut app, true);
+    assert!(app.world().get::<Attack>(hero).is_some());
+    // Tick 2 after loose (`after = 2`): ends unheld gun shot.
+    frame::<fight::Hit>(&mut app, true);
+    assert!(app.world().get::<Attack>(hero).is_none());
+    assert!(app.world().get::<Striking>(hero).unwrap().over);
+}
+
+#[test]
+fn held_melee_retargets_living_hostile_under_cursor_chaining_near_and_pursuing_far() {
+    // #7320 (`0x4E6D97`): when held melee's target dies, a living hostile under cursor chains
+    // immediately if on same floor within `R + 30`, and switches to `Phase::Deciding` if farther.
+    let make_foe = |world: &mut World, x: f32| {
+        let mut mind = Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2));
+        mind.side = 2;
+        world
+            .spawn((
+                GlobalTransform::from_translation(Vec3::X * x),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                mind,
+            ))
+            .id()
+    };
+
+    // Near (`R + 20 < R + 30`): chains directly into next strike (`struck == 0`).
+    let (mut app, hero, old_foe, player) = striking_at(reach(), true);
+    seek(&mut app, player, 0.6);
+    frame::<fight::Hit>(&mut app, true);
+    let near_foe = make_foe(app.world_mut(), reach() + 20.0);
+    app.world_mut().get_mut::<Health>(old_foe).unwrap().current = 0;
+    app.world_mut()
+        .resource_mut::<crate::under_cursor::UnderCursor>()
+        .0 = Some(near_foe);
+    seek(&mut app, player, 0.95);
+    frame::<fight::Hit>(&mut app, false);
+    assert_eq!(
+        app.world().get::<Attack>(hero).unwrap().target,
+        Some(near_foe)
+    );
+    assert_eq!(app.world().get::<Striking>(hero).unwrap().struck, 0);
+
+    // Far (`R + 40 >= R + 30`): retargets `far_foe` and drops `Striking` into `Phase::Deciding`.
+    let (mut app, hero, old_foe, player) = striking_at(reach(), true);
+    seek(&mut app, player, 0.6);
+    frame::<fight::Hit>(&mut app, true);
+    let far_foe = make_foe(app.world_mut(), reach() + 40.0);
+    app.world_mut().get_mut::<Health>(old_foe).unwrap().current = 0;
+    app.world_mut()
+        .resource_mut::<crate::under_cursor::UnderCursor>()
+        .0 = Some(far_foe);
+    seek(&mut app, player, 0.95);
+    frame::<fight::Hit>(&mut app, false);
+    let attack = app.world().get::<Attack>(hero).expect("pursuing far foe");
+    assert_eq!(attack.target, Some(far_foe));
+    assert_eq!(attack.phase, Phase::Deciding);
+    assert!(app.world().get::<Striking>(hero).is_none());
 }

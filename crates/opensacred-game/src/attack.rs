@@ -382,6 +382,8 @@ pub(crate) fn aim(
             Entity,
             &Transform,
             Option<&mut Attack>,
+            Option<&Striking>,
+            Option<&fight::Holding>,
             Has<crate::making::Playing>,
             Has<crate::hero::Deaf>,
         ),
@@ -421,7 +423,7 @@ pub(crate) fn aim(
             .is_ok_and(|(mind, health)| mind.hostile() && health.current > 0)
     });
     let at_once = keys.pressed(crate::controls::Action::StrikeAtOnce);
-    for (hero, transform, attack, playing, deaf) in &mut heroes {
+    for (hero, transform, attack, striking, holding, playing, deaf) in &mut heroes {
         // Where the cursor's line of sight meets the hero's height: the air it strikes, Ctrl held
         // and no creature under the cursor, whatever it attacked before (docs/decisions/fight.md,
         // "Ctrl click on the ground strikes the air").
@@ -448,7 +450,18 @@ pub(crate) fn aim(
             // A click on a foe while an attack is already under way updates its target without
             // resetting the AI's sub-state (`0x52FD8F`–`0x52FDE3`; docs/re/fight.md, "From the
             // AI's states 4 and 8"), and on the same target keeps that its first strike spoke.
+            // An active bow art shot (`special: Some`) is never overwritten, and a Ctrl-click on
+            // the ground during a playing melee swing is dropped (`0x4E4A01`–`0x4E4A11`) so the
+            // active swing keeps its target.
             (true, Some(mut attack)) => {
+                if attack.special.is_some() {
+                    continue;
+                }
+                let ranged_shot = striking.is_some_and(|s| s.bolt.is_some())
+                    || holding.is_some_and(|holding| holding.0.ranged);
+                if next.at_once && next.target.is_none() && striking.is_some() && !ranged_shot {
+                    continue;
+                }
                 let spoke = attack.spoke && attack.target == next.target;
                 let phase = if !next.at_once && !attack.at_once && attack.special.is_none() {
                     attack.phase
@@ -490,7 +503,7 @@ pub(crate) fn waits_for_art(playing: Option<&crate::making::Playing>, combo_runs
 
 /// What a gun's shot needs to strike: the shooter's gun's muzzle ([`crate::gun_fires::muzzle`])
 /// and the terrain's line of sight or flight ([`crate::making::in_sight`]).
-type GunSight<'w, 's> = (
+pub(crate) type GunSight<'w, 's> = (
     Query<'w, 's, &'static Children>,
     Query<'w, 's, (&'static Name, &'static GlobalTransform)>,
     crate::making::Worn<'w, 's>,
@@ -498,12 +511,12 @@ type GunSight<'w, 's> = (
     Option<Res<'w, crate::daynight::Dungeons>>,
 );
 
-/// The strike of the hero's gun's shot as its clip begins (`0x4DD12C`–`0x4DD331`, and at a held
+/// The strike of a gun's shot as its clip begins (`0x4DD12C`–`0x4DD331`, and at a held
 /// shot's going on `0x4DF3DB`–`0x4DF586`; docs/re/fight.md, "A gun's shot", #3960): the attack
 /// action's plain hit at its target, of its share and at range, where the gun's model has its
-/// muzzle, the bone whose flash shows with it, and a line of sight or flight leads from the hero
-/// on its level to the target; none at a point, which names no creature. Nothing flies.
-fn gun_strike(
+/// muzzle, the bone whose flash shows with it, and a line of sight or flight leads from the
+/// shooter on its level to the target; none at a point, which names no creature. Nothing flies.
+pub(crate) fn gun_strike(
     hero: Entity,
     (here, level): (Vec3, crate::terrain::Level),
     (target, at): (Option<Entity>, Option<Vec3>),
@@ -674,7 +687,7 @@ fn engage(
         // Its target alive and hostile to it, which a held strike's chain and a held shot's going
         // on ask, and the attack's going on after a strike (`0x549080`, `0x548F60` at `0x4E67E4`
         // and `0x4E67F4`; docs/re/fight.md, "The hero's attack").
-        let foe = target
+        let mut foe = target
             .and_then(|(_, _, mind, _)| mind)
             .is_some_and(|mind| mind.hostile());
         // With the Seraphim's effect 17, or 16 beyond 200, it shoots bolts (`0x53A170` at
@@ -710,8 +723,9 @@ fn engage(
             .map_or(0, |mind| mind.creature);
         // The reach of the hero and its target, by their own sizes (`0x4DBC60`, #642;
         // docs/re/horses.md, "Fighting from horseback").
-        let reach = minds::reach(
-            size.map_or(minds::SIZE, |size| size.0),
+        let hero_size = size.map_or(minds::SIZE, |size| size.0);
+        let mut reach = minds::reach(
+            hero_size,
             target
                 .and_then(|(_, _, mind, _)| mind)
                 .map_or(minds::SIZE, |mind| mind.size()),
@@ -719,8 +733,8 @@ fn engage(
         // The level it stands on, which the hero's way to it is tested on (`0x4F8560`), and
         // whether the hero stands on it, its layer and its floor, on which alone its melee
         // strikes (`0x4E1DE8`–`0x4E1E12`; docs/re/fight.md, "Across a building's levels", #4379).
-        let onto = target.and_then(|(.., way)| way).map(|way| way.level);
-        let levels_meet = onto.is_none_or(|onto| onto == body.level());
+        let mut onto = target.and_then(|(.., way)| way).map(|way| way.level);
+        let mut levels_meet = onto.is_none_or(|onto| onto == body.level());
         // A ranged fighter or a mage, which set 60's cages take (`0x4E07D2`).
         let bindable = target
             .and_then(|(_, _, mind, _)| mind)
@@ -820,16 +834,34 @@ fn engage(
             // Not followed (#7562): slot 145/164 bolt shot does not cut short and stand when
             // neither effect 16 nor 17 holds.
             let firing = striking.bolt.and(fired);
+            let shot_bolt = firing.or(striking.bolt);
+            let shot_count = shot_bolt.map_or(1, Bolt::count);
+            let ends_after = shot_bolt.map_or(minds::SHOT_ENDS_AFTER, Bolt::ends_after);
             let due = ticked
                 && !arrow
-                && match firing {
-                    Some(Bolt::Railgun) if striking.struck == 1 => {
-                        opensacred_rules::arts::second_bolt_due(done, striking.fractions[1])
+                && if ranged {
+                    // Gun, BFG, and Railgun bolt 1 use shot release timing (`0x4DD90E`,
+                    // `minds::looses`) rather than melee `hit_due`; Railgun bolt 2 uses
+                    // `second_bolt_due` (`0x4DE20A`).
+                    match striking.struck {
+                        0 => minds::looses(striking.fractions[0], done),
+                        struck => {
+                            u32::from(struck) < shot_count
+                                && opensacred_rules::arts::second_bolt_due(
+                                    done,
+                                    striking.fractions[1],
+                                )
+                        }
                     }
-                    _ => minds::hit_due(striking.fractions, striking.struck, done, class, true),
+                } else {
+                    minds::hit_due(striking.fractions, striking.struck, done, class, true)
                 };
-            if ticked && striking.loosed {
-                striking.after = Some(striking.after.map_or(0, |after| after.saturating_add(1)));
+            if ticked {
+                if let Some(after) = striking.after.as_mut() {
+                    *after = after.saturating_add(1);
+                } else if striking.loosed {
+                    striking.after = Some(0);
+                }
             }
             // Its shot's arrow leaves the bow at the frame its clip reaches its share for it, its
             // first fraction as a creature's (`minds::loose_at`, `0x4DD90E`), or its repaired
@@ -869,6 +901,9 @@ fn engage(
             }
             if due {
                 striking.struck += 1;
+                if ranged && u32::from(striking.struck) >= shot_count {
+                    striking.after = Some(0);
+                }
                 if striking.bolt.is_some() {
                     // Its first bolt leaves at the clip's first hit toward its target, or the point
                     // it strikes (`0x4DDD2A`, `0x4DE162`, `0x4DE5EC`), a railgun's second at its
@@ -911,16 +946,15 @@ fn engage(
                     });
                 }
             }
-            // A Ctrl click on the ground in mid-shot with a ranged weapon in hand: at the tick
-            // after it the decision finds the shot playing, raises the chain by 0.1 up to 1.7 and
-            // sets the flag by which the shot goes on once, at the click's point (the state 8,
-            // `0x52EEEC`–`0x52EF16`, `0x4DC51A`; seen, #3568, #3577).
+            // A Ctrl click on the ground in mid-shot with a ranged weapon or bolt effect: at the
+            // tick after it the decision finds the shot playing, raises the chain by 0.1 up to 1.7
+            // and sets the flag by which the shot goes on once, at the click's point (the state 8,
+            // `0x52EE82`–`0x52EF16`, `0x4DC51A`; seen, #3568, #3577).
             if ticked
                 && attack.phase == Phase::Ordered
                 && attack.at_once
                 && attack.target.is_none()
-                && striking.bolt.is_none()
-                && holding.is_some_and(|holding| holding.0.ranged)
+                && ranged
             {
                 let raised = minds::ground_shot_chain(kept);
                 match chain.as_mut() {
@@ -938,12 +972,13 @@ fn engage(
             // becomes the target of the shot that would go on, so that it shoots on at it
             // (`cMouse +0x6C`, `0x549000`, `0x4DF142`–`0x4DF16D`; seen, #3578).
             let left = (striking.length - active.seek_time()).max(0.0) / active.speed().max(0.001);
+            let shot_done = u32::from(striking.struck) >= shot_count;
             if ranged
                 && ticked
-                && striking.struck > 0
+                && shot_done
                 && attack.held
                 && minds::held_shot_goes_on(left)
-                && let Some((foe, at)) = under
+                && let Some((next_foe, at)) = under
                     .0
                     .filter(|&foe| Some(foe) != attack.target && foe != hero)
                     .and_then(|foe| {
@@ -952,11 +987,14 @@ fn engage(
                             .then(|| (foe, at.translation()))
                     })
             {
-                debug!("attack: the hero's held shot turns to {foe} under the cursor");
-                attack.target = Some(foe);
+                debug!("attack: the hero's held shot turns to {next_foe} under the cursor");
+                attack.target = Some(next_foe);
                 target = Some(at);
+                foe = true;
                 if riding {
                     turn_mount(&mut transform, at);
+                } else {
+                    transform.rotation = hero::facing((at - here).with_y(0.0));
                 }
             }
             // Its shot, the button held and its target alive and hostile, or its flag set whatever
@@ -966,11 +1004,13 @@ fn engage(
             // cleared, and looses anew; a shot of the effect 17 or of a gun from its start at the
             // speed it had (`0x4DFC8D`, `0x4DF306`, `0x4DF109`; seen, #3563, #3568). A plain click
             // while it plays goes on with nothing: its own shot follows the shot's end.
+            let continues = attack.goes_on
+                || (attack.held && !attack.at_once && (striking.bolt.is_none() || bolt.is_some()));
             if ranged
                 && ticked
-                && striking.struck > 0
+                && shot_done
                 && attack.special.is_none()
-                && (attack.goes_on || (attack.held && foe))
+                && (attack.goes_on || (attack.held && !attack.at_once && foe))
                 && !attack.ends
                 && (striking.bolt.is_none() || bolt.is_some())
                 && minds::held_shot_goes_on(left)
@@ -1023,32 +1063,82 @@ fn engage(
             // fading into the other over what is left (`0x5491F0`, #707; docs/decisions/
             // movement.md, "Riding hero steers its horse" omits `0x4E4D3F`–`0x4E4DBC`'s
             // mount-walking guard because `hero::run` clears `body.moving` during `Striking`); a
-            // shot goes on instead.
+            // shot goes on instead. When the melee target dies while the button stays held,
+            // retarget a living hostile under the cursor (`0x4E6D3C`–`0x4E71E5`): chain if within
+            // `< R + 30` on the same floor, else pursue it (`Phase::Deciding`).
+            let cursor_melee = || {
+                let candidate = under.0.filter(|&e| e != hero)?;
+                let (at, health, mind, way) = targets.get(candidate).ok()?;
+                let mind = mind.filter(|mind| health.current > 0 && mind.hostile())?;
+                let next_onto = way.map(|way| way.level);
+                let next_levels_meet = next_onto.is_none_or(|level| level == body.level());
+                let next_reach = minds::reach(hero_size, mind.size());
+                let distance = (at.translation() - here).with_y(0.0).length();
+                let chains = minds::melee_retarget_chains(distance, next_reach, next_levels_meet);
+                Some((
+                    candidate,
+                    at.translation(),
+                    next_onto,
+                    next_levels_meet,
+                    next_reach,
+                    chains,
+                ))
+            };
             let rate = rate(striking.bolt);
-            if attack.held
+            let melee_gives_way = attack.held
                 && !ranged
                 && !attack.at_once
                 && !attack.ends
-                && foe
-                && minds::strike_gives_way(striking.fractions, striking.struck, (left, rate), class)
-            {
+                && minds::strike_gives_way(
+                    striking.fractions,
+                    striking.struck,
+                    (left, rate),
+                    class,
+                );
+            if melee_gives_way && foe {
                 commands.entity(hero).remove::<Striking>();
                 blend = Some(Duration::from_secs_f32(left.max(0.001)));
                 now = true;
-            } else if arrow
-                && !attack.held
-                && !attack.goes_on
-                && striking.after.is_some_and(|after| {
-                    minds::strike_ends(Some(minds::SHOT_ENDS_AFTER), after, false)
-                })
+            } else if melee_gives_way
+                && let Some((next_foe, at, next_onto, next_levels_meet, next_reach, chains)) =
+                    cursor_melee()
             {
-                // An unheld shot's action ends at the second tick after its arrow, its clip
-                // playing out (`0x4DFD47`); a click kept meanwhile takes the state 8 at the next
-                // tick and shoots after, as a new click (the state 1 waits for the shot's end,
-                // `0x53AB68`; seen, 0.33 s after the end).
+                debug!(
+                    "attack: held melee retargets {next_foe} under the cursor (chains={chains})"
+                );
+                commands.entity(hero).remove::<Striking>();
+                attack.target = Some(next_foe);
+                target = Some(at);
+                onto = next_onto;
+                levels_meet = next_levels_meet;
+                reach = next_reach;
+                foe = true;
+                if chains {
+                    blend = Some(Duration::from_secs_f32(left.max(0.001)));
+                    now = true;
+                } else {
+                    attack.spoke = false;
+                    attack.phase = Phase::Deciding;
+                    continue;
+                }
+            } else if ranged
+                && !continues
+                && striking
+                    .after
+                    .is_some_and(|after| minds::strike_ends(Some(ends_after), after, false))
+            {
+                // An unheld shot's (or expired bolt shot's) action ends after `ends_after` ticks
+                // (`0x4DFD47`, `0x4DE20A`), its clip playing out; a click (or Ctrl-click on a
+                // hostile) kept meanwhile (`attack.asked`) takes the state 8 at the next tick and
+                // shoots after, as a new click (`0x53AB68`; seen, 0.33 s after the end).
                 striking.over = true;
                 debug!("attack: the hero's shot ends at {done:.3} of its clip");
-                if minds::attack_ends(attack.at_once, attack.ends, foe, attack.asked) {
+                if minds::attack_ends(
+                    attack.at_once && !attack.asked,
+                    attack.ends,
+                    foe,
+                    attack.asked,
+                ) {
                     ended(&mut commands, hero, &attack);
                 } else {
                     attack.phase = Phase::Ordered;
@@ -1058,23 +1148,45 @@ fn engage(
                 continue;
             } else {
                 commands.entity(hero).remove::<Striking>();
-                // Not followed (#7320): held melee checks cursor hostile against < R + 30 to chain
-                // or pursue when target dies (0x4E6D3C–0x4E71E5).
-                if minds::attack_ends(
-                    attack.at_once,
+                // An unchained strike ended its action, so any subsequent unchained strike enters
+                // action 3 sub-state 0 anew (`0x4E5229`, `0x4E52D1`).
+                attack.spoke = false;
+                if !foe
+                    && attack.held
+                    && !ranged
+                    && !attack.at_once
+                    && !attack.ends
+                    && let Some((next_foe, at, next_onto, next_levels_meet, next_reach, chains)) =
+                        cursor_melee()
+                {
+                    debug!("attack: held melee retargets {next_foe} at clip end (chains={chains})");
+                    attack.target = Some(next_foe);
+                    target = Some(at);
+                    onto = next_onto;
+                    levels_meet = next_levels_meet;
+                    reach = next_reach;
+                    foe = true;
+                    if chains {
+                        now = true;
+                    } else {
+                        attack.phase = Phase::Deciding;
+                        continue;
+                    }
+                } else if minds::attack_ends(
+                    attack.at_once && !attack.asked,
                     attack.ends,
                     foe,
                     attack.held || attack.asked,
                 ) {
                     ended(&mut commands, hero, &attack);
                     continue;
-                }
-                if !attack.asked {
+                } else if !attack.asked {
                     // Not chained, the action ends and the AI decides again (the sub-state 6).
                     attack.phase = Phase::Deciding;
                     continue;
+                } else {
+                    now = true;
                 }
-                now = true;
             }
         }
         if !now && !ticked {
@@ -1139,6 +1251,11 @@ fn engage(
             }
             attack.phase = Phase::Deciding;
             continue;
+        }
+        // A melee decision resets the shot chain to 1.0 before `ComesOn` or striking
+        // (`0x4E1443`; seen, #3568).
+        if !ranged && let Some(chain) = chain.as_mut() {
+            chain.0 = 1.0;
         }
         let distance = (aimed - here).with_y(0.0).length();
         let comes_on = if ranged {
@@ -1230,17 +1347,12 @@ fn engage(
             commands.entity(hero).remove::<Attack>();
             continue;
         };
-        // A strike's decision sets the chain back to 1.0 before the strike starts (`0x4E1443`;
-        // seen, #3568).
-        if !ranged && let Some(chain) = chain.as_mut() {
-            chain.0 = 1.0;
-        }
         let length = animations
             .get(clip)
             .map_or(1.0, AnimationClip::duration)
             .max(0.01);
         // The Dwarf's sword strike that begins the attack at its share (`0x4E5229`, #3353).
-        let share = the_hero.as_ref().map_or(1.0, |the_hero| {
+        let clip_share = the_hero.as_ref().map_or(1.0, |the_hero| {
             minds::strike_clip_share(the_hero.creature, class, !attack.spoke)
         });
         // Times its motion's own factor, the bows' and the crossbows' of some classes
@@ -1252,7 +1364,7 @@ fn engage(
         } else {
             factors.of(clip)
         };
-        let asked = rate(bolt) * if bolt.is_some() { 1.0 } else { share };
+        let asked = rate(bolt) * if bolt.is_some() { 1.0 } else { clip_share };
         let played = speed.0 * asked * factor;
         // Blended in over its blend over the rate it asks, its motion's own factor not in it, at
         // most 0.2 s (`0x593320`): a strike's, or a shot's, a gun's none out of its stance.

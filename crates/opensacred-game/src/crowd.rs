@@ -269,11 +269,11 @@ impl Crowd {
 )]
 pub fn gather(
     mut crowd: ResMut<Crowd>,
-    creatures: Query<
+    mut creatures: Query<
         (
             Entity,
             &Transform,
-            &InTheWay,
+            &mut InTheWay,
             Option<&Body>,
             Option<&Object>,
             Option<(&crate::followers::Follower, &crate::ai::Mind)>,
@@ -288,11 +288,11 @@ pub fn gather(
     crowd.heads.clear();
     crowd.entries.clear();
     crowd.own.clear();
-    for (entity, transform, way, body, object, follower) in &creatures {
-        let mut way = *way;
+    for (entity, transform, mut way, body, object, follower) in &mut creatures {
         if let Some(body) = body {
             way.level = body.level();
         }
+        let way = *way;
         let p = object.map_or(transform.translation, |object| object.at);
         // A follower does not stop its master's steps, its master the hero, unless it is hostile
         // to it, a soldier or a guard.
@@ -988,5 +988,24 @@ mod tests {
         assert!(!nearest.found);
         assert!(nearest.hostiles.is_empty());
         assert_eq!(nearest.distance, 0.0);
+    }
+
+    #[test]
+    fn gather_syncs_hero_in_the_way_level_from_body() {
+        // #7285: `crowd::gather` writes `Body::level()` onto the hero's `InTheWay.level` component
+        // so downstream systems reading `InTheWay` see the hero's current building floor.
+        let mut app = App::new();
+        app.init_resource::<Crowd>().add_systems(Update, gather);
+        let floor = Some((4, 2, 1));
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::default(),
+                Body::standing_on(floor),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        app.update();
+        assert_eq!(app.world().get::<InTheWay>(hero).unwrap().level, floor);
     }
 }
