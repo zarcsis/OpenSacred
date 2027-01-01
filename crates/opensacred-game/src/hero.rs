@@ -1548,9 +1548,9 @@ pub fn pace(keys: crate::controls::Keys, mut hero: ResMut<Hero>) {
 }
 
 /// Where a click on the point `picked` sends the hero, and on what level (`0x617030`): the centre
-/// of the cell that `bin/treppe.bin` gives for the picked cell of its floor, a stair's or a
-/// teleport's cell beside it (`tables::Tables::stair_to`, #2508), on that floor; else the point
-/// picked.
+/// of the entrance target cell (`picked.entrance`, or `bin/treppe.bin` via
+/// `tables::Tables::stair_to`, #2508; docs/decisions/movement.md, "Entrance hitboxes cover
+/// unwalkable stair keys and small pits"), on that floor; else the point picked.
 pub(crate) fn clicked(
     picked: &crate::pick::Picked,
     heights: &Heights,
@@ -1558,7 +1558,10 @@ pub(crate) fn clicked(
 ) -> (Vec3, Level) {
     let cell = paths::cell_of(picked.point.x, picked.point.z);
     let floor = heights.floor_number(picked.level);
-    let Some(to) = tables.and_then(|tables| tables.stair_to(cell, floor)) else {
+    let Some(to) = picked
+        .entrance
+        .or_else(|| tables.and_then(|tables| tables.stair_to(cell, floor)))
+    else {
         return (picked.point, picked.level);
     };
     let level = heights.on_floor(to, floor);
@@ -1570,9 +1573,11 @@ pub(crate) fn clicked(
 }
 
 /// Resolves a screen ray into a world order point and floor level (`0x617030`,
-/// docs/re/movement.md, "The cursor's point"): picks the walkable cell under `ray` (`pick::pick`)
-/// and applies `bin/treppe.bin` stair/teleport remapping ([`clicked`]), or falls back to height
-/// `0.0` on the ground floor (`None`) when nothing walkable is picked.
+/// docs/re/movement.md, "The cursor's point"): picks the cell under `ray`
+/// (`pick::pick_with_tables`, including expanded entrance hitboxes; docs/decisions/movement.md,
+/// "Entrance hitboxes cover unwalkable stair keys and small pits") and applies `bin/treppe.bin`
+/// stair/teleport remapping ([`clicked`]), or falls back to height `0.0` on the ground floor
+/// (`None`) when nothing is picked.
 pub(crate) fn order_target(
     ray: Ray3d,
     heights: &Heights,
@@ -1580,7 +1585,7 @@ pub(crate) fn order_target(
     tables: Option<&crate::tables::Tables>,
     (y, level): (f32, Level),
 ) -> (Vec3, Level) {
-    match crate::pick::pick(ray, heights, buildings, (y, level)) {
+    match crate::pick::pick_with_tables(ray, heights, buildings, tables, (y, level)) {
         Some(picked) => clicked(&picked, heights, tables),
         None => (crate::pick::at_height(ray, 0.0), None),
     }
