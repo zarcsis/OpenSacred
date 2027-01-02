@@ -1166,7 +1166,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             let w = v.weapon?;
             let level = v.hero.level;
             let blast = arts::Blast::of(w, v.level);
-            let peak = blast.share(0).unwrap_or(0.0);
+            let peak = arts::held_factor(blast.share(0).unwrap_or(0.0), v.hero.halved);
             let chance = ftol(100.0 * arts::kick_ratio(v.level, level));
             vec![
                 signed_pc(n(1116), per_cent(v.strike())),
@@ -3278,6 +3278,12 @@ mod tests {
         assert!(
             !l1091.iter().any(|l| l.starts_with("<UI_STAT_STUNNCHANCE>")),
             "{l1091:?}"
+        );
+        // Dual-wielding halves 1091's blast peak too: `1.05 * 0.5 = 0.525` -> `-47%`.
+        let l1091_dual = shown_halved(1091, &arts, &tables, false, true);
+        assert!(
+            l1091_dual.contains(&"Blast Damage: -47%".to_owned()),
+            "{l1091_dual:?}"
         );
     }
 

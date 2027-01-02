@@ -179,7 +179,7 @@ impl Maker {
             &self.assets,
             &self.model,
             self.presets,
-            (self.kind, class, holds.gun),
+            (self.kind, class, holds.gun, holds.two),
             &self.hits,
             &self.points,
         );

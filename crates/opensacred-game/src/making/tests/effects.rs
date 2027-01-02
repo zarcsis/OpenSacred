@@ -2067,7 +2067,7 @@ fn choosing_clips_uses_stand_in_with_lacking_points_and_order_suppresses_stand_i
         ("ATK_1H".to_owned(), vec![0.7]),
         (crate::motions::LACKING.to_owned(), vec![0.25]),
     ]);
-    let chosen = super::clips(8, 13, Some(&slots), &points);
+    let chosen = super::clips(8, 13, false, Some(&slots), &points);
     let mortar = chosen
         .iter()
         .find(|clip| clip.style == Style::Mortar)

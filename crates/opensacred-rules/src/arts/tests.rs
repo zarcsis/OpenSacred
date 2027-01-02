@@ -1207,12 +1207,16 @@ fn an_arts_clip_strikes_at_its_hit_points() {
     assert_eq!(hardhit_point(&[]), 0.5);
     assert_eq!(hardhit_point(&[1.5]), 0.5);
     assert!(!due(0.5, 0.5) && due(0.5, 0.51));
-    // 100 to 250 the reach, within 10 (`0x4FD0F0`: 99 < d < 251); 0 where it stands; the jumps
-    // not here.
+    // 100 to 250 the reach, within 10 (`0x4FD0F0`: 99 < d < 251); 1..=99 and 251+ the distance
+    // itself, within 10; 0 where it stands; negative (the jumps) none.
+    assert_eq!(made_from(99, 130.0), Some((99.0, 10.0)));
     assert_eq!(made_from(100, 130.0), Some((130.0, 10.0)));
-    assert_eq!(made_from(251, 130.0), None);
     assert_eq!(made_from(130, 130.0), Some((130.0, 10.0)));
+    assert_eq!(made_from(250, 130.0), Some((130.0, 10.0)));
+    assert_eq!(made_from(251, 130.0), Some((251.0, 10.0)));
+    assert_eq!(made_from(300, 130.0), Some((300.0, 10.0)));
     assert_eq!(made_from(0, 130.0).map(|(at, _)| at), Some(0.0));
+    assert_eq!(made_from(-1, 130.0), None);
     assert_eq!(made_from(-290, 130.0), None);
 }
 
@@ -1227,7 +1231,11 @@ fn the_order_makes_an_art_within_its_distance_walks_to_a_far_target_and_steps_ba
     // A rider within 120; an art of no distance at any.
     assert_eq!(at_order(130.0, RIDER_WITHIN, 20.0), Reach::Make);
     assert_eq!(at_order(0.0, f32::INFINITY, 900.0), Reach::Make);
-    // On the way, 35 short of it to 30 beyond it at a tick.
+    // On the way, `at <= 0.0` makes at once (`0x4FD35D`, `0x4FDE34`, e.g. Dwarf pistol once LOS
+    // opens); otherwise 35 short of it to 30 beyond it at a tick.
+    assert_eq!(on_the_way(0.0, 400.0), Reach::Make);
+    assert_eq!(on_the_way(-1.0, 400.0), Reach::Make);
+    assert_eq!(on_the_way(0.5, 400.0), Reach::Approach);
     assert_eq!(on_the_way(80.0, 110.0), Reach::Make);
     assert_eq!(on_the_way(80.0, 110.5), Reach::Approach);
     assert_eq!(on_the_way(80.0, 45.0), Reach::Make);
@@ -3869,9 +3877,11 @@ fn window_level_factor_matches_strike_and_special_art_factors() {
     art.factor = [1.2, 0.2];
     art.value_58 = [1.5, 0.5];
 
-    // Regular weapon art: W50, halved when dual-wielding.
+    // Regular weapon art: W50, halved when dual-wielding; 1013 and 1084 stay unhalved.
     assert!((window_level_factor(1001, 4, &art, false) - 2.0).abs() < 1e-6);
     assert!((window_level_factor(1001, 4, &art, true) - 1.0).abs() < 1e-6);
+    assert!((window_level_factor(1013, 4, &art, true) - 2.0).abs() < 1e-6);
+    assert!((window_level_factor(1084, 4, &art, true) - 2.0).abs() < 1e-6);
 
     // Gladiator jump 1003: landing factor W58, halved when dual-wielding.
     assert!((window_level_factor(1003, 4, &art, false) - 3.5).abs() < 1e-6);
@@ -3881,18 +3891,22 @@ fn window_level_factor_matches_strike_and_special_art_factors() {
     assert!((window_level_factor(1083, 4, &art, false) - 3.5).abs() < 1e-6);
     assert!((window_level_factor(1083, 4, &art, true) - 3.5).abs() < 1e-6);
 
-    // Vampiress dominate 1024/1025: sqrt(L)/value_58[1] + value_58[0], guarding step == 0.
+    // Vampiress dominate 1024/1025: sqrt(L)/value_58[1] + value_58[0], guarding step == 0,
+    // halved when dual-wielding (`0x4EA3F0`).
     assert!((window_level_factor(1024, 4, &art, false) - (2.0 / 0.5 + 1.5)).abs() < 1e-6);
+    assert!((window_level_factor(1024, 4, &art, true) - (2.0 / 0.5 + 1.5) * 0.5).abs() < 1e-6);
     let mut zero_step = art.clone();
     zero_step.value_58 = [1.5, 0.0];
     assert!((window_level_factor(1025, 4, &zero_step, false) - 1.5).abs() < 1e-6);
+    assert!((window_level_factor(1025, 4, &zero_step, true) - 0.75).abs() < 1e-6);
 
-    // Gladiator backbreaker 1010: backbreaker_factor (unhalved).
+    // Gladiator backbreaker 1010: backbreaker_factor, halved when dual-wielding (`0x4EA3F0`).
     assert!(
         (window_level_factor(1010, 4, &art, false) - f64::from(backbreaker_factor(4))).abs() < 1e-6
     );
     assert!(
-        (window_level_factor(1010, 4, &art, true) - f64::from(backbreaker_factor(4))).abs() < 1e-6
+        (window_level_factor(1010, 4, &art, true) - f64::from(backbreaker_factor(4)) * 0.5).abs()
+            < 1e-6
     );
 
     // Other ids yield 0.0.

@@ -402,10 +402,17 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                     .ok()
                     .and_then(|(.., stashed)| stashed.map(|stashed| stashed.way.level))
             });
-        // A rider within 120 of it at the order (`0x4FE630`).
+        // A rider within 120 of it at the order (`0x4FE630`); a non-zero distance art also wants
+        // the maker on its target's layer before making at once (`0x4FD420`).
         let within = if riding { arts::RIDER_WITHIN } else { within };
         let reach = if !on_the_way {
-            arts::at_order(at, within, distance)
+            if gone || at <= 0.0 {
+                Reach::Make
+            } else if onto.flatten() != level {
+                Reach::Approach
+            } else {
+                arts::at_order(at, within, distance)
+            }
         } else if !body.ordered() && body.target().is_none() {
             // Its walk over, it makes the art where it stands (`0x4FD87A`).
             Reach::Make
@@ -978,7 +985,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     let blend = Duration::from_secs_f32(arts::clip_blend(blend, rate));
     transitions.play(player, node, blend).set_speed(played);
     let factor = if style == Style::Backbreaker {
-        arts::backbreaker_factor(level)
+        arts::held_factor(arts::backbreaker_factor(level), action.halved)
     } else {
         arts::strike_factor(arts.kind, record, level, action.halved)
     };

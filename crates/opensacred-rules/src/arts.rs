@@ -812,16 +812,15 @@ pub fn strike_factor(kind: u32, record: &WeaponArt, level: u32, halved: bool) ->
 /// The damage multiplier of a weapon art `id` at level in play `level` for the statistics window
 /// (`0x4D1EB0`, `0x6A6550`, `0x563FD0`; docs/re/character.md, "The hovered lines and their
 /// panels"), with `halved` applied where dual-wielding halves strikes ([`held_factor`]):
-/// [`factor`] halved for the regular weapon arts, [`jump_quake`]'s landing factor halved for
-/// `1003`, [`hurl_factor`] for `1083`, `√L/W5C + W58` for `1024` and `1025`,
-/// [`backbreaker_factor`] for `1010`, and `0.0` for any other id (`0x4D1EB0` returns `52 + 4·L`
-/// for `1014`, while `0x6A6550` overrides `1014` to `1.0` with zeroed damages in
-/// `tooltip::art::window_damage`).
+/// [`factor`] halved for the regular weapon arts (left unhalved for `1013` and `1084`),
+/// [`jump_quake`]'s landing factor halved for `1003`, [`hurl_factor`] unhalved for `1083`,
+/// `√L/W5C + W58` halved for `1024` and `1025`, [`backbreaker_factor`] halved for `1010`, and
+/// `0.0` for any other id (`0x4D1EB0` returns `52 + 4·L` for `1014`, while `0x6A6550` overrides
+/// `1014` to `1.0` with zeroed damages in `tooltip::art::window_damage`).
 pub fn window_level_factor(id: u16, level: u32, weapon: &WeaponArt, halved: bool) -> f64 {
     match id {
         1000..=1002
         | 1012
-        | 1013
         | 1015..=1017
         | 1020
         | 1031
@@ -834,8 +833,8 @@ pub fn window_level_factor(id: u16, level: u32, weapon: &WeaponArt, halved: bool
         | 1069..=1071
         | 1073..=1075
         | 1078..=1080
-        | 1084
         | 1090..=1092 => f64::from(held_factor(factor(weapon, level), halved)),
+        1013 | 1084 => f64::from(factor(weapon, level)),
         1003 => f64::from(held_factor(jump_quake(weapon, level).1, halved)),
         1083 => f64::from(hurl_factor(weapon, level)),
         1024 | 1025 => {
@@ -845,9 +844,12 @@ pub fn window_level_factor(id: u16, level: u32, weapon: &WeaponArt, halved: bool
             } else {
                 f64::from(level).sqrt() / step
             };
-            root + f64::from(weapon.value_58[0])
+            f64::from(held_factor(
+                narrow(root + f64::from(weapon.value_58[0])),
+                halved,
+            ))
         }
-        1010 => f64::from(backbreaker_factor(level)),
+        1010 => f64::from(held_factor(backbreaker_factor(level), halved)),
         _ => 0.0,
     }
 }
@@ -1229,14 +1231,14 @@ pub fn due(point: f32, done: f32) -> bool {
 
 /// How far from its target a creature makes an art of the record's distance `distance`, and how
 /// near that it must stand at the order (`0x4FD0F0`, `0x4FD420`): 100 to 250 the reach of the two
-/// creatures `reach`, within 10 of it; 1 to 99 the distance itself, within 10 of it (1010's 80,
-/// the one such record); 0 where it stands; none for another, the jumps' below 0 among them (not
-/// here). A rider's is 120 ([`RIDER_WITHIN`]).
+/// creatures `reach`, within 10 of it; 1 to 99 (1010's 80) and 251 or more the distance itself,
+/// within 10 of it; 0 where it stands; none below 0 (the jumps, handled apart). A rider's is 120
+/// ([`RIDER_WITHIN`]).
 pub fn made_from(distance: i32, reach: f32) -> Option<(f32, f32)> {
     match distance {
         0 => Some((0.0, f32::INFINITY)),
-        1..=99 => Some((narrow(f64::from(distance)), MADE_WITHIN)),
         100..=250 => Some((reach, MADE_WITHIN)),
+        1..=99 | 251.. => Some((narrow(f64::from(distance)), MADE_WITHIN)),
         _ => None,
     }
 }
@@ -1279,11 +1281,14 @@ pub fn at_order(at: f32, within: f32, distance: f32) -> Reach {
 }
 
 /// What a creature walking to the distance `at` of an art does at a tick of the world, `distance`
-/// from its target (`0x4FD0F0`'s state 1): more than 30 beyond it, walks to the target again
-/// (`0x4FDB3F`); more than 35 short of it, steps back again (`0x4FDB8A`); else makes it at once
-/// (`0x4FDE34`).
+/// from its target (`0x4FD0F0`'s state 1): at 0 or below (`0x4FD35D`, e.g. a Dwarf pistol once a
+/// straight line of sight opens), makes it at once (`0x4FDE34`); more than 30 beyond it, walks to
+/// the target again (`0x4FDB3F`); more than 35 short of it, steps back again (`0x4FDB8A`); else
+/// makes it at once (`0x4FDE34`).
 pub fn on_the_way(at: f32, distance: f32) -> Reach {
-    if distance > at + MOVING_BEYOND {
+    if at <= 0.0 {
+        Reach::Make
+    } else if distance > at + MOVING_BEYOND {
         Reach::Approach
     } else if distance < at - MOVING_SHORT {
         Reach::StepBack

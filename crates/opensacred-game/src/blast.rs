@@ -150,7 +150,7 @@ fn spread(
     time: Res<Time>,
     mut dice: ResMut<Dice>,
     mut blasts: Query<(Entity, &mut Blasting)>,
-    casters: Query<&Transform, (With<Body>, Without<Blasting>)>,
+    casters: Query<(&Transform, Option<&fight::Holding>), (With<Body>, Without<Blasting>)>,
     creatures: Query<
         (
             Entity,
@@ -170,11 +170,13 @@ fn spread(
             commands.entity(entity).despawn();
             continue;
         }
-        let Ok(from) = casters.get(blasting.caster).map(|t| t.translation) else {
+        let Ok((from_tf, holding)) = casters.get(blasting.caster) else {
             debug!("blast: {entity} ends, its caster {} gone", blasting.caster);
             commands.entity(entity).despawn();
             continue;
         };
+        let from = from_tf.translation;
+        let halved = holding.is_some_and(|holding| holding.0.two);
         let radius = blasting.blast.radius(blasting.time, blasting.radius);
         blasting.radius = radius;
         let at = blasting.at.xz();
@@ -195,6 +197,7 @@ fn spread(
             blasting.touched.push(target);
             let distance = crate::making::whole_distance(from, place);
             if let Some(share) = blasting.blast.share(distance) {
+                let share = opensacred_rules::arts::held_factor(share, halved);
                 debug!(
                     "blast: {entity} of {} strikes {target} {distance} off, its share {share:.3}",
                     blasting.caster
@@ -583,5 +586,31 @@ mod tests {
             vec![foe]
         );
         assert_eq!(app.world().resource::<Seen>().0.len(), 1);
+    }
+
+    #[test]
+    fn dual_wielding_halves_blast_strike_share() {
+        let run = |two: bool| -> f32 {
+            let mut app = app();
+            let holds = opensacred_rules::fight::Holds {
+                two,
+                ..Default::default()
+            };
+            let daemon = app
+                .world_mut()
+                .spawn((
+                    crate::hero::Body::standing(),
+                    Transform::default(),
+                    fight::Holding(holds),
+                ))
+                .id();
+            let _foe = creature(&mut app, (2, 10), Vec3::new(50.0, 0.0, 0.0), None, true);
+            app.world_mut().spawn(blast(daemon));
+            run_to(&mut app, 0.5);
+            app.world().resource::<Seen>().0[0].share
+        };
+        let single = run(false);
+        let dual = run(true);
+        assert!((dual - single * 0.5).abs() < 1e-6, "{dual} vs {single}");
     }
 }
