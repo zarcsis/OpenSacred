@@ -63,12 +63,12 @@ fn bone_of(look: usize) -> Option<&'static [&'static str]> {
     }
 }
 
-/// Whether a bolt of the kind `kind` ends as it goes under the ground (the system flag `0x01`,
-/// `0x5AA3CE`): the fireball's (`0x51`) and the Daemon's (`0x53`), not the railgun's or the BFG's
-/// (`0x50`).
-fn ends_underground(kind: crate::bolt_looks::Kind) -> bool {
+/// Whether a bolt of `look` ends as it goes under the ground (the system flag `0x01`,
+/// `0x5AA3CE`): the fireball's (`0x51`), the Daemon's (`0x53`), and the fire bolt 922's (`0x53`),
+/// not the railgun's or the BFG's (`0x50`).
+fn ends_underground(look: usize) -> bool {
     use crate::bolt_looks::Kind;
-    matches!(kind, Kind::Fireball | Kind::Emperor)
+    matches!(look_of(look), Some(Kind::Fireball | Kind::Emperor)) || look == FIRE_BOLT_LOOK
 }
 
 /// Where a bolt of the course's look `look` leaves its shooter `shooter` standing at `at`: at
@@ -989,9 +989,9 @@ fn fly(
                 }
             }
         }
-        // A fireball or the Daemon's bolt under the ground ends at once, after its strike
-        // (`+0x74`'s bit `0x1`).
-        let under = bolt.kind.is_some_and(ends_underground)
+        // A fireball, Daemon's bolt, or fire bolt 922 under the ground ends at once, after its
+        // strike (`+0x74`'s bit `0x1`).
+        let under = ends_underground(course.look)
             && bolt
                 .level_at
                 .zip(standing)
@@ -1398,7 +1398,6 @@ mod tests {
 
     #[test]
     fn the_bolts_leave_from_their_systems_bones() {
-        use crate::bolt_looks::Kind;
         assert_eq!(bone_of(0), Some(&["Bip01 R Hand"][..]));
         assert_eq!(bone_of(2), Some(&["Bip01 R Hand"][..]));
         assert_eq!(bone_of(3), Some(&["Bip01 L Hand"][..]));
@@ -1408,9 +1407,32 @@ mod tests {
         assert_eq!(bone_of(SPLINTERS_LOOK), Some(&["Bip01 L Hand"][..]));
         assert_eq!(bone_of(BUBBLE_LOOK), Some(&["Bip01 R Hand"][..]));
         assert_eq!(bone_of(8), None);
-        // The flag 0x01: the fireball's and the Daemon's end under the ground.
-        assert!(ends_underground(Kind::Fireball) && ends_underground(Kind::Emperor));
-        assert!(!ends_underground(Kind::Railgun) && !ends_underground(Kind::Bfg));
+        // The flag 0x01: the fireball's, the Daemon's, and the fire bolt 922's end under ground.
+        assert!(ends_underground(3) && ends_underground(2) && ends_underground(FIRE_BOLT_LOOK));
+        assert!(!ends_underground(0) && !ends_underground(1) && !ends_underground(WHIRLWIND_LOOK));
+    }
+
+    #[test]
+    fn fire_bolt_922_ends_at_once_underground() {
+        let mut world = stepped(
+            &[0x40; 4],
+            Course::fire_bolt(),
+            (0.0, 0.01),
+            Vec2::X,
+            |world| world.spawn((Transform::default(), Body::standing())).id(),
+            |world| {
+                let mut bolts = world.query::<&mut Flying>();
+                for mut bolt in bolts.iter_mut(world) {
+                    bolt.level_at = Some(-10.0);
+                }
+            },
+        );
+        let ended: Vec<_> = world
+            .resource_mut::<Messages<crate::bolt_looks::Ended>>()
+            .drain()
+            .collect();
+        assert_eq!(ended.len(), 1);
+        assert!(ended[0].at_once && !ended[0].timed);
     }
 
     /// A world of one bolt of `course`, `flown` seconds on, over a row of the one cell `ground`,

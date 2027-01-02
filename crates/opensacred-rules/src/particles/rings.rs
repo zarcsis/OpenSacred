@@ -128,7 +128,7 @@ fn sparks_burst(middle: [f32; 3], dice: &mut impl Dice) -> Burst {
     Burst {
         texture: "PARTICLE_SPARK06",
         grid: 1,
-        blend: Blend::Add,
+        blend: Blend::Whole,
         layer: Layer {
             life: -170.0,
             size: -6.0,

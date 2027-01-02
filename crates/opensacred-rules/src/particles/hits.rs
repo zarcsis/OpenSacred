@@ -268,7 +268,7 @@ pub fn hit_sparks(sparks: Sparks, dice: &mut impl Dice) -> Burst {
     Burst {
         texture: sparks.texture(),
         grid: 1,
-        blend: Blend::Add,
+        blend: Blend::Whole,
         layer: Layer {
             life: -200.0,
             size: -4.0,

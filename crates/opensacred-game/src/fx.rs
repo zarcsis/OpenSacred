@@ -480,7 +480,7 @@ const VERTEX: &str = "embedded://opensacred_game/effects.wesl";
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
 #[bind_group_data(ParticlesKey)]
 pub(crate) struct Particles {
-    whole: bool,
+    pub(crate) whole: bool,
     layered: bool,
     over: bool,
     mixed: bool,

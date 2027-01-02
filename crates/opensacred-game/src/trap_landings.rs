@@ -23,6 +23,11 @@ use crate::spawning::Rng;
 /// `iso::UNTINTED` (`0x778980`; docs/re/effects.md, "The traps' landings").
 const POISON_STEP: f32 = 1.0;
 
+/// A pentagram landing that burst on targets (`spells::traps::pentagrams`), distinct from
+/// timeout or idle-sector despawn (`0x772C40`, `+0x74` bit `0x2`).
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct Burst(pub(crate) Entity);
+
 /// What a trap's ball made where it landed, which takes its look: the pentagram of its seconds,
 /// the confusion or the ground's poison, whether a hero threw it (`spells`).
 #[derive(Component, Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -317,22 +322,28 @@ fn run(
     time: Res<Time>,
     mut shown: Query<(Entity, &mut Shown, &GlobalTransform)>,
     landings: Query<(), With<Landing>>,
+    mut bursts: MessageReader<Burst>,
     (mut dice, mut meshes, orders): (ResMut<Dice>, ResMut<Assets<Mesh>>, crate::fx::Orders),
 ) {
     let dt = time.delta_secs().min(0.1);
     let s = iso::MODEL_SCALE;
+    let bursted: Vec<Entity> = bursts.read().map(|b| b.0).collect();
     for (entity, mut look, at) in &mut shown {
         let look = &mut *look;
-        let gone = look
+        let burst = look
             .landing
-            .is_none_or(|landing| !landings.contains(landing));
+            .is_some_and(|landing| bursted.contains(&landing));
+        let gone = burst
+            || look
+                .landing
+                .is_none_or(|landing| !landings.contains(landing));
         if gone {
             look.landing = None;
         }
         let mut quads: [Quads; 3] = std::array::from_fn(|_| Quads::default());
         match &mut look.system {
             System::Pentagram(pentagram) => {
-                pentagram.update(dt, gone, &mut dice.0);
+                pentagram.update(dt, gone, burst, &mut dice.0);
                 if pentagram.done() {
                     commands.entity(entity).despawn();
                     continue;
@@ -444,10 +455,12 @@ impl Plugin for TrapLandingsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Dice>()
             .init_resource::<Looks>()
+            .add_message::<Burst>()
             .add_systems(
                 Update,
                 (show, run)
                     .chain()
+                    .after(crate::spells::Updated)
                     .in_set(Playing)
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
@@ -465,7 +478,7 @@ mod tests {
         let object = world.spawn(Landing::Pentagram(2.0)).id();
         let meshes = || std::array::from_fn(|_| Handle::default());
         let mut fading = PentagramKiller::new(2.0);
-        fading.update(0.5, true, &mut crate::seed::dice(1));
+        fading.update(0.5, true, false, &mut crate::seed::dice(1));
         world.spawn((
             Shown {
                 landing: Some(object),
@@ -554,5 +567,80 @@ mod tests {
             .map(|l| l.cloned())
             .collect();
         assert_eq!(layers, vec![Some(RenderLayers::layer(iso::UNTINTED)); 3]);
+    }
+
+    #[test]
+    fn expired_or_idle_ended_pentagram_fades_without_bursting() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<Dice>()
+            .add_message::<Burst>()
+            .add_systems(Update, run);
+
+        let spawn_armed = |app: &mut App, seconds: f32| {
+            let landing = app.world_mut().spawn(Landing::Pentagram(seconds)).id();
+            let mut pentagram = PentagramKiller::new(seconds);
+            let mut dice = crate::seed::dice(1);
+            // Arm it to t = 2.85 s (clock < 3.0 s so clamped dt 0.1 s leaves clock = 2.95 < 3.0).
+            for _ in 0..57 {
+                pentagram.update(0.05, false, false, &mut dice);
+            }
+            let meshes: [Handle<Mesh>; 3] = std::array::from_fn(|_| {
+                app.world_mut().resource_mut::<Assets<Mesh>>().add(empty())
+            });
+            let shown = app
+                .world_mut()
+                .spawn((
+                    Shown {
+                        landing: Some(landing),
+                        system: System::Pentagram(pentagram),
+                        meshes,
+                    },
+                    GlobalTransform::default(),
+                ))
+                .id();
+            (landing, shown)
+        };
+
+        // 1. Timeout / EndsIdle despawn with `dt = 0.2` (clamped to 0.1 -> clock 2.95 < 3.0):
+        //    must fade with zero fire puffs instead of entering Burst.
+        let (expired_landing, expired_shown) = spawn_armed(&mut app, 3.0);
+        // 2. Real burst on targets (Burst message emitted even before despawn flushes):
+        //    must enter Burst and emit fire puffs.
+        let (burst_landing, burst_shown) = spawn_armed(&mut app, 10.0);
+
+        app.world_mut().despawn(expired_landing);
+        app.world_mut().write_message(Burst(burst_landing));
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f32(0.2));
+        app.update();
+        app.world_mut().despawn(burst_landing);
+        for _ in 0..5 {
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_secs_f32(0.05));
+            app.update();
+        }
+
+        let System::Pentagram(expired) = &app.world().get::<Shown>(expired_shown).unwrap().system
+        else {
+            panic!("expected expired pentagram");
+        };
+        assert!(
+            expired.system.particles.is_empty(),
+            "expired/idle-ended pentagram must not emit burst fire puffs"
+        );
+        let System::Pentagram(bursted) = &app.world().get::<Shown>(burst_shown).unwrap().system
+        else {
+            panic!("expected burst pentagram");
+        };
+        assert!(
+            !bursted.system.particles.is_empty(),
+            "real burst pentagram must emit fire puffs"
+        );
     }
 }

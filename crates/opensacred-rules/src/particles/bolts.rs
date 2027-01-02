@@ -472,6 +472,9 @@ impl GoblinImpact {
 /// `0x7AA980`).
 pub const WINDSTRIKE_TEXTURE: &str = "PARTICLE_CLOUD01";
 pub const SHADDAR_TEXTURE: &str = "PARTICLE_SMOKE03";
+/// The fire bolt's world light radius (`0x7AAC20`; docs/re/effects.md, "The whirlwind and the
+/// fire bolt").
+pub const SHADDAR_LIGHT: f32 = 200.0;
 const WINDSTRIKE_COUNT: usize = 200;
 /// How fast a whirlwind's puff loses its life, a second (`0x78A170`'s layer).
 const WINDSTRIKE_FADES: f32 = 400.0;
@@ -607,13 +610,13 @@ impl BoltTrail {
         }
     }
 
-    /// Its bolt's end: it makes no more; the whirlwind's at a cell that stops it, `at_once`, goes
-    /// at once with its puffs (`+0x74`'s bit `0x2`); the fire bolt's at its hit or a cell that
-    /// stops it, not past its 2 s (`timed`), first bursts one puff more about its place, of the
-    /// size 10, turned at random, up to 15 off and flying off at up to 20 along each axis
-    /// (`0x7AAAC0`–`0x7AAB46`, #3457), of the trail's ramp and life.
+    /// Its bolt's end: it makes no more; `at_once` clears all particles immediately without
+    /// bursting (whirlwind wall-stop `+0x74` bit `0x2`, or underground / unloaded / caster-gone
+    /// `+0x74` bit `0x1`); otherwise the fire bolt at its hit or wall-stop (`!timed`) bursts one
+    /// last puff of size 10, turned at random, up to 15 off and flying off at up to 20 along each
+    /// axis (`0x7AAAC0`–`0x7AAB46`, #3457), of the trail's ramp and life.
     pub fn end(&mut self, at_once: bool, timed: bool, dice: &mut impl Dice) {
-        if !self.out && self.kind == TrailKind::Shaddar && !timed {
+        if !self.out && self.kind == TrailKind::Shaddar && !timed && !at_once {
             let last = Block {
                 size: spread(10.0, 0.0),
                 angle: spread(std::f32::consts::PI, std::f32::consts::PI),
@@ -624,7 +627,7 @@ impl BoltTrail {
             self.system.burst(&last, 1, SHADDAR_COUNT, dice);
         }
         self.out = true;
-        if at_once && self.kind == TrailKind::Windstrike {
+        if at_once {
             self.system.particles.clear();
         }
     }

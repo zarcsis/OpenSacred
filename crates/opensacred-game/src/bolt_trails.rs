@@ -41,13 +41,14 @@ struct Looks {
 }
 
 /// A trail's look, which outlives its bolt while its particles live: its bolt while it flies,
-/// its particles, its bolt's place, and its mesh.
+/// its particles, its bolt's place, its mesh, and (for the fire bolt 922) its world light child.
 #[derive(Component)]
 struct Shown {
     bolt: Option<Entity>,
     trail: BoltTrail,
     place: Vec3,
     mesh: Handle<Mesh>,
+    lamp: Option<Entity>,
 }
 
 /// A trail as a save keeps it (#3774): its particles, its place, and
@@ -163,17 +164,31 @@ fn show(
             // `0x20` (docs/re/effects.md, "The classes' alphas", #4278).
             shown.with_child((drawn, RenderLayers::layer(iso::UNTINTED)));
         }
-        // The fire bolt's Direct3D light, at its place while it flies (`0x7AA980`, `0x7AAB90`).
-        if matches!(trail.0, TrailKind::Shaddar) && !alone {
+        // The fire bolt's world light (200, `0x7AAC20`) and Direct3D light (`0x7AA980`,
+        // `0x7AAB90`), active while it flies and while its fading puffs outlive it (including an
+        // `Alone` save reload).
+        let lamp = matches!(trail.0, TrailKind::Shaddar).then(|| {
+            let light = shown
+                .commands()
+                .spawn((
+                    Transform::from_translation(
+                        resumed.map_or(at, |saved| saved.place).with_y(0.0),
+                    ),
+                    Visibility::default(),
+                    crate::daynight::Light(particles::SHADDAR_LIGHT),
+                ))
+                .id();
+            shown.add_child(light);
             let owner = shown.id();
             shown.commands().spawn(crate::fx_lights::light(
                 crate::fx_lights::FIRE,
                 crate::fx_lights::LOW,
-                at,
+                resumed.map_or(at, |saved| saved.place),
                 owner,
-                (Some(entity), Vec3::ZERO),
+                ((!alone).then_some(entity), Vec3::ZERO),
             ));
-        }
+            light
+        });
         let [r, g, b, _] = colour;
         shown.insert(Shown {
             bolt: (!alone).then_some(entity),
@@ -183,6 +198,7 @@ fn show(
             ),
             place: resumed.map_or(at, |saved| saved.place),
             mesh,
+            lamp,
         });
         if alone {
             commands.entity(entity).despawn();
@@ -194,13 +210,19 @@ fn show(
     }
 }
 
+/// Filter selecting child world-light transforms disjoint from flying [`Trail`] bolts.
+type LampFilter = (With<crate::daynight::Light>, Without<Trail>);
+
 /// Runs each trail a frame on (`0x789EA0`, `0x789F50`; `0x7AAA60`, `0x7AAB90`): its particles
 /// along its bolt's way, its end with its bolt's, and its own end with its last particle.
 fn blow(
     mut commands: Commands,
     time: Res<Time>,
     mut shown: Query<(Entity, &mut Shown)>,
-    bolts: Query<&Transform, With<Trail>>,
+    (bolts, mut lamps): (
+        Query<&Transform, With<Trail>>,
+        Query<&mut Transform, LampFilter>,
+    ),
     mut ends: MessageReader<crate::bolt_looks::Ended>,
     (mut dice, mut meshes, orders): (ResMut<Dice>, ResMut<Assets<Mesh>>, crate::fx::Orders),
 ) {
@@ -210,21 +232,34 @@ fn blow(
     let ended: Vec<crate::bolt_looks::Ended> = ends.read().copied().collect();
     for (entity, mut look) in &mut shown {
         let look = &mut *look;
-        match look.bolt.map(|bolt| bolts.get(bolt)) {
-            Some(Ok(place)) => look.place = place.translation,
-            _ => {
-                if let Some(bolt) = look.bolt.take() {
-                    // A cell that stops a whirlwind ends its dust at once (`+0x74`'s bit `0x2`); a
-                    // fire bolt's hit or a cell that stops it bursts its last puff, its 2 s run out
-                    // none (`0x7AAAC0`, #3457).
-                    let end = ended.iter().find(|end| end.bolt == bolt);
-                    let at_once =
-                        end.is_some_and(|end| end.at_once || (!end.timed && end.hit.is_none()));
-                    let timed = end.is_none_or(|end| end.timed);
-                    debug!("bolt trails: {bolt} ends, at once {at_once}, timed {timed}");
-                    look.trail.end(at_once, timed, &mut dice.0);
-                }
+        if let Some(bolt) = look.bolt {
+            if let Some(end) = ended.iter().find(|end| end.bolt == bolt) {
+                look.bolt = None;
+                look.place = end.at;
+                // A cell that stops a whirlwind ends its dust at once (`+0x74`'s bit `0x2`); a
+                // fire bolt's hit or a cell that stops it bursts its last puff, its 2 s run out
+                // none (`0x7AAAC0`, #3457), while `at_once` clears either without bursting.
+                let at_once = end.at_once
+                    || (look.trail.kind == TrailKind::Windstrike
+                        && !end.timed
+                        && end.hit.is_none());
+                debug!(
+                    "bolt trails: {bolt} ends, at once {at_once}, timed {}",
+                    end.timed
+                );
+                look.trail.end(at_once, end.timed, &mut dice.0);
+            } else if let Ok(place) = bolts.get(bolt) {
+                look.place = place.translation;
+            } else {
+                look.bolt = None;
+                debug!("bolt trails: {bolt} gone without Ended, timed true");
+                look.trail.end(false, true, &mut dice.0);
             }
+        }
+        if let Some(lamp) = look.lamp
+            && let Ok(mut at) = lamps.get_mut(lamp)
+        {
+            at.translation = look.place.with_y(0.0);
         }
         look.trail.update(dt, models(look.place), &mut dice.0);
         if look.trail.done() {
@@ -276,9 +311,145 @@ impl Plugin for BoltTrailsPlugin {
                 Update,
                 (show, blow)
                     .chain()
+                    .after(crate::bolts::Flown)
                     .in_set(Playing)
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shaddar_magic_spawns_world_light_200_and_alone_reload_keeps_d3d_light() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_resource::<Heights>()
+            .init_resource::<Looks>()
+            .add_systems(Update, show);
+        // Flying fire bolt 922.
+        app.world_mut().spawn((
+            Trail(TrailKind::Shaddar),
+            Transform::from_xyz(10.0, 5.0, 20.0),
+        ));
+        // Reloaded `Alone` fire bolt 922 (`flies: false`).
+        let mut fading = BoltTrail::new(TrailKind::Shaddar);
+        fading.update(0.05, [0.0; 3], &mut crate::seed::dice(1));
+        app.world_mut().spawn((
+            Trail(TrailKind::Shaddar),
+            Transform::from_xyz(30.0, 5.0, 40.0),
+            crate::fx::Resumes(SavedTrail {
+                trail: fading,
+                place: Vec3::new(30.0, 5.0, 40.0),
+                flies: false,
+            }),
+        ));
+        app.update();
+
+        let world_lights: Vec<(f32, bool)> = app
+            .world_mut()
+            .query::<(&crate::daynight::Light, Has<Visibility>)>()
+            .iter(app.world())
+            .map(|(light, has_vis)| (light.0, has_vis))
+            .collect();
+        assert_eq!(
+            world_lights,
+            vec![
+                (particles::SHADDAR_LIGHT, true),
+                (particles::SHADDAR_LIGHT, true),
+            ]
+        );
+        let d3d_lights: Vec<Option<Entity>> = app
+            .world_mut()
+            .query::<&crate::fx_lights::FxLight>()
+            .iter(app.world())
+            .map(|light| light.follows)
+            .collect();
+        assert_eq!(d3d_lights.len(), 2);
+        assert!(d3d_lights.iter().any(Option::is_some));
+        assert!(d3d_lights.iter().any(Option::is_none));
+    }
+
+    #[test]
+    fn shaddar_wall_stop_bursts_while_at_once_clears_immediately() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<Dice>()
+            .add_message::<crate::bolt_looks::Ended>()
+            .add_systems(Update, blow);
+
+        let spawn_pair = |app: &mut App| {
+            let bolt = app
+                .world_mut()
+                .spawn((Trail(TrailKind::Shaddar), Transform::default()))
+                .id();
+            let mut trail = BoltTrail::new(TrailKind::Shaddar);
+            let mut dice = crate::seed::dice(1);
+            for _ in 0..3 {
+                trail.update(0.05, [0.0; 3], &mut dice);
+            }
+            let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(empty());
+            let shown = app
+                .world_mut()
+                .spawn(Shown {
+                    bolt: Some(bolt),
+                    trail,
+                    place: Vec3::ZERO,
+                    mesh,
+                    lamp: None,
+                })
+                .id();
+            (bolt, shown)
+        };
+
+        let (wall_bolt, wall_shown) = spawn_pair(&mut app);
+        let (under_bolt, under_shown) = spawn_pair(&mut app);
+        let wall_before = app
+            .world()
+            .get::<Shown>(wall_shown)
+            .unwrap()
+            .trail
+            .system
+            .particles
+            .len();
+
+        // Wall-stopped 922 (`at_once: false, timed: false, hit: None`) bursts 1 last puff.
+        app.world_mut().write_message(crate::bolt_looks::Ended {
+            bolt: wall_bolt,
+            at: Vec3::ZERO,
+            hit: None,
+            timed: false,
+            at_once: false,
+        });
+        // Underground/unloaded 922 (`at_once: true`) clears immediately and despawns.
+        app.world_mut().write_message(crate::bolt_looks::Ended {
+            bolt: under_bolt,
+            at: Vec3::ZERO,
+            hit: None,
+            timed: false,
+            at_once: true,
+        });
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f32(0.01));
+        app.update();
+
+        let wall = app
+            .world()
+            .get::<Shown>(wall_shown)
+            .expect("wall-stopped 922 fades instead of despawning immediately");
+        assert_eq!(wall.trail.system.particles.len(), wall_before + 1);
+        assert!(
+            app.world().get_entity(under_shown).is_err(),
+            "at_once 922 must clear and despawn immediately"
+        );
     }
 }

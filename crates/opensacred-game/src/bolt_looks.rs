@@ -26,7 +26,7 @@ use opensacred_rules::particles::{self, Emperor, Firestrike};
 use opensacred_rules::spawning::Rng;
 
 use crate::frame::{Playing, Step};
-use crate::fx::{LaidApart, Quads, empty, particle_material, particle_texture};
+use crate::fx::{LaidApart, Quads, blend_material, empty, particle_texture};
 use crate::game::{AppState, Data};
 use crate::{daynight, iso};
 
@@ -118,31 +118,33 @@ enum System {
     Emperor(Emperor),
 }
 
-/// The textures of a kind's parts and how each is drawn: laid over by its alpha, or added.
-fn parts(kind: Kind) -> &'static [(&'static str, AlphaMode)] {
+/// The textures of a kind's parts and how each is drawn (`Blend::Over`, `Blend::Add`, or
+/// `Blend::Whole` for `ONE`/`ONE`; docs/re/effects.md, "The bolts").
+fn parts(kind: Kind) -> &'static [(&'static str, particles::Blend)] {
+    use particles::Blend;
     match kind {
         Kind::Railgun => &[
-            ("FX_PLASMA_CENTER", AlphaMode::Blend),
-            ("PARTICLE_GLOW01", AlphaMode::Add),
+            ("FX_PLASMA_CENTER", Blend::Over),
+            ("PARTICLE_GLOW01", Blend::Add),
         ],
         Kind::Bfg => &[
-            ("FX_BFG_1", AlphaMode::Add),
-            ("FX_BFG_2", AlphaMode::Add),
-            ("FX_BFG_3", AlphaMode::Add),
-            ("PARTICLE_GLOW03", AlphaMode::Add),
+            ("FX_BFG_1", Blend::Whole),
+            ("FX_BFG_2", Blend::Whole),
+            ("FX_BFG_3", Blend::Whole),
+            ("PARTICLE_GLOW03", Blend::Whole),
         ],
-        Kind::Fireball => &[(particles::FIRESTRIKE_TEXTURE, AlphaMode::Add)],
+        Kind::Fireball => &[(particles::FIRESTRIKE_TEXTURE, Blend::Whole)],
         Kind::Emperor => &[
-            (particles::EMPEROR_TEXTURE, AlphaMode::Add),
-            (particles::EMPEROR_GLOW_TEXTURE, AlphaMode::Add),
+            (particles::EMPEROR_TEXTURE, Blend::Add),
+            (particles::EMPEROR_GLOW_TEXTURE, Blend::Whole),
         ],
     }
 }
 
-/// The parts' materials by their texture, made as the first is asked; none where the texture is
-/// missing.
+/// The parts' materials by their texture and blend, made as the first is asked; none where the
+/// texture is missing.
 #[derive(Resource, Default)]
-struct Materials(HashMap<&'static str, Option<Handle<crate::fx::Effect>>>);
+struct Materials(HashMap<(&'static str, particles::Blend), Option<Handle<crate::fx::Effect>>>);
 
 /// The looks' rolls: their particles' and the glow's flicker.
 #[derive(Resource)]
@@ -181,10 +183,10 @@ fn make(
             });
         let mut look = commands.entity(entity);
         let mut handles = Vec::new();
-        for &(texture, mode) in parts(unmade.kind) {
+        for &(texture, blend) in parts(unmade.kind) {
             let material = made
                 .0
-                .entry(texture)
+                .entry((texture, blend))
                 .or_insert_with(|| {
                     let image = data
                         .as_ref()
@@ -192,7 +194,7 @@ fn make(
                     if image.is_none() {
                         warn!("bolt_looks: no texture {texture}; its part is not drawn");
                     }
-                    image.map(|image| materials.add(particle_material(image, mode)))
+                    image.map(|image| materials.add(blend_material(image, blend)))
                 })
                 .clone();
             let mesh = meshes.add(empty());
@@ -725,5 +727,46 @@ mod tests {
                 p[1]
             );
         }
+    }
+
+    #[test]
+    fn bolt_materials_use_whole_blend_only_for_one_one_parts() {
+        let check = |kind: Kind, expected: &[(&str, bool, AlphaMode)]| {
+            let actual: Vec<_> = parts(kind)
+                .iter()
+                .map(|&(name, blend)| {
+                    let mat = blend_material(Handle::default(), blend);
+                    (name, mat.extension.whole, mat.base.alpha_mode)
+                })
+                .collect();
+            assert_eq!(actual, expected, "{kind:?}");
+        };
+        check(
+            Kind::Railgun,
+            &[
+                ("FX_PLASMA_CENTER", false, AlphaMode::Blend),
+                ("PARTICLE_GLOW01", false, AlphaMode::Add),
+            ],
+        );
+        check(
+            Kind::Bfg,
+            &[
+                ("FX_BFG_1", true, AlphaMode::Add),
+                ("FX_BFG_2", true, AlphaMode::Add),
+                ("FX_BFG_3", true, AlphaMode::Add),
+                ("PARTICLE_GLOW03", true, AlphaMode::Add),
+            ],
+        );
+        check(
+            Kind::Fireball,
+            &[(particles::FIRESTRIKE_TEXTURE, true, AlphaMode::Add)],
+        );
+        check(
+            Kind::Emperor,
+            &[
+                (particles::EMPEROR_TEXTURE, false, AlphaMode::Add),
+                (particles::EMPEROR_GLOW_TEXTURE, true, AlphaMode::Add),
+            ],
+        );
     }
 }

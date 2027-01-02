@@ -955,7 +955,7 @@ fn the_falling_sparks_stand_small_and_fall_ever_faster_gone_in_two_seconds() {
         ([0.0; 3], 0.0, 3.0)
     );
     assert_eq!(sparks.ramp.at(255.0), [1.0, 0.0, 0.0, 1.0]);
-    assert!(sparks.blend == Blend::Add && sparks.light == 100.0 && !sparks.tinted);
+    assert!(sparks.blend == Blend::Whole && sparks.light == 100.0 && !sparks.tinted);
     assert_eq!(sparks.ground, Some(0.0));
     assert_eq!(sparks.texture, "PARTICLE_SPARK06");
     // Their buoyancy grows by 30 a second and their size falls by 1.5, their life none.
@@ -2141,6 +2141,19 @@ fn a_laser_segment_holds_and_fades_by_its_variant_and_lies_along_its_axis() {
     // A segment along y turns its x onto y, its z kept up.
     let [x, _, z] = laser_axes([0.0, 2.0, 0.0]);
     assert!((x[1] - 1.0).abs() < 1e-6 && (z[2] - 1.0).abs() < 1e-6);
+    // Straight screen-left (`-x`) rotates 180 degrees about +z instead of flipping to `+x`.
+    let neg = laser_axes([-1.0, 0.0, 0.0]);
+    assert_eq!(neg, [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]]);
+    // At exact threshold `size == 1e-7`, strict `< 1e-7` uses Rodrigues about `(0, -1, 0)`.
+    let boundary = laser_axes([-1.0, 0.0, 1e-7]);
+    assert!(
+        boundary[1][1] > 0.9 && boundary[2][2] < -0.9,
+        "{boundary:?}"
+    );
+    assert_eq!(
+        laser_axes([1.0, 0.0, 0.0]),
+        [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    );
     assert_eq!(LaserSegment::texture(LASER_BEAM), "LASERBEAMPART");
     assert_eq!(LaserSegment::sound(BITE_BEAM), Some(2076));
     assert_eq!(LaserSegment::second_texture(LASER_BEAM), None);
@@ -2499,12 +2512,12 @@ fn a_pentagram_draws_itself_bursts_into_fire_and_ends() {
     let mut dice = Rng::of(10, 10, 782);
     let mut pentagram = PentagramKiller::new(30.0);
     for _ in 0..30 {
-        pentagram.update(1.0 / 30.0, false, &mut dice);
+        pentagram.update(1.0 / 30.0, false, false, &mut dice);
     }
     // Half drawn: 80 of the ring's and 40 of each side's.
     assert_eq!(pentagram.sparks(&mut dice).len(), 80 + 5 * 40);
     for _ in 0..31 {
-        pentagram.update(1.0 / 30.0, false, &mut dice);
+        pentagram.update(1.0 / 30.0, false, false, &mut dice);
     }
     // Armed: the ring's 160, the comets' 80 and the star's 400.
     assert_eq!(pentagram.sparks(&mut dice).len(), 160 + 80 + 400);
@@ -2514,9 +2527,9 @@ fn a_pentagram_draws_itself_bursts_into_fire_and_ends() {
             .iter()
             .all(|&[x, y, _]| (x * x + y * y).sqrt() <= 40.001)
     );
-    pentagram.update(1.0 / 30.0, true, &mut dice);
+    pentagram.update(1.0 / 30.0, true, true, &mut dice);
     for _ in 0..15 {
-        pentagram.update(1.0 / 30.0, true, &mut dice);
+        pentagram.update(1.0 / 30.0, true, false, &mut dice);
     }
     assert!(!pentagram.system.particles.is_empty());
     assert!(
@@ -2527,22 +2540,50 @@ fn a_pentagram_draws_itself_bursts_into_fire_and_ends() {
             .all(|p| p.velocity[2] >= 200.0)
     );
     for _ in 0..60 {
-        pentagram.update(1.0 / 30.0, true, &mut dice);
+        pentagram.update(1.0 / 30.0, true, false, &mut dice);
     }
     assert!(pentagram.done() && pentagram.sparks(&mut dice).is_empty());
     // Unburst, it fades out over 2 s past its seconds.
     let mut expired = PentagramKiller::new(3.0);
     for _ in 0..90 {
-        expired.update(1.0 / 30.0, false, &mut dice);
+        expired.update(1.0 / 30.0, false, false, &mut dice);
     }
     for _ in 0..58 {
-        expired.update(1.0 / 30.0, true, &mut dice);
+        expired.update(1.0 / 30.0, true, false, &mut dice);
     }
-    assert!(!expired.done());
+    assert!(!expired.done() && expired.system.particles.is_empty());
     for _ in 0..5 {
-        expired.update(1.0 / 30.0, true, &mut dice);
+        expired.update(1.0 / 30.0, true, false, &mut dice);
     }
-    assert!(expired.done());
+    assert!(expired.done() && expired.system.particles.is_empty());
+
+    // Armed pentagram gone without `burst` (timeout race or `EndsIdle`) fades with zero puffs.
+    let mut idle_ended = PentagramKiller::new(10.0);
+    for _ in 0..61 {
+        idle_ended.update(1.0 / 30.0, false, false, &mut dice);
+    }
+    for _ in 0..70 {
+        idle_ended.update(1.0 / 30.0, true, false, &mut dice);
+    }
+    assert!(idle_ended.done() && idle_ended.system.particles.is_empty());
+
+    // Armed pentagram reaching `seconds` without `gone` still expires cleanly without bursting.
+    let mut timed_still = PentagramKiller::new(3.0);
+    for _ in 0..160 {
+        timed_still.update(1.0 / 30.0, false, false, &mut dice);
+    }
+    assert!(timed_still.done() && timed_still.system.particles.is_empty());
+
+    // Armed pentagram with `burst == true` on its expiry tick still enters Burst.
+    let mut last_tick_burst = PentagramKiller::new(3.0);
+    for _ in 0..89 {
+        last_tick_burst.update(1.0 / 30.0, false, false, &mut dice);
+    }
+    last_tick_burst.update(0.1, false, true, &mut dice);
+    for _ in 0..10 {
+        last_tick_burst.update(1.0 / 30.0, true, false, &mut dice);
+    }
+    assert!(!last_tick_burst.system.particles.is_empty());
 }
 
 #[test]

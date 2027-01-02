@@ -293,10 +293,11 @@ pub(super) fn balls(
 pub(super) fn pentagrams(
     mut commands: Commands,
     time: Res<Time>,
-    (mut hits, mut deaths, mut sounds): (
+    (mut hits, mut deaths, mut sounds, mut bursts): (
         MessageWriter<fight::Hit>,
         MessageWriter<fight::SuddenDeath>,
         MessageWriter<crate::sfx::PlayAt>,
+        MessageWriter<crate::trap_landings::Burst>,
     ),
     mut pentagrams: Query<(Entity, &mut Pentagram, &Transform)>,
     creatures: Query<
@@ -381,6 +382,7 @@ pub(super) fn pentagrams(
                 weapon: None,
             });
         }
+        bursts.write(crate::trap_landings::Burst(entity));
         commands.entity(entity).despawn();
     }
 }

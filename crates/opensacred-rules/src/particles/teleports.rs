@@ -200,7 +200,10 @@ impl TeleportSight {
                     }
                     velocity[2] -= 90.0 * d;
                     if at[2] < ground {
-                        velocity[2] *= -0.9;
+                        at[2] = ground;
+                        if velocity[2].is_sign_negative() {
+                            velocity[2] *= -0.9;
+                        }
                     }
                     life -= 2.0 * d;
                     let mut spark = spark;
