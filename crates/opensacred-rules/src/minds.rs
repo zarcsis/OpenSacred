@@ -207,8 +207,10 @@ const FRIENDS: [u16; 16] = [
 const AGAINST_ALL: u32 = 75;
 
 /// The animals' side, which the creature maker and `CreateNPC` make hostile even where it is
-/// (`0x481002`, `0x48366B`).
-const ANIMALS: u8 = 6;
+/// (`0x481002`, `0x48366B`), and against which a script's `Attack` sets [`Mind::attacks_animals`]
+/// instead of [`AGAINST_EVERY_SIDE`] (docs/decisions/fight.md, "Script Attack against animals
+/// keeps the attacker's side").
+pub const ANIMALS: u8 = 6;
 
 /// Whether a creature of side `side` and type `creature` is hostile to the heroes (`0x548F60`,
 /// `0x423580`): its side's row of [`FRIENDS`] without the heroes' bit, or its type
@@ -275,6 +277,19 @@ pub fn hostile(side: u8, creature: u32, other_side: u8, other: u32) -> bool {
         || spider(other, creature)
         || hunts(creature, other)
         || hunts(other, creature)
+}
+
+/// Whether creature `a` `(side, creature, attacks_animals)` is hostile to `b` before effect-14
+/// `turned` inversion: [`hostile`] or either carrying [`Mind::attacks_animals`] against the
+/// other's [`ANIMALS`] side (docs/decisions/fight.md, "Script Attack against animals keeps the
+/// attacker's side").
+pub fn hostile_between(
+    (side, creature, attacks_animals): (u8, u32, bool),
+    (other_side, other, other_attacks_animals): (u8, u32, bool),
+) -> bool {
+    hostile(side, creature, other_side, other)
+        || (attacks_animals && other_side == ANIMALS)
+        || (other_attacks_animals && side == ANIMALS)
 }
 
 /// How near a creature turned over takes its foe of the hero's hostiles ([`turned_foe`]).
@@ -349,11 +364,14 @@ pub fn underworld_foe(
 /// is hostile neither way (`0x4A2B40`; [`FRIENDS`]' row 13 is 0 and no row has its bit).
 pub const AGAINST_EVERY_SIDE: u8 = 13;
 
-/// Which of a script's `Attack`'s attacker and target takes the side [`AGAINST_EVERY_SIDE`]
-/// (`0x4A2B40`, `0x548FB0`; #1830), each a side and a type, the hero for none as the target: none
-/// where either is hostile to the other; else the attacker where it is hostile to the heroes;
-/// else the target, where it is hostile to the heroes, or always where a group attacks a group,
-/// `groups`. A pair that stays friendly fights not.
+/// Which of a script's `Attack`'s attacker and target turns hostile (`0x4A2B40`, `0x548FB0`;
+/// #1830), each a side and a type, the hero for none as the target: none where either is hostile
+/// to the other; else where the attacker is hostile to the heroes, [`Sided::AttackerAnimals`]
+/// when the target is on [`ANIMALS`] (side 6) so the attacker keeps its own side
+/// (docs/decisions/fight.md, "Script Attack against animals keeps the attacker's side"), and
+/// [`Sided::Attacker`] (side [`AGAINST_EVERY_SIDE`]) otherwise; else the target, where it is
+/// hostile to the heroes, or always where a group attacks a group, `groups`. A pair that stays
+/// friendly fights not.
 pub fn attack_sides(attacker: (u8, u32), target: Option<(u8, u32)>, groups: bool) -> Sided {
     let (side, creature) = attacker;
     let either = match target {
@@ -365,7 +383,11 @@ pub fn attack_sides(attacker: (u8, u32), target: Option<(u8, u32)>, groups: bool
     if either {
         Sided::Neither
     } else if hostile_to_heroes(side, creature) {
-        Sided::Attacker
+        if target.is_some_and(|(other_side, _)| other_side == ANIMALS) {
+            Sided::AttackerAnimals
+        } else {
+            Sided::Attacker
+        }
     } else {
         match target {
             Some((other_side, other)) if groups || hostile_to_heroes(other_side, other) => {
@@ -376,11 +398,17 @@ pub fn attack_sides(attacker: (u8, u32), target: Option<(u8, u32)>, groups: bool
     }
 }
 
-/// Which of an `Attack`'s pair turns against every side ([`attack_sides`]).
+/// Which of an `Attack`'s pair turns hostile ([`attack_sides`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sided {
+    /// Neither changes side or flags.
     Neither,
+    /// Attacker takes [`AGAINST_EVERY_SIDE`] (side 13).
     Attacker,
+    /// Attacker keeps its own side and takes [`Mind::attacks_animals`] against [`ANIMALS`]
+    /// (docs/decisions/fight.md, "Script Attack against animals keeps the attacker's side").
+    AttackerAnimals,
+    /// Target takes [`AGAINST_EVERY_SIDE`] (side 13).
     Target,
 }
 
@@ -1267,6 +1295,11 @@ pub struct Mind {
     /// Whether it is an animal that the hero's items' bonus 864 makes its foe (`+0x200` bit
     /// `0x10000000`, [`animals_foe`], #3395).
     pub foe_of_bearer: bool,
+    /// Whether a script's `Attack` against a creature on [`ANIMALS`] (side 6) made it hostile to
+    /// side 6 without switching its own side to [`AGAINST_EVERY_SIDE`] (docs/decisions/fight.md,
+    /// "Script Attack against animals keeps the attacker's side").
+    #[serde(default)]
+    pub attacks_animals: bool,
     /// What a townsperson does (`+0x261`, [`activity`]), whose icon its draw shows while Alt is
     /// held ([`activity_icon`]); written as it takes up a doing, kept until the next.
     pub activity: u16,
@@ -1529,6 +1562,7 @@ impl Mind {
             named: false,
             provoked: false,
             foe_of_bearer: false,
+            attacks_animals: false,
             activity: activity::NONE,
             fun: 0,
             woman: false,
@@ -1684,9 +1718,14 @@ impl Mind {
         self.fighting && (self.stepped || self.in_flight)
     }
 
-    /// Whether it is hostile to `other` by their sides and types (`0x549000`, [`hostile`]).
+    /// Whether it is hostile to `other` by their sides, types, and [`Self::attacks_animals`]
+    /// (`0x549000`, [`hostile_between`]; docs/decisions/fight.md, "Script Attack against animals
+    /// keeps the attacker's side").
     pub fn hostile_to(&self, other: &Self) -> bool {
-        hostile(self.side, self.creature, other.side, other.creature)
+        hostile_between(
+            (self.side, self.creature, self.attacks_animals),
+            (other.side, other.creature, other.attacks_animals),
+        )
     }
 
     /// Whether it is hostile to `other`, [`Self::hostile_to`]'s answer turned over where either's

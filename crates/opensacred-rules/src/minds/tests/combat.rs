@@ -873,9 +873,18 @@ fn anducars_demon_beyond_400_stays_its_count_set() {
 
 #[test]
 fn an_attack_turns_one_of_a_friendly_pair_against_every_side() {
-    let (monster, townsman) = ((2, 33), (3, 688));
-    // Two monsters, friends: the attacker, hostile to the heroes, turns.
+    let (monster, orc, cow, townsman) = ((2, 33), (8, 37), (ANIMALS, 523), (3, 688));
+    // Two monsters, friends: the attacker, hostile to the heroes, turns against every side.
     assert_eq!(attack_sides(monster, Some(monster), false), Sided::Attacker);
+    // A hero-hostile attacker against a friendly side-6 animal takes `AttackerAnimals` instead of
+    // side 13 (docs/decisions/fight.md, "Script Attack against animals keeps the attacker's side").
+    assert_eq!(attack_sides(orc, Some(cow), true), Sided::AttackerAnimals);
+    assert_eq!(
+        attack_sides(monster, Some(cow), false),
+        Sided::AttackerAnimals
+    );
+    // Already-hostile pairs (orc vs farmer, side 3) change nothing.
+    assert_eq!(attack_sides(orc, Some(townsman), true), Sided::Neither);
     // Two townsfolk: none, but where a group attacks a group, the target.
     assert_eq!(
         attack_sides(townsman, Some(townsman), false),
@@ -887,6 +896,21 @@ fn an_attack_turns_one_of_a_friendly_pair_against_every_side() {
     assert_eq!(attack_sides(townsman, None, false), Sided::Neither);
     // The side turned is hostile to and from every side.
     assert!(hostile(AGAINST_EVERY_SIDE, 33, 2, 33) && hostile(2, 33, AGAINST_EVERY_SIDE, 33));
+    // `attacks_animals` makes an orc mutually hostile to side-6 animals while staying friendly to
+    // other side-8 orcs (including other `attacks_animals` raiders) and respecting `turned`.
+    let mut raider_a = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (37, 8));
+    let mut raider_b = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 8));
+    let wild_orc = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (38, 8));
+    let mut farm_cow = Mind::new(at(0.0, 0.0), 0x0, (false, true), None, SPEEDS, (523, 6));
+    assert!(!raider_a.hostile_to(&farm_cow) && !farm_cow.hostile_to(&raider_a));
+    raider_a.attacks_animals = true;
+    raider_b.attacks_animals = true;
+    assert!(raider_a.hostile_to(&farm_cow) && farm_cow.hostile_to(&raider_a));
+    assert!(raider_a.hates(&farm_cow) && farm_cow.hates(&raider_a));
+    assert!(!raider_a.hostile_to(&wild_orc) && !wild_orc.hostile_to(&raider_a));
+    assert!(!raider_a.hostile_to(&raider_b) && !raider_b.hostile_to(&raider_a));
+    farm_cow.turned = true;
+    assert!(!raider_a.hates(&farm_cow) && !farm_cow.hates(&raider_a));
 }
 
 #[test]
