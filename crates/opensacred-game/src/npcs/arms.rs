@@ -220,13 +220,13 @@ impl Arms {
             .map(|&(held, values)| (held.item, values))
     }
 
-    /// Its level in the skill `skill` at the level `grade` (`0x582450`), with its items' bonus, 0
-    /// without it ([`Self::skills`]).
+    /// Its level in the skill `skill` at the level `grade` (`0x582450`), with its items' bonus,
+    /// capped at 255, 0 without it ([`Self::skills`]).
     pub(crate) fn skill_level(&self, grade: u32, skill: u8) -> u32 {
         self.skills(grade)
             .iter()
             .find(|&&(had, _)| had == skill)
-            .map_or(0, |&(_, level)| level)
+            .map_or(0, |&(_, level)| level.min(255))
     }
 
     /// Whether it has the skill of two weapons (6) at the level `grade`, its level in the skill
@@ -239,9 +239,27 @@ impl Arms {
 
     /// Its skills and their levels at the level `grade`, as its fight counts them
     /// (`fight::skills`: its type's slots at the level's setter's levels, `0x564D60`), each with
-    /// its items' bonus, at most 255 (`opensacred_rules::fight::skills_held`, `0x582450`, #2948).
+    /// its items' bonus (`opensacred_rules::fight::skills_held`, `0x566070`, #2948).
     pub(crate) fn skills(&self, grade: u32) -> Vec<(u8, u32)> {
         opensacred_rules::fight::skills_held(&self.base, grade, self.plain, &self.holds())
+    }
+
+    /// Updates `base.hardened` from `mind`'s current hostility to the local hero (`0x579B27` calls
+    /// `0x549000`: `mind.hostile()`), returning whether it changed.
+    pub(crate) fn sync_hardened(&mut self, mind: &ai::Mind, rules: &fight::Rules) -> bool {
+        let next = rules.hardened(mind.hostile());
+        if self.base.0.hardened == next {
+            return false;
+        }
+        self.base.0.hardened = next;
+        true
+    }
+
+    /// Its regeneration value at level `grade` with its items' skill bonuses and `effects`
+    /// (`0x5796A0`, `0x567D62`).
+    pub(crate) fn regeneration(&self, grade: u32, effects: &[Effect], rules: &fight::Rules) -> f32 {
+        let skills = self.skills(grade);
+        opensacred_rules::fight::regeneration_with(&self.base, grade, &skills, effects, rules)
     }
 
     /// [`Self::fight`] with its effects `effects` (#763).
@@ -268,7 +286,7 @@ impl Arms {
     pub(crate) fn most_health(
         &self,
         (grade, class): (u32, u8),
-        rank: f32,
+        rank: f64,
         rules: &fight::Rules,
     ) -> u32 {
         if self.plain {
@@ -1029,6 +1047,7 @@ pub(crate) fn rearm(
         &mut fight::Combat,
         (
             Option<&mut fight::Health>,
+            Option<&mut fight::Regenerates>,
             Option<&fight::Ranked>,
             Option<&mut Equipment>,
             Option<&WorldInstance>,
@@ -1046,7 +1065,7 @@ pub(crate) fn rearm(
         mut npc,
         mut mind,
         mut combat,
-        (health, ranked, equipment, instance, effects),
+        (health, regenerates, ranked, equipment, instance, effects),
         transform,
     ) in &mut armed
     {
@@ -1149,6 +1168,7 @@ pub(crate) fn rearm(
             }
             None => {}
         }
+        arms.sync_hardened(&mind, &npcs.fight);
         let list = effects
             .map(crate::effects::Effects::list)
             .unwrap_or_default();
@@ -1162,6 +1182,9 @@ pub(crate) fn rearm(
             );
             health.most = most;
             health.current = health.current.min(most);
+        }
+        if let Some(mut regenerates) = regenerates {
+            regenerates.value = arms.regeneration(grade, &list, &npcs.fight);
         }
         // Its pace by what it holds now and its active effects (`0x5796A0`, `0x537160`, #6151).
         let pace = values.0.pace_factor();

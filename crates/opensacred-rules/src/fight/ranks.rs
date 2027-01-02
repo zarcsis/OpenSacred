@@ -155,11 +155,11 @@ impl Rank {
     /// The factor of its most health (`0x5658F0`): `HPFakBoss` or `HPFakChamp`, times
     /// [`THRICE_HEALTH`] for the types [`THRICE_HEALTHY`], and for a creature of class 10 times
     /// its difficulty's factor ([`FLYERS_HEALTH`]).
-    pub fn health(self, creature: u32, class: u8, rules: &Rules) -> f32 {
+    pub fn health(self, creature: u32, class: u8, rules: &Rules) -> f64 {
         let factor = match self {
             Self::Common | Self::Levelled => return 1.0,
-            Self::Boss => rules.ranks.health[0],
-            Self::Champion => rules.ranks.health[1],
+            Self::Boss => f64::from(rules.ranks.health[0]),
+            Self::Champion => f64::from(rules.ranks.health[1]),
         };
         match (creature, class) {
             _ if THRICE_HEALTHY.contains(&creature) => THRICE_HEALTH * factor,

@@ -78,8 +78,34 @@ fn a_high_heros_kills_earn_less_by_the_cap_the_decay_and_the_fade() {
     assert!((to_f32(at_80) - expected).abs() <= 1.0, "{at_80}");
     // From 101 on bronze, 1 a kill.
     assert_eq!(experience_of(worth, 101, 101, &rules), 1);
-    assert!((decay(110) - 0.985_f32.powi(11)).abs() < 1e-5);
-    assert!((decay(99) - 1.0).abs() < f32::EPSILON);
+    assert!((decay(110) - 0.985_f64.powi(11)).abs() < 1e-12);
+    assert_eq!(decay(99), 1.0);
+    assert_eq!(decay(124), 0.985_f64.powi(25));
+    assert_eq!(decay(149), 0.98_f64.powi(50));
+    // #7312: `decay(216)` matches exact `f64` `0.975_f64.powi(107)`, not `f32::powf`, and
+    // `experience_with` multiplies by `decay(hero)` rather than dividing.
+    assert_eq!(decay(216), 0.975_f64.powi(107));
+    assert_ne!(decay(216), f64::from(0.975_f32.powf(107.0)));
+    let niobium = Rules::at(None, Difficulty::Niobium);
+    let at_110 = experience_of(worth, 110, 110, &niobium);
+    let undecayed = f64::from(52.0_f32 + 110.0 * 48.0);
+    assert!(
+        (f64::from(at_110) - undecayed * decay(110)).abs() <= 1.0,
+        "at_110={at_110} expected={}",
+        undecayed * decay(110)
+    );
+
+    // #7312: class-10 bronze champion HP uses `f64` `FLYERS_HEALTH` (`1.8_f64 * 2.0 == 3.6`),
+    // keeping `95 -> 342` instead of `f32`'s `341`.
+    let flyer = Base {
+        id: 54,
+        attributes: [18, 0, 0, 17, 0, 0],
+        ..Base::default()
+    };
+    let champ_factor = Rank::Champion.health(54, 10, &rules);
+    assert_eq!(champ_factor, 3.6_f64);
+    assert_eq!(most_health(&flyer, (1, 1), &[], 1.0, &rules), 95);
+    assert_eq!(most_health(&flyer, (1, 1), &[], champ_factor, &rules), 342);
 }
 
 #[test]
@@ -788,6 +814,8 @@ fn the_slots_against_a_class_raise_the_strikes_records() {
         defence_factor: 1.25,
         attack_base: 80.0,
         defence_base: 40.0,
+        damage_base: [[5.0, 10.0], [4.0, 6.0], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0, 20.0, 0.0, 10.0],
     };
     let add = AgainstClass {
         ends: [5.0, 0.0, 3.0, 0.0],
@@ -1562,6 +1590,8 @@ fn a_fire_smoke_burns_any_creature_through_its_resistances() {
         defence_factor: 1.0,
         attack_base: 30.0,
         defence_base: 25.0,
+        damage_base: [[0.0; 2]; 4],
+        resistance_base: [2.170, 1.584, 3.0, 3.0],
     };
     let rules = Rules::default();
     let mut rng = Rng::of(1, 2, 2518);
@@ -2247,6 +2277,8 @@ fn a_defender_in_its_defending_clip_doubles_its_defence_and_a_hero_more() {
         defence_factor: 1.0,
         attack_base: 80.0,
         defence_base: 50.0,
+        damage_base: [[10.0, 20.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [3.0, 30.0, 0.0, 10.0],
     };
     // A creature's: D twice, its resistances as they are.
     let creature = combat.defending(false);

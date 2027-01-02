@@ -207,7 +207,7 @@ pub(super) fn fight_as_vision(world: &mut bevy::prelude::World, entity: Entity) 
             .map(crate::effects::Effects::list)
             .unwrap_or_default();
         refit(
-            &arms,
+            &mut arms,
             health.level,
             &npcs.fight,
             &effects,

@@ -254,7 +254,7 @@ pub fn most_health(
     base: &Base,
     (level, class): (u32, u8),
     skills: &[(u8, u32)],
-    rank: f32,
+    rank: f64,
     rules: &Rules,
 ) -> u32 {
     health_spent(
@@ -315,7 +315,7 @@ pub fn most_health_held(
     (level, class): (u32, u8),
     holds: &Holds,
     skills: &[(u8, u32)],
-    rank: f32,
+    rank: f64,
     rules: &Rules,
 ) -> u32 {
     health_spent(
@@ -358,7 +358,7 @@ pub(super) fn health_of(
     base: [u8; 6],
     level: u32,
     raise: Option<f64>,
-    rank: f32,
+    rank: f64,
     factor: f64,
 ) -> u32 {
     let bases = (u32::from(base[0]), u32::from(base[3]));
@@ -373,7 +373,7 @@ pub(super) fn health_spent(
     (spent, healthier): (f64, bool),
     level: u32,
     raise: Option<f64>,
-    rank: f32,
+    rank: f64,
     factor: f64,
 ) -> u32 {
     let (a, b) = (f64::from(b0), f64::from(b3));
@@ -398,7 +398,7 @@ pub(super) fn health_spent(
     let most = if rank == 1.0 {
         most
     } else {
-        (most * f64::from(rank)).trunc()
+        (most * rank).trunc()
     };
     // Set 40's flag, `⌊104·m/100⌋` in integers, on every difficulty (`0x565B51`–`0x565B7D`).
     let most = if healthier {

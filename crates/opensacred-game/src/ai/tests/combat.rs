@@ -3796,6 +3796,8 @@ fn lethal_hit_and_burn_raise_group_death_alarms_before_die_strips_mind() {
         defence_factor: 1.0,
         attack_base: 200.0,
         defence_base: 0.0,
+        damage_base: [[100.0, 100.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     });
     let hostile = |group| {
         let mut mind = Mind::new(

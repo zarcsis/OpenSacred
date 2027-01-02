@@ -349,7 +349,6 @@ pub(super) fn spawn(
         mind.armed = placement.held != 0;
         mind.big = record_flags & crowd::BIG != 0;
         mind.flies = record_flags & opensacred_rules::ways::FLIES != 0;
-        let skills = fight::skills(&placement.base, grade, placement.plain);
         if let Some(name) = &placement.name {
             entity.insert(ScriptName(name.clone()));
         }
@@ -559,12 +558,13 @@ pub(super) fn spawn(
                 placement.rank
             );
         }
+        let regenerates = fight::Regenerates::new(arms.regeneration(grade, &[], rules));
         entity.insert((
             values,
             arms,
             fight::Ranked(placement.rank),
             fight::Worth(placement.base.experience),
-            fight::Regenerates::new(fight::regeneration(&base, grade, &skills, rules)),
+            regenerates,
         ));
         // A boss or a champion not hostile to the hero takes its level at its first fight; one
         // hostile to it, levelled as it is made where the original's look levels it, takes the

@@ -183,6 +183,8 @@ fn dead_npc_caster_with_stashed_mind_keeps_its_level_and_side_in_wards_and_resol
         defence_factor: 1.0,
         attack_base: 100.0,
         defence_base: 10.0,
+        damage_base: [[0.0; 2]; 4],
+        resistance_base: [0.0; 4],
     });
     // Dead hostile goblin mage (side 2, level 25) whose `Mind` moved to `Stashed`.
     let mut dead_mind = crate::ai::Mind::new(
@@ -419,6 +421,8 @@ fn magic_skeleton_takes_risen_bit_at_death_roll_for_script_lift() {
         defence_factor: 1.0,
         attack_base: 100.0,
         defence_base: 10.0,
+        damage_base: [[10.0, 10.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     });
     let hero = app
         .world_mut()
@@ -741,5 +745,80 @@ fn pre_act_casting_and_busy_seat_spared_set_blows_and_ridden_horse_hostility() {
     assert!(
         !enters_case(true, 2, false, true),
         "turned ridden horse (side 4, turned) does not strike goblin (side 2)"
+    );
+}
+
+#[test]
+fn terror_kill_zeroes_health_fires_quest_kill_and_grants_no_xp_drops_tally_records_or_voice() {
+    // #7416 (`0x5475E7`–`0x54766E`): terror zeroes current and most health, counts only the
+    // quest kill (`dies.killed && !dies.rises`), and awards zero XP, zero drops (`by_creature`),
+    // zero kill tally/records, and suppresses death voice (`silent`).
+    let combat = fighter(10.0, 10.0, 10.0);
+    let holding = Holding(opensacred_rules::fight::Holds {
+        items: vec![item_of((0, opensacred_rules::fight::TERROR, 10))],
+        ..Default::default()
+    });
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Dice(Rng::of(0, 0, 0)))
+        .init_resource::<Experience>()
+        .init_resource::<Rules>()
+        .init_resource::<crate::crowd::Nearest>()
+        .init_resource::<crate::statistics::Tally>()
+        .init_resource::<crate::statistics::Kills>()
+        .add_message::<crate::voices::Speak>()
+        .add_systems(Update, (terrify, crate::voices::dies).chain());
+    app.world_mut().resource_mut::<Experience>().level = 20;
+    let world = app.world_mut();
+    world.spawn((
+        Transform::default(),
+        crate::hero::Body::standing(),
+        combat,
+        holding,
+    ));
+    let mind = crate::ai::Mind::new(
+        Vec3::ZERO,
+        opensacred_rules::ways::HOSTILE,
+        (false, false),
+        None,
+        [70.0, 180.0],
+        (76, 1),
+    );
+    let goblin = world
+        .spawn((
+            Transform::from_xyz(300.0, 0.0, 0.0),
+            Health {
+                current: 50,
+                most: 50,
+                level: 5,
+            },
+            Worth([500, 0]),
+            mind,
+            combat,
+        ))
+        .id();
+    let mut nearest = world.resource_mut::<crate::crowd::Nearest>();
+    nearest.looked = true;
+    nearest.hostiles = vec![goblin];
+
+    app.update();
+
+    let health = app.world().get::<Health>(goblin).unwrap();
+    assert_eq!((health.current, health.most), (0, 0));
+    let dies = app.world().get::<Dies>(goblin).expect("goblin terrified");
+    assert!(dies.killed && !dies.rises && dies.by_creature && !dies.by_follower && dies.silent);
+    assert_eq!(app.world().resource::<Experience>().points, 0);
+    assert_eq!(app.world().resource::<crate::statistics::Tally>().kills, 0);
+    assert!(
+        app.world()
+            .resource::<crate::statistics::Kills>()
+            .last_foe()
+            .is_none()
+    );
+    assert!(
+        app.world()
+            .resource::<Messages<crate::voices::Speak>>()
+            .is_empty(),
+        "terror kill must suppress death voice"
     );
 }

@@ -67,7 +67,7 @@ fn effect_15_time_factor_scales_npc_walk_clip_once_not_squared() {
         graph: Some(clips),
         ..Npc::with_player(player_entity)
     };
-    let arms = Arms {
+    let mut arms = Arms {
         base: fight::Base::default(),
         plain: false,
         model: String::new(),
@@ -79,7 +79,7 @@ fn effect_15_time_factor_scales_npc_walk_clip_once_not_squared() {
     let mut combat = arms.fight(1, &rules).0;
     let time_effect = Effect::new(opensacred_rules::fight::TIME, 0.5);
     refit(
-        &arms,
+        &mut arms,
         1,
         &rules,
         &[time_effect],
@@ -169,7 +169,7 @@ fn horse_spawn_and_refit_keep_balance_horse_class_pace() {
     assert!((mind.run - 200.0 * 1.60).abs() < 1e-3);
 
     // levels::refit must preserve horse-class pace (1.60) rather than resetting to 1.30.
-    let arms = world.get::<Arms>(horse).expect("horse arms").clone();
+    let mut arms = world.get::<Arms>(horse).expect("horse arms").clone();
     let mut mind = mind.clone();
     let mut combat = *world.get::<fight::Combat>(horse).expect("horse combat");
     let mut npc = Npc {
@@ -177,7 +177,13 @@ fn horse_spawn_and_refit_keep_balance_horse_class_pace() {
         time: npc.time(),
         ..Npc::with_player(Entity::PLACEHOLDER)
     };
-    refit(&arms, 1, &rules, &[], (&mut mind, &mut combat, &mut npc));
+    refit(
+        &mut arms,
+        1,
+        &rules,
+        &[],
+        (&mut mind, &mut combat, &mut npc),
+    );
     assert!((npc.pace() - 1.60).abs() < 1e-6);
     assert!((mind.speed - 80.0 * 1.60).abs() < 1e-3);
     assert!((mind.run - 200.0 * 1.60).abs() < 1e-3);
@@ -190,7 +196,13 @@ fn horse_spawn_and_refit_keep_balance_horse_class_pace() {
         art: 0,
         level: 0,
     }];
-    refit(&arms, 1, &rules, &slow, (&mut mind, &mut combat, &mut npc));
+    refit(
+        &mut arms,
+        1,
+        &rules,
+        &slow,
+        (&mut mind, &mut combat, &mut npc),
+    );
     assert!((combat.0.pace - 130.0).abs() < 1e-6);
     assert!((npc.pace() - 1.30).abs() < 1e-6);
     assert!((mind.speed - 80.0 * 1.30).abs() < 1e-3);

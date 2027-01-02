@@ -421,10 +421,12 @@ fn hire(world: &mut World, entity: Entity, master: Entity, listed: bool) {
     let Ok(mut creature) = world.get_entity_mut(entity) else {
         return;
     };
+    let mut side_changed = false;
     if let Some(mut mind) = creature.get_mut::<Mind>() {
         mind.flags = minds::hired_flags(mind.flags);
         if mind.side == 6 || mind.hostile() {
             mind.side = HIRED_SIDE;
+            side_changed = true;
         }
         mind.wake();
     }
@@ -444,6 +446,9 @@ fn hire(world: &mut World, entity: Entity, master: Entity, listed: bool) {
         },
         crate::ai::Woken,
     ));
+    if side_changed {
+        crate::npcs::refit_entity(world, entity);
+    }
     info!("followers: {master} hires {entity}");
 }
 
@@ -898,6 +903,8 @@ fn stand_up(
     let mut mind = stashed.mind;
     mind.rises();
     mind.raised();
+    mind.flags |= RAISED;
+    mind.side = HIRED_SIDE;
     // No sector keeps the revived corpse any longer: it goes with the hero, and with the game
     // alone (`0x5110E1`).
     if let Some(mut streamer) = world.get_resource_mut::<crate::sectors::Streamer>() {
@@ -3352,6 +3359,8 @@ mod tests {
                     defence_factor: 1.0,
                     attack_base: 10.0,
                     defence_base: 10.0,
+                    damage_base: [[0.0; 2]; 4],
+                    resistance_base: [0.0; 4],
                 }),
                 crate::npcs::Arms::wearing_values(opensacred_rules::fight::ItemValues::default()),
                 crate::npcs::Npc::with_player(Entity::PLACEHOLDER),

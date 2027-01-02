@@ -1140,6 +1140,10 @@ pub(super) fn turn_emerged(
                 ),
                 &npcs,
             );
+        } else {
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                levels::refit_entity(world, entity);
+            });
         }
         bevy::log::info!("npcs: {entity}, a big demon, has emerged and turns hostile");
     }

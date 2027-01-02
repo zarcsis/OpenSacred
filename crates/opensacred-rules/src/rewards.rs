@@ -100,7 +100,7 @@ impl Prize {
         let points = (middle + 2) * base / 2;
         let factor = EXPERIENCE_FACTORS[difficulty.index()];
         let scaled = whole(lossless(points) * factor);
-        let decayed = whole(f64::from(fight::decay(hero)) * lossless(scaled));
+        let decayed = whole(fight::decay(hero) * lossless(scaled));
         Some(u64::try_from(decayed).unwrap_or(0))
     }
 }
@@ -456,7 +456,7 @@ mod tests {
         );
         // A high hero's decay: 0.985^11 of 630 at level 110.
         let decayed = prize.experience(5, 110, Difficulty::Bronze).unwrap();
-        let expected = whole(f64::from(fight::decay(110)) * 630.0);
+        let expected = whole(fight::decay(110) * 630.0);
         assert_eq!(i64::try_from(decayed).unwrap(), expected);
         assert!(decayed < 630);
         assert_eq!(

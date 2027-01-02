@@ -794,7 +794,8 @@ pub(crate) fn script_records(
         // Followers' side updates (`0x461BCC`–`0x461CD5`): `0x08` always sets side `2`, `0x0E`
         // sets `7` when `(flags & 0x4000) != 0 || side == 7` else `3`, with no recursion or flash.
         for (leader, hostile) in follower_sides {
-            for (_, _, _, _, mind, _, _, _, _, (_, _, follower, _)) in &mut creatures {
+            for (follower_entity, _, _, _, mind, _, _, _, _, (_, _, follower, _)) in &mut creatures
+            {
                 if let (Some(follower), Some(mut mind)) = (follower, mind)
                     && follower.master == leader
                 {
@@ -805,6 +806,9 @@ pub(crate) fn script_records(
                     } else {
                         3
                     };
+                    commands.queue(move |world: &mut bevy::prelude::World| {
+                        levels::refit_entity(world, follower_entity);
+                    });
                 }
             }
         }
@@ -869,11 +873,16 @@ pub(crate) fn script_records(
                         }
                         None => {}
                     }
-                    // Its level, 1000 a boss (#2894).
+                    // Its level, 1000 a boss (#2894); without a level tag, recompute stats on
+                    // hostility change so Platinum/Niobium hardening stays in sync (`0x579B27`).
                     if state.level > 0 {
                         let tag = state.level;
                         commands.queue(move |world: &mut bevy::prelude::World| {
                             state_level(world, entity, tag);
+                        });
+                    } else if state.hostile.is_some() {
+                        commands.queue(move |world: &mut bevy::prelude::World| {
+                            levels::refit_entity(world, entity);
                         });
                     }
                     match on_death {
