@@ -1936,6 +1936,31 @@ impl Mind {
         self.leaves_fight();
     }
 
+    /// Enters melee flight sub-state 4.3 for a banishing circle run (`0x539F60`;
+    /// docs/re/arts.md, "The Mage's other spells"): resets its shots' chain (`+0x210 = 1.0`),
+    /// clears transient melee/idle flags, and unless it follows a hero (`self.follows()`) puts it
+    /// in `fighting` + `in_flight` so `ai::think` and `pursue` let its 700-unit run finish before
+    /// re-engaging.
+    pub fn banished(&mut self) {
+        self.reset_shots();
+        self.active = false;
+        self.deciding = false;
+        self.mid_strike_4 = false;
+        self.stepped = false;
+        self.shot = false;
+        self.sixth = false;
+        self.dashing = false;
+        self.in_swoop = false;
+        self.charge = Charge::None;
+        self.placing = None;
+        self.stands = 0;
+        self.walks_on = false;
+        if !self.follows() {
+            self.fighting = true;
+            self.in_flight = true;
+        }
+    }
+
     /// The foe an idle hostile creature at `here` takes instead of the hero at `hero`
     /// (`0x543278`–`0x54361A`; docs/re/ai.md, "Foes among the creatures"): it looks in one tick
     /// of three, by a roll drawn only while the hero's list of followers holds none that stops the

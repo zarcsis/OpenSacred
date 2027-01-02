@@ -3999,6 +3999,7 @@ fn aiming_and_order_handle_corpses_hero_mount_raise_1034_and_mortar_1086_floors(
                 hostile: true,
                 flags: 0,
                 spell: 0,
+                side: None,
             },
         ))
         .id();
@@ -4052,6 +4053,7 @@ fn aiming_and_order_handle_corpses_hero_mount_raise_1034_and_mortar_1086_floors(
                     hostile: false,
                     flags,
                     spell: 0,
+                    side: None,
                 },
             ))
             .id();
@@ -4092,6 +4094,7 @@ fn aiming_and_order_handle_corpses_hero_mount_raise_1034_and_mortar_1086_floors(
                 hostile: true,
                 flags: 0,
                 spell: 0,
+                side: None,
             },
         ))
         .id();

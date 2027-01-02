@@ -105,8 +105,7 @@ pub(super) fn banish(
         let here = at.translation;
         let [x, z] = spells::banished_to([here.x, here.z], [banished.from.x, banished.from.z]);
         debug!("spells: {creature} is banished to {x:.0},{z:.0}");
-        mind.called_off();
-        mind.reset_shots();
+        mind.banished();
         commands
             .entity(creature)
             .remove::<(Banished, crate::npcs::Strikes)>()
@@ -169,7 +168,8 @@ pub(super) fn frost(
         for (creature, at, way, mind, health, rank, effects) in &creatures {
             let cell = crate::paths::cell_of(at.translation.x, at.translation.z);
             let inside = spells::in_zone(cell, zone.cell);
-            let slowed = effects.is_some_and(|effects| effects.holds_any(&[spells::FROST_RING]));
+            let slowed =
+                effects.is_some_and(|effects| effects.holds(opensacred_rules::fight::TIME));
             if !inside || slowed || way.level != zone.level || !mind.hostile() {
                 continue;
             }

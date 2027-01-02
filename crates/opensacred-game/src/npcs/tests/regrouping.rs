@@ -236,6 +236,7 @@ fn del_npc_plain_and_burst_remove_dead_in_world_creatures() {
                 hostile: false,
                 flags: 0,
                 spell: 0,
+                side: None,
             },
         ))
         .id();
@@ -253,6 +254,7 @@ fn del_npc_plain_and_burst_remove_dead_in_world_creatures() {
                 hostile: false,
                 flags: 0,
                 spell: 0,
+                side: None,
             },
         ))
         .id();

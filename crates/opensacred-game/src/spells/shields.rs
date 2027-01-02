@@ -78,6 +78,7 @@ pub(crate) fn skin(
     damages: [f32; 4],
 ) {
     if record.id == STONE_SKIN {
+        give(commands, bearer, vec![spells::lasting(record, level)]);
         queue_shield(
             commands,
             bearer,
@@ -124,7 +125,8 @@ pub(crate) fn skin(
         crate::skins::Overlay::Lava,
         fight_seconds(spells::value(record, 0, level)),
     ));
-    let mut given = spells::turning(record, level);
+    let mut given = vec![spells::lasting(record, level)];
+    given.extend(spells::turning(record, level));
     given.extend(spells::effects(record, level));
     give(commands, bearer, given);
 }

@@ -414,7 +414,7 @@ pub(super) fn confusions(
     let dt = time.delta_secs();
     for (entity, mut cloud, at) in &mut clouds {
         cloud.left -= dt;
-        cloud.cooldown -= dt;
+        cloud.cooldown = (cloud.cooldown - dt).max(0.0);
         if cloud.left <= 0.0 {
             commands.entity(entity).despawn();
             continue;
@@ -422,25 +422,27 @@ pub(super) fn confusions(
         if cloud.cooldown > 0.0 {
             continue;
         }
-        cloud.cooldown = BEAT;
         let here = at.translation;
+        let mut gathered = false;
         for (target, there, way, mind, health, rank, effects, size) in &creatures {
             let reach = opensacred_rules::arts::CONFUSION_REACH
                 + size.map_or(arrows::size(0), |size| size.0);
+            if !way.creature
+                || way.level != cloud.level
+                || !mind.hostile()
+                || health.current == 0
+                || (there.translation - here).xz().length() >= reach
+            {
+                continue;
+            }
+            gathered = true;
             // No boss nor champion (`+0x2B8` bit `0x40`, #2826).
             let boss = proof(rank);
             let confused = effects.is_some_and(|effects| {
                 effects.holds(opensacred_rules::arts::DOMINATED)
                     || effects.holds(opensacred_rules::spells::CONVERTED)
             });
-            if !way.creature
-                || way.level != cloud.level
-                || !mind.hostile()
-                || health.current == 0
-                || boss
-                || confused
-                || (there.translation - here).xz().length() >= reach
-            {
+            if boss || confused {
                 continue;
             }
             let id = if dice.0.below(2) == 0 {
@@ -465,6 +467,9 @@ pub(super) fn confusions(
                 .entry::<Effects>()
                 .or_default()
                 .and_modify(move |mut effects| effects.add(effect, seconds));
+        }
+        if gathered {
+            cloud.cooldown = BEAT;
         }
     }
 }

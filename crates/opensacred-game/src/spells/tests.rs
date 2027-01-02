@@ -4271,3 +4271,403 @@ fn chain_lightning_uses_hates_and_strikes_effect_14_turned_former_ally() {
     assert_eq!(hits, vec![turned]);
     assert!(!hits.contains(&unturned));
 }
+
+#[test]
+fn frost_zone_preserves_non_frost_effect_15_freeze_duration() {
+    // #7548 (a) (`0x59F960`, `0x5941A0`): `zones::frost` checks `holds(TIME)` rather than only
+    // `holds_any(&[FROST_RING])`, so a target frozen by Flesh to Stone (or Cage/Bite/Choir) keeps
+    // its full freeze duration instead of being overwritten to 1.0 s.
+    let mut app = tenths();
+    app.add_systems(Update, zones::frost);
+    let here = cell_middle(1.0, 1.0);
+    let cell = crate::paths::cell_of(here.x, here.z);
+    app.world_mut().spawn(Frosting {
+        cell,
+        spell: 1,
+        level: None,
+        left: 25.0,
+    });
+    let mut frozen = Effects::default();
+    frozen.add(
+        Effect {
+            art: u32::from(spells::STONE),
+            ..Effect::new(opensacred_rules::fight::TIME, 0.0)
+        },
+        20.0,
+    );
+    let target = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(here),
+            InTheWay::of(0, 0, None),
+            ai::Mind::new(here, 0x1, (true, false), None, [70.0, 180.0], (76, 5)),
+            Health {
+                current: 50,
+                most: 50,
+                level: 5,
+            },
+            frozen,
+        ))
+        .id();
+    app.update();
+    let effects = app.world().get::<Effects>(target).unwrap();
+    let left = effects
+        .left(opensacred_rules::fight::TIME)
+        .expect("effect 15 still held");
+    assert!(
+        (left - 20.0).abs() < 0.01,
+        "frost zone must not overwrite stone freeze duration to 1.0 s (got {left})"
+    );
+}
+
+#[test]
+fn banished_npc_enters_state_4_3_and_keeps_running_without_waking() {
+    // #7548 (b) (`0x539F60`): `zones::banish` enters AI state 4.3 (`fighting && in_flight`) so
+    // `pursue` and `ai::think` let the 700-unit run finish instead of re-engaging in ~0.3 s.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_systems(Update, zones::banish);
+    let mut mind = ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [70.0, 180.0], (76, 2));
+    mind.ranged = true;
+    mind.struck_mid_shot();
+    let npc = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(Vec3::new(100.0, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+            mind,
+            Banished { from: Vec3::ZERO },
+        ))
+        .id();
+    app.update();
+    let mind = app.world().get::<ai::Mind>(npc).unwrap();
+    assert!(mind.fighting(), "banished NPC must stay in combat state 4");
+    assert!(
+        mind.thinks.melee_substate_2_or_3(),
+        "banished NPC must be in state 4.3 (in_flight)"
+    );
+    assert_eq!(mind.chain(), 1.0);
+    assert!(app.world().get::<crate::npcs::Walk>(npc).is_some());
+}
+
+#[test]
+fn confusion_871_keeps_cooldown_zero_on_empty_ticks() {
+    // #7548 (c) (`0x5A868E`): confusion cloud keeps cooldown 0.0 when no hostile targets are in
+    // reach so a creature entering on the next tick is confused immediately.
+    let mut app = tenths();
+    app.add_systems(Update, confusions);
+    let cloud = app
+        .world_mut()
+        .spawn((
+            Confusion {
+                spell_level: 2,
+                caster_level: 7,
+                level: None,
+                left: 30.0,
+                cooldown: 0.0,
+            },
+            Transform::default(),
+        ))
+        .id();
+    app.update();
+    assert_eq!(
+        app.world().get::<Confusion>(cloud).unwrap().cooldown,
+        0.0,
+        "empty tick must not reset cooldown to 1.0 s"
+    );
+    let foe = app
+        .world_mut()
+        .spawn((
+            Transform::from_xyz(40.0, 0.0, 0.0),
+            InTheWay::of(0, 0, None),
+            ai::Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8)),
+            Health {
+                current: 50,
+                most: 50,
+                level: 4,
+            },
+        ))
+        .id();
+    app.update();
+    assert_eq!(app.world().get::<Confusion>(cloud).unwrap().cooldown, BEAT);
+    let effects = app.world().get::<Effects>(foe).expect("confused on entry");
+    assert!(
+        effects.holds(opensacred_rules::arts::DOMINATED)
+            || effects.holds(opensacred_rules::spells::CONVERTED)
+    );
+}
+
+#[test]
+fn dwarf_mines_spacing_filters_by_floor_level() {
+    // #7548 (d): mines on ground must not block a Dwarf on floor 1 from laying a mine at the same
+    // XZ coordinates.
+    let floor1 = Some((0, 0, 1));
+    let mut app = tenths();
+    app.add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_systems(Update, mines::mine);
+    let here = cell_middle(5.0, 5.0);
+    let hero = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(here),
+            GlobalTransform::from_translation(here),
+            Body::standing_on(floor1),
+        ))
+        .id();
+    // Existing mine on ground `None` at the exact same XZ position.
+    app.world_mut().spawn((
+        Mine {
+            caster: hero,
+            damages: [20.0, 0.0, 0.0, 0.0],
+            level: None,
+            left: 60.0,
+        },
+        Transform::from_translation(here),
+    ));
+    app.world_mut().spawn((
+        MineSign {
+            caster: hero,
+            damages: [20.0, 0.0, 0.0, 0.0],
+            level: floor1,
+            left: 2,
+            total: 2,
+            cooldown: 0.0,
+        },
+        Transform::from_translation(here),
+    ));
+    app.update();
+    let floor1_mines = app
+        .world_mut()
+        .query::<&Mine>()
+        .iter(app.world())
+        .filter(|mine| mine.level == floor1)
+        .count();
+    assert_eq!(floor1_mines, 1, "ground mine must not block floor-1 mine");
+}
+
+#[test]
+fn lost_soul_bounces_off_blocking_wall_cell_and_ground_instead_of_passing_through() {
+    // #7549 (c) / #7486 (`0x5A4D2D` bit `0x20`, `0x5A8486`, `0x5A84F5`): `Flight::Soul` reverts
+    // its step and reverses horizontal heading `(-x, -z)` at a blocking cell, and negates
+    // downward vertical heading when `here.y <= ground`.
+    let mut app = tenths();
+    app.insert_resource(crate::terrain::Heights::row(&[0x40, 0x41, 0x41, 0x40]))
+        .add_message::<fight::Hit>()
+        .add_systems(Update, disks::disk);
+
+    let open = cell_middle(0.0, 0.0);
+    let wall_edge = Vec3::new(open.x + crate::iso::CELL * 0.45, 50.0, open.z);
+    let hero = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(open),
+            GlobalTransform::from_translation(open),
+            Body::standing(),
+            Health {
+                current: 100,
+                most: 100,
+                level: 10,
+            },
+        ))
+        .id();
+    let behind_wall = cell_middle(2.0, 0.0);
+    let foe = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(behind_wall),
+            GlobalTransform::from_translation(behind_wall),
+            InTheWay::of(0, 0, None),
+            ai::Mind::new(
+                behind_wall,
+                0x1,
+                (true, false),
+                None,
+                [70.0, 180.0],
+                (76, 5),
+            ),
+            Health {
+                current: 50,
+                most: 50,
+                level: 5,
+            },
+        ))
+        .id();
+    // 1. Soul stepping east into rock cell (1, 0) keeps its pre-step position and reverses XZ.
+    let wall_soul = app
+        .world_mut()
+        .spawn((
+            Disk {
+                caster: hero,
+                target: Some(foe),
+                last: None,
+                damages: [10.0, 0.0, 0.0, 0.0],
+                level: None,
+                left: 10.0,
+                cooldown: 1.0,
+                speed: 200.0,
+                reach: 40.0,
+                all: false,
+                flight: disks::Flight::Soul {
+                    heading: Vec3::X,
+                    turn: 0.0,
+                },
+            },
+            Transform::from_translation(wall_edge),
+        ))
+        .id();
+    // 2. Soul stepping downward onto ground at open cell (0, 0) flips its vertical heading upward.
+    let ground_soul = app
+        .world_mut()
+        .spawn((
+            Disk {
+                caster: hero,
+                target: Some(foe),
+                last: None,
+                damages: [10.0, 0.0, 0.0, 0.0],
+                level: None,
+                left: 10.0,
+                cooldown: 1.0,
+                speed: 200.0,
+                reach: 40.0,
+                all: false,
+                flight: disks::Flight::Soul {
+                    heading: Vec3::NEG_Y,
+                    turn: 0.0,
+                },
+            },
+            Transform::from_translation(Vec3::new(open.x, 5.0, open.z)),
+        ))
+        .id();
+
+    app.update();
+    app.update();
+
+    assert_eq!(
+        app.world().get::<Transform>(wall_soul).unwrap().translation,
+        wall_edge,
+        "soul must revert step into blocking wall cell"
+    );
+    let disks::Flight::Soul { heading, .. } = app.world().get::<Disk>(wall_soul).unwrap().flight
+    else {
+        panic!("expected Flight::Soul");
+    };
+    assert!(
+        heading.x < 0.0,
+        "soul heading must reverse horizontally on wall bounce, got {heading:?}"
+    );
+    let disks::Flight::Soul {
+        heading: ground_heading,
+        ..
+    } = app.world().get::<Disk>(ground_soul).unwrap().flight
+    else {
+        panic!("expected Flight::Soul");
+    };
+    assert!(
+        ground_heading.y > 0.0,
+        "soul heading must flip upward on ground bounce, got {ground_heading:?}"
+    );
+}
+
+#[test]
+fn hero_purgatory_reacquires_past_disk_looks_and_does_not_swap_target_on_hit() {
+    // #7549 (c) (`0x5246CD`, `0x600570`): Purgatory (`Flight::Homes`) drops targets at/beyond
+    // `DISK_LOOKS` (316) to re-acquire nearby foes, and does NOT switch away on hit.
+    let mut app = tenths();
+    app.add_message::<fight::Hit>()
+        .add_systems(Update, disks::disk);
+
+    let origin = cell_middle(1.0, 1.0);
+    let hero = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(origin),
+            GlobalTransform::from_translation(origin),
+            Body::standing(),
+            Health {
+                current: 100,
+                most: 100,
+                level: 10,
+            },
+        ))
+        .id();
+    let far_pos = origin + Vec3::X * (spells::DISK_LOOKS + 50.0);
+    let far_foe = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(far_pos),
+            GlobalTransform::from_translation(far_pos),
+            InTheWay::of(0, 0, None),
+            ai::Mind::new(far_pos, 0x1, (true, false), None, [70.0, 180.0], (76, 5)),
+            Health {
+                current: 50,
+                most: 50,
+                level: 5,
+            },
+        ))
+        .id();
+    let near_pos = origin + Vec3::X * 20.0;
+    let near_foe = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(near_pos),
+            GlobalTransform::from_translation(near_pos),
+            InTheWay::of(0, 0, None),
+            ai::Mind::new(near_pos, 0x1, (true, false), None, [70.0, 180.0], (76, 5)),
+            Health {
+                current: 50,
+                most: 50,
+                level: 5,
+            },
+        ))
+        .id();
+    let second_pos = origin + Vec3::X * 120.0;
+    let second_foe = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(second_pos),
+            GlobalTransform::from_translation(second_pos),
+            InTheWay::of(0, 0, None),
+            ai::Mind::new(second_pos, 0x1, (true, false), None, [70.0, 180.0], (76, 5)),
+            Health {
+                current: 50,
+                most: 50,
+                level: 5,
+            },
+        ))
+        .id();
+
+    let purgatory = app
+        .world_mut()
+        .spawn((
+            Disk {
+                caster: hero,
+                target: Some(far_foe),
+                last: None,
+                damages: [0.0, 15.0, 0.0, 0.0],
+                level: None,
+                left: 25.0,
+                cooldown: 0.0,
+                speed: spells::PURGATORY_SPEED,
+                reach: spells::DISK_REACH,
+                all: true,
+                flight: disks::Flight::Homes,
+            },
+            Transform::from_translation(origin),
+        ))
+        .id();
+
+    app.update();
+    // Dropped `far_foe` (past 316), acquired `near_foe`, struck `near_foe`, and did NOT switch
+    // to `second_foe` on hit!
+    let disk = app.world().get::<Disk>(purgatory).unwrap();
+    assert_eq!(disk.target, Some(near_foe));
+    assert_ne!(disk.target, Some(second_foe));
+    let hits: Vec<Entity> = app
+        .world_mut()
+        .resource_mut::<Messages<fight::Hit>>()
+        .drain()
+        .map(|h| h.target)
+        .collect();
+    assert_eq!(hits, vec![near_foe]);
+}

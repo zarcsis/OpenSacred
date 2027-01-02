@@ -1905,6 +1905,7 @@ fn an_art_on_the_dead_is_refused_at_a_corpse_on_another_level() {
         hostile: true,
         flags: 0,
         spell: 0,
+        side: None,
     };
     // Its place in the way gone at its death, a corpse lies on the level it fell on.
     let lies_on = level_of(None, None, Some(&corpse));

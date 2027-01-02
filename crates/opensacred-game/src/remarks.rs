@@ -1268,6 +1268,7 @@ mod tests {
                 hostile: false,
                 flags: opensacred_rules::minds::FOLLOWS,
                 spell: 0,
+                side: None,
             })
             .id();
 

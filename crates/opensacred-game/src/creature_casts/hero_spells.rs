@@ -359,11 +359,15 @@ pub(super) fn strikes_about(acts: &mut Acts, caster: &Caster, spelled: &Spelled)
             level: 0,
         };
         let seconds = f32::from(u16::try_from(spells::value(record, 0, level)).unwrap_or(u16::MAX));
+        let (last, last_seconds) = spells::lasting(record, level);
         commands
             .entity(entity)
             .entry::<crate::effects::Effects>()
             .or_default()
-            .and_modify(move |mut effects| effects.add(key, seconds));
+            .and_modify(move |mut effects| {
+                effects.add(last, last_seconds);
+                effects.add(key, seconds);
+            });
     }
 }
 
@@ -376,6 +380,7 @@ pub(super) fn holy_shield(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     let Caster { entity, .. } = *caster;
     let Spelled { record, level, .. } = *spelled;
     let (effect, seconds) = spells::holy_shield(record, level);
+    let (last, last_seconds) = spells::lasting(record, level);
     commands.entity(entity).with_child((
         crate::hums::Hum(HOLY_SHIELD_LOOP),
         crate::spells::Fades(seconds),
@@ -386,7 +391,10 @@ pub(super) fn holy_shield(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
         .entity(entity)
         .entry::<crate::effects::Effects>()
         .or_default()
-        .and_modify(move |mut effects| effects.add(effect, seconds));
+        .and_modify(move |mut effects| {
+            effects.add(last, last_seconds);
+            effects.add(effect, seconds);
+        });
 }
 
 /// A chain lightning from its caster to its target as a creature's cast acts, where the

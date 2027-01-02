@@ -326,16 +326,18 @@ pub(super) fn disk(
             .filter(|&&(disk, _)| disk == entity)
             .map(|&(_, target)| target)
             .collect();
+        let homes = disk.flight == Flight::Homes;
         let live = |target: Entity| {
             creatures
                 .get(target)
                 .ok()
-                .filter(|(_, _, way, mind, health, _)| {
+                .filter(|(_, at, way, mind, health, _)| {
                     !unreachable.contains(&target)
                         && way.creature
                         && way.level == level
                         && mind.hostile()
                         && health.current > 0
+                        && (!homes || (at.translation().xz() - here).length() < spells::DISK_LOOKS)
                 })
         };
         let nearest = |not: Option<Entity>| {
@@ -379,13 +381,30 @@ pub(super) fn disk(
                         let (x, y) = (jitter(), jitter());
                         point += crate::iso::flight([x, y]);
                     }
-                    let (turned, step) = homing(
+                    let (mut turned, step) = homing(
                         heading,
                         point - transform.translation,
                         |angle| angle.min(turn * dt),
                         disk.speed * dt,
                     );
-                    transform.translation += step;
+                    // Event `0x4A` (`0x5A4D2D`) sets `+0x48` bit `0x20`: revert step and reverse
+                    // horizontal heading at a blocking cell (`0x5A8486`), and flip downward
+                    // vertical heading at or below ground (`0x5A84F5`, docs/re/effects.md,
+                    // "The lost souls").
+                    let next = transform.translation + step;
+                    if heights.passes(crate::paths::cell_of(next.x, next.z), level) {
+                        transform.translation = next;
+                    } else {
+                        turned = Vec3::new(-turned.x, turned.y, -turned.z);
+                    }
+                    let here = transform.translation;
+                    if turned.y < 0.0
+                        && heights
+                            .standing(here.x, here.z, level)
+                            .is_some_and(|ground| here.y <= ground)
+                    {
+                        turned.y = -turned.y;
+                    }
                     disk.flight = Flight::Soul {
                         heading: turned,
                         turn,
@@ -477,7 +496,9 @@ pub(super) fn disk(
         }
         disk.cooldown = BEAT;
         disk.last = Some(struck);
-        disk.target = nearest(Some(struck)).or(Some(struck));
+        if disk.flight != Flight::Homes {
+            disk.target = nearest(Some(struck)).or(Some(struck));
+        }
     }
 }
 

@@ -1435,6 +1435,7 @@ fn her_awakening_stands_its_dead_up_as_her_follower_for_twice_its_factor_in_seco
                         hostile: true,
                         flags: 0,
                         spell: 0,
+                        side: None,
                     },
                     crate::npcs::Stashed {
                         mind,
@@ -1788,6 +1789,7 @@ fn awakening_and_dash_step_around_single_closed_cell_via_straight() {
                     hostile: true,
                     flags: 0,
                     spell: 0,
+                    side: None,
                 },
             ))
             .id();

@@ -443,8 +443,13 @@ impl Remade {
                 health.current = most;
                 health.most = most;
             }
-            if let (Some(flags), Some(mut mind)) = (itself.flags, new.get_mut::<Mind>()) {
-                mind.flags = flags;
+            if let Some(mut mind) = new.get_mut::<Mind>() {
+                if let Some(flags) = itself.flags {
+                    mind.flags = flags;
+                }
+                if let Some(side) = itself.side {
+                    mind.side = side;
+                }
             }
             if itself.marked {
                 new.insert(Marked);
@@ -458,17 +463,24 @@ impl Remade {
     pub(crate) fn most(&self) -> Option<u32> {
         self.itself.and_then(|itself| itself.most)
     }
+
+    /// The side (`+0x1F0`) it keeps of the one it replaces, where it is the same object.
+    #[cfg(test)]
+    pub(crate) fn side(&self) -> Option<u8> {
+        self.itself.and_then(|itself| itself.side)
+    }
 }
 
 /// What an undead keeps of itself as it rises or changes its type, or a dead as the black
-/// magicians raise it ([`remake`]): its rank, its most health, its flags word, the last its mind's
-/// while it lives, else its body's, and the mark of a bonus against the undead ([`Marked`],
-/// #3385).
+/// magicians raise it ([`remake`]): its rank, its most health, its flags word, its side
+/// (`+0x1F0`, `0x523220`), the flags and side its mind's while it lives, else its body's, and
+/// the mark of a bonus against the undead ([`Marked`], #3385).
 #[derive(Clone, Copy, Debug)]
 struct Itself {
     rank: Rank,
     most: Option<u32>,
     flags: Option<u32>,
+    side: Option<u8>,
     marked: bool,
 }
 
@@ -483,6 +495,15 @@ fn itself(world: &World, old: Entity) -> Itself {
             .get::<Mind>(old)
             .map(|mind| mind.flags)
             .or_else(|| world.get::<Corpse>(old).map(|corpse| corpse.flags)),
+        side: world
+            .get::<Mind>(old)
+            .map(|mind| mind.side)
+            .or_else(|| {
+                world
+                    .get::<crate::npcs::Stashed>(old)
+                    .map(|stashed| stashed.mind.side)
+            })
+            .or_else(|| world.get::<Corpse>(old).and_then(|corpse| corpse.side)),
         marked: world.get::<Marked>(old).is_some(),
     }
 }
@@ -1117,6 +1138,7 @@ mod tests {
             hostile: true,
             flags,
             spell: 0,
+            side: None,
         };
         let mut spawn = |bundle| {
             app.world_mut()
@@ -1178,6 +1200,7 @@ mod tests {
                     hostile: true,
                     flags: 0,
                     spell: 0,
+                    side: None,
                 },
                 dies,
                 GlobalTransform::default(),
@@ -1253,6 +1276,7 @@ mod tests {
             hostile: true,
             flags: 0,
             spell: 0,
+            side: None,
         };
         let talker = world
             .spawn((
@@ -1323,6 +1347,7 @@ mod tests {
             hostile: true,
             flags,
             spell: 0,
+            side: None,
         };
         let clipless = || {
             let mut dies = Dies::default();

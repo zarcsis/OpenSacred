@@ -200,11 +200,44 @@ fn a_sector_given_by_hand_starts_on_the_walkable_cell_nearest_its_centre() {
 fn a_wandering_system_stops_at_an_entrance_and_an_exit_and_passes_open_ground() {
     let heights = Heights::house();
     // The door (the nibble 9) and the cells before it (10) stop it, the open ground does not.
-    assert!(heights.stops_flight((5, 6)) && heights.stops_flight((4, 7)));
-    assert!(!heights.stops_flight((1, 1)) && heights.passes((1, 1), None));
+    assert!(heights.stops_flight((5, 6), None) && heights.stops_flight((4, 7), None));
+    assert!(!heights.stops_flight((1, 1), None) && heights.passes((1, 1), None));
     // The house's mass does not stop it by its kind, nor lets it pass.
-    assert!(!heights.stops_flight((5, 5)) && !heights.passes((5, 5), None));
-    assert!(!heights.stops_flight((-1, 0)));
+    assert!(!heights.stops_flight((5, 5), None) && !heights.passes((5, 5), None));
+    assert!(!heights.stops_flight((-1, 0), None));
+}
+
+#[test]
+fn stops_flight_and_flies_through_read_the_requested_building_floor() {
+    // #7549 (a) / #7487 (`0x636D70`, `0x634C50`): `stops_flight` inspects the requested floor
+    // layer rather than always reading ground `self.cells`.
+    let floor1 = Some((0, 0, 1));
+    let mut heights = Heights::built_house();
+    // Make ground cell (5, 5) a teleport/door nibble (3) while floor 1 at (5, 5) is open (0),
+    // and make floor 1 at (6, 5) stairs (nibble 5) while ground (6, 5) is open (0).
+    if let Some(cell) = heights.cells.get_mut(&(5, 5)) {
+        cell.ground = 0x43;
+    }
+    if let Some(cell) = heights.cells.get_mut(&(6, 5)) {
+        cell.ground = 0x40;
+        cell.walkable = true;
+    }
+    if let Some(layer) = heights.layers.get_mut(&(0, 0, 1))
+        && let Ok(idx) = usize::try_from((5 - layer.y) * layer.width + (6 - layer.x))
+        && let Some(spot) = layer.cells.get_mut(idx)
+    {
+        spot.kind = 5;
+        spot.walkable = true;
+    }
+    // Cell (5, 5): ground stops flight (nibble 3), floor 1 is open and flies through!
+    assert!(heights.stops_flight((5, 5), None));
+    assert!(!heights.stops_flight((5, 5), floor1));
+    assert!(heights.flies_through((5, 5), floor1));
+    // Cell (6, 5): ground is open and flies through, floor 1 has stairs (nibble 5) and stops!
+    assert!(!heights.stops_flight((6, 5), None));
+    assert!(heights.flies_through((6, 5), None));
+    assert!(heights.stops_flight((6, 5), floor1));
+    assert!(!heights.flies_through((6, 5), floor1));
 }
 
 #[test]

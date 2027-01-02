@@ -841,17 +841,22 @@ impl Heights {
         kind.is_some_and(|nibble| matches!(nibble, 3 | 5..=8))
     }
 
-    /// Whether a cell of the ground is of a low nibble that stops a wandering system (`0x636D70`,
-    /// docs/re/effects.md, "Shaddar's slaves"): 3, a teleport, 5 to 8, the stairs, and 9 and 10,
-    /// an entrance and an exit.
-    pub fn stops_flight(&self, (cx, cy): (i32, i32)) -> bool {
-        match (u32::try_from(cx), u32::try_from(cy)) {
-            (Ok(x), Ok(y)) => self
-                .cells
-                .get(&(x, y))
-                .is_some_and(|cell| matches!(cell.ground & 0xF, 3 | 5..=10)),
-            _ => false,
-        }
+    /// Whether a cell at `level` is of a low nibble that stops a wandering or flying system
+    /// (`0x636D70`, `0x634C50`; docs/re/effects.md, "Shaddar's slaves"): 3, a teleport, 5 to 8,
+    /// the stairs, and 9 and 10, an entrance and an exit.
+    pub fn stops_flight(&self, (cx, cy): (i32, i32), level: Level) -> bool {
+        let kind = match level {
+            None => match (u32::try_from(cx), u32::try_from(cy)) {
+                (Ok(x), Ok(y)) => self.cells.get(&(x, y)).map(|cell| cell.ground & 0xF),
+                _ => None,
+            },
+            Some(key) => self
+                .layers
+                .get(&key)
+                .and_then(|layer| layer.spot((cx, cy)))
+                .map(|spot| spot.kind),
+        };
+        kind.is_some_and(|nibble| matches!(nibble, 3 | 5..=10))
     }
 
     /// Whether a cell's static ground or inside-layer grid is walkable at `level`, ignoring
@@ -895,7 +900,7 @@ impl Heights {
     /// at a level (`0x636D70` and `0x636D20`): a bolt, Pong's ball, a wandering swarm. The cell
     /// must pass [`Self::passes`] and be of no low nibble that [`Self::stops_flight`] names.
     pub fn flies_through(&self, cell: (i32, i32), level: Level) -> bool {
-        self.passes(cell, level) && !self.stops_flight(cell)
+        self.passes(cell, level) && !self.stops_flight(cell, level)
     }
 
     /// The flags (`+0x1E`) of global cell `(cx, cy)` of the ground; `None` outside the loaded

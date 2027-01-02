@@ -1395,6 +1395,7 @@ mod tests {
             hostile: false,
             flags: 0,
             spell: 0,
+            side: None,
         };
         let talkable = world
             .spawn((Dies::default(), corpse(true), Talk("DlgWillbur45".into())))
@@ -2353,6 +2354,7 @@ mod tests {
                     hostile: false,
                     flags: NO_DIALOGUE_CURSOR,
                     spell: 0,
+                    side: None,
                 },
                 Talk("DlgWillbur45".into()),
             ))
@@ -2368,6 +2370,7 @@ mod tests {
                     hostile: false,
                     flags: 0,
                     spell: 0,
+                    side: None,
                 },
                 Trades(quests::MERCHANT),
             ))
@@ -2406,6 +2409,7 @@ mod tests {
                     hostile: false,
                     flags: 0,
                     spell: 0,
+                    side: None,
                 },
             ))
             .id();
@@ -2536,6 +2540,7 @@ mod tests {
                     hostile: false,
                     flags: 0,
                     spell: 0,
+                    side: None,
                 },
                 Talk("DlgWillbur45".into()),
             ))
@@ -2844,6 +2849,7 @@ mod tests {
                     hostile: true,
                     flags: 0,
                     spell: 0,
+                    side: None,
                 },
             ))
             .id();
@@ -2899,6 +2905,7 @@ mod tests {
                     hostile: false,
                     flags: opensacred_rules::minds::FOLLOWS,
                     spell: 0,
+                    side: None,
                 },
             ))
             .id();
@@ -2915,6 +2922,7 @@ mod tests {
                     hostile: true,
                     flags: 0,
                     spell: 0,
+                    side: None,
                 },
             ))
             .id();
@@ -2931,6 +2939,7 @@ mod tests {
                     hostile: true,
                     flags: 0,
                     spell: 0,
+                    side: None,
                 },
             ))
             .id();
@@ -2973,6 +2982,7 @@ mod tests {
                     hostile: true,
                     flags: 0,
                     spell: 0,
+                    side: None,
                 },
             ))
             .id();
@@ -2989,6 +2999,7 @@ mod tests {
                     hostile: true,
                     flags: 0,
                     spell: 0,
+                    side: None,
                 },
             ))
             .id();

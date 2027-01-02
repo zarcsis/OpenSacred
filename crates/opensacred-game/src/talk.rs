@@ -2258,6 +2258,7 @@ mod tests {
                     hostile: false,
                     flags: 0,
                     spell: 0,
+                    side: None,
                 },
             ));
             if let Some(talk) = talk {
@@ -2648,6 +2649,7 @@ mod tests {
                 hostile: false,
                 flags: 0,
                 spell: 0,
+                side: None,
             },
         ));
         app.update();
@@ -2668,6 +2670,7 @@ mod tests {
                     hostile: false,
                     flags: 0,
                     spell: 0,
+                    side: None,
                 },
             ))
             .id();
@@ -2805,6 +2808,7 @@ mod tests {
                     hostile: false,
                     flags: 0,
                     spell: 0,
+                    side: None,
                 },
             ))
             .id();

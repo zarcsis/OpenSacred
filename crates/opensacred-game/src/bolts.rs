@@ -311,6 +311,32 @@ pub(crate) struct Stand {
 #[derive(Message, Debug, Clone, Copy)]
 pub(crate) struct Pops(pub(crate) Entity);
 
+/// How long a burst bubble's explosion object 906 (`cParticleSystem_bubbletrap_explo`,
+/// `0x7984F0`) lives while waiting for a foe to enter its reach (`0x5ABD80`).
+const BUBBLE_BURST_LIFE: f32 = 0.5;
+
+/// A popped bubble's burst object (906, `cParticleSystem_bubbletrap_explo`, `0x5ABD80`;
+/// docs/re/effects.md, "The bubble"; docs/re/arts.md, "The objects' hits"): gathers its shooter's
+/// foes within [`Self::reach`] and their size on [`Self::level`] for [`BUBBLE_BURST_LIFE`]
+/// seconds, strikes each gathered foe once at factor [`Self::share`] (`2.0`) on the first frame
+/// that finds any, and despawns.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+#[require(crate::sectors::EndsIdle)]
+struct BubbleBurst {
+    /// The bubble's shooter.
+    shooter: Entity,
+    /// Base damages, scaled by [`Self::share`] during hit resolution.
+    damages: [f32; 4],
+    /// Burst reach before adding the target's size.
+    reach: f32,
+    /// Strike factor (`2.0`), passed as [`fight::Hit::share`].
+    share: f32,
+    /// Floor level on which the burst gathers targets.
+    level: Level,
+    /// Seconds remaining before the burst expires without striking.
+    left: f32,
+}
+
 /// A bolt in flight: its course, its shooter, its direction on the ground, the level it flies on,
 /// its damages, how long until it leaves and how long it has flown. It ends as its place lies
 /// outside the 3 × 3 about the hero, its sector's leave or its flight's own, as the original's
@@ -974,31 +1000,27 @@ fn fly(
             Past::For(more) => bolt.flown >= course.life + more,
             Past::Update => before >= course.life,
         };
-        // A bubble that an arrow comes on bursts where it stands after its step, striking about
-        // that final place at its factor, and stands there while its glows live; one burst
-        // already bursts no more.
+        // A bubble that an arrow comes on bursts where it stands after its step, spawning a 0.5 s
+        // burst object 906 (`0x5ABD80`) that strikes once at factor `factor` (`share: 2.0`), and
+        // stands there while its glows live; one burst already bursts no more.
         if popped.contains(&entity)
             && let Some(bubble) = bubble.as_deref_mut()
             && !bubble.stand.is_some_and(|stand| stand.burst)
         {
             debug!("bolts: {entity} of {} bursts", bolt.shooter);
             if let Some((reach, factor)) = course.bursts {
-                for target in foes(reach, ground) {
-                    debug!("bolts: {entity} bursts on {target}");
-                    hits.write(fight::Hit {
-                        attacker: bolt.shooter,
-                        target,
-                        share: 1.0,
-                        ranged: false,
-                        art: None,
-                        fixed: Some(bolt.damages.map(|d| (d * factor).trunc())),
-                        kind: fight::Kind::Plain,
-                        word: fight::Word::None,
-                        ward: true,
-                        object: true,
-                        weapon: None,
-                    });
-                }
+                commands.spawn((
+                    BubbleBurst {
+                        shooter: bolt.shooter,
+                        damages: bolt.damages,
+                        reach,
+                        share: factor,
+                        level: bolt.level,
+                        left: BUBBLE_BURST_LIFE,
+                    },
+                    Transform::from_translation(transform.translation),
+                    DespawnOnExit(AppState::InGame),
+                ));
             }
             bubble.stand = Some(Stand {
                 burst: true,
@@ -1011,6 +1033,11 @@ fn fly(
         // effects.md, "Their flight").
         let hit = 'strike: {
             if bolt.cooldown > 0.0 {
+                break 'strike None;
+            }
+            // `0x5ABD80` gates ice splinters (839) on a local-player caster, so creature-cast
+            // splinters fly visually without striking hero or followers.
+            if course.look == SPLINTERS_LOOK && !shooters.contains(bolt.shooter) {
                 break 'strike None;
             }
             // Its shooter's foes on its level, alive, nearer than the two sizes.
@@ -1236,6 +1263,91 @@ impl Default for Dice {
     }
 }
 
+/// Ticks each popped bubble's burst object 906 (`0x5ABD80`; [`BubbleBurst`]): gathers its
+/// shooter's foes on its floor each frame for [`BUBBLE_BURST_LIFE`] seconds, strikes each gathered
+/// foe once at `share` (`2.0`) on the first frame that finds any, and despawns.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
+fn burst(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut bursts: Query<(Entity, &mut BubbleBurst, &Transform)>,
+    (shooters, minds, stashed): (
+        Query<(), With<Body>>,
+        Query<&ai::Mind>,
+        Query<&crate::npcs::Stashed>,
+    ),
+    heroes: Query<(Entity, &Transform, &Body, &Health), Without<Dies>>,
+    creatures: Query<
+        (
+            Entity,
+            &Transform,
+            &InTheWay,
+            &ai::Mind,
+            &Health,
+            Option<&arrows::Size>,
+        ),
+        (Without<Body>, Without<Dies>),
+    >,
+    mut hits: MessageWriter<fight::Hit>,
+) {
+    let dt = time.delta_secs();
+    for (entity, mut burst, at) in &mut bursts {
+        let shooter_mind = minds
+            .get(burst.shooter)
+            .ok()
+            .or_else(|| stashed.get(burst.shooter).ok().map(|s| &s.mind));
+        let hero_shooter = shooters.contains(burst.shooter);
+        if !fight::caster_here((hero_shooter, shooter_mind.map(|mind| &mind.thinks))) {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let centre = at.translation.xz();
+        let struck: Vec<Entity> = fight::object_foes(
+            (burst.shooter, hero_shooter, shooter_mind),
+            heroes
+                .iter()
+                .map(|(hero, place, body, health)| (hero, place.translation, body, health)),
+            creatures
+                .iter()
+                .map(|(target, place, way, mind, health, size)| {
+                    (target, place.translation, way, mind, health, size)
+                }),
+            burst.level,
+        )
+        .into_iter()
+        .filter(|&(_, place, size)| (place - centre).length() < burst.reach + size)
+        .map(|(target, ..)| target)
+        .collect();
+        if !struck.is_empty() {
+            for target in struck {
+                debug!("bolts: burst {entity} of {} hits {target}", burst.shooter);
+                hits.write(fight::Hit {
+                    attacker: burst.shooter,
+                    target,
+                    share: burst.share,
+                    ranged: false,
+                    art: None,
+                    fixed: Some(burst.damages),
+                    kind: fight::Kind::Plain,
+                    word: fight::Word::None,
+                    ward: true,
+                    object: true,
+                    weapon: None,
+                });
+            }
+            commands.entity(entity).despawn();
+            continue;
+        }
+        burst.left -= dt;
+        if burst.left <= 0.0 {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
 /// The bolts.
 pub struct BoltsPlugin;
 
@@ -1247,7 +1359,7 @@ impl Plugin for BoltsPlugin {
             .add_message::<Pops>()
             .add_systems(
                 Update,
-                (fire, launch, fly)
+                (fire, launch, fly, burst)
                     .chain()
                     .after(Step::Models)
                     .in_set(Playing)
@@ -1358,6 +1470,7 @@ mod tests {
         );
         more(&mut world);
         world.run_system_once(fly).expect("the bolts fly");
+        world.run_system_once(burst).expect("the bursts run");
         world
     }
 
@@ -2074,9 +2187,124 @@ mod tests {
             1,
             "burst must hit foe entering reach after step"
         );
+        assert_eq!(hits[0].share, factor);
+        assert_eq!(hits[0].fixed, Some([0.0, 0.0, 40.0, 0.0]));
+    }
+
+    #[test]
+    fn bubble_burst_906_persists_half_second_and_emits_share_2_when_foe_enters() {
+        use bevy::ecs::system::RunSystemOnce;
+        // #7549 (b) (`0x5ABD80`): bursting a bubble spawns a 0.5 s burst object that emits
+        // `share: 2.0` with unmodified `fixed` damages on the first frame a foe enters its reach.
+        let mut course = lookless(Course::passing(
+            opensacred_rules::spells::BUBBLE_COURSE,
+            BUBBLE_LOOK,
+        ));
+        course.beat = opensacred_rules::spells::BUBBLE_BEAT;
+        course.bursts = Some(opensacred_rules::spells::BURST);
+        let centre = paths::centre((0, 0));
+        let hero = |world: &mut World| world.spawn((Transform::default(), Body::standing())).id();
+        let mut world = stepped(&[0x40; 8], course, (0.0, 0.1), Vec2::X, hero, |world| {
+            let bolt = world
+                .query_filtered::<Entity, With<Flying>>()
+                .single(world)
+                .unwrap();
+            world.entity_mut(bolt).insert(Bubble {
+                hero: true,
+                direction: Vec2::X,
+                seconds: course.life,
+                stand: None,
+            });
+            world.resource_mut::<Messages<Pops>>().write(Pops(bolt));
+        });
+        // No foe on pop frame: 0 hits so far, and `BubbleBurst` persists!
         assert_eq!(
-            hits[0].fixed,
-            Some([0.0, 0.0, (40.0 * factor).trunc(), 0.0])
+            world.resource_mut::<Messages<fight::Hit>>().drain().count(),
+            0
+        );
+        assert_eq!(world.query::<&BubbleBurst>().iter(&world).count(), 1);
+        // Advance 0.2 s (total 0.3 s < 0.5 s) with a foe entering reach -> strikes once with
+        // `share: 2.0` and unmodified damages, then despawns!
+        world.spawn(foe_at(Vec3::new(centre.x + 120.0, 0.0, centre.y)));
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(200));
+        world.run_system_once(burst).expect("burst ticks");
+        let hits: Vec<_> = world
+            .resource_mut::<Messages<fight::Hit>>()
+            .drain()
+            .collect();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].share, 2.0);
+        assert_eq!(hits[0].fixed, Some([0.0, 0.0, 40.0, 0.0]));
+        assert_eq!(world.query::<&BubbleBurst>().iter(&world).count(), 0);
+    }
+
+    #[test]
+    fn creature_cast_ice_splinters_839_deal_no_hit_while_hero_splinters_strike() {
+        // #7547 (b) (`0x5ABD80`): ice splinters (839) are gated on a local-player caster, so a
+        // creature's splinters fly without hitting the hero or followers while a hero's hit foes.
+        let course = Course::passing(opensacred_rules::spells::SPLINTERS_COURSE, SPLINTERS_LOOK);
+        let centre = paths::centre((0, 0));
+        let npc_shooter = |world: &mut World| {
+            let mut mind = ai::Mind::new(
+                Vec3::new(centre.x, 0.0, centre.y),
+                0x1,
+                (true, false),
+                None,
+                [70.0, 180.0],
+                (127, 10),
+            );
+            mind.side = 2;
+            world
+                .spawn((Transform::from_xyz(centre.x, 0.0, centre.y), mind))
+                .id()
+        };
+        let mut npc_world = stepped(
+            &[0x40; 8],
+            course,
+            (0.0, 0.05),
+            Vec2::X,
+            npc_shooter,
+            |world| {
+                world.spawn((
+                    Transform::from_xyz(centre.x + 10.0, 0.0, centre.y),
+                    Body::standing(),
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 5,
+                    },
+                ));
+            },
+        );
+        assert_eq!(
+            npc_world
+                .resource_mut::<Messages<fight::Hit>>()
+                .drain()
+                .count(),
+            0,
+            "creature-cast 839 splinters must deal no hit to hero"
+        );
+        let hero_shooter =
+            |world: &mut World| world.spawn((Transform::default(), Body::standing())).id();
+        let mut hero_world = stepped(
+            &[0x40; 8],
+            course,
+            (0.0, 0.05),
+            Vec2::X,
+            hero_shooter,
+            |world| {
+                world.spawn(foe_at(Vec3::new(centre.x + 10.0, 0.0, centre.y)));
+            },
+        );
+        assert_eq!(
+            hero_world
+                .resource_mut::<Messages<fight::Hit>>()
+                .drain()
+                .count(),
+            1,
+            "hero-cast 839 splinters must strike hostile foes"
         );
     }
 
