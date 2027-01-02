@@ -184,6 +184,7 @@ fn make(
         let lamp = commands
             .spawn((
                 Transform::from_translation(made_at.with_y(0.0)),
+                Visibility::default(),
                 daynight::Light(LIGHT_STRIKE_LIGHT),
                 DespawnOnExit(AppState::InGame),
             ))
@@ -219,6 +220,8 @@ fn make(
                 ));
             }
         }
+        crate::buildings::follow_layer(&mut commands, entity, vec![unmade.bearer]);
+        crate::buildings::take_layer(&mut commands, lamp, vec![unmade.made_at, unmade.bearer]);
     }
 }
 

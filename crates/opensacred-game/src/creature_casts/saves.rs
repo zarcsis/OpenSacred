@@ -158,10 +158,14 @@ pub(crate) fn objects_again(world: &mut World, objects: Vec<SavedCastObject>) {
                 kind,
                 look,
             } => {
+                let layered = world
+                    .get_resource::<Heights>()
+                    .and_then(|heights| crate::buildings::layer_at(heights, at, fire.level));
                 let mut made = world.spawn((
                     fire,
                     Transform::from_translation(at),
                     Visibility::Inherited,
+                    crate::buildings::OnLayer { of: None, layered },
                     gone,
                 ));
                 if let Some(kind) = kind {

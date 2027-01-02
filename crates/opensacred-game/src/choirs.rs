@@ -102,6 +102,7 @@ fn show(
         ),
         Added<Look>,
     >,
+    heights: Option<Res<crate::terrain::Heights>>,
     (data, assets, mut made, mut materials, mut meshes): (
         Option<Res<Data>>,
         Res<AssetServer>,
@@ -157,14 +158,26 @@ fn show(
         commands
             .entity(object)
             .remove::<crate::fx::Resumes<(Choir, Rng, Vec3)>>();
+        let bearer = aura.and_then(|aura| aura.follows);
         commands.entity(shown).insert(Shown {
             object: Some(object),
-            bearer: aura.and_then(|aura| aura.follows),
+            bearer,
             choir,
             dice,
             place,
             parts,
         });
+        if let Some(bearer) = bearer {
+            crate::buildings::follow_layer(&mut commands, shown, vec![bearer]);
+        } else if let Some(layered) = heights
+            .as_deref()
+            .zip(aura)
+            .and_then(|(heights, aura)| crate::buildings::layer_at(heights, place, aura.level))
+        {
+            commands.entity(shown).insert(layered);
+        } else {
+            crate::buildings::follow_layer(&mut commands, shown, vec![object]);
+        }
     }
 }
 

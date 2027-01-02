@@ -154,6 +154,7 @@ fn show(
                 dice,
                 parts,
             });
+        crate::buildings::follow_layer(&mut commands, entity, vec![caster]);
     }
 }
 

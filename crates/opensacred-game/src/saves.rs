@@ -112,7 +112,7 @@ use crate::{arts, drops, making};
 /// save is a ZIP of RON parts read by field name, and a load refuses one only where a part does
 /// not read, never for its version alone (docs/decisions/saves.md, "A save of any version
 /// loaded").
-pub const VERSION: u32 = 183;
+pub const VERSION: u32 = 184;
 
 /// The first save version whose entity references use version-independent 1-based [`Refs`]
 /// indices rather than opaque Bevy 0.20 `Entity::to_bits()` values.
@@ -606,6 +606,10 @@ pub struct Looks {
     pub glad_rings: Vec<crate::glad_rings::SavedRings>,
     /// Per-vertex blood spatter on wounded creature models (part `0x94`, `0x403EA0`).
     pub blood_stains: Vec<crate::blood_stains::SavedStains>,
+    /// Active last burnings (object 856 variants 7 and 8; #7385).
+    pub death_fires: Vec<crate::fx::SavedDeathFire>,
+    /// Active Dark Elf hit-class sights (object 864; #7385).
+    pub dark_sights: Vec<crate::dark_sights::SavedLook>,
 }
 
 impl MapEntities for Looks {
@@ -656,6 +660,7 @@ impl MapEntities for Looks {
         self.summonings.map_entities(mapper);
         self.lightnings.map_entities(mapper);
         self.blood_stains.map_entities(mapper);
+        self.dark_sights.map_entities(mapper);
     }
 }
 
@@ -707,6 +712,8 @@ pub struct Things {
     /// The Dark Elf's souls on their way and fading (#3809).
     pub souls: Vec<crate::souls::SavedSoul>,
     pub fading_souls: Vec<crate::souls::SavedFading>,
+    /// Active small fires from steps, breath bounces, and demon casts (object 878; #7385).
+    pub step_fires: Vec<crate::fx::SavedStepFire>,
 }
 
 impl MapEntities for Things {
@@ -728,16 +735,17 @@ impl MapEntities for Things {
         self.dragon_fires.map_entities(mapper);
         self.souls.map_entities(mapper);
         self.fading_souls.map_entities(mapper);
+        self.step_fires.map_entities(mapper);
     }
 }
 
 /// The things in flight of `world`, their references kept by their names in `refs`.
 fn things_of(world: &mut bevy::prelude::World, refs: &mut Refs) -> Things {
-    // Not followed (#7385): fx::StepFire, fx::DeathFire, and dark_sights are not persisted in saves::Things.
     let (arrows, stuck) = crate::arrows::saved(world);
     let bolts = crate::bolts::saved(world);
     let blasts = crate::blast::saved(world);
     let (souls, fading_souls) = crate::souls::saved(world);
+    let step_fires = crate::fx::saved_step_fires(world);
     crate::names::mapped(
         Things {
             arrows,
@@ -757,6 +765,7 @@ fn things_of(world: &mut bevy::prelude::World, refs: &mut Refs) -> Things {
             dragon_fires: crate::dragon_fires::saved(world),
             souls,
             fading_souls,
+            step_fires,
         },
         &mut Saving { world, refs },
     )
@@ -1614,6 +1623,8 @@ pub(crate) fn save_in(world: &mut bevy::prelude::World, stem: &str, name: &str) 
         changeling_rings: crate::changeling_rings::saved(world),
         glad_rings: crate::glad_rings::saved(world),
         blood_stains: crate::blood_stains::saved(world),
+        death_fires: crate::fx::saved_death_fires(world),
+        dark_sights: crate::dark_sights::saved(world),
     };
     let looks = crate::names::mapped(
         looks,
@@ -2041,6 +2052,7 @@ pub(crate) fn resume(world: &mut bevy::prelude::World) {
     crate::breath::again(world, things.breaths);
     crate::dragon_fires::again(world, things.dragon_fires);
     crate::souls::again(world, (things.souls, things.fading_souls));
+    crate::fx::step_fires_again(world, things.step_fires);
     // The looks, last, once what they are drawn at is back (#3773).
     let (looks, lost_looks) = loaded(world, &live.refs, live.looks);
     let lost = lost + lost_looks;
@@ -2115,6 +2127,8 @@ pub(crate) fn resume(world: &mut bevy::prelude::World) {
     crate::changeling_rings::again(world, looks.changeling_rings);
     crate::glad_rings::again(world, looks.glad_rings);
     crate::blood_stains::again(world, looks.blood_stains);
+    crate::fx::death_fires_again(world, looks.death_fires);
+    crate::dark_sights::again(world, looks.dark_sights);
     // The scripts' special objects, once the creatures they hunt are back (#3768).
     let (specials, lost_specials) = loaded(world, &live.refs, live.specials);
     let lost = lost + lost_specials;

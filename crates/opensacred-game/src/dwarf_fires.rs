@@ -192,6 +192,11 @@ fn make(
                 ));
             }
         }
+        if unmade.look.kind == DwarfFire::Flamer {
+            crate::buildings::follow_layer(&mut commands, entity, vec![unmade.shooter]);
+        } else {
+            crate::buildings::take_layer(&mut commands, entity, vec![unmade.shooter]);
+        }
         debug!("dwarf fires: {:?} of {}", unmade.look.kind, unmade.shooter);
     }
 }
