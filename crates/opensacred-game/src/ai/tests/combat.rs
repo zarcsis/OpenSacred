@@ -5072,3 +5072,58 @@ fn swoop_walk_sets_onto_target_level() {
     assert!(walk.flies());
     assert_eq!(walk.onto_level(), Some(target_level));
 }
+
+#[test]
+fn townsperson_walking_mid_strike_via_behave_cuts_strikes_and_leaves_fight() {
+    // #7442 (c) (`0x4F0A6A`; docs/re/ai.md, "A fighter woken in mid-strike"): a townsperson woken
+    // in mid-strike that walks away in danger via `behave` cuts `Strikes` and clears `fighting`,
+    // `foe`, and `active`.
+    let here = Vec3::new(100.0, 0.0, 100.0);
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Minds {
+            rng: crate::seed::dice(1),
+            specials_origin: None,
+        })
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Clock>()
+        .init_resource::<Daemon>()
+        .insert_resource(open_field())
+        .add_systems(Update, behave);
+    app.world_mut()
+        .spawn((Transform::from_translation(here), Body::standing()));
+    let goblin = app
+        .world_mut()
+        .spawn((
+            Mind::new(here, 0x1, (false, false), None, [70.0, 180.0], (76, 2)),
+            Transform::from_translation(here + Vec3::X * 200.0),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    app.world_mut()
+        .resource_mut::<Nearest>()
+        .hostiles
+        .push(goblin);
+    let mut townie_mind = Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+    townie_mind.side = 7;
+    assert!(townie_mind.send_at(goblin));
+    townie_mind.active = true;
+    let townie = app
+        .world_mut()
+        .spawn((
+            townie_mind,
+            Transform::from_translation(here + Vec3::X * 50.0),
+            InTheWay::of(0, 0, None),
+            Strikes::for_test(goblin),
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<Walk>(townie).is_some());
+    assert!(app.world().get::<Strikes>(townie).is_none());
+    let after = app.world().get::<Mind>(townie).unwrap();
+    assert!(!after.fighting());
+    assert_eq!(after.foe(), None);
+    assert!(!after.active);
+}

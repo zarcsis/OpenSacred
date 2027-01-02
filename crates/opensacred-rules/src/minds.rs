@@ -1891,6 +1891,20 @@ impl Mind {
         true
     }
 
+    /// As [`Self::sent_at`] when woken in mid-strike (`0x4F3E65`, `0x52FB12`; docs/re/ai.md,
+    /// "A fighter woken in mid-strike"): enters AI state 4.0 while the melee strike still plays
+    /// (`mid_strike_4`), or state 8 with a ranged weapon.
+    pub fn sent_at_in_strike(&mut self) -> bool {
+        let was_fighting = self.fighting;
+        if !self.sent_at() {
+            return false;
+        }
+        if was_fighting && !self.ranged {
+            self.mid_strike_4 = true;
+        }
+        true
+    }
+
     /// Whether it follows a master ([`FOLLOWS`]).
     pub fn follows(&self) -> bool {
         self.flags & FOLLOWS != 0

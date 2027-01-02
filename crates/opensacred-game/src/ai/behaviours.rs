@@ -1278,6 +1278,21 @@ pub(super) fn behave(
             mind.active = false;
         }
     }
+    // Any creature whose behaviour ordered a walk in mid-strike cuts the strike and leaves its
+    // fight into AI state 0 (`0x4EFCFA`, `0x4F0A6A`; docs/re/ai.md, "A fighter woken in
+    // mid-strike").
+    for &(entity, _) in &walks {
+        if let Ok((_, _, _, mut mind, _, strikes)) = creatures.get_mut(entity)
+            && strikes.is_some()
+        {
+            mind.loses_foe();
+            mind.foe = None;
+            mind.active = false;
+            if !cuts.contains(&entity) {
+                cuts.push(entity);
+            }
+        }
+    }
     let sent: std::collections::HashSet<Entity> = walks.iter().map(|&(entity, _)| entity).collect();
     for entity in cuts {
         commands.entity(entity).remove::<Strikes>();

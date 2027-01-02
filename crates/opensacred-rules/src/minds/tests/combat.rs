@@ -915,28 +915,41 @@ fn a_follower_keeps_the_band_of_150_to_240_about_its_master() {
     assert_eq!([240.4, 200.0, 149.5].map(off), [Keeps::Stands; 3]);
     assert_eq!(off(149.4), Keeps::StepsOff);
     // On its way to the master it heads again from beyond 270 and stops within 170 on the
-    // master's floor; stepping off it does neither.
-    let way =
-        |d: f32, same_floor, off| on_the_way(at(1000.0 + d, 1000.0), master, same_floor, off, true);
-    assert_eq!(way(300.0, true, false), Some(OnTheWay::HeadsAgain));
-    assert_eq!(way(270.0, true, false), None);
-    assert_eq!(way(185.0, true, false), None);
-    assert_eq!(way(170.0, true, false), None);
-    assert_eq!(way(169.0, true, false), Some(OnTheWay::Stops));
+    // master's floor when tracking its master; stepping off or an untracked flight does not stop
+    // within 170.
+    let way = |d: f32, same_floor, tracks, off| {
+        on_the_way(
+            at(1000.0 + d, 1000.0),
+            master,
+            (same_floor, tracks),
+            off,
+            true,
+        )
+    };
+    assert_eq!(way(300.0, true, true, false), Some(OnTheWay::HeadsAgain));
+    assert_eq!(way(270.0, true, true, false), None);
+    assert_eq!(way(185.0, true, true, false), None);
+    assert_eq!(way(170.0, true, true, false), None);
+    assert_eq!(way(169.0, true, true, false), Some(OnTheWay::Stops));
+    // An alert or danger flight (`tracks_master == false`) is never cancelled within 170, still
+    // heads again beyond 270 when re-aimed, and is put near beyond 1,500.
+    assert_eq!(way(100.0, true, false, false), None);
+    assert_eq!(way(300.0, true, false, false), Some(OnTheWay::HeadsAgain));
+    assert_eq!(way(1_600.0, true, false, false), Some(OnTheWay::PutNear));
     // On another floor it does not stop within 170, still heads again beyond 270, and is put
     // near beyond 1,500.
-    assert_eq!(way(100.0, false, false), None);
-    assert_eq!(way(300.0, false, false), Some(OnTheWay::HeadsAgain));
-    assert_eq!(way(1_600.0, false, false), Some(OnTheWay::PutNear));
-    // One not re-aimed walks on, and stops all the same on the master's floor.
-    let held_off = |d: f32| on_the_way(at(1000.0 + d, 1000.0), master, true, false, false);
+    assert_eq!(way(100.0, false, true, false), None);
+    assert_eq!(way(300.0, false, true, false), Some(OnTheWay::HeadsAgain));
+    assert_eq!(way(1_600.0, false, true, false), Some(OnTheWay::PutNear));
+    // One not re-aimed walks on, and stops all the same on the master's floor when tracking.
+    let held_off = |d: f32| on_the_way(at(1000.0 + d, 1000.0), master, (true, true), false, false);
     assert_eq!(held_off(300.0), None);
     assert_eq!(held_off(160.0), Some(OnTheWay::Stops));
     assert_eq!(held_off(1_600.0), Some(OnTheWay::PutNear));
-    assert_eq!(way(200.0, true, false), None);
-    assert_eq!(way(160.0, true, false), Some(OnTheWay::Stops));
-    assert_eq!(way(100.0, true, true), None);
-    assert_eq!(way(1_600.0, true, true), Some(OnTheWay::PutNear));
+    assert_eq!(way(200.0, true, true, false), None);
+    assert_eq!(way(160.0, true, true, false), Some(OnTheWay::Stops));
+    assert_eq!(way(100.0, true, true, true), None);
+    assert_eq!(way(1_600.0, true, true, true), Some(OnTheWay::PutNear));
     // Farther than 2,000 it is put near the master whatever it does, as the master stands, and
     // not while the master walks.
     assert!(pulled(at(3_001.0, 1000.0), master, true));
@@ -949,12 +962,53 @@ fn a_follower_keeps_the_band_of_150_to_240_about_its_master() {
 fn an_escort_steps_off_220_at_random_and_stands_far_from_a_fight() {
     let mut dice = crate::spawning::Rng::of(50, 39, 0);
     let master = Spot::new(1_000.0, 2_000.0);
-    let points = escort_stepping_off(master, 0, &mut dice);
+    let points: Vec<_> = escort_stepping_off(master, 0, &mut dice).collect();
     assert_eq!(points.len(), 10);
     for (point, on) in points {
-        assert!(((point - master).length() - 220.0).abs() < 0.01);
+        assert_eq!(point.x.fract(), 0.0);
+        assert_eq!(point.y.fract(), 0.0);
+        assert!(((point - master).length() - 220.0).abs() < 1.5);
         assert_eq!(on, 0);
     }
+    // Truncates toward zero and draws rolls lazily per tried point (floor roll on upper floors,
+    // then angle roll).
+    struct Counted(Vec<(u32, u32)>);
+    impl crate::spawning::Dice for Counted {
+        fn below(&mut self, n: u32) -> u32 {
+            let (want, roll) = self.0.remove(0);
+            assert_eq!(n, want);
+            roll
+        }
+    }
+    let mut rolls = Counted(vec![(3, 2), (361, 1), (3, 1), (361, 4)]);
+    let first = escort_stepping_off(Spot::new(0.0, 0.0), 2, &mut rolls)
+        .next()
+        .unwrap();
+    assert_eq!(
+        first,
+        (
+            Spot::new(
+                (220.0 * 1.0_f32.cos()).trunc(),
+                (220.0 * 1.0_f32.sin()).trunc()
+            ),
+            2
+        )
+    );
+    assert_eq!(rolls.0.len(), 2, "later points must not draw RNG eagerly");
+    let second = escort_stepping_off(Spot::new(0.0, 0.0), 2, &mut rolls)
+        .next()
+        .unwrap();
+    assert_eq!(
+        second,
+        (
+            Spot::new(
+                (220.0 * 4.0_f32.cos()).trunc(),
+                (220.0 * 4.0_f32.sin()).trunc()
+            ),
+            1
+        )
+    );
+    assert!(rolls.0.is_empty());
     let here = Spot::new(1_000.0, 1_400.0);
     // The hero is in danger while a hostile is nearer than 300 or the master fights.
     assert!(escort_danger(Some(250.0), false) && escort_danger(None, true));
@@ -994,7 +1048,8 @@ fn a_healer_heals_its_master_near_and_wounded_out_of_its_band() {
 
 #[test]
 fn a_follower_steps_off_ahead_of_its_master_then_behind_and_aside() {
-    // Each axis by a roll of its own, the y's first: 0 turns it by −50/60, 100 by +50/60.
+    // Each axis by a roll of its own, the y's first: 0 turns it by −50/60, 100 by +50/60; each
+    // coordinate is truncated toward zero (`0x84A1F4`).
     struct Rolls(Vec<u32>);
     impl crate::spawning::Dice for Rolls {
         fn below(&mut self, _: u32) -> u32 {
@@ -1002,30 +1057,65 @@ fn a_follower_steps_off_ahead_of_its_master_then_behind_and_aside() {
         }
     }
     let mut rolls = Rolls(vec![0, 100, 50, 50, 50, 50, 50, 50]);
-    let points = stepping_off(at(0.0, 0.0), 0.0, 0, &mut rolls).map(|(point, floor)| {
-        // On the ground, on the ground.
-        assert_eq!(floor, 0);
-        point
-    });
+    let points: Vec<Spot> = stepping_off(at(0.0, 0.0), 0.0, 0, &mut rolls)
+        .map(|(point, floor)| {
+            // On the ground, on the ground.
+            assert_eq!(floor, 0);
+            point
+        })
+        .collect();
     let turn = 50.0_f32 / 60.0;
-    let near = |p: Spot, x: f32, y: f32| (p.x - x).abs() < 0.01 && (p.y - y).abs() < 0.01;
-    assert!(
-        near(points[0], 195.0 * turn.cos(), -195.0 * turn.sin()),
-        "{:?}",
-        points[0]
+    assert_eq!(
+        points[0],
+        Spot::new((195.0 * turn.cos()).trunc(), (-195.0 * turn.sin()).trunc())
     );
-    // Then the other way and either side, unturned.
-    assert!(points[1].x < -194.9 && points[1].y.abs() < 0.2);
-    assert!(near(
+    // Then the other way and either side, unturned and truncated toward zero.
+    #[expect(
+        clippy::approx_constant,
+        reason = "matches the original 3.1415 turn constant at 0x890DC4"
+    )]
+    let other_way = 3.1415_f32;
+    assert_eq!(
+        points[1],
+        Spot::new(
+            (195.0 * other_way.cos()).trunc(),
+            (195.0 * other_way.sin()).trunc()
+        )
+    );
+    assert_eq!(
         points[2],
-        195.0 * 1.51_f32.cos(),
-        195.0 * 1.51_f32.sin()
-    ));
-    assert!(near(
+        Spot::new(
+            (195.0 * 1.51_f32.cos()).trunc(),
+            (195.0 * 1.51_f32.sin()).trunc()
+        )
+    );
+    assert_eq!(
         points[3],
-        195.0 * 1.51_f32.cos(),
-        -195.0 * 1.51_f32.sin()
-    ));
+        Spot::new(
+            (195.0 * 1.51_f32.cos()).trunc(),
+            (-195.0 * 1.51_f32.sin()).trunc()
+        )
+    );
+    // Non-zero heading breaks cos(-x) == cos(x) symmetry for both `heading + turn` and `+ jitter`.
+    let heading = 0.7_f32;
+    let mut angled_rolls = Rolls(vec![0, 100, 0, 100, 0, 100, 0, 100]);
+    let angled: Vec<Spot> = stepping_off(at(0.0, 0.0), heading, 0, &mut angled_rolls)
+        .map(|(point, _)| point)
+        .collect();
+    assert_eq!(
+        angled[2],
+        Spot::new(
+            (195.0 * (heading + 1.51_f32 + turn).cos()).trunc(),
+            (195.0 * (heading + 1.51_f32 - turn).sin()).trunc(),
+        )
+    );
+    // Lazy evaluation: pulling only the first candidate draws only 2 rolls on floor 0.
+    let mut lazy = Rolls(vec![50, 50, 0, 0]);
+    let first = stepping_off(at(0.0, 0.0), 0.0, 0, &mut lazy)
+        .next()
+        .unwrap();
+    assert_eq!(first, (Spot::new(195.0, 0.0), 0));
+    assert_eq!(lazy.0.len(), 2);
 }
 
 #[test]
@@ -1038,16 +1128,62 @@ fn a_follower_on_a_floor_rolls_each_points_floor_before_it() {
             roll
         }
     }
-    // On floor 2: a floor of 0 to 2, then the point's two axes, for each point.
+    // On floor 2: a floor of 0 to 2, then the point's two axes, drawn lazily per point.
     let mut rolls = Rolls(
         [0, 2, 1, 2]
             .into_iter()
             .flat_map(|floor| [(3, floor), (101, 50), (101, 50)])
             .collect(),
     );
-    let points = stepping_off(at(0.0, 0.0), 0.0, 2, &mut rolls);
-    assert_eq!(points.map(|(_, floor)| floor), [0, 2, 1, 2]);
-    assert!(points[0].0.x > 194.9 && points[1].0.x < -194.9);
+    let mut iter = stepping_off(at(0.0, 0.0), 0.0, 2, &mut rolls);
+    let first = iter.next().unwrap();
+    drop(iter);
+    assert_eq!(first, (Spot::new(195.0, 0.0), 0));
+    assert_eq!(
+        rolls.0.len(),
+        9,
+        "only first point's 3 rolls should be drawn"
+    );
+    let rest: Vec<_> = stepping_off(at(0.0, 0.0), 0.0, 2, &mut rolls)
+        .take(3)
+        .collect();
+    assert_eq!(
+        rest.iter().map(|&(_, floor)| floor).collect::<Vec<_>>(),
+        vec![2, 1, 2]
+    );
+    assert!(rolls.0.is_empty());
+}
+
+#[test]
+fn sent_at_in_strike_enters_mid_strike_state_4_only_for_fighting_melee() {
+    // Idle melee follower: succeeds without setting `mid_strike_4`.
+    let mut idle_melee = Mind::new(at(0.0, 0.0), FOLLOWS, (false, true), None, SPEEDS, (76, 2));
+    assert!(idle_melee.sent_at_in_strike());
+    assert!(idle_melee.fighting() && !idle_melee.mid_strike_4);
+
+    // Fighting melee follower woken in mid-strike (`deciding == false`, `active == true`):
+    // sets `mid_strike_4` and clears `active`.
+    let mut mid_strike = Mind::new(at(0.0, 0.0), FOLLOWS, (false, true), None, SPEEDS, (76, 2));
+    mid_strike.fighting = true;
+    mid_strike.deciding = false;
+    mid_strike.active = true;
+    assert!(mid_strike.sent_at_in_strike());
+    assert!(mid_strike.fighting() && mid_strike.mid_strike_4 && !mid_strike.active);
+
+    // Already deciding melee follower refuses `sent_at_in_strike`.
+    let mut deciding = Mind::new(at(0.0, 0.0), FOLLOWS, (false, true), None, SPEEDS, (76, 2));
+    assert!(deciding.sent_at());
+    assert!(!deciding.sent_at_in_strike());
+    assert!(!deciding.mid_strike_4);
+
+    // Fighting ranged follower mid-strike does not set melee `mid_strike_4`.
+    let mut ranged = Mind::new(at(0.0, 0.0), FOLLOWS, (false, true), None, SPEEDS, (76, 2));
+    ranged.ranged = true;
+    ranged.fighting = true;
+    ranged.deciding = false;
+    ranged.active = true;
+    assert!(ranged.sent_at_in_strike());
+    assert!(ranged.fighting() && !ranged.mid_strike_4 && !ranged.active);
 }
 
 #[test]

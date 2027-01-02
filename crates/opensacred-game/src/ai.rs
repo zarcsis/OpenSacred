@@ -323,6 +323,16 @@ impl Mind {
         goes
     }
 
+    /// A follower woken in mid-strike sent at `foe` (`minds::Mind::sent_at_in_strike`, `0x4F3E65`,
+    /// `0x52FB12`); whether it goes.
+    pub fn send_at_in_strike(&mut self, foe: Entity) -> bool {
+        let goes = self.thinks.sent_at_in_strike();
+        if goes {
+            self.foe = Some(foe);
+        }
+        goes
+    }
+
     /// The building floor of its home (`+0x2C5`), falling back to [`Heights::lifted_onto`] when
     /// no explicit home floor was recorded.
     pub fn home_level(&self, heights: &Heights) -> Level {

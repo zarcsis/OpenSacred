@@ -1040,6 +1040,7 @@ pub(crate) fn near_master(
     radius: f32,
     heights: &Heights,
 ) -> Option<(Vec3, crate::terrain::Level)> {
+    let master_level = heights.on_floor(crate::paths::cell_of(master.x, master.z), on);
     minds::put_near(spot(master), heading, radius).find_map(|to| {
         let cell = crate::paths::cell_of(to.x, to.y);
         let tested = heights.on_floor(cell, on);
@@ -1048,7 +1049,7 @@ pub(crate) fn near_master(
         (heights.walkable_on(cell, tested)
             && heights.standing(to.x, to.y, tested).is_some()
             && heights.walkable_on(cell, level)
-            && crate::ai::way_to(at, level, spot(master), heights))
+            && crate::ai::way_onto(at, level, (spot(master), Some(master_level)), heights))
         .then_some((at, level))
     })
 }
@@ -1080,15 +1081,19 @@ struct Alerted {
     moves: bool,
 }
 
+/// Exclusive upper bound on a master's follower list for alerts (`0x4E0010`: 1 to 99 records;
+/// docs/re/ai.md, "Followers", "Its foes").
+const MAX_ALERT_LIST: usize = 100;
+
 /// What the alerts of the creatures `comers` that come at the masters (each with where it stands
 /// and whether from afar, [`minds::defends`]) do to the followers `listed`, in their masters'
 /// lists' order (`0x4E0010`; docs/re/ai.md, "Followers", "Its foes", "Its flight"): each walks its
-/// master's list, which
+/// master's list (only where the list holds fewer than [`MAX_ALERT_LIST`] records), which
 /// - a follower that fights the comer already ends;
 /// - a follower that fights another, or casts, is passed by;
 /// - a follower hostile to the comer by `hates` (`0x548F60`) is sent at it, which ends the alert;
 /// - one of the flag 4 standing within 400 of its master runs, the alert going on, and one farther
-///   or moving ends it;
+///   or moving (including one already ordered to run by an earlier comer this tick) ends it;
 /// - the guarding bat and the rest are passed by.
 ///
 /// Returns the followers sent, each with its comer, and the followers of the flag 4 that run.
@@ -1107,6 +1112,9 @@ fn alerts(
         }
     }
     for master in masters {
+        if listed.iter().filter(|one| one.master == master).count() >= MAX_ALERT_LIST {
+            continue;
+        }
         let Some(at) = master_at(master) else {
             continue;
         };
@@ -1116,12 +1124,13 @@ fn alerts(
             }
             for one in listed.iter().filter(|one| one.master == master) {
                 if one.escorts {
-                    if (one.at - at).xz().length().round() > RUNS_WITHIN || one.moves {
+                    if (one.at - at).xz().length().round() > RUNS_WITHIN
+                        || one.moves
+                        || runs.contains(&one.entity)
+                    {
                         break;
                     }
-                    if !runs.contains(&one.entity) {
-                        runs.push(one.entity);
-                    }
+                    runs.push(one.entity);
                     continue;
                 }
                 if one.guards {
@@ -1201,12 +1210,14 @@ fn keep(
     heights: Res<Heights>,
     nearest: Res<Nearest>,
     crowd: Option<Res<crate::crowd::Crowd>>,
+    dungeons: Option<Res<crate::daynight::Dungeons>>,
     cameras: Query<&Projection, crate::iso::Eye>,
     masters: Query<
         (
             &Transform,
             &Body,
             Option<&crate::attack::Attack>,
+            Has<crate::attack::Striking>,
             Option<&crate::making::Making>,
             Option<&crate::making::Playing>,
             Option<&Health>,
@@ -1224,10 +1235,15 @@ fn keep(
             &InTheWay,
             &mut Mind,
             &mut Follower,
-            Option<&Walk>,
+            Option<&mut Walk>,
             (
                 Has<crate::creature_casts::Casting>,
                 Option<&crate::riding::Seat>,
+                Has<crate::riding::Horse>,
+                Has<crate::npcs::Strikes>,
+                Has<crate::npcs::ScriptQueue>,
+                Has<crate::npcs::ScriptClip>,
+                Has<crate::npcs::Talks>,
             ),
         ),
         (Without<Body>, Without<Dies>),
@@ -1248,7 +1264,7 @@ fn keep(
     let mut listed: Vec<Alerted> = followers
         .iter()
         .map(
-            |(entity, transform, _, mind, follower, walk, (casting, _))| Alerted {
+            |(entity, transform, _, mind, follower, walk, (casting, ..))| Alerted {
                 entity,
                 master: follower.master,
                 at: transform.translation,
@@ -1269,7 +1285,11 @@ fn keep(
     let (sent, runs) = alerts(
         &listed,
         &attackers,
-        |master| masters.get(master).ok().map(|(at, ..)| at.translation),
+        |master| {
+            (list.0.len() < MAX_ALERT_LIST)
+                .then(|| masters.get(master).ok().map(|(at, ..)| at.translation))
+                .flatten()
+        },
         |one, comer| {
             followers
                 .get(one)
@@ -1280,8 +1300,17 @@ fn keep(
     );
     let empty_crowd = crate::crowd::Crowd::default();
     let crowd = crowd.as_deref().unwrap_or(&empty_crowd);
-    for (entity, transform, way, mut mind, mut follower, walk, (casting, seat)) in &mut followers {
-        let Ok((master_at, body, attack, making, playing, wounds, master_seat)) =
+    for (
+        entity,
+        transform,
+        way,
+        mut mind,
+        mut follower,
+        walk,
+        (casting, seat, is_horse, striking, queued, script_clip, talks),
+    ) in &mut followers
+    {
+        let Ok((master_at, body, attack, hero_striking, making, playing, wounds, master_seat)) =
             masters.get(follower.master)
         else {
             continue;
@@ -1303,12 +1332,22 @@ fn keep(
         let master = master_at.translation;
         let here = transform.translation;
         // The first point behind the master, round about it, where it may stand on the master's
-        // floor, put there on its own with a way to the master; else it stays (`0x4EBF20`).
+        // floor, put there on its own with a way to the master; else a horse/mounted follower or
+        // one carried by its master's teleport is put on the master's place (`0x4EBF20`,
+        // `0x4EC21A`–`0x4EC234`); horses and mounted followers stay out of dungeons (`0x63D180`).
         let level = body.level();
         let of = follower.master;
         let floors = (heights.floor_number(level), heights.floor_number(way.level));
         let radius = minds::put_radius(zoom, carried.then(|| mind.size()));
-        let put_near = |commands: &mut Commands| {
+        let mounted = seat.and_then(crate::riding::Seat::ridden).is_some() || mind.rides;
+        let equine = is_horse || mind.class == opensacred_rules::horses::CLASS || mounted;
+        let in_dungeon = dungeons
+            .as_deref()
+            .is_some_and(|dungeons| dungeons.holds(master.x, master.z));
+        let put_near = |commands: &mut Commands, fallback_on_master: bool| {
+            if equine && in_dungeon {
+                return false;
+            }
             let put = near_master(master, heading(master_at), floors, radius, &heights);
             if let Some((at, level)) = put {
                 debug!("followers: {entity} is put near {} at {at:?}", of);
@@ -1316,39 +1355,59 @@ fn keep(
                     .entity(entity)
                     .remove::<Walk>()
                     .insert((PutAt { at, level }, crate::npcs::JustPlaced));
+                return true;
             }
-            if put.is_none() {
-                debug!("followers: {entity} finds no point near {of} to be put at");
-            }
-            put.is_some()
-        };
-        // Carried, its home is the master's new place, and it is put near him, else on his place
-        // with his floor (`0x4EC21A`–`0x4EC234`).
-        if carried {
-            mind.home = spot(master);
-            mind.home_level = Some(level);
-            if !put_near(&mut commands) {
+            if fallback_on_master || equine {
                 debug!("followers: {entity} is put on {of}'s place");
                 commands
                     .entity(entity)
                     .remove::<Walk>()
                     .insert((PutAt { at: master, level }, crate::npcs::JustPlaced));
+                return true;
             }
+            debug!("followers: {entity} finds no point near {of} to be put at");
+            false
+        };
+        // Carried, its home is the master's new place, its fight and cast ended, and it is put
+        // near him, else on his place with his floor (`0x54D9D0`, `0x4EC21A`–`0x4EC234`).
+        if carried {
+            if equine && in_dungeon {
+                continue;
+            }
+            mind.home = spot(master);
+            mind.home_level = Some(level);
+            mind.called_off();
+            mind.active = false;
+            commands
+                .entity(entity)
+                .remove::<(Walk, crate::npcs::Strikes, crate::creature_casts::Casting)>();
+            put_near(&mut commands, true);
             continue;
         }
-        // Its cast runs its course (the AI's state 6).
-        if casting {
-            continue;
-        }
-        // Farther than 2,000 it leaves its fight to be put near the master that stands, no walk
-        // of its (`0x545E0E`).
+        // Farther than 2,000 it leaves its fight or cast to be put near the master that stands,
+        // no walk of its (`0x545E0E`).
         if minds::pulled(spot(here), spot(master), body.moving().is_none()) {
-            if put_near(&mut commands) {
-                mind.called_off();
-            }
+            mind.called_off();
+            mind.active = false;
+            commands
+                .entity(entity)
+                .remove::<(Walk, crate::npcs::Strikes, crate::creature_casts::Casting)>();
+            put_near(&mut commands, false);
             continue;
         }
-        if mind.fighting() {
+        // Its cast (the AI's state 6), script queue (`0x545B1B`), standing clip (`+0x152 >= 100`)
+        // or talk runs its course.
+        if casting || queued || script_clip || talks {
+            continue;
+        }
+        // A `0x100` follower woken in mid-strike runs `0x4F3E65` without checking action 3; an
+        // escort woken in mid-strike resets AI state 2 to 0 (`0x4EE0BF`–`0x4EE0DD`; docs/re/ai.md,
+        // "A fighter woken in mid-strike").
+        let woken_mid_strike = mind.fighting() && !follower.escorted && mind.active && striking;
+        if mind.fighting() && !woken_mid_strike {
+            if follower.escorted && mind.active && striking {
+                mind.active = false;
+            }
             continue;
         }
         // One of the flag 4 seeks no fight: within 400 of its master and standing, it runs from a
@@ -1368,53 +1427,86 @@ fn keep(
             commands.entity(entity).insert(walk);
             continue;
         }
-        // A creature that comes at the master sends the follower its alert reaches
-        // ([`alerts`]).
-        let defends = sent
-            .iter()
-            .find(|&&(one, _)| one == entity)
-            .map(|&(_, foe)| foe);
-        // While the master attacks: the second of the hero's hostiles near the master, else the
-        // master's target (`0x4F4044`).
-        let target = attack
-            .and_then(crate::attack::Attack::target)
-            .or(playing.map(crate::making::Playing::target))
-            .or(making.map(|making| making.target))
-            .filter(|&target| target != follower.master && others.contains(target));
-        let second = nearest
-            .hostiles
-            .get(1)
-            .and_then(|&second| others.get(second).ok())
-            .map(|(second, at, _)| (second, spot(at.translation())));
-        // The alert comes in the update of the creature that comes at the master; the follower's
-        // own behaviour takes its master's target, both after the tick's fight
-        // (docs/decisions/ai.md, "The creatures' updates in no order within a tick").
-        let entry = if defends.is_some() {
-            minds::Entry::Sent
-        } else {
-            minds::Entry::Own
-        };
-        // Its behaviour, which takes them, runs walking or standing, but not within the band of
-        // 150 to 240 about the master, where it stands until an alert or a blow (`0x5445E6`,
-        // `0x4EE030`; docs/re/ai.md, "Followers").
-        let behaves = minds::keeps(spot(here), spot(master)) != Keeps::Stands;
-        let foe = defends
-            .or_else(|| {
-                behaves
-                    .then(|| mind.helps(spot(master), target, second))
-                    .flatten()
-            })
-            .filter(|_| !follower.escorted);
-        if let Some(foe) = foe
-            && mind.send_at(foe)
-        {
-            mind.enters(entry, false);
-            debug!("followers: {entity} goes at {foe} for {}", follower.master);
-            follower.stepping_off = false;
-            // Keep any ongoing walk through decision so ranged followers do not falsely set
-            // `walk_ended` and reset `+0x210` chain (`0x4DC9B6`; docs/re/fight.md, "A player's
-            // follower at range").
-            continue;
+        let keeps = minds::keeps(spot(here), spot(master));
+        // A `0x100` follower: external alerts (`0x4E0010`), then its own behaviour (`0x4F3E65`) in
+        // order: standing heal (`0x4F3E73`), put near beyond 1,500 (`0x4F3FE1`), then target
+        // take-up (`0x4F4044`) out of the 150 to 240 band.
+        if !follower.escorted {
+            if let Some(foe) = sent
+                .iter()
+                .find(|&&(one, _)| one == entity)
+                .map(|&(_, foe)| foe)
+                && mind.send_at(foe)
+            {
+                mind.enters(minds::Entry::Sent, false);
+                debug!("followers: {entity} goes at {foe} for {}", follower.master);
+                follower.stepping_off = false;
+                // Keep any ongoing walk through decision so ranged followers do not falsely set
+                // `walk_ended` and reset `+0x210` chain (`0x4DC9B6`; docs/re/fight.md, "A player's
+                // follower at range").
+                continue;
+            }
+            if walk.is_none()
+                && let Some(health) = wounds
+                && minds::heals_master(
+                    mind.spell,
+                    spot(here),
+                    spot(master),
+                    (health.current, health.most),
+                )
+            {
+                debug!(
+                    "followers: {entity} heals {} at {}/{}",
+                    follower.master, health.current, health.most
+                );
+                let mut cmd = commands.entity(entity);
+                if woken_mid_strike {
+                    mind.called_off();
+                    mind.active = false;
+                    cmd.remove::<crate::npcs::Strikes>();
+                }
+                cmd.insert(crate::creature_casts::Casting::new(
+                    opensacred_rules::casts::HEAL,
+                    0,
+                    follower.master,
+                    master,
+                ));
+                continue;
+            }
+            if keeps == Keeps::PutNear {
+                if woken_mid_strike {
+                    mind.called_off();
+                    mind.active = false;
+                    commands.entity(entity).remove::<crate::npcs::Strikes>();
+                }
+                put_near(&mut commands, false);
+                continue;
+            }
+            if keeps != Keeps::Stands {
+                let target = attack
+                    .and_then(crate::attack::Attack::target)
+                    .or(playing.map(crate::making::Playing::target))
+                    .or(making.map(|making| making.target))
+                    .filter(|&target| target != follower.master && others.contains(target));
+                let second = nearest
+                    .hostiles
+                    .get(1)
+                    .and_then(|&second| others.get(second).ok())
+                    .map(|(second, at, _)| (second, spot(at.translation())));
+                if let Some(foe) = mind.helps(spot(master), target, second) {
+                    let goes = if woken_mid_strike {
+                        mind.send_at_in_strike(foe)
+                    } else {
+                        mind.send_at(foe)
+                    };
+                    if goes {
+                        mind.enters(minds::Entry::Own, false);
+                        debug!("followers: {entity} goes at {foe} for {}", follower.master);
+                        follower.stepping_off = false;
+                        continue;
+                    }
+                }
+            }
         }
         // At the master's gait, its last step's as it stands, and a run before its first
         // (`0x4F6100`). Its walk stops within `minds::ARRIVES` (170) of its master on the
@@ -1422,68 +1514,81 @@ fn keep(
         // once farther than [`MOUNTED_FOLLOWS_FROM`] (270) to within [`MOUNTED_ARRIVES`] (200)
         // (`0x4F4770`; docs/re/horses.md, "The control and the gait").
         let runs = body.gait() != Some(Gait::Walk);
+        let (run_speed, walk_speed) = (mind.run, mind.speed);
         let master_entity = follower.master;
         let master_level = body.level();
         let same_floor = way.level == master_level;
-        let mounted = seat.and_then(crate::riding::Seat::ridden).is_some();
+        let nearest_hostile = (!nearest.hostiles.is_empty()).then_some(nearest.distance);
+        let cut_mid_strike = |mind: &mut Mind, commands: &mut Commands| {
+            if woken_mid_strike {
+                mind.called_off();
+                mind.active = false;
+                commands.entity(entity).remove::<crate::npcs::Strikes>();
+            }
+        };
         if mounted {
             let d = (master - here).xz().length();
             let to_master_mounted = || {
                 let walk = if runs {
-                    Walk::run(master, way.level, mind.run)
+                    Walk::run(master, way.level, run_speed)
                 } else {
-                    Walk::to(master, way.level, mind.speed)
+                    Walk::to(master, way.level, walk_speed)
                 };
                 walk.onto(master_level)
                     .within(MOUNTED_ARRIVES)
                     .tracking(master_entity)
             };
-            let nearest_hostile = (!nearest.hostiles.is_empty()).then_some(nearest.distance);
             let reaims = !follower.escorted || minds::escort_reaimed(nearest_hostile);
-            if minds::keeps(spot(here), spot(master)) == Keeps::PutNear {
+            if follower.escorted && walk.is_none() && keeps != Keeps::Stands {
+                mind.activity = opensacred_rules::minds::activity::FOLLOWS;
+            }
+            if keeps == Keeps::PutNear {
                 if follower.escorted && mind.is_child() {
                     mind.partner_far(d, &mut dice.0);
                 } else {
-                    put_near(&mut commands);
+                    put_near(&mut commands, false);
                 }
-            } else if walk.is_some() {
+            } else if let Some(mut walk) = walk {
                 if d <= MOUNTED_ARRIVES && same_floor {
                     commands.entity(entity).remove::<Walk>();
                 } else if (d > MOUNTED_FOLLOWS_FROM || !same_floor) && reaims {
                     commands.entity(entity).insert(to_master_mounted());
+                } else if walk.runs() != runs {
+                    walk.set_gait(runs, if runs { run_speed } else { walk_speed });
                 }
             } else if d > MOUNTED_FOLLOWS_FROM || !same_floor {
                 debug!(
                     "followers: mounted {entity} walks to {} from {d:.0}",
                     follower.master
                 );
+                cut_mid_strike(&mut mind, &mut commands);
                 commands.entity(entity).insert(to_master_mounted());
             }
             continue;
         }
         let to_master = || {
             let walk = if runs {
-                Walk::run(master, way.level, mind.run)
+                Walk::run(master, way.level, run_speed)
             } else {
-                Walk::to(master, way.level, mind.speed)
+                Walk::to(master, way.level, walk_speed)
             };
             walk.onto(master_level)
                 .within(minds::ARRIVES)
                 .tracking(master_entity)
         };
-        let nearest_hostile = (!nearest.hostiles.is_empty()).then_some(nearest.distance);
-        if walk.is_some() {
+        if let Some(mut walk) = walk {
             // One of the flag 4 heads again but while a hostile is near the hero (`0x4F4F10`).
             let reaims = !follower.escorted || minds::escort_reaimed(nearest_hostile);
+            let tracks_master = walk.tracks() == Some(master_entity);
             match minds::on_the_way(
                 spot(here),
                 spot(master),
-                same_floor,
+                (same_floor, tracks_master),
                 follower.stepping_off,
                 reaims,
             ) {
                 Some(OnTheWay::PutNear) => {
-                    put_near(&mut commands);
+                    put_near(&mut commands, false);
                 }
                 Some(OnTheWay::HeadsAgain) => {
                     commands.entity(entity).insert(to_master());
@@ -1491,50 +1596,65 @@ fn keep(
                 Some(OnTheWay::Stops) => {
                     commands.entity(entity).remove::<Walk>();
                 }
-                None => {}
+                None => {
+                    if !follower.stepping_off && tracks_master && walk.runs() != runs {
+                        walk.set_gait(runs, if runs { run_speed } else { walk_speed });
+                    }
+                }
             }
             continue;
         }
         follower.stepping_off = false;
-        // A healer standing by its wounded master heals it, before it follows (#2895).
-        if let Some(health) = wounds
-            && minds::heals_master(
-                mind.spell,
-                spot(here),
-                spot(master),
-                (health.current, health.most),
-            )
-        {
-            debug!(
-                "followers: {entity} heals {} at {}/{}",
-                follower.master, health.current, health.most
-            );
-            commands
-                .entity(entity)
-                .insert(crate::creature_casts::Casting::new(
-                    opensacred_rules::casts::HEAL,
-                    0,
-                    follower.master,
-                    master,
-                ));
-            continue;
+        // One of the flag 4 standing outside its band runs `0x4EF150(4)` in order: sets `+0x261`
+        // to 1, puts near beyond 1,500 (a child goes dormant), checks danger (skipping healers:
+        // standing beyond 500, fleeing within 500 unless follow overwrites it), heals a wounded
+        // master (`0x4EF47E`), then follows.
+        let mut flees = false;
+        if follower.escorted {
+            if keeps != Keeps::Stands {
+                mind.activity = opensacred_rules::minds::activity::FOLLOWS;
+            }
+            if keeps == Keeps::PutNear {
+                if mind.is_child() {
+                    mind.partner_far((master - here).xz().length(), &mut dice.0);
+                } else {
+                    put_near(&mut commands, false);
+                }
+                continue;
+            }
+            let fighting = attack.and_then(crate::attack::Attack::target).is_some()
+                || hero_striking
+                || playing.is_some()
+                || making.is_some();
+            let danger = u16::from(mind.spell) != opensacred_rules::casts::HEAL
+                && minds::escort_danger(nearest_hostile, fighting);
+            if minds::escort_stands(spot(here), spot(master), danger) {
+                continue;
+            }
+            flees = minds::escort_flees(spot(here), spot(master), danger);
+            if let Some(health) = wounds
+                && minds::heals_master(
+                    mind.spell,
+                    spot(here),
+                    spot(master),
+                    (health.current, health.most),
+                )
+            {
+                debug!(
+                    "followers: {entity} heals {} at {}/{}",
+                    follower.master, health.current, health.most
+                );
+                commands
+                    .entity(entity)
+                    .insert(crate::creature_casts::Casting::new(
+                        opensacred_rules::casts::HEAL,
+                        0,
+                        follower.master,
+                        master,
+                    ));
+                continue;
+            }
         }
-        // One of the flag 4 in the hero's danger, after its put from farther than 1,500 and but a
-        // healer (`0x4EF2E8`): farther than 500 from the master it stands (`0x4F363D`); nearer
-        // it is ordered off, which its step off or its walk to the master overwrites
-        // (`0x539F60`).
-        let fighting = attack.and_then(crate::attack::Attack::target).is_some()
-            || playing.is_some()
-            || making.is_some();
-        let keeps = minds::keeps(spot(here), spot(master));
-        let danger = follower.escorted
-            && keeps != Keeps::PutNear
-            && u16::from(mind.spell) != opensacred_rules::casts::HEAL
-            && minds::escort_danger(nearest_hostile, fighting);
-        if minds::escort_stands(spot(here), spot(master), danger) {
-            continue;
-        }
-        let flees = minds::escort_flees(spot(here), spot(master), danger);
         // An idle non-bat follower standing directly ahead of a moving mounted master steps 1 to 2
         // cells perpendicular off the mount's path before blocking the horse
         // (docs/decisions/ai.md, "Peaceful bystanders and followers step aside from doorways and
@@ -1575,35 +1695,29 @@ fn keep(
                         "followers: {entity} steps aside from mounted {} to {:.0},{:.0}",
                         follower.master, target.x, target.z
                     );
+                    cut_mid_strike(&mut mind, &mut commands);
                     commands.entity(entity).insert(walk);
                     continue;
                 }
             }
         }
         match keeps {
-            // A child escort of the flag 4 goes dormant farther than 1,500 instead of being put
-            // near the hero (`0x4EF3BC`–`0x4EF448`; docs/re/ai.md, "The scripts' hired followers").
-            Keeps::PutNear if follower.escorted && mind.is_child() => {
-                mind.partner_far((master - here).xz().length(), &mut dice.0);
-            }
-            Keeps::PutNear => {
-                put_near(&mut commands);
-            }
+            Keeps::PutNear | Keeps::Stands => {}
             Keeps::Walks => {
                 let d = (master - here).xz().length();
                 debug!(
                     "followers: {entity} walks to {} from {d:.0}",
                     follower.master
                 );
+                cut_mid_strike(&mut mind, &mut commands);
                 commands.entity(entity).insert(to_master());
             }
-            Keeps::Stands => {}
             // The bats never step off.
             Keeps::StepsOff if BATS.contains(&mind.creature) => {}
             Keeps::StepsOff => {
-                // The first of its points with a way to it on its floor, else the last
-                // (`0x4F7710`): the ground, or a floor of its building up to its own; on an inside
-                // whose floors are not known, its own.
+                // The first of the first three points with a way to it on its floor, else the
+                // fourth untested (`0x4F4676`, `0x4F7710`): the ground, or a floor of its building
+                // up to its own; on an inside whose floors are not known, its own.
                 let floor = heights.floor(way.level);
                 let onto = |on: u8| match floor {
                     None => way.level,
@@ -1630,12 +1744,15 @@ fn keep(
                     crate::paths::straight(here.xz(), Vec2::new(to.x, to.y), |cell| {
                         heights
                             .line_level(cell, usize::from(on_floor))
-                            .is_some_and(|at| heights.walkable_on(cell, at))
+                            .is_some_and(|at| {
+                                heights.walkable_on(cell, at) && !crowd.stops_object(cell, at)
+                            })
                     })
                 };
                 let (to, on) = if follower.escorted {
-                    let points = minds::escort_stepping_off(spot(master), on_floor, &mut dice.0);
-                    match points.iter().copied().find(straight) {
+                    let found = minds::escort_stepping_off(spot(master), on_floor, &mut dice.0)
+                        .find(straight);
+                    match found {
                         Some(point) => point,
                         None => {
                             if flees {
@@ -1653,18 +1770,26 @@ fn keep(
                         }
                     }
                 } else {
-                    let points = minds::stepping_off(
+                    let Some(point) = minds::stepping_off(
                         spot(master),
                         heading(master_at),
                         on_floor,
                         &mut dice.0,
-                    );
-                    points.iter().copied().find(reaches).unwrap_or(points[3])
+                    )
+                    .enumerate()
+                    .find_map(|(i, point)| (i == 3 || reaches(&point)).then_some(point)) else {
+                        continue;
+                    };
+                    point
                 };
                 debug!("followers: {entity} steps off to {to:?} on floor {on}");
                 follower.stepping_off = true;
+                cut_mid_strike(&mut mind, &mut commands);
                 let to = Vec3::new(to.x, here.y, to.y);
-                let walk = if runs {
+                // Mode-3 step-off uses the master's gait (`+0x1F8`) directly without mapping 0
+                // (before the hero's first step) to run (`0x4F46AB`).
+                let step_runs = body.gait() == Some(Gait::Run);
+                let walk = if step_runs {
                     Walk::run(to, way.level, mind.run)
                 } else {
                     Walk::to(to, way.level, mind.speed)
@@ -1679,7 +1804,12 @@ fn keep(
 
 /// A follower of the hero walks and runs at the hero's pace, its walk's and run's clips with it
 /// (`0x585070`: a creature of the flags `0x104` whose master lists it takes its master's pace),
-/// times its own time's factor, the effect 15's (`0x537160`).
+/// times its own time's factor, the effect 15's (`0x537160`); a mounted follower keeps its mount's
+/// own pace (`+0x1EC`).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's query carries its components and filter"
+)]
 fn paces(
     hero: Option<Res<crate::hero::Hero>>,
     heroes: Query<(), With<Body>>,
@@ -1689,6 +1819,7 @@ fn paces(
             &mut Mind,
             &mut crate::npcs::Npc,
             Option<&crate::effects::Effects>,
+            Option<&crate::riding::Seat>,
         ),
         Without<Dies>,
     >,
@@ -1696,8 +1827,11 @@ fn paces(
     let Some(hero) = hero else {
         return;
     };
-    for (follower, mut mind, mut npc, effects) in &mut followers {
+    for (follower, mut mind, mut npc, effects, seat) in &mut followers {
         if !heroes.contains(follower.master) {
+            continue;
+        }
+        if seat.and_then(crate::riding::Seat::ridden).is_some() || mind.rides {
             continue;
         }
         let time = effects.map_or(1.0, |effects| {
@@ -3284,7 +3418,8 @@ mod tests {
         };
         let seed = (0_u32..500)
             .find(|&s| {
-                let candidates = minds::escort_stepping_off(spot(center), 0, &mut Rng::of(s, 2, 3));
+                let candidates: Vec<_> =
+                    minds::escort_stepping_off(spot(center), 0, &mut Rng::of(s, 2, 3)).collect();
                 candidates.iter().any(|&(to, _)| {
                     crate::ai::way_onto(escort_pos, None, (to, Some(None)), &heights)
                 }) && candidates.iter().all(|&(to, _)| !straight(to))
@@ -3718,5 +3853,740 @@ mod tests {
         world.run_system_once(keep).unwrap();
         assert!(world.get::<Walk>(escort).is_some());
         assert_eq!(world.get::<Mind>(escort).unwrap().chain(), 1.0);
+    }
+
+    #[test]
+    fn healer_heals_and_far_follower_puts_near_before_fighting() {
+        // #7442 (b) (`0x4F3E73`, `0x4F3FE1`, `0x4F4044`): a `0x100` healer heals its wounded
+        // master before taking its target, and a >1,500 follower is put near before fighting.
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        world.insert_resource(crate::ai::tests::open_field());
+        world.init_resource::<Nearest>();
+        world.init_resource::<List>();
+        let center = crate::iso::ground(30.5, 30.5);
+        let goblin = world
+            .spawn((
+                Mind::new(center, 0x1, (false, false), None, [70.0, 180.0], (76, 2)),
+                GlobalTransform::from_translation(center + Vec3::X * 400.0),
+            ))
+            .id();
+        let hero = world
+            .spawn((
+                Transform::from_translation(center),
+                Body::standing(),
+                Health {
+                    current: 40,
+                    most: 129,
+                    level: 1,
+                },
+                crate::making::Making {
+                    art: 0,
+                    target: goblin,
+                    point: None,
+                    level: None,
+                },
+            ))
+            .id();
+        let mut healer_mind = Mind::new(
+            center,
+            minds::FOLLOWS,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        );
+        healer_mind.side = HIRED_SIDE;
+        healer_mind.spell = u8::try_from(opensacred_rules::casts::HEAL).unwrap();
+        let healer = world
+            .spawn((
+                healer_mind,
+                Follower::of(hero),
+                Transform::from_translation(center + Vec3::X * 100.0),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        let mut far_mind = Mind::new(
+            center,
+            minds::FOLLOWS,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        );
+        far_mind.side = HIRED_SIDE;
+        let far = world
+            .spawn((
+                far_mind,
+                Follower::of(hero),
+                Transform::from_translation(center + Vec3::X * 1_600.0),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        world.run_system_once(keep).unwrap();
+        world.flush();
+        assert!(
+            world
+                .get::<crate::creature_casts::Casting>(healer)
+                .is_some()
+        );
+        assert_eq!(world.get::<Mind>(healer).unwrap().foe(), None);
+        assert!(world.get::<PutAt>(far).is_some());
+        assert_eq!(world.get::<Mind>(far).unwrap().foe(), None);
+    }
+
+    #[test]
+    fn alert_flight_survives_near_master_gait_refreshes_and_step_off_walks_before_first_step() {
+        // #7442 (a) & (d): untracked alert flights are not cancelled at `d < 170`; master-tracking
+        // walks refresh gait when master switches gait without waiting for `HeadsAgain`; mode-3
+        // `StepsOff` walks before hero's first step (`body.gait() == None`, `0x4F46AB`).
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        world.insert_resource(crate::ai::tests::open_field());
+        world.init_resource::<Nearest>();
+        world.init_resource::<List>();
+        let center = crate::iso::ground(30.5, 30.5);
+        let hero_walk = world
+            .spawn((
+                Transform::from_translation(center),
+                Body::stood_after(Gait::Walk),
+            ))
+            .id();
+        let hero_fresh = world
+            .spawn((
+                Transform::from_translation(center + Vec3::Z * 5_000.0),
+                Body::standing(),
+            ))
+            .id();
+        let hero_run = world
+            .spawn((
+                Transform::from_translation(center + Vec3::Z * 10_000.0),
+                Body::stood_after(Gait::Run),
+            ))
+            .id();
+        let mk = |flags| {
+            let mut m = Mind::new(center, flags, (false, false), None, [70.0, 180.0], (76, 2));
+            m.side = HIRED_SIDE;
+            m
+        };
+        // 1. Untracked alert flight at `d = 100 < 170`: stays alive on tick 2.
+        let fleeing = world
+            .spawn((
+                mk(minds::ESCORTED),
+                Follower {
+                    escorted: true,
+                    ..Follower::of(hero_walk)
+                },
+                Transform::from_translation(center + Vec3::X * 100.0),
+                InTheWay::of(0, 0, None),
+                Walk::run(center + Vec3::X * 800.0, None, 180.0),
+            ))
+            .id();
+        // 2. Tracking walk in `[170, 270]` (`d = 220`): refreshes from run to walk.
+        let tracking = world
+            .spawn((
+                mk(minds::FOLLOWS),
+                Follower::of(hero_walk),
+                Transform::from_translation(center + Vec3::X * 220.0),
+                InTheWay::of(0, 0, None),
+                Walk::run(center, None, 180.0)
+                    .onto(None)
+                    .within(minds::ARRIVES)
+                    .tracking(hero_walk),
+            ))
+            .id();
+        // 3. Mode-3 step-off before hero's first step walks; after hero ran it runs.
+        let step_fresh = world
+            .spawn((
+                mk(minds::FOLLOWS),
+                Follower::of(hero_fresh),
+                Transform::from_translation(center + Vec3::Z * 5_000.0 + Vec3::X * 100.0),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        let step_run = world
+            .spawn((
+                mk(minds::FOLLOWS),
+                Follower::of(hero_run),
+                Transform::from_translation(center + Vec3::Z * 10_000.0 + Vec3::X * 100.0),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        world.run_system_once(keep).unwrap();
+        world.flush();
+        assert!(world.get::<Walk>(fleeing).is_some());
+        assert!(!world.get::<Walk>(tracking).unwrap().runs());
+        assert!(!world.get::<Walk>(step_fresh).unwrap().runs());
+        assert!(world.get::<Walk>(step_run).unwrap().runs());
+    }
+
+    #[test]
+    fn keep_skips_queued_clip_talks_sets_escort_activity_checks_hero_striking_and_stops_object() {
+        // #7442 (d) & (e): `ScriptQueue`/`ScriptClip`/`Talks` skip `keep`, escort sets
+        // `activity::FOLLOWS`, `attack::Striking` puts escort in danger, `straight` checks
+        // `crowd.stops_object`, and `0x100` takes `points[3]` untested when `reaches` fails.
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        world.init_resource::<Heights>();
+        world.init_resource::<Nearest>();
+        world.init_resource::<List>();
+        let hero = world
+            .spawn((
+                Transform::from_translation(Vec3::ZERO),
+                Body::standing(),
+                crate::attack::Striking::stand_in(),
+            ))
+            .id();
+        let mk = |flags| {
+            let mut m = Mind::new(
+                Vec3::ZERO,
+                flags,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (76, 2),
+            );
+            m.side = HIRED_SIDE;
+            m
+        };
+        let queued = world
+            .spawn((
+                mk(minds::FOLLOWS),
+                Follower::of(hero),
+                Transform::from_xyz(300.0, 0.0, 0.0),
+                InTheWay::of(0, 0, None),
+                crate::npcs::ScriptQueue::non_empty(),
+            ))
+            .id();
+        let clipped = world
+            .spawn((
+                mk(minds::FOLLOWS),
+                Follower::of(hero),
+                Transform::from_xyz(300.0, 0.0, 0.0),
+                InTheWay::of(0, 0, None),
+                crate::npcs::ScriptClip::fidget(8),
+            ))
+            .id();
+        let talking = world
+            .spawn((
+                mk(minds::FOLLOWS),
+                Follower::of(hero),
+                Transform::from_xyz(300.0, 0.0, 0.0),
+                InTheWay::of(0, 0, None),
+                crate::npcs::Talks,
+            ))
+            .id();
+        // Escort at 600 (> 500) stands in danger when hero has `attack::Striking` and sets
+        // `activity::FOLLOWS`.
+        let far_escort = world
+            .spawn((
+                mk(minds::ESCORTED),
+                Follower {
+                    escorted: true,
+                    ..Follower::of(hero)
+                },
+                Transform::from_xyz(600.0, 0.0, 0.0),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        // `0x100` follower at 100 on empty `Heights`: `reaches` fails for points 0..3, yet point 3
+        // is taken untested (`0x4F4676`) with truncated integer coordinates.
+        let fourth = world
+            .spawn((
+                mk(minds::FOLLOWS),
+                Follower::of(hero),
+                Transform::from_xyz(100.0, 0.0, 0.0),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        world.run_system_once(keep).unwrap();
+        world.flush();
+        for skipped in [queued, clipped, talking] {
+            assert!(world.get::<Walk>(skipped).is_none());
+        }
+        assert!(world.get::<Walk>(far_escort).is_none());
+        assert_eq!(
+            world.get::<Mind>(far_escort).unwrap().activity,
+            opensacred_rules::minds::activity::FOLLOWS
+        );
+        let walk = world.get::<Walk>(fourth).expect("4th point taken untested");
+        assert_eq!(walk.target().x.fract(), 0.0);
+        assert_eq!(walk.target().z.fract(), 0.0);
+
+        // `straight` in escort step-off rejects lines blocked by category-4 objects (`stops_object`).
+        let mut world = World::new();
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        world.insert_resource(crate::ai::tests::open_field());
+        world.init_resource::<Nearest>();
+        world.init_resource::<List>();
+        let center = crate::iso::ground(30.5, 30.5);
+        let escort_pos = center + Vec3::X * 50.0;
+        let center_cell = crate::paths::cell_of(escort_pos.x, escort_pos.z);
+        let mut crowd = crate::crowd::Crowd::default();
+        // Surround `escort_pos` with a ring of category-4 blocking objects 1 cell out.
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                if dx != 0 || dy != 0 {
+                    let obj = world.spawn_empty().id();
+                    crowd.add(
+                        (center_cell.0 + dx, center_cell.1 + dy),
+                        obj,
+                        InTheWay::object(None),
+                    );
+                }
+            }
+        }
+        world.insert_resource(crowd);
+        let hero = world
+            .spawn((Transform::from_translation(center), Body::standing()))
+            .id();
+        let blocked_escort = world
+            .spawn((
+                mk(minds::ESCORTED),
+                Follower {
+                    escorted: true,
+                    ..Follower::of(hero)
+                },
+                Transform::from_translation(escort_pos),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        world.run_system_once(keep).unwrap();
+        world.flush();
+        assert!(
+            world.get::<Walk>(blocked_escort).is_none(),
+            "category-4 objects must block escort straight step-off"
+        );
+    }
+
+    #[test]
+    fn woken_mid_strike_followers_run_0x100_behaviour_and_escort_clears_active() {
+        // #7442 (c) (`0x4F3E65`, `0x4EE0BF`–`0x4EE0DD`): a `0x100` follower woken in mid-strike
+        // can heal, retarget via `send_at_in_strike`, or walk (cutting `Strikes` and leaving the
+        // fight); an escort woken in mid-strike clears `active` without cancelling its strike.
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        world.init_resource::<Heights>();
+        world.init_resource::<Nearest>();
+        world.init_resource::<List>();
+        let old_foe = world
+            .spawn((
+                Mind::new(
+                    Vec3::ZERO,
+                    0x1,
+                    (false, false),
+                    None,
+                    [70.0, 180.0],
+                    (76, 2),
+                ),
+                GlobalTransform::from_xyz(120.0, 0.0, 0.0),
+            ))
+            .id();
+        let new_foe = world
+            .spawn((
+                Mind::new(
+                    Vec3::ZERO,
+                    0x1,
+                    (false, false),
+                    None,
+                    [70.0, 180.0],
+                    (76, 2),
+                ),
+                GlobalTransform::from_xyz(400.0, 0.0, 0.0),
+            ))
+            .id();
+        let hero_fighting = world
+            .spawn((
+                Transform::from_translation(Vec3::ZERO),
+                Body::standing(),
+                Health {
+                    current: 40,
+                    most: 129,
+                    level: 1,
+                },
+                crate::making::Making {
+                    art: 0,
+                    target: new_foe,
+                    point: None,
+                    level: None,
+                },
+            ))
+            .id();
+        let hero_idle = world
+            .spawn((Transform::from_xyz(0.0, 0.0, 5_000.0), Body::standing()))
+            .id();
+        let sight = opensacred_rules::minds::Pursuit {
+            here: minds::Spot::new(50.0, 0.0),
+            hero: minds::Spot::new(0.0, 0.0),
+            heading: minds::Spot::new(1.0, 0.0),
+            walk: None,
+            striking: false,
+            health: Some((100, 100)),
+            target_makes: false,
+            listed: None,
+            targeted: false,
+            hero_size: 20,
+            outdoors: true,
+            fly_slot: false,
+            ghost: false,
+            ground: true,
+            strikes_down: false,
+            levels_meet: true,
+            way: true,
+            held: None,
+            hired: false,
+            boss: false,
+            target_level: 1,
+            time: 1.0,
+        };
+        let mid_strike = |flags, spell| {
+            let mut m = Mind::new(
+                Vec3::ZERO,
+                flags,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (76, 2),
+            );
+            m.side = HIRED_SIDE;
+            m.spell = spell;
+            assert!(m.send_at(old_foe));
+            m.thinks.pursue(&sight, || true, &mut Rng::of(1, 2, 3));
+            m.active = true;
+            m
+        };
+        let healer = world
+            .spawn((
+                mid_strike(
+                    minds::FOLLOWS,
+                    u8::try_from(opensacred_rules::casts::HEAL).unwrap(),
+                ),
+                Follower::of(hero_fighting),
+                Transform::from_xyz(100.0, 0.0, 0.0),
+                InTheWay::of(0, 0, None),
+                crate::npcs::Strikes::at(old_foe, 0),
+            ))
+            .id();
+        let retarget = world
+            .spawn((
+                mid_strike(minds::FOLLOWS, 0),
+                Follower::of(hero_fighting),
+                Transform::from_xyz(300.0, 0.0, 0.0),
+                InTheWay::of(0, 0, None),
+                crate::npcs::Strikes::at(old_foe, 0),
+            ))
+            .id();
+        let walker = world
+            .spawn((
+                mid_strike(minds::FOLLOWS, 0),
+                Follower::of(hero_idle),
+                Transform::from_xyz(300.0, 0.0, 5_000.0),
+                InTheWay::of(0, 0, None),
+                crate::npcs::Strikes::at(old_foe, 0),
+            ))
+            .id();
+        let escort = world
+            .spawn((
+                mid_strike(minds::ESCORTED, 0),
+                Follower {
+                    escorted: true,
+                    ..Follower::of(hero_idle)
+                },
+                Transform::from_xyz(300.0, 0.0, 5_000.0),
+                InTheWay::of(0, 0, None),
+                crate::npcs::Strikes::at(old_foe, 0),
+            ))
+            .id();
+        world.run_system_once(keep).unwrap();
+        world.flush();
+        assert!(
+            world
+                .get::<crate::creature_casts::Casting>(healer)
+                .is_some()
+        );
+        assert!(world.get::<crate::npcs::Strikes>(healer).is_none());
+        assert!(!world.get::<Mind>(healer).unwrap().fighting());
+        assert_eq!(world.get::<Mind>(retarget).unwrap().foe(), Some(new_foe));
+        assert!(!world.get::<Mind>(retarget).unwrap().active);
+        assert!(world.get::<crate::npcs::Strikes>(retarget).is_some());
+        assert!(world.get::<Walk>(walker).is_some());
+        assert!(world.get::<crate::npcs::Strikes>(walker).is_none());
+        assert!(!world.get::<Mind>(walker).unwrap().fighting());
+        assert!(!world.get::<Mind>(escort).unwrap().active);
+        assert!(world.get::<Mind>(escort).unwrap().fighting());
+        assert!(world.get::<crate::npcs::Strikes>(escort).is_some());
+    }
+
+    #[test]
+    fn near_master_paths_onto_masters_floor_rather_than_followers_own_level() {
+        // #7443 (a) (`0x4EC1AB`–`0x4EC1CC`): master stands inside `Heights::built_house()` on
+        // floor 1 (`(5, 5)`, where ground is unwalkable `0xD1`), follower is on ground (`own = 0`);
+        // `near_master` must path from ground candidate onto master's floor 1.
+        let heights = Heights::built_house();
+        let p = crate::paths::centre((5, 5));
+        let master = Vec3::new(p.x, 0.0, p.y);
+        assert!(heights.on_floor((5, 5), 1).is_some());
+        assert!(!heights.walkable_on((5, 5), None));
+        let found = near_master(master, 0.0, (1, 0), 160.0, &heights);
+        assert!(
+            found.is_some(),
+            "near_master must path onto master's floor 1 through the house entrance"
+        );
+    }
+
+    #[test]
+    fn keep_respects_dungeons_equine_fallback_carried_pulled_alerts_and_paces() {
+        // #7443 (b), (c), (d): horses/mounted followers stay out of dungeons, fall back to
+        // master's place outside dungeons, `carried`/`pulled` clear `Strikes`/`Casting`/`fighting`
+        // (even on failed `pulled` or while `Casting`), `alerts` breaks on already-fleeing
+        // escorts and caps at `< 100`, and `paces` skips mounted followers.
+        use bevy::ecs::system::RunSystemOnce;
+
+        // 1. Dungeon gate + equine fallback + `pulled` while `Casting` / on failed put.
+        let mut world = World::new();
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        world.init_resource::<Heights>();
+        world.init_resource::<Nearest>();
+        world.init_resource::<List>();
+        let dungeon_pos = crate::iso::ground(10.5, 10.5);
+        let open_pos = crate::iso::ground(100.5, 100.5);
+        world.insert_resource(crate::daynight::Dungeons::with_sectors([
+            crate::music::sector_of(dungeon_pos.x, dungeon_pos.z),
+        ]));
+        let hero_dungeon = world
+            .spawn((Transform::from_translation(dungeon_pos), Body::standing()))
+            .id();
+        let hero_open = world
+            .spawn((Transform::from_translation(open_pos), Body::standing()))
+            .id();
+        let foe = world.spawn_empty().id();
+        let horse_entity = world.spawn_empty().id();
+        let mut horse_mind = Mind::new(
+            dungeon_pos,
+            minds::FOLLOWS,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        );
+        horse_mind.side = HIRED_SIDE;
+        horse_mind.class = opensacred_rules::horses::CLASS;
+        let dungeon_horse = world
+            .spawn((
+                horse_mind.clone(),
+                Follower::of(hero_dungeon),
+                Transform::from_translation(dungeon_pos + Vec3::X * 1_600.0),
+                InTheWay::of(0, 0, None),
+                crate::riding::Horse { class: 4 },
+            ))
+            .id();
+        let open_mounted = world
+            .spawn((
+                Mind::new(
+                    open_pos,
+                    minds::FOLLOWS,
+                    (false, false),
+                    None,
+                    [70.0, 180.0],
+                    (256, 2),
+                ),
+                Follower::of(hero_open),
+                Transform::from_translation(open_pos + Vec3::X * 1_600.0),
+                InTheWay::of(0, 0, None),
+                crate::riding::Seat::Riding {
+                    horse: horse_entity,
+                    speeds: [110.0, 220.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        // Non-horse follower > 2,000 away while `Casting` + `Strikes` + `fighting` on empty
+        // `Heights`: `pulled` runs despite `Casting` and clears `fighting`/`Strikes`/`Casting`
+        // even though `near_master` finds no point.
+        let mut casting_pulled = Mind::new(
+            open_pos,
+            minds::FOLLOWS,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        );
+        assert!(casting_pulled.send_at(foe));
+        let pulled_entity = world
+            .spawn((
+                casting_pulled,
+                Follower::of(hero_open),
+                Transform::from_translation(open_pos + Vec3::X * 2_500.0),
+                InTheWay::of(0, 0, None),
+                crate::creature_casts::Casting::new(
+                    opensacred_rules::casts::HEAL,
+                    0,
+                    hero_open,
+                    open_pos,
+                ),
+                crate::npcs::Strikes::at(foe, 0),
+            ))
+            .id();
+        // `carried` follower with `fighting`/`Strikes`/`Casting` has all three cleared.
+        let mut carried_mind = Mind::new(
+            open_pos,
+            minds::FOLLOWS,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        );
+        assert!(carried_mind.send_at(foe));
+        let carried_entity = world
+            .spawn((
+                carried_mind,
+                Follower {
+                    carried: true,
+                    ..Follower::of(hero_open)
+                },
+                Transform::from_translation(open_pos + Vec3::X * 500.0),
+                InTheWay::of(0, 0, None),
+                crate::creature_casts::Casting::new(
+                    opensacred_rules::casts::HEAL,
+                    0,
+                    hero_open,
+                    open_pos,
+                ),
+                crate::npcs::Strikes::at(foe, 0),
+            ))
+            .id();
+        world.run_system_once(keep).unwrap();
+        world.flush();
+        assert!(
+            world.get::<PutAt>(dungeon_horse).is_none(),
+            "horse must not be put into a dungeon"
+        );
+        assert_eq!(
+            world.get::<PutAt>(open_mounted).map(|p| p.at),
+            Some(open_pos),
+            "mounted follower outside dungeon must fall back to master's place"
+        );
+        assert!(!world.get::<Mind>(pulled_entity).unwrap().fighting());
+        assert!(world.get::<crate::npcs::Strikes>(pulled_entity).is_none());
+        assert!(
+            world
+                .get::<crate::creature_casts::Casting>(pulled_entity)
+                .is_none()
+        );
+        assert!(world.get::<PutAt>(pulled_entity).is_none());
+        assert!(!world.get::<Mind>(carried_entity).unwrap().fighting());
+        assert!(world.get::<crate::npcs::Strikes>(carried_entity).is_none());
+        assert!(
+            world
+                .get::<crate::creature_casts::Casting>(carried_entity)
+                .is_none()
+        );
+        assert!(world.get::<PutAt>(carried_entity).is_some());
+
+        // 2. `alerts`: multi-comer breaks on already-fleeing escort, and `< 100` cap skips 100+.
+        let [master, comer1, comer2, escort, fighter1, fighter2] =
+            [(); 6].map(|()| world.spawn_empty().id());
+        let mk_alert = |entity, escorts| Alerted {
+            entity,
+            master,
+            at: Vec3::new(50.0, 0.0, 0.0),
+            escorts,
+            guards: false,
+            foe: None,
+            busy: false,
+            moves: false,
+        };
+        let (sent, runs) = alerts(
+            &[
+                mk_alert(escort, true),
+                mk_alert(fighter1, false),
+                mk_alert(fighter2, false),
+            ],
+            &[
+                (comer1, Vec3::new(100.0, 0.0, 0.0), false),
+                (comer2, Vec3::new(120.0, 0.0, 0.0), false),
+            ],
+            |_| Some(Vec3::ZERO),
+            |_, _| true,
+        );
+        assert_eq!(runs, vec![escort]);
+        assert_eq!(
+            sent,
+            vec![(fighter1, comer1)],
+            "comer 2 must stop at already-fleeing escort and not send fighter 2"
+        );
+        let cap_list: Vec<Alerted> = (0..MAX_ALERT_LIST)
+            .map(|_| mk_alert(world.spawn_empty().id(), false))
+            .collect();
+        let (sent_100, runs_100) = alerts(
+            &cap_list,
+            &[(comer1, Vec3::new(100.0, 0.0, 0.0), false)],
+            |_| Some(Vec3::ZERO),
+            |_, _| true,
+        );
+        assert!(sent_100.is_empty() && runs_100.is_empty());
+        let (sent_99, _) = alerts(
+            &cap_list[..MAX_ALERT_LIST - 1],
+            &[(comer1, Vec3::new(100.0, 0.0, 0.0), false)],
+            |_| Some(Vec3::ZERO),
+            |_, _| true,
+        );
+        assert_eq!(sent_99.len(), 1);
+
+        // 3. `paces`: skips mounted follower while updating unmounted follower.
+        let mut pace_world = World::new();
+        let mut hero_res = crate::hero::Hero::new(
+            String::new(),
+            [String::new(), String::new(), String::new()],
+            Vec3::ZERO,
+        );
+        hero_res.pace = 1.5;
+        pace_world.insert_resource(hero_res);
+        let hero_e = pace_world.spawn(Body::standing()).id();
+        let mount_e = pace_world.spawn_empty().id();
+        let mounted = pace_world
+            .spawn((
+                Follower::of(hero_e),
+                Mind::new(
+                    Vec3::ZERO,
+                    minds::FOLLOWS,
+                    (false, false),
+                    None,
+                    [70.0, 180.0],
+                    (256, 2),
+                ),
+                crate::npcs::Npc::with_player(Entity::PLACEHOLDER),
+                crate::riding::Seat::Riding {
+                    horse: mount_e,
+                    speeds: [110.0, 220.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        let on_foot = pace_world
+            .spawn((
+                Follower::of(hero_e),
+                Mind::new(
+                    Vec3::ZERO,
+                    minds::FOLLOWS,
+                    (false, false),
+                    None,
+                    [70.0, 180.0],
+                    (76, 2),
+                ),
+                crate::npcs::Npc::with_player(Entity::PLACEHOLDER),
+            ))
+            .id();
+        pace_world.run_system_once(paces).unwrap();
+        assert!((pace_world.get::<crate::npcs::Npc>(mounted).unwrap().pace() - 1.0).abs() < 1e-4);
+        assert!((pace_world.get::<crate::npcs::Npc>(on_foot).unwrap().pace() - 1.5).abs() < 1e-4);
     }
 }
