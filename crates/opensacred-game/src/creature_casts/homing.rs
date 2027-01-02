@@ -60,6 +60,7 @@ pub(super) fn guards_fire(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
         commands,
         heights,
         sounds,
+        data,
         ..
     } = acts;
     let Caster {
@@ -71,6 +72,7 @@ pub(super) fn guards_fire(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
         direction,
         ..
     } = *spelled;
+    let size = crate::tables::fx_size(data.as_deref(), casts::GUARDS_FIRE_ITEM, GUARDS_FIRE_SIZE);
     // The guard's fire charging at its hand, then homing (`0x528E97`), and its sound
     // as it starts (`SOUND_FX_TORCH_HIT01`).
     let layered = crate::buildings::layer_at(heights, here, way.level);
@@ -82,7 +84,7 @@ pub(super) fn guards_fire(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
             left: casts::HOMING_FLIGHT,
             direction,
             rise: 0.0,
-            size: GUARDS_FIRE_SIZE,
+            size,
             damages,
             level: way.level,
         },
@@ -109,6 +111,7 @@ pub(super) fn demon_fire(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
         weather,
         sounds,
         small_fires,
+        data,
         ..
     } = acts;
     let Caster {
@@ -124,6 +127,11 @@ pub(super) fn demon_fire(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     if target.is_none() {
         return;
     }
+    let size = crate::tables::fx_size(
+        data.as_deref(),
+        casts::DEMON_FIRE_ITEM,
+        casts::DEMON_FIRE_SIZE,
+    );
     // A small fire at its feet that strikes nothing (`0x527669`, #2898).
     small_fires.write(crate::fx::SmallFire {
         caster: None,
@@ -142,7 +150,7 @@ pub(super) fn demon_fire(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
             left: casts::HOMING_FLIGHT,
             direction,
             rise: 0.0,
-            size: casts::DEMON_FIRE_SIZE,
+            size,
             damages,
             level: way.level,
         },

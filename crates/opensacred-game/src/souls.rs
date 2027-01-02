@@ -13,7 +13,7 @@
 //! his soulcatcher's object, which plays `DELF_SOULCATCHER_ABSORP` (#1173; [`ABSORBED_AFTER`]).
 
 use bevy::prelude::*;
-use opensacred_rules::arts::{SOUL_REACH, SOUL_SIZE, soul_heals, soul_speed};
+use opensacred_rules::arts::{SOUL_ITEM, SOUL_REACH, SOUL_SIZE, soul_heals, soul_speed};
 use opensacred_rules::particles::SOUL_SECONDS;
 use opensacred_rules::spells::BORNE;
 
@@ -237,7 +237,11 @@ fn home(
     mut commands: Commands,
     time: Res<Time>,
     heights: Res<Heights>,
-    (arts, experience): (Option<Res<HeroArts>>, Option<Res<Experience>>),
+    (arts, experience, data): (
+        Option<Res<HeroArts>>,
+        Option<Res<Experience>>,
+        Option<Res<crate::game::Data>>,
+    ),
     mut souls: Query<(Entity, &mut Soul, &mut Transform), Without<Body>>,
     mut heroes: Query<
         (
@@ -271,11 +275,12 @@ fn home(
         let here = transform.translation.xz();
         let offset = at.translation.xz() - here;
         let hero_size = size.map_or(arrows::size(0), |size| arrows::size(size.0));
+        let soul_size = crate::tables::fx_size(data.as_deref(), SOUL_ITEM, SOUL_SIZE);
         // He reaches it within his size and its own (`0x5AB490`, `0x5ABD80` case `0x30C`), alive
         // and on the soul's floor, healing by his live 1044 level in play (`0` when unheld).
         if health.current > 0
             && body.level() == soul.level
-            && offset.length() < hero_size + SOUL_SIZE
+            && offset.length() < hero_size + soul_size
         {
             let heals = arts
                 .as_deref()

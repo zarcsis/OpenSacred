@@ -11,6 +11,7 @@ pub(super) fn fan_of_flames(acts: &mut Acts, caster: &Caster, spelled: &Spelled)
         heights,
         sounds,
         dice,
+        data,
         ..
     } = acts;
     let Caster {
@@ -27,6 +28,7 @@ pub(super) fn fan_of_flames(acts: &mut Acts, caster: &Caster, spelled: &Spelled)
     if target.is_none() {
         return;
     }
+    let size = crate::tables::fx_size(data.as_deref(), casts::FAN_ITEM, casts::FAN_SIZE);
     // Its rows along the line to the target, each flame where it may be walked on,
     // bursting as the wave from the prince comes to it; its act plays 2095 and 2064.
     for &id in crate::art_sounds::act(spell) {
@@ -65,7 +67,7 @@ pub(super) fn fan_of_flames(acts: &mut Acts, caster: &Caster, spelled: &Spelled)
                 cooldown: 0.0,
                 damages,
                 level: way.level,
-                size: casts::FAN_SIZE,
+                size,
                 moving_only: false,
             },
             Transform::from_translation(at + Vec3::Y * crate::bolts::HEIGHT),
@@ -91,6 +93,7 @@ pub(super) fn rings(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
         commands,
         heights,
         dice,
+        data,
         ..
     } = acts;
     let Caster { entity, way, .. } = *caster;
@@ -102,6 +105,7 @@ pub(super) fn rings(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     let Some(place) = target else {
         return;
     };
+    let size = crate::tables::fx_size(data.as_deref(), casts::FLAMES_ITEM, casts::FLAMES_SIZE);
     for (radius, count) in casts::RINGS_OF_FLAMES {
         for k in 0..count {
             let angle = std::f32::consts::TAU * f32::from(k) / f32::from(count);
@@ -131,7 +135,7 @@ pub(super) fn rings(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
                     cooldown: 0.0,
                     damages,
                     level: way.level,
-                    size: casts::FLAMES_SIZE,
+                    size,
                     moving_only: true,
                 },
                 Transform::from_translation(at + Vec3::Y * crate::bolts::HEIGHT),

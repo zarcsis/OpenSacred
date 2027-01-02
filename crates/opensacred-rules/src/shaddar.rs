@@ -41,10 +41,10 @@ pub fn held_clip_leaps(left: f32) -> bool {
 /// How far a hunter seeks a creature once its target is gone, squared (`0x600570`): about 316.
 pub const HUNT_REACH_SQUARED: f32 = 100_000.0;
 
-/// Whether a slave touches a creature of `size` at `distance` from it on the ground: within its
-/// size and the creature's ([`SLAVE_SIZE`], `0x5AB490`).
-pub fn touches(distance: f32, size: f32) -> bool {
-    distance < SLAVE_SIZE + size
+/// Whether a slave of size `own_size` (`items.pak +0x14` of [`SLAVE`], fallback [`SLAVE_SIZE`])
+/// touches a creature of `size` at `distance` from it on the ground (`0x5AB490`).
+pub fn touches(distance: f32, own_size: f32, size: f32) -> bool {
+    distance < own_size + size
 }
 
 /// The nearest of `living`, each with its squared distance on the ground from a hunting slave,

@@ -10,7 +10,8 @@ use super::*;
 pub const SOUL_REACH: f32 = 550.0;
 
 /// How much nearer than his size a soul reaches the Dark Elf (`0x5ABD80`'s case `0x30C`): its
-/// own size, 50.
+/// `items.pak` slot (780) and fallback size, 50.
+pub const SOUL_ITEM: u32 = 780;
 pub const SOUL_SIZE: f32 = 50.0;
 
 /// The speed of a soul of the age `age` in seconds toward the Dark Elf, in units a second
@@ -64,13 +65,17 @@ pub const TRAPS: f32 = 0.7;
 /// flies 2/3 s at any distance; it leaves its thrower's right hand (the bone 2, `+0x70`).
 pub const BALL_RISE: f32 = 60.0;
 pub const BALL_RATE: f32 = 1.5;
-/// The traps' objects' reaches, their sizes in `items.pak` (`0x5AB490`): the explosion 794 (a
+/// The traps' objects' `items.pak` slots and fallback reaches (`0x5AB490`): the explosion 794 (a
 /// Dwarf's mine's too), the pentagram 782 (its size 0 counting 50), the confusion 871 and the ground's poison 792; the
 /// pentagram's time unarmed (`0x772C40`); the fog's sights 868 about its centre along each axis.
+pub const EXPLOSION_ITEM: u32 = 794;
 pub const EXPLOSION_REACH: f32 = 80.0;
+pub const PENTAGRAM_ITEM: u32 = 782;
 pub const PENTAGRAM_REACH: f32 = 50.0;
 pub const PENTAGRAM_ARMS: f32 = 2.0;
+pub const CONFUSION_ITEM: u32 = 871;
 pub const CONFUSION_REACH: f32 = 160.0;
+pub const POISON_ITEM: u32 = 792;
 pub const POISON_REACH: f32 = 80.0;
 pub const FOG_FROM: f32 = 60.0;
 

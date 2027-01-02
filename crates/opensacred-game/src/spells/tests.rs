@@ -1897,6 +1897,7 @@ fn the_fears_objects_strike_on_through_the_fade_of_their_look() {
     let mut commands = app.world_mut().commands();
     fear_objects(
         &mut commands,
+        None,
         (daemon, Vec3::ZERO, None),
         spells::FEAR_LIFE,
         gives,
@@ -5391,6 +5392,7 @@ fn holy_light_aura_hum_and_fx_light_end_together_at_point_99_seconds() {
     let mut commands = app.world_mut().commands();
     strikes_about(
         &mut commands,
+        None,
         (&record, 1),
         (caster, None, None),
         Vec3::new(100.0, 0.0, 100.0),
@@ -5443,5 +5445,235 @@ fn holy_light_aura_hum_and_fx_light_end_together_at_point_99_seconds() {
             .iter(app.world())
             .count(),
         0
+    );
+}
+
+#[test]
+fn fx_objects_read_hit_sizes_from_tables_items_ron() {
+    // #7389 (`0x428CE0`): FX object hit sizes read `items.pak +0x14` (`words_14[0]`) from
+    // `tables/items.ron` via `Tables::item_size`, falling back to rules constants when absent.
+    let item = |slot: u32, size: u32| opensacred_data::tables::Item {
+        slot,
+        kind: 2,
+        class: 0,
+        subclass: 0,
+        name: format!("FX_{slot}"),
+        texture: 0,
+        sprite: 0,
+        byte_03: 0,
+        words_08: [0; 2],
+        words_14: [size, 0, 0, 0, 0, 0, 0, 0],
+        bytes_34: [0; 3],
+        byte_57: 0,
+        words_58: [0; 10],
+    };
+    let data = crate::game::Data(std::sync::Arc::new(crate::sectors::Shared {
+        assets: std::path::PathBuf::from("no assets"),
+        world: opensacred_data::world::World {
+            sectors: Vec::new(),
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        },
+        sprites: opensacred_data::world::Sprites {
+            sprites: Vec::new(),
+        },
+        tables: crate::tables::Tables::with_items(vec![
+            item(804, 275),
+            item(spells::FEAR_ITEM, 310),
+            item(spells::PURGATORY_ITEM, 185),
+            item(821, 245),
+            item(spells::THORNS_ITEM, 135),
+            item(opensacred_rules::arts::EXPLOSION_ITEM, 210),
+            item(spells::MINE_ITEM, 200),
+        ]),
+        shadows: None,
+    }));
+
+    let mut world = World::new();
+    let caster = world.spawn_empty().id();
+    let holy = spell_record(spells::HOLY_LIGHT, [[10, 0], [0, 0], [0, 0]]);
+    let fire_skin = spell_record(FIRE_SKIN, [[10, 0], [0, 0], [0, 0]]);
+    let purg = spell_record(spells::PURGATORY, [[10, 0], [0, 0], [0, 0]]);
+    let mut thorn_rec = spell_record(spells::THORNS, [[1, 0], [5, 0], [0, 0]]);
+    thorn_rec.caps = [1, 5, 0];
+    let mut dice = Dice(crate::spawning::Rng::of(1, 2, 3));
+    let heights = crate::terrain::Heights::default();
+    world.init_resource::<Messages<crate::sfx::PlayAt>>();
+    {
+        let mut state = bevy::ecs::system::SystemState::<(
+            Commands,
+            MessageWriter<crate::sfx::PlayAt>,
+        )>::new(&mut world);
+        let (mut commands, mut points) = state.get_mut(&mut world).expect("test system state");
+        strikes_about(
+            &mut commands,
+            Some(&data),
+            (&holy, 1),
+            (caster, None, None),
+            Vec3::ZERO,
+            [10.0, 0.0, 0.0, 0.0],
+        );
+        fear_objects(
+            &mut commands,
+            Some(&data),
+            (caster, Vec3::ZERO, None),
+            10.0,
+            Vec::new(),
+        );
+        purgatory(
+            &mut commands,
+            Some(&data),
+            true,
+            (&purg, 1),
+            (caster, None),
+            Vec3::ZERO,
+            [10.0, 0.0, 0.0, 0.0],
+        );
+        skin(
+            &mut commands,
+            Some(&data),
+            (&fire_skin, 1),
+            (caster, caster, None),
+            1.0,
+            [10.0, 0.0, 0.0, 0.0],
+        );
+        thorns(
+            &mut commands,
+            (&mut dice, &heights, Some(&data)),
+            &mut points,
+            (&thorn_rec, 1),
+            (caster, None, true),
+            (Vec3::ZERO, THORNS_SCATTER),
+            [10.0, 0.0, 0.0, 0.0],
+        );
+        state.apply(&mut world);
+    }
+    let auras: Vec<(u16, f32)> = world
+        .query::<&Aura>()
+        .iter(&world)
+        .map(|a| (a.key, a.reach))
+        .collect();
+    assert!(auras.contains(&(spells::HOLY_LIGHT, 275.0)));
+    assert!(auras.contains(&(spells::FEAR, 310.0)));
+    assert!(auras.contains(&(FIRE_SKIN, 245.0)));
+    assert!(auras.contains(&(spells::THORNS, 135.0)));
+    let disk_reaches: Vec<f32> = world
+        .query::<&Disk>()
+        .iter(&world)
+        .map(|d| d.reach)
+        .collect();
+    assert_eq!(disk_reaches, vec![185.0]);
+
+    // Patched `EXPLOSION_ITEM` (794 -> 210) hits a hostile at distance 220 (> default 80 + 50,
+    // < patched 210 + 50 = 260).
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(data.clone())
+        .add_message::<fight::Hit>()
+        .add_systems(Update, blasts);
+    let hero = app
+        .world_mut()
+        .spawn((
+            Body::standing(),
+            GlobalTransform::IDENTITY,
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    let far_foe = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::from_xyz(220.0, 0.0, 0.0),
+            InTheWay::of(0, 0, None),
+            ai::Mind::new(
+                Vec3::new(220.0, 0.0, 0.0),
+                0,
+                (true, false),
+                None,
+                [70.0, 180.0],
+                (76, 8),
+            ),
+            Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+        ))
+        .id();
+    app.world_mut().spawn((
+        Blast::new(hero, [25.0, 0.0, 0.0, 0.0], 1.0, None),
+        Transform::IDENTITY,
+    ));
+    app.update();
+    let hits: Vec<Entity> = app
+        .world_mut()
+        .resource_mut::<Messages<fight::Hit>>()
+        .drain()
+        .map(|h| h.target)
+        .collect();
+    assert_eq!(hits, vec![far_foe]);
+
+    // Patched `MINE_ITEM` (1153 -> 200) triggers on a hostile at distance 210 (> default 90 + 50,
+    // < patched 200 + 50 = 250).
+    let mut mine_app = App::new();
+    mine_app
+        .add_plugins(MinimalPlugins)
+        .insert_resource(data)
+        .add_message::<crate::sfx::PlayAt>()
+        .add_systems(Update, mine);
+    let dwarf = mine_app
+        .world_mut()
+        .spawn((
+            Body::standing(),
+            GlobalTransform::from_xyz(-300.0, 0.0, 0.0),
+        ))
+        .id();
+    mine_app.world_mut().spawn((
+        GlobalTransform::from_xyz(210.0, 0.0, 0.0),
+        InTheWay::of(0, 0, None),
+        ai::Mind::new(
+            Vec3::new(210.0, 0.0, 0.0),
+            0,
+            (true, false),
+            None,
+            [70.0, 180.0],
+            (76, 8),
+        ),
+        Health {
+            current: 50,
+            most: 50,
+            level: 1,
+        },
+    ));
+    mine_app.world_mut().spawn((
+        Mine {
+            caster: dwarf,
+            damages: [0.0; 4],
+            level: None,
+            left: 10.0,
+        },
+        Transform::IDENTITY,
+    ));
+    mine_app.update();
+    assert_eq!(
+        mine_app
+            .world_mut()
+            .query::<&Mine>()
+            .iter(mine_app.world())
+            .count(),
+        0,
+        "patched mine reach (200 + 50) must detonate on hostile at distance 210"
+    );
+    assert_eq!(
+        mine_app
+            .world_mut()
+            .query::<&Blast>()
+            .iter(mine_app.world())
+            .count(),
+        1
     );
 }

@@ -131,12 +131,13 @@ pub fn kiss(
     reason = "a Bevy system takes its queries with their filters"
 )]
 pub(super) fn skulls(
-    (mut commands, time, mut dice, heights, entities): (
+    (mut commands, time, mut dice, heights, entities, data): (
         Commands,
         Res<Time>,
         ResMut<Dice>,
         Res<crate::terrain::Heights>,
         &bevy::ecs::entity::Entities,
+        Option<Res<crate::game::Data>>,
     ),
     mut skulls: Query<(Entity, &mut Skull, &mut Transform)>,
     casters: Query<&Transform, (With<Body>, Without<Skull>)>,
@@ -242,11 +243,15 @@ pub(super) fn skulls(
         transform.translation = next;
         let cell = crate::paths::cell_of(next.x, next.z);
         let ends = skull.left <= 0.0 || !heights.passes(cell, level);
+        let skull_reach = crate::tables::fx_size(
+            data.as_deref(),
+            opensacred_rules::arts::SKULL_ITEM,
+            opensacred_rules::arts::SKULL_REACH,
+        );
         let touched: Vec<(Entity, f32)> = creatures
             .iter()
             .filter(|(target, at, way, mind, health, effects, size)| {
-                let reach = opensacred_rules::arts::SKULL_REACH
-                    + size.map_or(arrows::size(0), |size| size.0);
+                let reach = skull_reach + size.map_or(arrows::size(0), |size| size.0);
                 way.level == level
                     && mind.hostile()
                     && health.current > 0

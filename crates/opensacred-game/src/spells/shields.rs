@@ -72,6 +72,7 @@ pub(crate) fn restore_shieldings(
 /// (the hero), with the record's effects and its turning aside at once.
 pub(crate) fn skin(
     commands: &mut Commands,
+    data: Option<&crate::game::Data>,
     (record, level): (&opensacred_data::tables::Spell, u32),
     (caster, bearer, on): (Entity, Entity, Level),
     rate: f32,
@@ -97,11 +98,12 @@ pub(crate) fn skin(
     let Some(area) = spells::area(FIRE_SKIN) else {
         return;
     };
+    let reach = crate::tables::fx_size(data, area.item, area.reach);
     let mut made = commands.spawn((
         Aura {
             caster,
             follows: Some(bearer),
-            reach: area.reach,
+            reach,
             classes: area.classes,
             damages: Some(damages),
             gives: Vec::new(),

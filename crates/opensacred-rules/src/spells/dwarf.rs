@@ -100,6 +100,7 @@ pub const PIERCES: u32 = 56;
 /// the sign from laying one, how near a hostile creature sets one off (its size and the
 /// creature's), how far from it he stands for that, and how long it lies before it goes off by
 /// itself; its explosion is the bomb trap's (the object 794, [`crate::arts::EXPLOSION_REACH`]).
+pub const MINE_ITEM: u32 = 1153;
 pub const MINES_APART: f32 = 50.0;
 pub const MINE_REACH: f32 = 90.0;
 pub const MINE_SAFE: f32 = 100.0;

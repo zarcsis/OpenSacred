@@ -2,7 +2,7 @@
 //! [`blasts()`]): each strikes once, in the first frame of its burn that finds a foe
 //! (docs/re/arts.md, "The objects' hits"; docs/re/effects.md, "The Dwarf's mines").
 
-use opensacred_rules::arts::EXPLOSION_REACH;
+use opensacred_rules::arts::{EXPLOSION_ITEM, EXPLOSION_REACH};
 use opensacred_rules::particles::EXPLOSION_BURNS;
 
 use super::*;
@@ -47,7 +47,7 @@ impl Blast {
 )]
 pub(super) fn blasts(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, data): (Res<Time>, Option<Res<crate::game::Data>>),
     mut blasts: Query<(Entity, &mut Blast, &Transform)>,
     creatures: Query<
         (
@@ -75,6 +75,7 @@ pub(super) fn blasts(
         let centre = at.translation.xz();
         let (hero, mind, stashed) = casters.get(blast.caster).unwrap_or((false, None, None));
         let mind = mind.or_else(|| stashed.map(|s| &s.mind));
+        let reach = crate::tables::fx_size(data.as_deref(), EXPLOSION_ITEM, EXPLOSION_REACH);
         let struck: Vec<Entity> = fight::object_foes(
             (blast.caster, hero, mind),
             heroes
@@ -88,7 +89,7 @@ pub(super) fn blasts(
             blast.level,
         )
         .into_iter()
-        .filter(|&(_, at, size)| (at - centre).length() < EXPLOSION_REACH + size)
+        .filter(|&(_, at, size)| (at - centre).length() < reach + size)
         .map(|(target, ..)| target)
         .collect();
         if struck.is_empty() {

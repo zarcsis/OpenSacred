@@ -730,13 +730,29 @@ fn fire(
     }
 }
 
+/// The `items.pak` FX slot of each bolt look (`0x428CE0`; docs/re/effects.md, "The catalogue"),
+/// whose `+0x14` size sets the bolt's hit reach when `tables/items.ron` is loaded.
+fn item_of(look: usize) -> Option<u32> {
+    match look {
+        0 => Some(801),
+        1 => Some(875),
+        2 => Some(1159),
+        3 => Some(778),
+        4 => Some(opensacred_rules::spells::WHIRLWIND_ITEM),
+        5 => Some(opensacred_rules::spells::SPLINTERS_ITEM),
+        6 => Some(opensacred_rules::spells::BUBBLE_ITEM),
+        FIRE_BOLT_LOOK => Some(922),
+        _ => None,
+    }
+}
+
 /// Makes the bolt of each launch where its shooter stands, on its level, at its bone or at
 /// [`HEIGHT`] ([`leaving`]): the hero's, or a creature's that casts (#1852); its system's start's
 /// sound at it, where it has one.
 fn launch(
     mut commands: Commands,
     mut launches: MessageReader<Launch>,
-    heights: Res<Heights>,
+    (heights, data): (Res<Heights>, Option<Res<crate::game::Data>>),
     shooters: Query<(&Transform, Option<&Body>, Option<&InTheWay>)>,
     (children, bones, worn): (
         Query<&Children>,
@@ -763,10 +779,21 @@ fn launch(
         if !own {
             continue;
         }
+        let mut course = launched.course;
+        if let Some(slot) = item_of(course.look) {
+            course.reach = crate::tables::fx_size(data.as_deref(), slot, course.reach);
+        }
+        if let Some((ref mut reach, _)) = course.bursts {
+            *reach = crate::tables::fx_size(
+                data.as_deref(),
+                opensacred_rules::spells::BUBBLE_BURST_ITEM,
+                *reach,
+            );
+        }
         let (start, level_at) = leaving(
             launched.shooter,
             at.translation,
-            launched.course.look,
+            course.look,
             (&children, &bones, &worn),
         );
         debug!(
@@ -781,7 +808,7 @@ fn launch(
                 Visibility::Inherited
             },
             Flying {
-                course: launched.course,
+                course,
                 shooter: launched.shooter,
                 direction: launched.direction.normalize_or(Vec2::Y),
                 level,
@@ -2411,5 +2438,87 @@ mod tests {
             1,
             "dead NPC caster's fireball must keep flying and strike the hero"
         );
+    }
+
+    #[test]
+    fn launched_bolts_and_bubble_bursts_read_hit_sizes_from_tables_items_ron() {
+        // #7389 (`0x428CE0`): `launch` reads each bolt's and bubble burst's `items.pak +0x14`
+        // size from `tables/items.ron` when `Data` is present.
+        let item = |slot: u32, size: u32| opensacred_data::tables::Item {
+            slot,
+            kind: 2,
+            class: 0,
+            subclass: 0,
+            name: format!("FX_{slot}"),
+            texture: 0,
+            sprite: 0,
+            byte_03: 0,
+            words_08: [0; 2],
+            words_14: [size, 0, 0, 0, 0, 0, 0, 0],
+            bytes_34: [0; 3],
+            byte_57: 0,
+            words_58: [0; 10],
+        };
+        let data = crate::game::Data(std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::from("no assets"),
+            world: opensacred_data::world::World {
+                sectors: Vec::new(),
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::with_items(vec![
+                item(778, 195),
+                item(opensacred_rules::spells::WHIRLWIND_ITEM, 145),
+                item(opensacred_rules::spells::BUBBLE_ITEM, 115),
+                item(opensacred_rules::spells::BUBBLE_BURST_ITEM, 460),
+            ]),
+            shadows: None,
+        }));
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Heights::default())
+            .insert_resource(data)
+            .add_message::<Launch>()
+            .add_message::<crate::sfx::Play>()
+            .add_systems(Update, launch);
+        let hero = app
+            .world_mut()
+            .spawn((Transform::IDENTITY, Body::standing()))
+            .id();
+        let mut bubble = Course::passing(opensacred_rules::spells::BUBBLE_COURSE, BUBBLE_LOOK);
+        bubble.bursts = Some(opensacred_rules::spells::BURST);
+        for course in [
+            Course::fireball(1, true),
+            Course::passing(opensacred_rules::spells::WHIRLWIND_COURSE, WHIRLWIND_LOOK),
+            bubble,
+        ] {
+            app.world_mut().write_message(Launch {
+                shooter: hero,
+                direction: Vec2::X,
+                course,
+                damages: [10.0, 0.0, 0.0, 0.0],
+                wait: 0.0,
+            });
+        }
+        app.update();
+        let launched: Vec<(usize, f32, Option<f32>)> = app
+            .world_mut()
+            .query::<&Flying>()
+            .iter(app.world())
+            .map(|f| {
+                (
+                    f.course.look,
+                    f.course.reach,
+                    f.course.bursts.map(|(r, _)| r),
+                )
+            })
+            .collect();
+        assert!(launched.contains(&(3, 195.0, None)));
+        assert!(launched.contains(&(WHIRLWIND_LOOK, 145.0, None)));
+        assert!(launched.contains(&(BUBBLE_LOOK, 115.0, Some(460.0))));
     }
 }

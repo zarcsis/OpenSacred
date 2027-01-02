@@ -73,7 +73,7 @@ pub(super) const METEOR_SOUNDS: [u32; 2] = [2025, 2024];
 )]
 pub(super) fn meteor(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, data): (Res<Time>, Option<Res<crate::game::Data>>),
     mut meteors: Query<(Entity, &mut Meteor, &mut Transform, &mut Visibility)>,
     creatures: Query<
         (
@@ -135,6 +135,8 @@ pub(super) fn meteor(
         // the hero and its followers among them.
         let centre = meteor.at.xz();
         let caster = (meteor.caster, heroes.contains(meteor.caster), caster_mind);
+        let reach =
+            crate::tables::fx_size(data.as_deref(), spells::METEOR_ITEM, spells::METEOR_REACH);
         let struck: Vec<Entity> = fight::object_foes(
             caster,
             heroes
@@ -148,7 +150,7 @@ pub(super) fn meteor(
             meteor.level,
         )
         .into_iter()
-        .filter(|&(_, at, size)| (at - centre).length() < spells::METEOR_REACH + size)
+        .filter(|&(_, at, size)| (at - centre).length() < reach + size)
         .map(|(target, ..)| target)
         .collect();
         for target in struck {

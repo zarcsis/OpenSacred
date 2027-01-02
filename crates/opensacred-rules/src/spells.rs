@@ -341,7 +341,11 @@ pub const BEAT: f32 = 1.0;
 /// `classes` where it names some.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Area {
+    /// Its `items.pak` FX slot, whose `+0x14` size sets its hit reach in play (`0x428CE0`).
+    pub item: u32,
+    /// Fallback hit reach when `tables/items.ron` is absent.
     pub reach: f32,
+    /// The `Creature.pak` classes it strikes alone (empty for all).
     pub classes: &'static [u8],
     /// Whether it follows its bearer, else stands where it was made.
     pub follows: bool,
@@ -354,16 +358,19 @@ pub struct Area {
 pub fn area(spell: u16) -> Option<Area> {
     match spell {
         HOLY_LIGHT => Some(Area {
+            item: 804,
             reach: 150.0,
             classes: &[],
             follows: false,
         }),
         BLADES_OF_LIGHT => Some(Area {
+            item: 814,
             reach: 110.0,
             classes: &[],
             follows: true,
         }),
         LIGHT => Some(Area {
+            item: 817,
             reach: 200.0,
             classes: &[5, 9, 11],
             follows: true,
@@ -371,11 +378,13 @@ pub fn area(spell: u16) -> Option<Area> {
         // The fire skin's 821 about its bearer within its size, 120 (`0x5AD3E1`), and the
         // gust's 826 within 125 (`0x5ACEBA`).
         FIRE_SKIN => Some(Area {
+            item: 821,
             reach: 120.0,
             classes: &[],
             follows: true,
         }),
         GUST => Some(Area {
+            item: 826,
             reach: 125.0,
             classes: &[],
             follows: true,

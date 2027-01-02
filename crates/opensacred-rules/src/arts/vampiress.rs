@@ -44,6 +44,7 @@ pub const CURSE_SECONDS: f32 = 5.0;
 /// toward its aim in radians a second, how near it touches a creature with the creature's size,
 /// how far it looks for a creature to home on (a squared 100,000) and for its next one (a squared
 /// 1,000,000).
+pub const SKULL_ITEM: u32 = 905;
 pub const SKULL_SPEED: f32 = 150.0;
 pub const SKULL_TURNS: f32 = 3.0;
 pub const SKULL_REACH: f32 = 20.0;

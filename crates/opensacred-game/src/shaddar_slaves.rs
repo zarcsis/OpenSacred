@@ -175,11 +175,12 @@ struct Living {
     size: f32,
 }
 
-/// The creatures `living` that a slave at `here` touches ([`shaddar::touches`]), in their order.
-fn touched(living: &[Living], here: Vec3) -> Vec<Living> {
+/// The creatures `living` that a slave of size `own_size` at `here` touches ([`shaddar::touches`]),
+/// in their order.
+fn touched(living: &[Living], here: Vec3, own_size: f32) -> Vec<Living> {
     living
         .iter()
-        .filter(|one| shaddar::touches((one.at.xz() - here.xz()).length(), one.size))
+        .filter(|one| shaddar::touches((one.at.xz() - here.xz()).length(), own_size, one.size))
         .copied()
         .collect()
 }
@@ -254,7 +255,12 @@ fn make(
 fn fly(
     mut commands: Commands,
     (time, entities): (Res<Time>, &bevy::ecs::entity::Entities),
-    (heights, rules, mut dice): (Res<Heights>, Res<crate::fight::Rules>, ResMut<Dice>),
+    (heights, rules, mut dice, data): (
+        Res<Heights>,
+        Res<crate::fight::Rules>,
+        ResMut<Dice>,
+        Option<Res<Data>>,
+    ),
     mut slaves: Query<(Entity, &mut Flying, &mut Transform)>,
     creatures: Query<
         (
@@ -285,6 +291,7 @@ fn fly(
 ) {
     let dt = time.delta_secs().min(0.1);
     let own = opensacred_rules::arrows::size(0);
+    let slave_size = crate::tables::fx_size(data.as_deref(), shaddar::SLAVE, shaddar::SLAVE_SIZE);
     // Every living creature on the ground, the heroes first (docs/decisions/drawing.md,
     // "Shaddar's slaves and the zhadum on the ground").
     let heroes = heroes
@@ -365,7 +372,7 @@ fn fly(
                     act(
                         entity,
                         flying,
-                        &touched(&living, next),
+                        &touched(&living, next, slave_size),
                         homing,
                         (&rules, hero),
                         (&mut commands, &mut burns),
@@ -381,7 +388,7 @@ fn fly(
                 act(
                     entity,
                     flying,
-                    &touched(&living, next),
+                    &touched(&living, next, slave_size),
                     false,
                     (&rules, hero),
                     (&mut commands, &mut burns),
@@ -632,15 +639,27 @@ mod tests {
             one(2, -99.0, Touched::Other, 50.0),
             one(3, -310.0, Touched::Shaddar, 50.0),
         ];
-        let near = touched(&living, Vec3::ZERO);
+        let near = touched(&living, Vec3::ZERO, shaddar::SLAVE_SIZE);
         assert_eq!(near.len(), 1);
         assert_eq!(near[0].who, Touched::Other);
         // A bigger creature is touched further; one at the sum of the sizes is not.
         assert_eq!(
-            touched(&[one(4, 140.0, Touched::Hero, 91.0)], Vec3::ZERO).len(),
+            touched(
+                &[one(4, 140.0, Touched::Hero, 91.0)],
+                Vec3::ZERO,
+                shaddar::SLAVE_SIZE
+            )
+            .len(),
             1
         );
-        assert!(touched(&[one(5, 100.0, Touched::Hero, 50.0)], Vec3::ZERO).is_empty());
+        assert!(
+            touched(
+                &[one(5, 100.0, Touched::Hero, 50.0)],
+                Vec3::ZERO,
+                shaddar::SLAVE_SIZE
+            )
+            .is_empty()
+        );
         assert_eq!(nearest(&living, Vec3::ZERO), Some(living[1].entity));
         assert_eq!(
             nearest(&living, Vec3::new(-320.0, 0.0, 0.0)),

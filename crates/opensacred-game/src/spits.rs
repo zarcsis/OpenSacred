@@ -21,7 +21,7 @@ use opensacred_rules::casts::{
     young_level,
 };
 use opensacred_rules::particles::{
-    SPIT_GRID, SPIT_SCALE, SPIT_SIZE, SPIT_TEXTURES, Spit, spit_part,
+    SPIT_GRID, SPIT_ITEM, SPIT_SCALE, SPIT_SIZE, SPIT_TEXTURES, Spit, spit_part,
 };
 
 use crate::bolt_looks::{models, world};
@@ -459,7 +459,7 @@ fn fly(
         ),
         (Without<Body>, Without<Flight>, Without<Dies>),
     >,
-    (heights, orders): (Res<Heights>, Orders),
+    (heights, orders, data): (Res<Heights>, Orders, Option<Res<Data>>),
     (mut meshes, mut dice, mut hits, mut sounds): (
         ResMut<Assets<Mesh>>,
         ResMut<Dice>,
@@ -530,7 +530,8 @@ fn fly(
                 .ok()
                 .or_else(|| stashed.get(*spitter).ok().map(|s| &s.mind))
         {
-            let within = |at: Vec3, size: f32| (at - head).xz().length() < SPIT_SIZE + size;
+            let spit_size = crate::tables::fx_size(data.as_deref(), SPIT_ITEM, SPIT_SIZE);
+            let within = |at: Vec3, size: f32| (at - head).xz().length() < spit_size + size;
             let mut touched: Vec<Entity> = Vec::new();
             if let Some((hero, at, body, health)) = hero
                 && body.level() == *level

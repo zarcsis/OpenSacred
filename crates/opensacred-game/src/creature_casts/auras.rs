@@ -84,10 +84,11 @@ pub(super) const SPRINTERS_AURA_KEY: u32 = 35;
 pub(super) const SPRINTERS_DAMAGE: u32 = 3;
 pub(super) const SPRINTERS_DAMAGE_VALUE: f32 = 4.0;
 
-/// Whether a creature at `at` on the ground of the size `size` stands in a sprinters' aura at
-/// `here`: within the aura's size and its own (`0x5B1C20`).
-pub(super) fn in_aura(here: Vec2, at: Vec2, size: f32) -> bool {
-    (at - here).length() < casts::SPRINTERS_AURA_REACH + size
+/// Whether a creature at `at` on the ground of the size `size` stands in a sprinters' aura of
+/// reach `reach` (`items.pak +0x14` of 1167) at `here`: within the aura's size and its own
+/// (`0x5B1C20`).
+pub(super) fn in_aura(here: Vec2, at: Vec2, reach: f32, size: f32) -> bool {
+    (at - here).length() < reach + size
 }
 
 /// Spreads each sprinters' aura ([`SprintersAura`]): none while its mage stands off the timer
@@ -99,7 +100,7 @@ pub(super) fn in_aura(here: Vec2, at: Vec2, size: f32) -> bool {
 )]
 pub(super) fn spread(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, data): (Res<Time>, Option<Res<crate::game::Data>>),
     mut auras: Query<(Entity, &mut SprintersAura, &mut Transform)>,
     mages: Query<
         (
@@ -139,13 +140,18 @@ pub(super) fn spread(
         }
         let here = transform.translation.xz();
         let mage_level = mage_way.and_then(|way| way.level);
+        let reach = crate::tables::fx_size(
+            data.as_deref(),
+            casts::SPRINTERS_AURA_ITEM,
+            casts::SPRINTERS_AURA_REACH,
+        );
         let mut gathered = false;
         for (sprinter, at, mind, way, effects, size) in &creatures {
             let size = size.map_or(opensacred_rules::arrows::size(0), |size| size.0);
             if way.is_some_and(|way| !way.creature)
                 || way.and_then(|way| way.level) != mage_level
                 || !casts::sprinter(mind.creature)
-                || !in_aura(here, at.translation().xz(), size)
+                || !in_aura(here, at.translation().xz(), reach, size)
             {
                 continue;
             }

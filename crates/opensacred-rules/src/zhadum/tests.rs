@@ -55,5 +55,6 @@ fn its_beam_goes_two_thousand_toward_its_target() {
 
 #[test]
 fn a_zhadum_reaches_within_its_size_and_the_creatures() {
-    assert!(reaches(1049.9, 50.0) && !reaches(1050.0, 50.0));
+    assert!(reaches(1049.9, SIZE, 50.0) && !reaches(1050.0, SIZE, 50.0));
+    assert!(reaches(249.9, 200.0, 50.0) && !reaches(250.0, 200.0, 50.0));
 }

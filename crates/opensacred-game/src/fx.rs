@@ -2254,7 +2254,7 @@ fn scald(
 )]
 fn scorch(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, data): (Res<Time>, Option<Res<Data>>),
     mut hits: MessageWriter<crate::fight::Hit>,
     mut fires: Query<(Entity, &mut StepFire, &Transform)>,
     (casters, bodies, minds, stashed): (
@@ -2324,9 +2324,13 @@ fn scorch(
             [combat.base_multipliers[0], combat.base_multipliers[1]],
         );
         let here = step.object.unwrap_or(at.translation.xz());
+        let fire_reach = crate::tables::fx_size(
+            data.as_deref(),
+            opensacred_rules::fight::SMALL_FIRE_ITEM,
+            opensacred_rules::fight::SMALL_FIRE_REACH,
+        );
         let within = |place: &Transform, size: Option<&crate::arrows::Size>| {
-            let reach = opensacred_rules::fight::SMALL_FIRE_REACH
-                + size.map_or(opensacred_rules::arrows::size(0), |size| size.0);
+            let reach = fire_reach + size.map_or(opensacred_rules::arrows::size(0), |size| size.0);
             (place.translation.xz() - here).length() < reach
         };
         let hostile = |mind: &crate::ai::Mind| match caster_mind {

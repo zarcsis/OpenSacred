@@ -177,7 +177,7 @@ pub(super) fn heal(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
 
 /// A fire skin or a stone skin on the target as a creature's cast acts.
 pub(super) fn skin(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
-    let Acts { commands, .. } = acts;
+    let Acts { commands, data, .. } = acts;
     let Caster {
         entity,
         cast,
@@ -196,6 +196,7 @@ pub(super) fn skin(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     );
     crate::spells::skin(
         commands,
+        data.as_deref(),
         (record, level),
         (entity, cast.target, way.level),
         rate,
@@ -258,7 +259,7 @@ pub(super) fn spiral(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
 
 /// A purgatory at the order's point as a creature's cast acts.
 pub(super) fn purgatory(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
-    let Acts { commands, .. } = acts;
+    let Acts { commands, data, .. } = acts;
     let Caster {
         entity, cast, way, ..
     } = *caster;
@@ -270,6 +271,7 @@ pub(super) fn purgatory(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     } = *spelled;
     crate::spells::purgatory(
         commands,
+        data.as_deref(),
         false,
         (record, level),
         (entity, way.level),
@@ -285,6 +287,7 @@ pub(super) fn thorns(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
         heights,
         dice,
         points,
+        data,
         ..
     } = acts;
     let Caster { entity, way, .. } = *caster;
@@ -297,7 +300,7 @@ pub(super) fn thorns(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     } = *spelled;
     crate::spells::thorns(
         commands,
-        (dice, heights),
+        (dice, heights, data.as_deref()),
         points,
         (record, level),
         (entity, way.level, false),
@@ -328,7 +331,7 @@ pub(super) fn bubble(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
 /// The holy light about its target's place, or the blades of light about their caster, as a
 /// creature's cast acts.
 pub(super) fn strikes_about(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
-    let Acts { commands, .. } = acts;
+    let Acts { commands, data, .. } = acts;
     let Caster {
         entity, cast, way, ..
     } = *caster;
@@ -345,6 +348,7 @@ pub(super) fn strikes_about(acts: &mut Acts, caster: &Caster, spelled: &Spelled)
     let follows = (cast.spell == casts::BLADES).then_some(entity);
     crate::spells::strikes_about(
         commands,
+        data.as_deref(),
         (record, level),
         (entity, follows, way.level),
         if follows.is_some() { here } else { toward },
@@ -474,12 +478,12 @@ pub(super) fn druid_thorns(
         &InTheWay,
         Option<&crate::fight::Combat>,
     )>,
-    (heights, arts, rules, mut dice): (
+    (heights, arts, rules): (
         Res<Heights>,
         Option<Res<crate::arts::HeroArts>>,
         Res<crate::fight::Rules>,
-        ResMut<crate::spells::Dice>,
     ),
+    (mut dice, data): (ResMut<crate::spells::Dice>, Option<Res<crate::game::Data>>),
     mut points: MessageWriter<crate::sfx::PlayAt>,
 ) {
     for (entity, blink, way, combat) in &druids {
@@ -508,7 +512,7 @@ pub(super) fn druid_thorns(
             let centre = blink.target + Vec3::new(x, 0.0, y);
             crate::spells::thorns(
                 &mut commands,
-                (&mut dice, &heights),
+                (&mut dice, &heights, data.as_deref()),
                 &mut points,
                 (record, level),
                 (entity, way.level, false),

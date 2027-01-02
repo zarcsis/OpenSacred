@@ -205,6 +205,7 @@ pub fn flame_seconds(record: &WeaponArt, level: u32) -> u32 {
 
 /// How near the Dwarf a mortar's shell lands at least, how long after it leaves it strikes, and
 /// how far about its point (`0x5B40CD`, `0x5B05E3`; the impact 1020's size).
+pub const MORTAR_IMPACT_ITEM: u32 = 1020;
 pub const MORTAR_LEAST: f32 = 200.0;
 pub const MORTAR_DELAY: f32 = 0.775;
 pub const MORTAR_REACH: f32 = 150.0;

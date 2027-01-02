@@ -171,7 +171,7 @@ fn beam_end(from: Vec3, neck: Vec3) -> Vec3 {
 )]
 fn guard(
     mut commands: Commands,
-    (time, mut dice): (Res<Time>, ResMut<Dice>),
+    (time, mut dice, data): (Res<Time>, ResMut<Dice>, Option<Res<Data>>),
     mut zhadums: Query<(Entity, &mut Guarding, &GlobalTransform)>,
     creatures: Query<
         (
@@ -202,6 +202,7 @@ fn guard(
 ) {
     let dt = time.delta_secs().min(0.1);
     let own = opensacred_rules::arrows::size(0);
+    let zhadum_size = crate::tables::fx_size(data.as_deref(), zhadum::ZHADUM, zhadum::SIZE);
     // Each living creature on the ground (docs/decisions/drawing.md, "Shaddar's slaves and the
     // zhadum on the ground"): its place now, its root's drawn place, which its bones' follow a
     // frame late, and its size.
@@ -229,7 +230,9 @@ fn guard(
         let here = place.translation();
         let near: Vec<(Entity, [Vec3; 2])> = living
             .iter()
-            .filter(|(_, [at, _], size)| zhadum::reaches((at.xz() - here.xz()).length(), *size))
+            .filter(|(_, [at, _], size)| {
+                zhadum::reaches((at.xz() - here.xz()).length(), zhadum_size, *size)
+            })
             .map(|&(target, places, _)| (target, places))
             .collect();
         if let Some(&(target, [at, root])) = guarding

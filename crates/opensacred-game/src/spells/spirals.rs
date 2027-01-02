@@ -84,7 +84,7 @@ pub(crate) fn spiral_flames(
 )]
 pub(super) fn spiral(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, data): (Res<Time>, Option<Res<crate::game::Data>>),
     heights: Option<Res<crate::terrain::Heights>>,
     mut flames: Query<(Entity, &mut Flame, &mut Transform)>,
     creatures: Query<
@@ -142,6 +142,8 @@ pub(super) fn spiral(
         flame.cooldown = (flame.cooldown - dt).max(0.0);
         if flame.cooldown <= 0.0 {
             let caster = (flame.caster, heroes.contains(flame.caster), caster_mind);
+            let reach =
+                crate::tables::fx_size(data.as_deref(), spells::SPIRAL_ITEM, spells::SPIRAL_REACH);
             let struck: Vec<Entity> = fight::object_foes(
                 caster,
                 heroes
@@ -155,7 +157,7 @@ pub(super) fn spiral(
                 flame.level,
             )
             .into_iter()
-            .filter(|&(_, at, size)| (at - place.xz()).length() < spells::SPIRAL_REACH + size)
+            .filter(|&(_, at, size)| (at - place.xz()).length() < reach + size)
             .map(|(target, ..)| target)
             .collect();
             for &target in &struck {

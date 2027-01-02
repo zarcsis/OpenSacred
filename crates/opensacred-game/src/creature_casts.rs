@@ -454,6 +454,8 @@ struct Acts<'w, 's> {
     spat: MessageWriter<'w, crate::spits::Spat>,
     /// The small fires made.
     small_fires: MessageWriter<'w, crate::fx::SmallFire>,
+    /// The loaded game tables (`tables/items.ron`), for FX object hit sizes (`0x428CE0`).
+    data: Option<Res<'w, crate::game::Data>>,
 }
 
 /// A creature whose cast acts, as [`act`] reads it.

@@ -19,9 +19,10 @@ use super::*;
 pub(super) fn killed(
     died: On<Insert<Dies>>,
     mut commands: Commands,
-    (arts, heights): (
+    (arts, heights, data): (
         Option<Res<crate::arts::HeroArts>>,
         Option<Res<crate::terrain::Heights>>,
+        Option<Res<crate::game::Data>>,
     ),
     dead: Query<
         (
@@ -84,11 +85,16 @@ pub(super) fn killed(
     };
     let multipliers = combat.map_or([1.0; 4], |combat| combat.spells);
     let damages = bolt_damages(record, i32::try_from(level).unwrap_or(1), multipliers);
+    let reach = crate::tables::fx_size(
+        data.as_deref(),
+        spells::TENTACLE_ITEM,
+        spells::TENTACLE_REACH,
+    );
     commands.spawn((
         Aura {
             caster: hero,
             follows: None,
-            reach: spells::TENTACLE_REACH,
+            reach,
             classes: &[],
             damages: Some(damages),
             gives: Vec::new(),
