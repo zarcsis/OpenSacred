@@ -728,7 +728,8 @@ fn wait_state(
 }
 
 /// Moves every living follower of `master` near `(at, level)` (`0x51CE60`, `0x51CEB0` ->
-/// `0x4EBF20` at `0x59F11B`–`0x59F16C`), skipping horses into dungeons (`0x63D180`).
+/// `0x4EBF20` at `0x59F11B`–`0x59F16C`), skipping horses and mounted followers into dungeons
+/// (`0x63D180`).
 fn move_followers(
     world: &mut bevy::prelude::World,
     master: Entity,
@@ -736,18 +737,30 @@ fn move_followers(
     rotation: Quat,
     level: Level,
 ) {
-    let followers: Vec<(Entity, bool, u32)> = {
+    let followers: Vec<(Entity, bool, u32, Level)> = {
         let mut query = world.query_filtered::<(
             Entity,
             &crate::followers::Follower,
             Has<crate::riding::Horse>,
+            Option<&crate::riding::Seat>,
             Option<&ai::Mind>,
+            Option<&crowd::InTheWay>,
         ), Without<Dies>>();
         query
             .iter(world)
             .filter(|(_, follower, ..)| follower.master == master)
-            .map(|(entity, _, horse, mind)| {
-                (entity, horse, mind.map_or(minds::SIZE, |mind| mind.size()))
+            .map(|(entity, _, horse, seat, mind, way)| {
+                let equine = horse
+                    || seat.and_then(crate::riding::Seat::ridden).is_some()
+                    || mind.is_some_and(|mind| {
+                        mind.rides || mind.class == opensacred_rules::horses::CLASS
+                    });
+                (
+                    entity,
+                    equine,
+                    mind.map_or(minds::SIZE, |mind| mind.size()),
+                    way.and_then(|way| way.level),
+                )
             })
             .collect()
     };
@@ -758,18 +771,19 @@ fn move_followers(
         .get_resource::<daynight::Dungeons>()
         .is_some_and(|dungeons| dungeons.holds(at.x, at.z));
     let master_heading = crate::followers::heading(&Transform::from_rotation(rotation));
-    for (follower, is_horse, size) in followers {
+    for (follower, is_horse, size, own_level) in followers {
         if is_horse && in_dungeon {
             continue;
         }
         let (dest, dest_level, layered) = match world.get_resource::<Heights>() {
             Some(heights) => {
                 let floor = heights.floor_number(level);
+                let own_floor = heights.floor_number(own_level);
                 let radius = minds::put_radius(1.0, Some(size));
                 let (mut dest, dest_level) = crate::followers::near_master(
                     at,
                     master_heading,
-                    (floor, floor),
+                    (floor, own_floor),
                     radius,
                     heights,
                 )

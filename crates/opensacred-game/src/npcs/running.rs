@@ -3164,4 +3164,67 @@ mod tests {
         app.update();
         assert!(!app.world().get::<ai::Mind>(moved).unwrap().hostile());
     }
+
+    #[test]
+    fn move_followers_skips_mounted_follower_into_dungeon_and_uses_own_floor() {
+        // #7443 (a) & (b): `move_followers` (`sync_teleported_party`) skips mounted followers
+        // (`Seat::Riding`) into dungeons (`0x63D180`) and passes `(master_floor, own_floor)` to
+        // `near_master` instead of `(floor, floor)`.
+        let mut world = bevy::prelude::World::new();
+        let heights = Heights::built_house();
+        let inside_pos = {
+            let p = crate::paths::centre((5, 5));
+            Vec3::new(p.x, 0.0, p.y)
+        };
+        let inside_level = heights.on_floor((5, 5), 1);
+        assert!(inside_level.is_some());
+        let start = Vec3::new(500.0, 0.0, 500.0);
+        world.insert_resource(heights);
+        world.insert_resource(daynight::Dungeons::with_sectors([crate::music::sector_of(
+            inside_pos.x,
+            inside_pos.z,
+        )]));
+        let master = world.spawn_empty().id();
+        let horse = world.spawn_empty().id();
+        let mounted = world
+            .spawn((
+                crate::followers::Follower::of(master),
+                Transform::from_translation(start),
+                crowd::InTheWay::of(0, 0, None),
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [110.0, 220.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        let on_foot = world
+            .spawn((
+                crate::followers::Follower::of(master),
+                Transform::from_translation(start),
+                crowd::InTheWay::of(0, 0, None),
+                ai::Mind::new(
+                    start,
+                    minds::FOLLOWS,
+                    (false, false),
+                    None,
+                    [70.0, 180.0],
+                    (76, 2),
+                ),
+            ))
+            .id();
+        super::queue::sync_teleported_party(
+            &mut world,
+            master,
+            inside_pos,
+            Quat::IDENTITY,
+            inside_level,
+        );
+        // Mounted follower must stay outside the dungeon.
+        assert_eq!(world.get::<Transform>(mounted).unwrap().translation, start);
+        // On-foot follower on ground (`own_floor = 0`) moved near master on floor 1 lands on
+        // ground outside the house (where `on_floor(cell, 0) == None`), not forced onto floor 1.
+        assert_ne!(world.get::<Transform>(on_foot).unwrap().translation, start);
+        assert_eq!(world.get::<crowd::InTheWay>(on_foot).unwrap().level, None);
+    }
 }

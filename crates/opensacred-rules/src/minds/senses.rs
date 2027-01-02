@@ -179,34 +179,36 @@ pub fn keeps(here: Spot, master: Spot) -> Keeps {
 
 /// The points a follower on floor `floor` (0 the ground, 1 a building's ground floor) near its
 /// master at `master`, of the heading `heading` (radians from the grid's x toward its y), steps
-/// off to, each with its floor, in the order it tries them, the first with a way to it taken,
-/// else the last (`0x4F3E65`, `0x4F7710`): 195 from the master along its heading, the other way,
-/// then to either side, each axis turned by a roll of its own, `(U[0, 100] − 50)/60` radians, the
-/// y's first (`0x4F431D` to `0x4F4380`: the sine of the first, the cosine of the second), so that
-/// a point lies within 195 of the master along each axis rather than on its circle. Each point's
-/// floor is rolled before it: the ground for a follower on the ground, else one from the ground
-/// to its own floor (`rand() % (f + 1)`, at `0x4F42E1` and before each later point). The heading
-/// is the master's in the world (docs/decisions/ai.md, "A follower's step off along its master's
-/// heading in the world").
-pub fn stepping_off(
+/// off to, each with its floor, in the order it tries them, the first of the first three with a
+/// way to it taken, else the fourth untested (`0x4F3E65`, `0x4F4676`, `0x4F7710`): 195 from the
+/// master along its heading, the other way, then to either side, each axis turned by a roll of
+/// its own, `(U[0, 100] − 50)/60` radians, the y's first (`0x4F431D` to `0x4F4380`: the sine of
+/// the first, the cosine of the second), and each coordinate truncated toward 0 (`0x84A1F4`), so
+/// that a point lies within 195 of the master along each axis rather than on its circle. Each
+/// point's floor and axis rolls are drawn lazily only when that point is tried: the ground for a
+/// follower on the ground, else one from the ground to its own floor (`rand() % (f + 1)`, at
+/// `0x4F42E1` and before each later point). The heading is the master's in the world
+/// (docs/decisions/ai.md, "A follower's step off along its master's heading in the world").
+pub fn stepping_off<'a>(
     master: Spot,
     heading: f32,
     floor: u8,
-    dice: &mut impl crate::spawning::Dice,
-) -> [(Spot, u8); 4] {
-    [0.0, OTHER_WAY, ASIDE_TURN, -ASIDE_TURN].map(|turn| {
-        let on = match floor {
-            0 => 0,
-            f => u8::try_from(dice.below(u32::from(f) + 1)).unwrap_or(f),
-        };
-        let mut jitter = || (f32::from(u16::try_from(dice.below(101)).unwrap_or(50)) - 50.0) / 60.0;
-        let along_y = heading + turn + jitter();
-        let along_x = heading + turn + jitter();
-        (
-            master + Spot::new(along_x.cos(), along_y.sin()) * STEPS_TO,
-            on,
-        )
-    })
+    dice: &'a mut impl crate::spawning::Dice,
+) -> impl Iterator<Item = (Spot, u8)> + 'a {
+    [0.0, OTHER_WAY, ASIDE_TURN, -ASIDE_TURN]
+        .into_iter()
+        .map(move |turn| {
+            let on = match floor {
+                0 => 0,
+                f => u8::try_from(dice.below(u32::from(f) + 1)).unwrap_or(f),
+            };
+            let mut jitter =
+                || (f32::from(u16::try_from(dice.below(101)).unwrap_or(50)) - 50.0) / 60.0;
+            let along_y = heading + turn + jitter();
+            let along_x = heading + turn + jitter();
+            let to = master + Spot::new(along_x.cos(), along_y.sin()) * STEPS_TO;
+            (Spot::new(to.x.trunc(), to.y.trunc()), on)
+        })
 }
 
 /// How many points a follower of the flag 4 tries as it steps off from its master, how far from
@@ -220,22 +222,21 @@ const ESCORT_STANDS_BEYOND: f32 = 500.0;
 /// The points that a follower of the flag 4 (the scripts' `0x37` and `0x71`) nearer than 150 to
 /// its master at `master` steps off to, each with its floor, in the order it tries them, the
 /// first with a way to it taken, none standing (`0x4EF150`, `0x4FCC80`): 220 from the master at
-/// an angle of `rand() % 361` taken as radians, its floor rolled as [`stepping_off`]'s.
-pub fn escort_stepping_off(
+/// an angle of `rand() % 361` taken as radians, coordinates truncated toward 0 (`0x84A1F4`), its
+/// floor and angle drawn lazily as each point is tried.
+pub fn escort_stepping_off<'a>(
     master: Spot,
     floor: u8,
-    dice: &mut impl crate::spawning::Dice,
-) -> [(Spot, u8); ESCORT_STEP_TRIES] {
-    std::array::from_fn(|_| {
+    dice: &'a mut impl crate::spawning::Dice,
+) -> impl Iterator<Item = (Spot, u8)> + 'a {
+    (0..ESCORT_STEP_TRIES).map(move |_| {
         let on = match floor {
             0 => 0,
             f => u8::try_from(dice.below(u32::from(f) + 1)).unwrap_or(f),
         };
         let angle = f32::from(u16::try_from(dice.below(361)).unwrap_or(0));
-        (
-            master + Spot::new(angle.cos(), angle.sin()) * ESCORT_STEPS_TO,
-            on,
-        )
+        let to = master + Spot::new(angle.cos(), angle.sin()) * ESCORT_STEPS_TO;
+        (Spot::new(to.x.trunc(), to.y.trunc()), on)
     })
 }
 
@@ -307,13 +308,15 @@ pub enum OnTheWay {
 }
 
 /// What a follower walking at `here` does about its master at `master`, unless it steps off
-/// from it (the walk's mode 3, `0x4F4770`): it stops within [`ARRIVES`] only on the master's
-/// floor (`same_floor`, `+0x160 == +0x24`, `0x5987E8`; docs/re/movement.md, "Searching again"),
-/// and heads again only where it `reaims` ([`escort_reaimed`]).
+/// from it (the walk's mode 3, `0x4F4770`): it stops within [`ARRIVES`] only on a walk tracking
+/// its master (`tracks_master`, `+0x174 != 0`, `0x598982`, `0x4F4770` `case 1`) on the master's
+/// floor (`same_floor`, `+0x160 == +0x24`, `0x5987E8`; docs/re/movement.md, "Searching again")
+/// so danger and alert flights are not cancelled near the master, and heads again only where it
+/// `reaims` ([`escort_reaimed`]).
 pub fn on_the_way(
     here: Spot,
     master: Spot,
-    same_floor: bool,
+    (same_floor, tracks_master): (bool, bool),
     stepping_off: bool,
     reaims: bool,
 ) -> Option<OnTheWay> {
@@ -322,7 +325,7 @@ pub fn on_the_way(
         Some(OnTheWay::PutNear)
     } else if stepping_off {
         None
-    } else if same_floor && d < ARRIVES {
+    } else if tracks_master && same_floor && d < ARRIVES {
         Some(OnTheWay::Stops)
     } else if d > HEADS_AGAIN && reaims {
         Some(OnTheWay::HeadsAgain)
