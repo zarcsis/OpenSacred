@@ -224,8 +224,8 @@ fn regenerate(
 }
 
 /// A combo that runs: its index, the step it gives next, the creature and the point on the
-/// ground of its order (`0xAD3EA8`), whether a step's order is given and whether its art was seen
-/// playing.
+/// ground of its order (`0xAD3EA8`), the clicked point's building floor (`0x617BF6`), whether a
+/// step's order is given and whether its art was seen playing.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Run {
     #[serde(with = "crate::saves::fixed::index")]
@@ -235,6 +235,8 @@ pub struct Run {
     #[serde(with = "crate::names::optional")]
     target: Option<Entity>,
     ground: Vec3,
+    #[serde(skip)]
+    ground_level: crate::terrain::Level,
     given: bool,
     seen: bool,
 }
@@ -318,14 +320,17 @@ pub(crate) fn make(world: &mut World, id: u16) -> Result<(), String> {
         .next()
         .ok_or("the hero is not in the world yet")?
         .translation();
-    let mut creatures = world.query_filtered::<
-        (Entity, &GlobalTransform, &Mind, &Health),
-        (Without<Dies>, Without<Body>),
-    >();
-    let (target, ground) = creatures
+    let mut creatures = world.query_filtered::<(
+        Entity,
+        &GlobalTransform,
+        &Mind,
+        &Health,
+        Option<&crate::crowd::InTheWay>,
+    ), (Without<Dies>, Without<Body>)>();
+    let (target, ground, ground_level) = creatures
         .iter(world)
-        .filter(|(_, _, mind, health)| mind.hostile() && health.current > 0)
-        .map(|(entity, at, ..)| (entity, at.translation()))
+        .filter(|(_, _, mind, health, _)| mind.hostile() && health.current > 0)
+        .map(|(entity, at, _, _, way)| (entity, at.translation(), way.and_then(|w| w.level)))
         .min_by(|a, b| (a.1 - here).length().total_cmp(&(b.1 - here).length()))
         .ok_or("no hostile creature is about")?;
     world.resource_mut::<ComboRun>().start(Run {
@@ -333,6 +338,7 @@ pub(crate) fn make(world: &mut World, id: u16) -> Result<(), String> {
         step: 0,
         target: Some(target),
         ground,
+        ground_level,
         given: false,
         seen: false,
     });
@@ -367,7 +373,14 @@ fn order(
     (mut run, mut tramples): (ResMut<ComboRun>, MessageWriter<crate::trample::Start>),
     heroes: Query<
         (&GlobalTransform, &Body, Option<&crate::riding::Seat>),
-        (Without<Dies>, Without<crate::hero_held::HeroHeld>),
+        (
+            Without<Dies>,
+            Without<Playing>,
+            Without<crate::hero_held::HeroHeld>,
+            Without<crate::fight::Downed>,
+            Without<crate::fight::Pushed>,
+            Without<crate::knock_down::KnockHeld>,
+        ),
     >,
     creatures: Query<(), (Or<(With<Mind>, With<crate::npcs::Corpse>)>, Without<Body>)>,
 ) {
@@ -402,8 +415,8 @@ fn order(
     // The order's creature whatever the pick gives, each step's kind then deciding by it
     // ([`combos::step_target`]).
     let target = under.0.filter(|&entity| creatures.contains(entity));
-    let ground = heights.as_deref().zip(buildings.as_deref()).map_or_else(
-        || crate::pick::at_height(ray, 0.0),
+    let (ground, ground_level) = heights.as_deref().zip(buildings.as_deref()).map_or_else(
+        || (crate::pick::at_height(ray, 0.0), body.level()),
         |(heights, buildings)| {
             crate::hero::order_target(
                 ray,
@@ -412,7 +425,6 @@ fn order(
                 data.as_deref().map(|data| &data.0.tables),
                 (hero.translation().y, body.level()),
             )
-            .0
         },
     );
     info!("combos: {id:#x} runs on {target:?}");
@@ -421,6 +433,7 @@ fn order(
         step: 0,
         target,
         ground,
+        ground_level,
         given: false,
         seen: false,
     });
@@ -429,6 +442,15 @@ fn order(
 /// The most creatures of the hero's list (`0x547401`–`0x547492`).
 const LISTED: usize = 55;
 
+/// Keeps `arts.combo_uses` enabled iff a combo is running or its mark holds (`0x562470`), so an
+/// unmarked 4th step or a stopped combo never routes next frame's `Made` art use into combos.
+fn sync_combo_uses(run: &ComboRun, arts: &mut HeroArts) {
+    let wanted = run.running.is_some() || run.mark;
+    if wanted != arts.combo_uses.is_some() {
+        arts.combo_uses = wanted.then(Vec::new);
+    }
+}
+
 /// Gives the running combo's steps (`0x542B5B`, `0x4FE870`): the first at once, each next at the
 /// runner's call, once its step's art has acted and little of its clip is left
 /// ([`Playing::next_step_due`]), once its action ended by itself, or as its order or the shot it
@@ -436,10 +458,12 @@ const LISTED: usize = 55;
 /// passes, the first too (docs/decisions/arts.md, "Combo's empty first step passes"),
 /// and the combo ends at the call after its last art, or at the give of a fourth. Each step is an
 /// order of its art in the hero's form (`0x552370`) at its level (`0x56ABE0`), its readiness not
-/// asked; one the launch test refuses, its whole test asked at its give
-/// ([`crate::making::refused_before_cases`] among it), or at its order's first run
-/// ([`crate::making::Refused`]), passes at the next update (`0x51D6C9`, `0x4FD488`;
-/// docs/decisions/arts.md, "Refused combo weapon art passes at the next update").
+/// asked (an unmarked 4th step after three empty or refused steps uses its own live level and own
+/// regeneration, `0x4FEF73`); one the launch test refuses, its whole test asked at its give
+/// ([`crate::making::refused_before_cases`] among it, skipped under Ctrl for `launch_skipped`
+/// arts, `0x4FD462`), or at its order's first run ([`crate::making::Refused`]), passes at the next
+/// update (`0x51D6C9`, `0x4FD488`; docs/decisions/arts.md, "Refused combo weapon art passes at the
+/// next update").
 /// The combo stops where a walk or an attack takes the step ([`crate::making::Cut`]), or the
 /// hero's order ends otherwise before its art played: its AI state fallen back to 0
 /// (`0x542C6A`; docs/re/arts.md, "A step's ends").
@@ -450,11 +474,13 @@ const LISTED: usize = 55;
 fn steps(
     mut commands: Commands,
     mut run: ResMut<ComboRun>,
-    (combos, arts, clips, players): (
+    (combos, arts, clips, players, tick, keys): (
         Option<Res<HeroCombos>>,
-        Option<Res<HeroArts>>,
+        Option<ResMut<HeroArts>>,
         Option<Res<crate::hero::Clips>>,
         Query<&AnimationPlayer>,
+        Option<Res<crate::frame::WorldTick>>,
+        crate::controls::Keys,
     ),
     heroes: Query<
         (
@@ -472,6 +498,13 @@ fn steps(
             (
                 Option<&crate::attack::Attack>,
                 Option<&crate::fight::Holding>,
+            ),
+            (
+                Has<crate::hero_held::HeroHeld>,
+                Has<crate::knock_down::KnockHeld>,
+                Has<crate::fight::Downed>,
+                Has<crate::fight::Pushed>,
+                Has<crate::making::Leap>,
             ),
         ),
         Without<Dies>,
@@ -491,29 +524,56 @@ fn steps(
             Option<&crate::npcs::Corpse>,
         )>,
     ),
-    (bearers, ranks, pack, dungeons): (
+    (bearers, ranks, pack, dungeons, followers): (
         Query<&crate::effects::Effects>,
         Query<&crate::fight::Ranked>,
         Option<Res<crate::pickup::Pack>>,
         Option<Res<crate::daynight::Dungeons>>,
+        Query<&crate::followers::Follower>,
     ),
 ) {
+    if tick.as_deref().is_some_and(|tick| tick.seconds.is_none()) {
+        return;
+    }
     let Some(mut current) = run.running else {
         return;
     };
     let (
         Some(combos),
-        Some(arts),
-        Ok((hero, at, making, playing, effects, body, (cut, refused, called), (attack, holding))),
+        Some(mut arts),
+        Ok((
+            hero,
+            at,
+            making,
+            playing,
+            effects,
+            body,
+            (cut, refused, called),
+            (attack, holding),
+            (held, knock_held, downed, pushed, leaping),
+        )),
     ) = (combos, arts, heroes.single())
     else {
         run.running = None;
         return;
     };
+    // Held, knocked-down, pushed, or leaping heroes pause combo progression without ending the
+    // run (`0x542B3E`–`0x542B55`, `0x539DE4`).
+    if held || knock_held || downed || pushed || leaping {
+        return;
+    }
     let next = if !current.given {
         true
     } else if let (Some(playing), Some(making)) = (playing, making) {
-        current.seen = true;
+        // Carry an `Attacke` target switch (`0x4FF592`) into the run's target for the next step.
+        if playing.target() != hero {
+            current.target = Some(playing.target());
+        }
+        // Only weapon arts and acted spells advance on natural end; an unacted spell clip (`0x65`)
+        // ends the combo without calling the runner.
+        if !playing.is_cast() || playing.has_acted() {
+            current.seen = true;
+        }
         let player = clips
             .as_deref()
             .and_then(|clips| clips.player)
@@ -525,6 +585,7 @@ fn steps(
     } else if cut {
         info!("combos: the combo stops, a walk or an attack takes its step");
         run.running = None;
+        sync_combo_uses(&run, &mut arts);
         return;
     } else if current.seen || refused || called {
         // Its art ended by itself, at its act or after its clip, its order's launch test
@@ -533,6 +594,7 @@ fn steps(
     } else {
         info!("combos: the combo stops, the hero's order gone");
         run.running = None;
+        sync_combo_uses(&run, &mut arts);
         return;
     };
     if !next {
@@ -543,6 +605,7 @@ fn steps(
     }
     let Some(combo) = combos.0.get(current.index).copied() else {
         run.running = None;
+        sync_combo_uses(&run, &mut arts);
         return;
     };
     // The hero's list of hostiles, nearest first, as his look's last pass left it
@@ -551,11 +614,17 @@ fn steps(
     let entry = |entity| {
         let (place, mind, health, dies) = creatures.get(entity).ok()?;
         let alive = health.current > 0 && !dies;
+        let friend = alive
+            && !mind.hostile()
+            && followers
+                .get(entity)
+                .is_ok_and(|follower| follower.master == hero);
         Some(Listed {
             id: entity,
             at: spot(place.translation()),
             alive,
             strikes: alive && mind.hostile(),
+            friend,
             class: mind.class,
             level: mind.level,
         })
@@ -613,10 +682,20 @@ fn steps(
         ) else {
             info!("combos: the combo ends, nothing to make {art} on");
             run.running = None;
+            sync_combo_uses(&run, &mut arts);
             return;
         };
+        // Ctrl held skips the launch test for leaps, special arrows and class bow arts with a bow
+        // (`0x4FD462`).
+        let skips = keys.pressed(crate::controls::Action::StrikeAtOnce)
+            && opensacred_rules::arts::launch_skipped(
+                art,
+                arts.kind,
+                holding.map_or(0, |holding| holding.class),
+            );
         let (target, point) = match aimed {
             StepAim::On(target, point) => (target, point.then_some(current.ground)),
+            StepAim::Refused if skips => (hero, Some(current.ground)),
             StepAim::Refused => (current.target.unwrap_or(hero), None),
         };
         // The next step takes this one's creature for its own.
@@ -625,91 +704,101 @@ fn steps(
         }
         // The launch test that the order's first run asks (`0x51D840` at `0x4FD47F`, the cast's
         // at `0x51E1B7`), the hero standing at a refusal: its levels
-        // (`opensacred_rules::arts::launch_refused`), a step at a creature or a corpse on another
-        // level refused and the point of one at a point the order's ground at his height, on his
-        // floor; its refusals before its cases (`crate::making::refused_before_cases`); and at an
-        // enemy of the launch type 1 a line of sight or a way to it (`0x51DD7B`, `0x51DDC5`) and
-        // the bound of levels of the stone, the cage, 19, 36 and 1031 (`0x51D90D`).
-        let target_level = (target != hero)
-            .then(|| {
-                let (way, ridden, corpse) = levels.get(target).ok()?;
-                crate::npcs::level_of(way, ridden, corpse)
-            })
-            .flatten();
-        let refusal = 'refusal: {
-            if aimed == StepAim::Refused {
-                break 'refusal Some("no creature of its kind".to_owned());
-            }
-            if launch.is_some_and(|launch| {
-                opensacred_rules::arts::launch_refused(launch, floor, target_level)
-            }) {
-                break 'refusal Some("on another level".to_owned());
-            }
-            let locks = crate::making::lock_holder(
-                (art, launch),
-                effects,
-                (target != hero).then(|| bearers.get(target).ok()),
-            );
-            let standing = heights
-                .as_deref()
-                .map(|heights| crate::making::standing(heights, here, floor));
-            if let Err(why) = crate::making::refused_before_cases(
-                &arts,
-                art,
-                (
-                    effects,
-                    locks,
-                    (pack.as_deref(), holding.map_or(0, |holding| holding.class)),
-                ),
-                standing,
-            ) {
-                break 'refusal Some(why);
-            }
-            if launch == Some(1)
-                && target != hero
-                && let Ok((place, mind, ..)) = creatures.get(target)
-            {
-                let dungeon = dungeons
-                    .as_deref()
-                    .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
-                if heights.as_deref().is_some_and(|heights| {
-                    !crate::making::enemy_reached(
-                        (here, floor),
-                        place.translation(),
-                        heights,
-                        dungeon,
-                    )
-                }) {
-                    break 'refusal Some("no line nor way to it".to_owned());
-                }
-                let boss = ranks
-                    .get(target)
-                    .is_ok_and(|rank| rank.0 == crate::fight::Rank::Boss);
-                let in_play = arts.arts.level_in_play(
-                    art,
-                    opensacred_rules::arts::Creature {
-                        kind: arts.kind,
-                        level: hero_level,
-                        player: true,
-                    },
-                );
-                if in_play.is_some_and(|in_play| {
-                    !opensacred_rules::spells::level_admits(
-                        art,
-                        (mind.level, boss),
-                        (hero_level, in_play),
-                    )
-                }) {
-                    break 'refusal Some("of a level too high".to_owned());
-                }
-            }
+        // (`opensacred_rules::arts::launch_refused`), a step at a creature, a corpse or a
+        // launch-3 point on another level refused; its refusals before its cases
+        // (`crate::making::refused_before_cases`); and at an enemy of the launch type 1 a line of
+        // sight or a way to it (`0x51DD7B`, `0x51DDC5`) and the bound of levels of the stone, the
+        // cage, 19, 36 and 1031 (`0x51D90D`).
+        let target_level = if launch == Some(3) {
+            Some(current.ground_level)
+        } else if target == hero {
             None
+        } else {
+            levels
+                .get(target)
+                .ok()
+                .and_then(|(way, ridden, corpse)| crate::npcs::level_of(way, ridden, corpse))
+        };
+        let refusal = if skips {
+            None
+        } else {
+            'refusal: {
+                if aimed == StepAim::Refused {
+                    break 'refusal Some("no creature of its kind".to_owned());
+                }
+                if launch.is_some_and(|launch| {
+                    opensacred_rules::arts::launch_refused(launch, floor, target_level)
+                }) {
+                    break 'refusal Some("on another level".to_owned());
+                }
+                let locks = crate::making::lock_holder(
+                    (art, launch),
+                    effects,
+                    (target != hero).then(|| bearers.get(target).ok()),
+                );
+                let standing = heights
+                    .as_deref()
+                    .map(|heights| crate::making::standing(heights, here, floor));
+                if let Err(why) = crate::making::refused_before_cases(
+                    &arts,
+                    art,
+                    (
+                        effects,
+                        locks,
+                        (pack.as_deref(), holding.map_or(0, |holding| holding.class)),
+                    ),
+                    standing,
+                ) {
+                    break 'refusal Some(why);
+                }
+                if launch == Some(1)
+                    && target != hero
+                    && let Ok((place, mind, ..)) = creatures.get(target)
+                {
+                    let dungeon = dungeons
+                        .as_deref()
+                        .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
+                    if heights.as_deref().is_some_and(|heights| {
+                        !crate::making::enemy_reached(
+                            (here, floor),
+                            place.translation(),
+                            heights,
+                            dungeon,
+                        )
+                    }) {
+                        break 'refusal Some("no line nor way to it".to_owned());
+                    }
+                    let boss = ranks
+                        .get(target)
+                        .is_ok_and(|rank| rank.0 == crate::fight::Rank::Boss);
+                    let in_play = arts.arts.level_in_play(
+                        art,
+                        opensacred_rules::arts::Creature {
+                            kind: arts.kind,
+                            level: hero_level,
+                            player: true,
+                        },
+                    );
+                    if in_play.is_some_and(|in_play| {
+                        !opensacred_rules::spells::level_admits(
+                            art,
+                            (mind.level, boss),
+                            (hero_level, in_play),
+                        )
+                    }) {
+                        break 'refusal Some("of a level too high".to_owned());
+                    }
+                }
+                None
+            }
         };
         let refused = refusal.is_some();
+        let unmarked_fourth = current.step == STEPS && !run.mark;
         let mut ordered = commands.entity(hero);
         ordered.remove::<(
             Making,
             Playing,
+            crate::making::PointLevel,
             crate::attack::Attack,
             crate::attack::Striking,
             crate::making::Cut,
@@ -730,8 +819,13 @@ fn steps(
                 art,
                 target,
                 point,
-                level: Some(u32::from(level)),
+                // An unmarked 4th step (all earlier steps empty or refused) runs at the art's own
+                // live level and own regeneration (`0x4FEF73`, `0x56ABE0`).
+                level: (!unmarked_fourth).then_some(u32::from(level)),
             });
+            if point.is_some() {
+                ordered.insert(crate::making::PointLevel(current.ground_level));
+            }
         }
         current.given = true;
         // A refused step plays nothing: the next is given at the next update, as the refused
@@ -742,6 +836,7 @@ fn steps(
         // without one, so that the art's use is the combo's; a fourth ends it as it is given
         // (`+0x2B3` reaching 4, `0x4FEF73`).
         run.running = (current.step < STEPS).then_some(current);
+        sync_combo_uses(&run, &mut arts);
         return;
     }
     // Its end gives the hero the AI's state 0, over a click held through its last art
@@ -749,6 +844,7 @@ fn steps(
     info!("combos: the combo ends past its last step");
     commands.entity(hero).remove::<crate::attack::Attack>();
     run.running = None;
+    sync_combo_uses(&run, &mut arts);
 }
 
 /// The arts' uses while a combo runs or its mark holds go to the combos (`0x562470`): the running
@@ -804,10 +900,7 @@ fn uses(
     if running.is_none() && run.mark && idle {
         run.mark = false;
     }
-    let wanted = run.running.is_some() || run.mark;
-    if wanted != arts.combo_uses.is_some() {
-        arts.combo_uses = wanted.then(Vec::new);
-    }
+    sync_combo_uses(&run, &mut arts);
 }
 
 /// A new game's combos, empty, none running.
@@ -830,10 +923,12 @@ impl Plugin for CombosPlugin {
                     order
                         .in_set(crate::frame::Control)
                         .before(crate::hero::steer),
-                    (uses, steps)
-                        .chain()
-                        .after(crate::making::Made)
+                    uses.after(crate::making::Made)
                         .before(crate::hero::take_orders),
+                    steps
+                        .after(uses)
+                        .before(crate::hero::take_orders)
+                        .run_if(crate::frame::ticked),
                 )
                     .in_set(crate::frame::Unpaused)
                     .in_set(crate::frame::Step::HeroMove)
@@ -893,6 +988,7 @@ mod tests {
                 step: 2,
                 target: None,
                 ground: Vec3::ZERO,
+                ground_level: None,
                 given: false,
                 seen: false,
             }),
@@ -922,6 +1018,7 @@ mod tests {
             combo.regenerated = 10.0;
         }
         app.init_resource::<ComboRun>()
+            .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<crate::crowd::Nearest>()
             .insert_resource(combos)
             .insert_resource(HeroArts::default())
@@ -936,6 +1033,7 @@ mod tests {
             step: 0,
             target: Some(foe),
             ground: Vec3::ZERO,
+            ground_level: None,
             given: false,
             seen: false,
         };
@@ -1024,6 +1122,7 @@ mod tests {
         combo.time = 10.0;
         combo.regenerated = 10.0;
         app.init_resource::<ComboRun>()
+            .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<crate::crowd::Nearest>()
             .insert_resource(combos)
             .insert_resource(HeroArts::default())
@@ -1038,6 +1137,7 @@ mod tests {
             step: 0,
             target: Some(foe),
             ground: Vec3::ZERO,
+            ground_level: None,
             given: false,
             seen: false,
         };
@@ -1081,6 +1181,7 @@ mod tests {
         combo.time = 10.0;
         combo.regenerated = 10.0;
         app.init_resource::<ComboRun>()
+            .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<crate::crowd::Nearest>()
             .insert_resource(combos)
             .insert_resource(HeroArts::default())
@@ -1095,6 +1196,7 @@ mod tests {
             step: 0,
             target: Some(foe),
             ground: Vec3::ZERO,
+            ground_level: None,
             given: false,
             seen: false,
         };
@@ -1201,6 +1303,7 @@ mod tests {
             flags: opensacred_rules::arts::TWO_HANDED_ONLY,
         };
         app.init_resource::<ComboRun>()
+            .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<crate::crowd::Nearest>()
             .insert_resource(combos)
             .insert_resource(HeroArts {
@@ -1229,6 +1332,7 @@ mod tests {
             step: 0,
             target: Some(foe),
             ground: Vec3::ZERO,
+            ground_level: None,
             given: false,
             seen: false,
         };
@@ -1286,6 +1390,7 @@ mod tests {
         combo.time = 10.0;
         combo.regenerated = 10.0;
         app.init_resource::<ComboRun>()
+            .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<crate::crowd::Nearest>()
             .insert_resource(combos)
             .insert_resource(HeroArts::default())
@@ -1300,6 +1405,7 @@ mod tests {
             step: 0,
             target: Some(foe),
             ground: Vec3::ZERO,
+            ground_level: None,
             given: false,
             seen: false,
         });
@@ -1370,6 +1476,7 @@ mod tests {
         combo.time = 10.0;
         combo.regenerated = 10.0;
         app.init_resource::<ComboRun>()
+            .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<crate::crowd::Nearest>()
             .insert_resource(combos)
             .insert_resource(HeroArts::default())
@@ -1384,6 +1491,7 @@ mod tests {
             step: 0,
             target: Some(foe),
             ground: Vec3::ZERO,
+            ground_level: None,
             given: false,
             seen: false,
         });
@@ -1402,11 +1510,17 @@ mod tests {
         app.update();
         assert_eq!(made(&app), Some((1059, Some(1))));
         assert_eq!(step(&app), Some(2));
-        // Each next as its step's art ends by itself, at the step's own level.
+        // Each next as its step's art ends by itself, at the step's own level; mark the run once
+        // an earlier step acts so the fourth step keeps its stored combo level (`0x56ABE0`).
         let ends = |app: &mut App| {
             app.world_mut()
                 .entity_mut(hero)
                 .insert(Playing::stand_in(foe));
+            app.world_mut()
+                .resource_mut::<HeroArts>()
+                .combo_uses
+                .get_or_insert_default()
+                .push(3.0);
             app.update();
             app.world_mut()
                 .entity_mut(hero)
@@ -1681,6 +1795,7 @@ mod tests {
             step: 0,
             target: Some(foe),
             ground: Vec3::ZERO,
+            ground_level: None,
             given: true,
             seen: false,
         });
@@ -1729,6 +1844,7 @@ mod tests {
         combos.0[0].time = 10.0;
         combos.0[0].regenerated = 10.0;
         app.init_resource::<ComboRun>()
+            .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<crate::crowd::Nearest>()
             .insert_resource(combos)
             .insert_resource(arts)
@@ -1736,6 +1852,10 @@ mod tests {
         let mut mind = Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 3));
         mind.side = opensacred_rules::minds::HEROES;
         assert!(!mind.hostile());
+        let hero = app
+            .world_mut()
+            .spawn((GlobalTransform::default(), Body::standing()))
+            .id();
         let friend = app
             .world_mut()
             .spawn((
@@ -1745,18 +1865,16 @@ mod tests {
                     most: 100,
                     level: 1,
                 },
+                crate::followers::Follower::of(hero),
                 GlobalTransform::default(),
             ))
-            .id();
-        let hero = app
-            .world_mut()
-            .spawn((GlobalTransform::default(), Body::standing()))
             .id();
         app.world_mut().resource_mut::<ComboRun>().start(Run {
             index: 0,
             step: 0,
             target: Some(friend),
             ground: Vec3::ZERO,
+            ground_level: None,
             given: false,
             seen: false,
         });
@@ -1863,6 +1981,417 @@ mod tests {
         // Forbidden launch-type-1 art (1059) right-clicked on bare ground (`UnderCursor(None)`)
         // emits `trample::Start` and inserts no `Making`.
         assert_eq!(press(&mut app, 1059), 1);
+        assert!(app.world().get::<Making>(hero).is_none());
+    }
+
+    #[test]
+    fn attacke_target_switch_unmarked_fourth_ctrl_skip_and_off_floor_launch_3() {
+        // #7522: `Attacke` target switch carries to the next step; an unmarked 4th step after 3
+        // refused steps runs at its own live level (`level == None`) and clears `combo_uses`
+        // before next frame's `Made`; Ctrl skips launch tests for `launch_skipped` steps; and
+        // launch-3 steps on another building floor are refused.
+        let mut app = App::new();
+        let mut tables = named_tables();
+        let mut leap = tables.weapon_arts[1].clone();
+        leap.id = 1003;
+        leap.launch = 1;
+        let mut point_art = tables.weapon_arts[1].clone();
+        point_art.id = 1050;
+        point_art.launch = 3;
+        tables.weapon_arts.push(leap);
+        tables.weapon_arts.push(point_art);
+        let arts = HeroArts {
+            kind: 2,
+            tables: std::sync::Arc::new(tables),
+            ..default()
+        };
+        let mut combos = HeroCombos::default();
+        // Combo 0: 1059 -> 1059 (Attacke target switch).
+        combos.0[0].steps = [Some((1059, 1)), Some((1059, 1)), None, None];
+        // Combo 1: 3 refused steps (`1085` requires a cannon in pack), then 4th step 1050 (launch
+        // 3 on same floor) -> unmarked 4th step must take `level: None` and clear `combo_uses`.
+        combos.0[1].steps = [
+            Some((1085, 2)),
+            Some((1085, 2)),
+            Some((1085, 2)),
+            Some((1050, 7)),
+        ];
+        // Combo 2: launch-3 step (1050) on another building floor -> refused.
+        combos.0[2].steps = [Some((1050, 3)), Some((1059, 1)), None, None];
+        // Combo 3: leap 1003 on bare ground -> refused without Ctrl, accepted with Ctrl.
+        combos.0[3].steps = [Some((1003, 1)), None, None, None];
+        for combo in &mut combos.0 {
+            combo.time = 10.0;
+            combo.regenerated = 10.0;
+        }
+        app.init_resource::<ComboRun>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::crowd::Nearest>()
+            .insert_resource(combos)
+            .insert_resource(arts)
+            .add_systems(Update, (uses, steps).chain());
+        let foe_mind = || Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2));
+        let health = Health {
+            current: 100,
+            most: 100,
+            level: 1,
+        };
+        let foe1 = app
+            .world_mut()
+            .spawn((foe_mind(), health, GlobalTransform::default()))
+            .id();
+        let foe2 = app
+            .world_mut()
+            .spawn((foe_mind(), health, GlobalTransform::default()))
+            .id();
+        app.world_mut()
+            .resource_mut::<crate::crowd::Nearest>()
+            .hostiles = vec![foe1, foe2];
+        let hero = app
+            .world_mut()
+            .spawn((GlobalTransform::default(), Body::standing()))
+            .id();
+
+        // 1. Attacke target switch (`foe1` -> `foe2`) carries to step 2.
+        app.world_mut().resource_mut::<ComboRun>().start(Run {
+            index: 0,
+            step: 0,
+            target: Some(foe1),
+            ground: Vec3::ZERO,
+            ground_level: None,
+            given: false,
+            seen: false,
+        });
+        app.update();
+        assert_eq!(
+            app.world().get::<Making>(hero).map(|m| m.target),
+            Some(foe1)
+        );
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Playing::acted_at(foe2));
+        app.update();
+        assert_eq!(
+            app.world().get::<Making>(hero).map(|m| m.target),
+            Some(foe2)
+        );
+
+        // 2. Unmarked 4th step after 3 refused steps runs with `level: None` and clears
+        // `arts.combo_uses` immediately so next frame's `Made` uses the art's own cooldown.
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<(Making, Playing)>();
+        app.world_mut().resource_mut::<ComboRun>().start(Run {
+            index: 1,
+            step: 0,
+            target: None,
+            ground: Vec3::ZERO,
+            ground_level: None,
+            given: false,
+            seen: false,
+        });
+        // Steps 1, 2, 3 each refuse (no hostile target).
+        for expected_step in 1..=3 {
+            app.update();
+            assert!(app.world().get::<Making>(hero).is_none());
+            assert_eq!(
+                app.world().resource::<ComboRun>().running.map(|r| r.step),
+                Some(expected_step)
+            );
+            assert!(app.world().resource::<HeroArts>().combo_uses.is_some());
+        }
+        // Step 4 gives 1050 unmarked: `level: None`, `running: None`, `combo_uses: None`.
+        app.update();
+        let making = app.world().get::<Making>(hero).expect("4th step ordered");
+        assert_eq!((making.art, making.level), (1050, None));
+        assert!(app.world().resource::<ComboRun>().running.is_none());
+        assert!(app.world().resource::<HeroArts>().combo_uses.is_none());
+
+        // 3. Off-floor launch-3 combo step (`ground_level != body.level()`) is refused.
+        app.world_mut().entity_mut(hero).remove::<Making>();
+        app.world_mut().resource_mut::<ComboRun>().start(Run {
+            index: 2,
+            step: 0,
+            target: None,
+            ground: Vec3::new(100.0, 0.0, 0.0),
+            ground_level: Some((0, 0, 1)),
+            given: false,
+            seen: false,
+        });
+        app.update();
+        assert!(app.world().get::<Making>(hero).is_none());
+        assert_eq!(
+            app.world().resource::<ComboRun>().running.map(|r| r.step),
+            Some(1)
+        );
+
+        // 4. Ctrl skips combo step launch test for `launch_skipped` art (`1003` on bare ground).
+        app.world_mut().resource_mut::<ComboRun>().start(Run {
+            index: 3,
+            step: 0,
+            target: None,
+            ground: Vec3::new(120.0, 0.0, 0.0),
+            ground_level: None,
+            given: false,
+            seen: false,
+        });
+        app.update();
+        assert!(app.world().get::<Making>(hero).is_none());
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ControlLeft);
+        app.world_mut().resource_mut::<ComboRun>().start(Run {
+            index: 3,
+            step: 0,
+            target: None,
+            ground: Vec3::new(120.0, 0.0, 0.0),
+            ground_level: None,
+            given: false,
+            seen: false,
+        });
+        app.update();
+        let making = app
+            .world()
+            .get::<Making>(hero)
+            .expect("Ctrl skips launch test");
+        assert_eq!(
+            (making.art, making.target, making.point),
+            (1003, hero, Some(Vec3::new(120.0, 0.0, 0.0)))
+        );
+    }
+
+    #[test]
+    fn launch_type_2_combo_rejects_peaceful_non_follower_and_targets_hero() {
+        // #7523: a peaceful villager without `Follower` is not a launch-2 friend (`0x5490B0`),
+        // so the combo step targets the hero himself.
+        let mut app = App::new();
+        let mut tables = named_tables();
+        tables.weapon_arts[1].launch = 2;
+        let arts = HeroArts {
+            kind: 2,
+            tables: std::sync::Arc::new(tables),
+            ..default()
+        };
+        let mut combos = HeroCombos::default();
+        combos.0[0].steps = [Some((1059, 1)), None, None, None];
+        combos.0[0].time = 10.0;
+        combos.0[0].regenerated = 10.0;
+        app.init_resource::<ComboRun>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::crowd::Nearest>()
+            .insert_resource(combos)
+            .insert_resource(arts)
+            .add_systems(Update, steps);
+        let mut mind = Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 3));
+        mind.side = opensacred_rules::minds::HEROES;
+        let villager = app
+            .world_mut()
+            .spawn((
+                mind,
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                GlobalTransform::default(),
+            ))
+            .id();
+        let hero = app
+            .world_mut()
+            .spawn((GlobalTransform::default(), Body::standing()))
+            .id();
+        app.world_mut().resource_mut::<ComboRun>().start(Run {
+            index: 0,
+            step: 0,
+            target: Some(villager),
+            ground: Vec3::ZERO,
+            ground_level: None,
+            given: false,
+            seen: false,
+        });
+        app.update();
+        assert_eq!(
+            app.world().get::<Making>(hero).map(|m| m.target),
+            Some(hero)
+        );
+    }
+
+    #[test]
+    fn combo_order_gates_busy_hero_steps_gate_world_tick_and_unacted_spell_ends_combo() {
+        // #7524: `order` drops right-clicks while `Playing`/`Downed`/`Pushed`/`KnockHeld`;
+        // `steps` waits for `WorldTick`, pauses without ending while `HeroHeld`/`KnockHeld`/
+        // `Downed`/`Pushed`/`Leap`, stops on left-click during a refused-step wait, and stops
+        // after an unacted spell clip ends (`0x65`).
+        use bevy::camera::CameraProjection;
+        let mut app = App::new();
+        let mut tables = named_tables();
+        tables.weapon_arts[1].classes = 2;
+        let arts = HeroArts {
+            kind: 2,
+            tables: std::sync::Arc::new(tables),
+            ..default()
+        };
+        let mut combos = HeroCombos::default();
+        combos.0[0].steps = [Some((5, 1)), Some((1059, 1)), None, None];
+        combos.0[0].time = 10.0;
+        combos.0[0].regenerated = 10.0;
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::making::Selected>()
+            .init_resource::<ComboRun>()
+            .init_resource::<crate::under_cursor::UnderCursor>()
+            .init_resource::<crate::crowd::Nearest>()
+            .init_resource::<crate::frame::WorldTick>()
+            .add_message::<crate::trample::Start>()
+            .insert_resource(crate::hud::Pointer(Some(Vec2::new(400.0, 300.0))))
+            .insert_resource(arts)
+            .insert_resource(combos)
+            .add_systems(Update, (crate::making::aim, order, uses, steps).chain());
+        let world = app.world_mut();
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(800.0, 600.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(800, 600),
+            scale_factor: 1.0,
+        });
+        world.spawn((
+            camera,
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        let foe = world
+            .spawn((
+                Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2)),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                GlobalTransform::default(),
+            ))
+            .id();
+        world.resource_mut::<crate::crowd::Nearest>().hostiles = vec![foe];
+        world.resource_mut::<crate::under_cursor::UnderCursor>().0 = Some(foe);
+        let hero = world
+            .spawn((GlobalTransform::default(), Body::standing()))
+            .id();
+
+        let try_order = |app: &mut App| -> bool {
+            app.world_mut().resource_mut::<crate::making::Selected>().0 = Some(0x200);
+            let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            buttons.reset_all();
+            buttons.press(MouseButton::Right);
+            app.update();
+            app.world().resource::<ComboRun>().running.is_some()
+        };
+
+        // 1. `order` rejects while Playing, Downed, Pushed, or KnockHeld.
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Playing::stand_in(foe));
+        assert!(!try_order(&mut app), "Playing must block combo order");
+        app.world_mut().entity_mut(hero).remove::<Playing>();
+
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::fight::Downed {
+                from: Vec3::X,
+                left: 1.0,
+                thrown: 0.0,
+            });
+        assert!(!try_order(&mut app), "Downed must block combo order");
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<crate::fight::Downed>();
+
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::fight::Pushed {
+                by: foe,
+                left: 40.0,
+            });
+        assert!(!try_order(&mut app), "Pushed must block combo order");
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<crate::fight::Pushed>();
+
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::knock_down::KnockHeld(2.0));
+        assert!(!try_order(&mut app), "KnockHeld must block combo order");
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<crate::knock_down::KnockHeld>();
+
+        // 2. Clean order succeeds; off-tick (`WorldTick { seconds: None }`) `steps` does not fire.
+        assert!(try_order(&mut app));
+        assert!(app.world().get::<Making>(hero).is_none());
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .reset_all();
+
+        // 3. While HeroHeld (or Leap), `steps` pauses on a tick without ending the combo.
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::hero_held::HeroHeld);
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        app.update();
+        assert!(app.world().get::<Making>(hero).is_none());
+        assert!(app.world().resource::<ComboRun>().running.is_some());
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<crate::hero_held::HeroHeld>();
+
+        // 4. Tick advances step 1 (spell 5); an unacted spell clip ending stops the combo.
+        app.update();
+        assert_eq!(app.world().get::<Making>(hero).map(|m| m.art), Some(5));
+        let mut unacted_cast = Playing::stand_in(foe);
+        unacted_cast.set_style(opensacred_rules::arts::Style::Cast(155));
+        app.world_mut().entity_mut(hero).insert(unacted_cast);
+        app.update();
+        assert_eq!(
+            app.world().resource::<ComboRun>().running.map(|r| r.step),
+            Some(1)
+        );
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<(Making, Playing)>();
+        app.update();
+        assert!(app.world().resource::<ComboRun>().running.is_none());
+        assert!(app.world().get::<Making>(hero).is_none());
+
+        // 5. Left-click during a refused-step wait (`!playing && !making`) inserts `Cut` and stops
+        // the combo instead of advancing to step 2.
+        app.world_mut().resource_mut::<ComboRun>().start(Run {
+            index: 0,
+            step: 0,
+            target: None,
+            ground: Vec3::ZERO,
+            ground_level: None,
+            given: false,
+            seen: false,
+        });
+        app.update();
+        // Step 1 (launch-1 spell 5 with `target: None`) was refused; hero waits with no `Making`.
+        assert!(app.world().get::<Making>(hero).is_none());
+        assert_eq!(
+            app.world().resource::<ComboRun>().running.map(|r| r.step),
+            Some(1)
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert!(app.world().resource::<ComboRun>().running.is_none());
         assert!(app.world().get::<Making>(hero).is_none());
     }
 }

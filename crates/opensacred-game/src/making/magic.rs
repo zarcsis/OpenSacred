@@ -81,7 +81,11 @@ pub(super) fn cast(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     }
     let left = (1.0 - done) * playing.seconds;
     if cast_ends(playing, left, finished, combo) {
-        end(commands);
+        if playing.struck == 0 {
+            cut_art(commands, hero);
+        } else {
+            end(commands);
+        }
     }
 }
 

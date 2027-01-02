@@ -891,14 +891,19 @@ fn an_orders_walk_goes_on_to_its_creatures_body_and_makes_the_art_at_once_once_i
     let aims = world
         .run_system_once(move |creatures: Living, dying: Lying| {
             targets.map(|target| {
-                let aim = |walking, friendly| {
+                let aim = |walking, friendly, follower| {
                     order::order_target(
-                        (target, walking, friendly),
+                        (target, walking, friendly, follower),
                         (&creatures, &dying),
                         |_: &Mind| 60,
                     )
                 };
-                [aim(false, false), aim(true, false), aim(false, true)]
+                [
+                    aim(false, false, false),
+                    aim(true, false, false),
+                    aim(false, true, false),
+                    aim(false, true, true),
+                ]
             })
         })
         .unwrap();
@@ -907,19 +912,19 @@ fn an_orders_walk_goes_on_to_its_creatures_body_and_makes_the_art_at_once_once_i
     assert_eq!(
         aims,
         [
-            // Alive and hostile.
-            [on(1.0), on(1.0), on(1.0)],
+            // Alive and hostile: launch type 2 refuses even with `follower == true`.
+            [on(1.0), on(1.0), refused, refused],
             // Struck down this frame, dying, lying dead: walked on to.
-            [refused, on(2.0), refused],
-            [refused, on(3.0), refused],
-            [refused, on(4.0), refused],
+            [refused, on(2.0), refused, refused],
+            [refused, on(3.0), refused, refused],
+            [refused, on(4.0), refused, refused],
             // A body that goes with its death, a creature gone from the world.
-            [refused, gone, refused],
-            // Turned peaceful: refused at the first run, walked on to once on the way; a friend's
-            // art takes it at the first run too (`0x4FD0F0`; docs/re/arts.md, "The order's
-            // distance").
-            [refused, on(6.0), on(6.0)],
-            [refused, gone, refused],
+            [refused, gone, refused, refused],
+            // Turned peaceful: refused at the first run for launch type 1 and for launch type 2
+            // without `Follower`, accepted for launch type 2 only when `follower == true`
+            // (`0x5490B0`, `0x4FD0F0`; docs/re/arts.md, "The order's distance").
+            [refused, on(6.0), refused, on(6.0)],
+            [refused, gone, refused, refused],
         ]
     );
 }
@@ -1809,6 +1814,12 @@ fn the_roar_knocks_back_the_hostiles_about_its_friend_at_its_first_tick_past_its
     let mut stage = Stage::new(2, record.clone());
     let centre = Vec3::new(1_000.0, 0.0, 0.0);
     let friend = stage.creature(centre, false, 40);
+    let hero = stage.hero;
+    stage
+        .app
+        .world_mut()
+        .entity_mut(friend)
+        .insert(crate::followers::Follower::of(hero));
     let near = stage.creature(centre + Vec3::X * (radius - 10.0), true, 40);
     let beyond = stage.creature(centre + Vec3::X * (radius + 10.0), true, 40);
     let dead = stage.creature(centre + Vec3::Z * 10.0, true, 0);
@@ -1857,10 +1868,15 @@ fn the_roar_knocks_back_the_hostiles_about_its_friend_at_its_first_tick_past_its
 
 #[test]
 fn an_attacke_whose_targets_id_names_nothing_ends_at_the_next_tick_by_its_makers_kind() {
-    // docs/re/arts.md, "Which arts end at their act": the Gladiator's 1059 and the Daemon's 1092
-    // end at the next tick once their target's id names no object, with no clip played; the
+    // docs/re/arts.md, "Which arts end at their act": the Gladiator's 1059 ends at the next tick
+    // without calling the combos' runner (`lost == true`, `Cut`); the Daemon's 1092 ends at the
+    // next tick outside a combo (`lost == false`, reaching the runner under a combo); the
     // Seraphim's 1071 strikes no more and plays on to its stance.
-    for (kind, art, ends) in [(2, 1059, true), (9, 1092, true), (1, 1071, false)] {
+    for (kind, art, ends, cuts) in [
+        (2, 1059, true, true),
+        (9, 1092, true, false),
+        (1, 1071, false, false),
+    ] {
         let mut stage = Stage::new(
             kind,
             weapon_art(art, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2])),
@@ -1880,11 +1896,11 @@ fn an_attacke_whose_targets_id_names_nothing_ends_at_the_next_tick_by_its_makers
         stage.run(0.3, true);
         assert!(stage.struck().is_empty(), "{art}");
         let lost = stage.playing().map(|playing| playing.lost);
-        assert_eq!(lost, Some(ends), "{art}");
+        assert_eq!(lost, Some(cuts), "{art}");
         stage.run(0.35, true);
         let world = stage.app.world();
         assert_eq!(world.get::<Playing>(stage.hero).is_none(), ends, "{art}");
-        assert_eq!(world.get::<Cut>(stage.hero).is_some(), ends, "{art}");
+        assert_eq!(world.get::<Cut>(stage.hero).is_some(), cuts, "{art}");
         // The others strike nothing at their later points either.
         stage.run(0.7, true);
         assert!(stage.struck().is_empty(), "{art}");
@@ -3375,6 +3391,183 @@ fn dual_kind_zero_clips_and_backbreaker_1010_halve_under_dual_wield() {
     let expected = arts::backbreaker_factor(1);
     assert!((single - expected).abs() < 1e-6, "{single} vs {expected}");
     assert!((dual - expected * 0.5).abs() < 1e-6, "{dual} vs {expected}");
+}
+
+#[test]
+fn mortar_1086_refuses_off_floor_point_level() {
+    // #7522: `making::order` uses `PointLevel` for mortar 1086 when aimed at a ground point,
+    // refusing points on another building floor (`0x51D840`).
+    let mut record = weapon_art(1086, [10.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+    record.launch = 0;
+    let mut stage = Stage::new(8, record);
+    let here = crate::iso::ground(2.5, 5.5);
+    let there = crate::iso::ground(4.5, 5.5);
+    stage
+        .app
+        .world_mut()
+        .get_mut::<Transform>(stage.hero)
+        .unwrap()
+        .translation = here;
+    let hero = stage.hero;
+    stage.app.world_mut().entity_mut(hero).insert((
+        Making {
+            art: 1086,
+            target: hero,
+            point: Some(there),
+            level: None,
+        },
+        PointLevel(Some((0, 0, 1))),
+    ));
+    stage.app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    stage.app.update();
+    assert!(stage.app.world().get::<Refused>(hero).is_some());
+    assert!(stage.app.world().get::<Playing>(hero).is_none());
+}
+
+#[test]
+fn roar_1014_and_boons_1015_1016_fall_back_to_hero_when_target_turns_hostile_or_changes_floor() {
+    // #7523: `roar` (`0x4FFB75`) and `boon` (`0x500030`, `0x5002B5`) re-verify `0x5490B0`
+    // (living, non-hostile, `Follower`, same building floor) at act time, falling back to `hero`.
+    // 1. Roar 1014: follower moved to floor 1 falls back to hero's own position.
+    let record = weapon_art(1014, [150.0, 10.0], [3.0, 0.35], ([52, 3], [0, 0]));
+    let mut stage = Stage::new(2, record);
+    let centre = Vec3::new(1_000.0, 0.0, 0.0);
+    let hero = stage.hero;
+    let friend = stage.creature(centre, false, 40);
+    stage.app.world_mut().entity_mut(friend).insert((
+        crate::followers::Follower::of(hero),
+        crate::crowd::InTheWay::of(0, 0, Some((0, 0, 1))),
+    ));
+    let by_friend = stage.creature(centre + Vec3::X * 20.0, true, 40);
+    let by_hero = stage.creature(Vec3::X * 20.0, true, 40);
+    stage.play(Playing {
+        style: Style::Roar,
+        level: 1,
+        ..Playing::stand_in(friend)
+    });
+    stage.run(0.3, true);
+    let sparked: Vec<Entity> = stage.drain::<Spark>().iter().map(|s| s.on).collect();
+    assert_eq!(sparked, [by_hero]);
+    assert!(!sparked.contains(&by_friend));
+
+    // 2. Boon 1015 & 1016: target that turned hostile or changed floor falls back to `hero`.
+    for (art, style, hostile, floor) in [
+        (1015, Style::Boon, true, None),
+        (1016, Style::Glance, false, Some((0, 0, 1))),
+    ] {
+        let mut record = weapon_art(art, [0.5, 0.2], [39.5, 0.5], ([0; 2], [0; 2]));
+        record.launch = 2;
+        let mut stage = Stage::new(2, record);
+        let hero = stage.hero;
+        let target = stage.creature(Vec3::X * 30.0, hostile, 40);
+        stage.app.world_mut().entity_mut(target).insert((
+            crate::followers::Follower::of(hero),
+            crate::crowd::InTheWay::of(0, 0, floor),
+        ));
+        stage.play(Playing {
+            style,
+            points: vec![0.3],
+            ..Playing::stand_in(target)
+        });
+        stage.run(0.8, true);
+        assert!(
+            stage
+                .app
+                .world()
+                .get::<crate::effects::Effects>(target)
+                .is_none(),
+            "{art} must not apply to invalid target"
+        );
+        assert!(
+            stage
+                .app
+                .world()
+                .get::<crate::effects::Effects>(hero)
+                .is_some(),
+            "{art} must fall back to hero"
+        );
+    }
+}
+
+#[test]
+fn arts_1079_1083_1094_and_1092_wait_for_runner_under_combo_and_unacted_cast_cuts() {
+    // #7524: under a combo, `1079`, `1083`, `1094`, and target-gone `1092` leave `playing.stance`
+    // unset so the runner waits for `< 0.3` / blend (`0x4FEEDB`–`0x4FEF0D`, `0x5199E4`), while an
+    // unacted spell clip ending (`0x65`) inserts `Cut`.
+    let active_combo = || {
+        crate::combos::ComboRun {
+        running: Some(
+            ron::from_str("(index: 0, step: 1, target: None, ground: (0.0, 0.0, 0.0), given: true, seen: true)")
+                .unwrap(),
+        ),
+        mark: false,
+    }
+    };
+
+    // 1079 (Dwarf Hardhit) and 1083 (Dwarf Hurl): under a combo, acting at `done = 0.5` (`left = 0.5 >= 0.3`)
+    // leaves `playing.stance == None` so `next_step_due` waits.
+    for (art, style) in [(1079, Style::Hardhit), (1083, Style::Hurl)] {
+        let mut stage = Stage::new(8, weapon_art(art, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2])));
+        stage.app.insert_resource(active_combo());
+        let foe = stage.creature(Vec3::X * 40.0, true, 100);
+        stage.play(Playing {
+            style,
+            points: vec![0.4],
+            ..Playing::stand_in(foe)
+        });
+        stage.run(0.5, true);
+        let playing = stage.playing().expect("art plays on under combo");
+        assert_eq!((playing.struck, playing.stance), (1, None), "{art}");
+        let player = stage.app.world().get::<AnimationPlayer>(stage.player);
+        assert!(
+            !playing.next_step_due(art, player),
+            "{art} must wait until < 0.3 left or blend end"
+        );
+    }
+
+    // 1094 (Daemon Form): under a combo, acting at `done = 0.4` leaves `playing.stance == None`.
+    let mut form = Stage::new(9, weapon_art(1094, [10.0, 1.0], [0.0; 2], ([0; 2], [0; 2])));
+    form.app.insert_resource(active_combo());
+    let hero = form.hero;
+    form.play(Playing {
+        style: Style::Form,
+        points: vec![0.3],
+        ..Playing::stand_in(hero)
+    });
+    form.run(0.4, true);
+    let playing = form.playing().expect("1094 plays on under combo");
+    assert_eq!((playing.struck, playing.stance), (1, None));
+    let player = form.app.world().get::<AnimationPlayer>(form.player);
+    assert!(!playing.next_step_due(1094, player));
+
+    // 1092 (Daemon Attacke) with target gone under a combo: reaches runner (`lost == false`,
+    // `acted.is_some()`, `stance == None` so it waits for `< 0.3` left).
+    let mut daemon = Stage::new(9, weapon_art(1092, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2])));
+    daemon.app.insert_resource(active_combo());
+    let gone = daemon.app.world_mut().spawn_empty().id();
+    daemon.play(Playing {
+        style: Style::Attacke,
+        points: vec![0.2, 0.6],
+        ..Playing::stand_in(gone)
+    });
+    daemon.app.world_mut().despawn(gone);
+    daemon.run(0.3, true);
+    let playing = daemon.playing().expect("1092 plays on under combo");
+    assert!(!playing.lost && playing.acted.is_some() && playing.stance.is_none());
+
+    // Unacted spell clip ending (`finished == true`, `struck == 0`): inserts `Cut` so combos stop.
+    let mut cast = Stage::new(3, weapon_art(7, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2])));
+    cast.app.insert_resource(active_combo());
+    let foe = cast.creature(Vec3::X * 50.0, true, 100);
+    cast.play(Playing {
+        style: Style::Cast(155),
+        points: vec![0.95],
+        stance: Some(1),
+        ..Playing::stand_in(foe)
+    });
+    cast.run(0.1, true);
+    assert!(cast.app.world().get::<Playing>(cast.hero).is_none());
+    assert!(cast.app.world().get::<Cut>(cast.hero).is_some());
 }
 
 mod effects;

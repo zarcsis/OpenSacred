@@ -1650,3 +1650,28 @@ fn ranged_hero_shoots_where_standing_beyond_800_and_takes_one_tick_in_250_to_650
     frame::<crate::arrows::Loose>(&mut app, true);
     assert!(app.world().get::<Striking>(hero).is_some());
 }
+
+#[test]
+fn ended_skips_called_when_art_shot_ends_early() {
+    // #7524 (`0x4FDAC8`): `attack::ended` inserts `Called` only when an art shot finishes
+    // normally (`!attack.ends`), never when `attack.ends` was set (e.g. held/cut).
+    let special = crate::arrows::Special {
+        art: 1061,
+        level: 1,
+        factor: 1.0,
+        seconds: None,
+        count: 1,
+    };
+    let mut world = World::new();
+    let foe = world.spawn_empty().id();
+    let normal_hero = world.spawn(Attack::shot(foe, special)).id();
+    let mut ending = Attack::shot(foe, special);
+    ending.ends_with_strike();
+    let cut_hero = world.spawn(Attack::shot(foe, special)).id();
+    let mut commands = world.commands();
+    ended(&mut commands, normal_hero, &Attack::shot(foe, special));
+    ended(&mut commands, cut_hero, &ending);
+    world.flush();
+    assert!(world.get::<crate::making::Called>(normal_hero).is_some());
+    assert!(world.get::<crate::making::Called>(cut_hero).is_none());
+}

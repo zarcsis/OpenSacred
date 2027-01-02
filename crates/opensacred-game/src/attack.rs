@@ -155,13 +155,13 @@ impl Attack {
     }
 }
 
-/// Ends the hero's attack `attack` with its strike: a combat art's shot with the combos' runner's
-/// call ([`crate::making::Called`]), its order's sub-state 1 calling it at the shot's sub-state 2
-/// (`0x4FDAC8`).
+/// Ends the hero's attack `attack` with its strike: a combat art's shot that completes normally
+/// (`!attack.ends`) calls the combos' runner ([`crate::making::Called`]), its order's sub-state 1
+/// calling it at the shot's sub-state 2 (`0x4FDAC8`).
 fn ended(commands: &mut Commands, hero: Entity, attack: &Attack) {
     let mut ends = commands.entity(hero);
     ends.remove::<Attack>();
-    if attack.art_shot() {
+    if attack.art_shot() && !attack.ends {
         ends.insert(crate::making::Called);
     }
 }

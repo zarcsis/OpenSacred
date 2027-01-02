@@ -22,19 +22,26 @@ pub(super) enum Aim {
 
 /// What the order of an art at `target` finds of it (`0x4FD0F0`; docs/re/arts.md, "The order's
 /// distance"), its reach of the hero by `reach`: at its first run a creature alive and hostile,
-/// or a friend for an art of the launch type 2 (`friendly`); on its walk (`walking`), which no
-/// later run ends, any creature living or struck down (peaceful included), or dying or lying dead
-/// where its body lies by its mind, and [`Aim::Gone`] where no creature of the id nor body of a
-/// mind is left.
+/// or a living non-hostile follower (`follower`) for an art of the launch type 2 (`friendly`,
+/// `0x5490B0`); on its walk (`walking`), which no later run ends, any creature living or struck
+/// down (peaceful included), or dying or lying dead where its body lies by its mind, and
+/// [`Aim::Gone`] where no creature of the id nor body of a mind is left.
 pub(super) fn order_target(
-    (target, walking, friendly): (Entity, bool, bool),
+    (target, walking, friendly, follower): (Entity, bool, bool, bool),
     (creatures, dying): (&Living, &Lying),
     reach: impl Fn(&Mind) -> u32,
 ) -> Aim {
     let creature = creatures.get(target).ok();
     if !walking {
         return creature
-            .filter(|(_, _, mind, health)| (mind.hostile() || friendly) && health.current > 0)
+            .filter(|(_, _, mind, health)| {
+                health.current > 0
+                    && if friendly {
+                        !mind.hostile() && follower
+                    } else {
+                        mind.hostile()
+                    }
+            })
             .map_or(Aim::Refused, |(_, at, mind, _)| {
                 Aim::At(at.translation(), reach(mind))
             });
@@ -101,11 +108,13 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         heights,
         worn,
         dungeons,
+        followers,
         ..
     } = around;
     let Parts {
         hero,
         making,
+        point_level,
         combat,
         holding,
         frenzy,
@@ -141,13 +150,14 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         && let Some(point) = making.point
     {
         let level = body.level();
+        let point_level = point_level.unwrap_or(level);
         let walkable = |cell| heights.walkable_on(cell, level);
         let flown = |cell| {
             heights
                 .straight_level(cell, level)
                 .is_some_and(|at| heights.flown_onto(cell, at, dungeon))
         };
-        if !point_reached((here, level), (point, level), (flown, walkable)) {
+        if !point_reached((here, level), (point, point_level), (flown, walkable)) {
             info!(
                 "making: no straight way leads to {}'s point, or it may not be stood on",
                 making.art
@@ -301,7 +311,11 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             let on = ways.get(making.target).map_or(level, |way| way.level);
             (at.translation(), on)
         });
-        let point = aimed.or_else(|| making.point.map(|point| (point, level)));
+        let point = aimed.or_else(|| {
+            making
+                .point
+                .map(|point| (point, point_level.unwrap_or(level)))
+        });
         let reaches = point.is_some_and(|point| {
             mortar_reaches((here, level), point, dungeon, |cell| {
                 heights
@@ -325,7 +339,9 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     // other art on its target alive, within its distance.
     let changeling = arts::style(making.art) == Some(Style::Changeling);
     let art_launch = launch(arts, making.art);
+    let daemon_form = arts::forms(making.art) && arts.kind == 9;
     let direct_art = art_launch == Some(3)
+        || daemon_form
         || (!on_the_way
             && art_launch == Some(0)
             && !creatures
@@ -355,8 +371,11 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         // On an enemy hostile; one of the launch type 2 on a friend, which the aim
         // admitted (#3124); else its launch test refuses it (`0x51D840`, its cases 1 and 2).
         let friendly = launch(arts, making.art) == Some(2);
+        let follower = followers
+            .get(making.target)
+            .is_ok_and(|follower| follower.master == hero);
         let aim = order_target(
-            (making.target, on_the_way, friendly),
+            (making.target, on_the_way, friendly, follower),
             (creatures, dying),
             &reach,
         );

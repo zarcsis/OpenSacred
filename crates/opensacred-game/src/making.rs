@@ -184,6 +184,12 @@ impl Playing {
     }
 }
 
+/// The floor on which [`Making::point`] was picked (`0x617BF6`, `0x51D840`), carried beside
+/// [`Making`] so launch-type-3 and mortar `1086` orders refuse points off the hero's building
+/// floor instead of substituting `body.level()`.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PointLevel(pub crate::terrain::Level);
+
 /// The hero walks to the distance of the art it was ordered to make, or steps back to it from a
 /// target too near, its order's state 1 (`0x4FD0F0`): at each tick of the world it makes the art
 /// within 35 short of the distance to 30 beyond it, and where its walk ends (docs/re/arts.md, "The
@@ -363,6 +369,11 @@ impl Playing {
         matches!(self.style, Style::Cast(_))
     }
 
+    /// Whether this action has acted (`+0x16C` for a weapon art, or a spell's one act).
+    pub(crate) fn has_acted(&self) -> bool {
+        self.acted.is_some() || (self.is_cast() && self.struck > 0)
+    }
+
     /// Sets the art's style, for other modules' tests.
     #[cfg(test)]
     pub(crate) fn set_style(&mut self, style: Style) {
@@ -494,7 +505,7 @@ pub(crate) fn end_art(commands: &mut Commands, hero: Entity) {
     // hovered hostile within reach + 15.
     commands
         .entity(hero)
-        .remove::<(Making, Playing, OnTheWay)>();
+        .remove::<(Making, Playing, OnTheWay, PointLevel)>();
 }
 
 /// The hero's art or its order taken by a walk or an attack, the original's AI state fallen back
@@ -514,7 +525,7 @@ pub(crate) struct Refused;
 pub(crate) fn refuse_art(commands: &mut Commands, hero: Entity) {
     commands
         .entity(hero)
-        .remove::<(Making, Playing, OnTheWay)>()
+        .remove::<(Making, Playing, OnTheWay, PointLevel)>()
         .insert(Refused);
 }
 
@@ -530,7 +541,7 @@ pub(crate) struct Called;
 pub(crate) fn call_runner(commands: &mut Commands, hero: Entity) {
     commands
         .entity(hero)
-        .remove::<(Making, Playing, OnTheWay)>()
+        .remove::<(Making, Playing, OnTheWay, PointLevel)>()
         .insert(Called);
 }
 
@@ -538,7 +549,7 @@ pub(crate) fn call_runner(commands: &mut Commands, hero: Entity) {
 pub(crate) fn cut_art(commands: &mut Commands, hero: Entity) {
     commands
         .entity(hero)
-        .remove::<(Making, Playing, OnTheWay)>()
+        .remove::<(Making, Playing, OnTheWay, PointLevel)>()
         .insert(Cut);
 }
 

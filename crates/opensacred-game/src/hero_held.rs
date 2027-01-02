@@ -58,6 +58,7 @@ fn hold(
             (
                 Option<&mut crate::attack::Attack>,
                 Option<Ref<crate::attack::Striking>>,
+                Has<crate::making::Making>,
                 Option<Ref<crate::making::Playing>>,
                 Option<Ref<crate::pickup::Picking>>,
             ),
@@ -70,7 +71,9 @@ fn hold(
         .as_ref()
         .and_then(|clips| clips.player)
         .and_then(|player| players.get_mut(player).ok());
-    for (hero, mut body, effects, was, (attack, striking, playing, picking)) in &mut heroes {
+    for (hero, mut body, effects, was, (attack, striking, has_making, playing, picking)) in
+        &mut heroes
+    {
         let held = holds(effects);
         if held {
             if !was {
@@ -82,6 +85,7 @@ fn hold(
             // under it.
             let under_way = |added: bool| !(was && added);
             let striking = striking.is_some_and(|striking| under_way(striking.is_added()));
+            let has_playing = playing.is_some();
             let playing = playing.is_some_and(|playing| under_way(playing.is_added()));
             let picking = picking.is_some_and(|picking| under_way(picking.is_added()));
             let mut dropped = commands.entity(hero);
@@ -92,8 +96,14 @@ fn hold(
                     dropped.remove::<(crate::attack::Attack, crate::attack::Striking)>();
                 }
             }
-            if !playing {
-                dropped.remove::<(crate::making::Making, crate::making::Playing)>();
+            if !playing && (has_making || has_playing) {
+                dropped
+                    .remove::<(
+                        crate::making::Making,
+                        crate::making::Playing,
+                        crate::making::PointLevel,
+                    )>()
+                    .insert(crate::making::Cut);
             }
             if !picking {
                 dropped.remove::<crate::pickup::Picking>();
@@ -227,13 +237,14 @@ mod tests {
         let world = app.world();
         assert!(world.get::<crate::making::Making>(hero).is_some());
         assert!(world.get::<crate::making::Playing>(hero).is_some());
-        // An order to make an art not yet under way is dropped.
+        // An order to make an art not yet under way is dropped with `Cut` so combos stop.
         let ordered = app
             .world_mut()
             .spawn((Body::standing(), stoned(), making(foe)))
             .id();
         app.update();
         assert!(app.world().get::<crate::making::Making>(ordered).is_none());
+        assert!(app.world().get::<crate::making::Cut>(ordered).is_some());
     }
 
     #[test]

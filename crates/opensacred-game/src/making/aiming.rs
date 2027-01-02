@@ -126,15 +126,24 @@ pub(crate) fn aim(
     >,
 ) {
     if buttons.just_pressed(MouseButton::Left) {
-        // A walk or an attack takes the order on its way, which ends a running combo ([`Cut`]).
+        // A walk or an attack takes the order on its way, or cancels a refused combo step's wait,
+        // which ends a running combo ([`Cut`]).
+        let combo_runs = combo
+            .as_deref()
+            .is_some_and(|combo| combo.running.is_some());
         for (hero, _, _, playing, .., making) in &heroes {
-            if !playing && making {
-                commands.entity(hero).remove::<Making>().insert(Cut);
+            if !playing && (making || combo_runs) {
+                commands
+                    .entity(hero)
+                    .remove::<(Making, PointLevel)>()
+                    .insert(Cut);
             }
         }
     }
     if !buttons.just_pressed(MouseButton::Right)
-        || combo.is_some_and(|combo| combo.running.is_some() || combo.mark)
+        || combo
+            .as_deref()
+            .is_some_and(|combo| combo.running.is_some() || combo.mark)
     {
         return;
     }
@@ -350,9 +359,12 @@ pub(crate) fn aim(
             }
             arts::Click::Walks => {
                 info!("making: {art} is not ready: the hero walks to {target}");
-                commands
-                    .entity(hero)
-                    .remove::<(crate::attack::Attack, crate::attack::Striking, Making)>();
+                commands.entity(hero).remove::<(
+                    crate::attack::Attack,
+                    crate::attack::Striking,
+                    Making,
+                    PointLevel,
+                )>();
                 body.send(place);
             }
             arts::Click::Stops => {
@@ -394,15 +406,19 @@ pub(crate) fn aim(
                             target
                         };
                         info!("making: the hero makes {art} on {target}");
-                        commands
-                            .entity(hero)
-                            .remove::<(crate::attack::Attack, crate::attack::Striking)>()
+                        let mut ordered = commands.entity(hero);
+                        ordered
+                            .remove::<(crate::attack::Attack, crate::attack::Striking, PointLevel)>(
+                            )
                             .insert(Making {
                                 art,
                                 target,
                                 point,
                                 level: None,
                             });
+                        if point.is_some() {
+                            ordered.insert(PointLevel(ground_level));
+                        }
                     }
                     Err(why) => info!("making: {why}"),
                 }

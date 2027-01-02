@@ -151,9 +151,7 @@ pub(super) fn sweep(around: &mut Around, parts: &mut Parts, act: &mut Act) {
 /// runner putting its sub-state 2 back to 1 (`0x4FEEDB`–`0x4FEF0D`; docs/re/arts.md, "A hero's
 /// combos").
 pub(super) fn sweep_ends(playing: &mut Playing, art: u16, combo: bool) {
-    if playing.struck > 0 && !combo && playing.stance.is_none() {
-        playing.stance = arts::stance_at_act(art);
-    }
+    set_stance_at_act(playing, art, combo);
 }
 
 /// The Gladiator's smite: its target and the hero's hostiles nearer it than the two's reach,
@@ -263,6 +261,7 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let hit = parts.hit();
     let due = act.due();
     let ready = act.ready();
+    let combo = around.combo_runs();
     let hero_level = parts.body.level();
     let Around {
         commands,
@@ -376,11 +375,22 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     // still names one (`arts::attacke_target_gone`).
     if !places.contains(playing.target) {
         match arts::attacke_target_gone(arts.kind) {
-            // At the next tick, its clip playing on, a running combo ending with it.
+            // Gladiator (`0x4FF827`, `0x4FF82E`): at the next tick, its clip playing on,
+            // returning without the combos' runner so a running combo ends.
             arts::TargetGone::Ends => {
                 playing.struck = playing.points.len();
                 playing.stance = Some(1);
                 playing.lost = true;
+                playing.act();
+            }
+            // Daemon (`0x5199E4`, `0x5199EB`): reaches the combos' runner through the executor's
+            // tail (`0x4FEEDB` holds sub-state 1 until `< 0.3` left under a combo, and ends at the
+            // next tick outside a combo).
+            arts::TargetGone::EndsWithRunner => {
+                playing.struck = playing.points.len();
+                if !combo {
+                    playing.stance = Some(1);
+                }
                 playing.act();
             }
             // The Dwarf's (`0x514B5C`–`0x514CA8`): goes on to its hit points, turning to the
@@ -534,6 +544,7 @@ pub(super) fn hardhit(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let end = parts.end();
     let hit = parts.hit();
     let due = act.due();
+    let combo = around.combo_runs();
     let Around {
         commands,
         speed,
@@ -593,8 +604,9 @@ pub(super) fn hardhit(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         playing.struck = 1;
         playing.act();
         // An art that cuts its clip at its act plays the standing clip; the Dwarf's `Hardhit`
-        // 1079 plays its clip on and still sets sub-state 2 (`0x515500`, `0x515507`) to end at the
-        // next tick (`stance_at_act`).
+        // 1079 plays its clip on and sets sub-state 2 (`0x515500`, `0x515507`) outside a combo,
+        // while under a combo the runner puts sub-state 2 back to 1 until `< 0.3` left
+        // (`0x4FEEDB`–`0x4FEF0D`; `set_stance_at_act`).
         if let Some(blend) = arts::act_cut(making.art) {
             let factor = factors.of_node(Some(&**graphs), clips.graph(), standing);
             transitions
@@ -606,9 +618,12 @@ pub(super) fn hardhit(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 .repeat()
                 .set_speed(speed.0 * factor);
         }
-        playing.stance = arts::stance_at_act(making.art);
-    } else if finished {
-        end(commands);
+        set_stance_at_act(playing, making.art, combo);
+    } else {
+        set_stance_at_act(playing, making.art, combo);
+        if finished {
+            end(commands);
+        }
     }
 }
 

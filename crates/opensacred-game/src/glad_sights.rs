@@ -203,16 +203,39 @@ fn resume(
 
 /// Makes the sight of each of the Gladiator's three arts whose clip starts (`0x5035A1`,
 /// `0x5036A0`, `0x50375D`: the event `0x41`, at the art's first run).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
 fn start(
     mut commands: Commands,
-    started: Query<(Entity, &Making), Added<Playing>>,
+    started: Query<(Entity, &Making, Option<&crate::hero::Body>), Added<Playing>>,
     resumed: Query<Entity, With<JustResumed>>,
+    creatures: Query<
+        (&crate::ai::Mind, &crate::fight::Health),
+        (Without<crate::npcs::Dies>, Without<crate::hero::Body>),
+    >,
+    (followers, ways): (
+        Query<&crate::followers::Follower>,
+        Query<&crate::crowd::InTheWay>,
+    ),
     (data, assets, mut looks): (Option<Res<Data>>, Res<AssetServer>, ResMut<Looks>),
     (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
 ) {
-    for (caster, making) in &started {
-        // The awe about the friend it is made on, its root (`0x5490B0`, #3124).
-        let at = if making.art == AWE {
+    for (caster, making, body) in &started {
+        // The awe about the friend it is made on, its root (`0x5490B0`, #3124), re-verified
+        // against alive, non-hostile, follower and matching building floor at act start.
+        let caster_level = body.and_then(crate::hero::Body::level);
+        let at = if making.art == AWE
+            && making.target != caster
+            && creatures
+                .get(making.target)
+                .is_ok_and(|(mind, health)| health.current > 0 && !mind.hostile())
+            && followers
+                .get(making.target)
+                .is_ok_and(|follower| follower.master == caster)
+            && ways.get(making.target).ok().and_then(|way| way.level) == caster_level
+        {
             making.target
         } else {
             caster
@@ -422,5 +445,53 @@ mod tests {
             .iter(app.world())
             .collect();
         assert_eq!(all.len(), 3);
+    }
+
+    #[test]
+    fn awe_1014_sight_falls_back_to_caster_unless_target_is_same_floor_living_follower() {
+        // #7523: `glad_sights::start` verifies `0x5490B0` (living, non-hostile, `Follower`, same
+        // building floor) for `AWE` (1014), falling back to `caster` otherwise.
+        let check = |hostile: bool, follower: bool, floor: crate::terrain::Level| -> bool {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+                .init_resource::<Assets<Effect>>()
+                .init_resource::<Assets<Mesh>>()
+                .init_resource::<Looks>()
+                .add_systems(Update, start);
+            let hero = app.world_mut().spawn(crate::hero::Body::standing()).id();
+            let mut mind =
+                crate::ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 8));
+            mind.turned = !hostile;
+            let mut target_cmd = app.world_mut().spawn((
+                mind,
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                crate::crowd::InTheWay::of(0, 0, floor),
+            ));
+            if follower {
+                target_cmd.insert(crate::followers::Follower::of(hero));
+            }
+            let target = target_cmd.id();
+            app.world_mut().entity_mut(hero).insert((
+                Making {
+                    art: AWE,
+                    target,
+                    point: None,
+                    level: None,
+                },
+                Playing::stand_in(target),
+            ));
+            app.update();
+            let mut sights = app.world_mut().query::<&Sight>();
+            let sight = sights.iter(app.world()).next().expect("awe sight spawned");
+            sight.caster == target
+        };
+        assert!(check(false, true, None));
+        assert!(!check(false, false, None));
+        assert!(!check(true, true, None));
+        assert!(!check(false, true, Some((0, 0, 1))));
     }
 }
