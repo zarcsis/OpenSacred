@@ -311,11 +311,11 @@ fn details(item: &Item, hero: &Hero, words: &Words, socketed: bool) -> Vec<Line>
     } else {
         hero.creature
     };
-    // The bonuses listed, each taken where a line before claims it: dead effect 844 and open
-    // wounds (857, read on the struck creature's own items) are omitted, and item_effect slots
-    // that cannot mark their wearer (alchemy 868, or opponent-conditioned item_effect slots) are
-    // omitted unless this item or worn equipment marks the hero (#1759, #7168;
-    // docs/decisions/interface.md, "Bonus lines of what the code applies").
+    // The bonuses listed, each taken where a line before claims it: open wounds (857, read on the
+    // struck creature's own items) is omitted, and item_effect slots that cannot mark their wearer
+    // (alchemy 868, or opponent-conditioned item_effect slots) are omitted unless this item or
+    // worn equipment marks the hero (#1759, #7168; docs/decisions/interface.md, "Bonus lines of
+    // what the code applies").
     let marked = hero.marked
         || values.bonuses.iter().any(|bonus| {
             bonus.holds(hero.creature) && opensacred_rules::fight::marks(bonus.effect & 0xFFFF)
@@ -327,7 +327,7 @@ fn details(item: &Item, hero: &Hero, words: &Words, socketed: bool) -> Vec<Line>
         .filter(|bonus| {
             let e = bonus.effect & 0xFFFF;
             match e {
-                0 | 844 | 857 => false,
+                0 | 857 => false,
                 _ if opensacred_rules::fight::is_item_effect(e)
                     && (e == 868 || !opensacred_rules::fight::of_no_opponents(bonus.condition)) =>
                 {
@@ -744,7 +744,7 @@ fn bonus_line(bonus: &Bonus, hero: &Hero, viewer: u32, words: &Words) -> Option<
         bonus.effect & 0xFFFF,
         (bonus.effect >> 16) & 0xFF,
     );
-    if matches!(e, 0 | 844 | 857) {
+    if matches!(e, 0 | 857) {
         return None;
     }
     let target = match (c >> 8) & 0xF {
@@ -866,6 +866,14 @@ fn bonus_line(bonus: &Bonus, hero: &Hero, viewer: u32, words: &Words) -> Option<
                     return None;
                 }
                 format!("{}: {v:+}%{percent_suffix}", words.of("1149"))
+            }
+            844 => {
+                if !hero.arts.is_none_or(|tables| {
+                    opensacred_rules::arts::uses_spell_regeneration(target, tables)
+                }) {
+                    return None;
+                }
+                format!("{}: {v:+}{plus_suffix}", words.of("1138"))
             }
             845 => {
                 if !hero
@@ -2030,10 +2038,13 @@ mod tests {
             spells: vec![
                 spell(13, 0x1, 10),         // Seraphim spell
                 spell(18, 0x4, 20),         // Battle Mage spell
+                spell(36, 0x10, 10),        // Wood Elf spell
                 spell(45, 0x0, 15),         // Dark Elf trap 1049's cast_spell
                 spell(56, 0x0040_0000, 30), // Dwarf Mine (uses weapon multipliers)
+                spell(66, 0x0080_0000, 10), // Daemon spell
             ],
             weapon_arts: vec![
+                wa(1019, 0x1),         // Seraphim energy bolts
                 wa(1049, 0x8),         // Dark Elf trap (reads combat.spells)
                 wa(1057, 0x2),         // Gladiator
                 wa(1069, 0x1),         // Seraphim
@@ -2084,8 +2095,21 @@ mod tests {
                 .collect()
         };
 
-        // 844 is completely dead for every class.
-        assert!(show(&make_item(&[(0, 844, 2)]), &mk_hero(3, false)).is_empty());
+        // #7573: 844 ("All spells") is shown for classes 1, 3, 5, 9 and hidden for 2, 4, 6, 7, 8.
+        let all_spells = make_item(&[(0, 844, 2)]);
+        for class in [1, 3, 5, 9] {
+            assert_eq!(
+                show(&all_spells, &mk_hero(class, false)),
+                ["<1138>: +2"],
+                "class {class} must show 844"
+            );
+        }
+        for class in [2, 4, 6, 7, 8] {
+            assert!(
+                show(&all_spells, &mk_hero(class, false)).is_empty(),
+                "class {class} must hide 844"
+            );
+        }
 
         // Battle Mage (3) drops 814, 845, and Seraphim art 13; keeps 813, spell damage 0x2000,
         // and own spell 18.

@@ -119,7 +119,7 @@ pub(crate) struct Context<'a> {
 }
 
 /// The list's text of the entries `list` under `ctx`: a line each, coloured by the tags of the
-/// game's texts, omitting dead (`844`, `857`, skill `30`), unmarked `item_effect`, unread
+/// game's texts, omitting dead (`857`, skill `30`), unmarked `item_effect`, unread
 /// opponent-class, class-inapplicable, unheld-skill, and no-op clock-rate entries, and appending
 /// active lit-torch light-radius and anti-undead resurrection-halving lines
 /// (docs/decisions/interface.md, "Bonus lines of what the code applies").
@@ -314,9 +314,14 @@ fn line(
             )
         }
         843 => per_cent_of(1128),
-        // Dead "all spells" (844) and open wounds on worn items (857) do nothing
-        // (docs/decisions/interface.md, "Bonus lines of what the code applies").
-        844 | 857 => return None,
+        844 => {
+            if !ctx.arts.is_none_or(|tables| {
+                opensacred_rules::arts::uses_spell_regeneration(ctx.holder, tables)
+            }) {
+                return None;
+            }
+            named(1138)
+        }
         845 => {
             if !ctx
                 .arts
@@ -326,6 +331,9 @@ fn line(
             }
             named(1137)
         }
+        // Open wounds on worn items (857) do nothing (docs/decisions/interface.md, "Bonus lines
+        // of what the code applies").
+        857 => return None,
         846 => per_cent_of(1238),
         847 => per_cent_of(1139),
         848 => per_cent_of(1140),
@@ -764,8 +772,18 @@ mod tests {
             flags: 0,
         };
         let tables = Arts {
-            spells: vec![spell(13, 0x1, 10), spell(18, 0x4, 20)],
-            weapon_arts: vec![wa(1078, 0x0040_0000), wa(1049, 0x8)],
+            spells: vec![
+                spell(13, 0x1, 10),         // Seraphim spell
+                spell(18, 0x4, 20),         // Battle Mage spell
+                spell(36, 0x10, 10),        // Wood Elf spell
+                spell(56, 0x0040_0000, 30), // Dwarf Mine
+                spell(66, 0x0080_0000, 10), // Daemon spell
+            ],
+            weapon_arts: vec![
+                wa(1019, 0x1),         // Seraphim energy bolts
+                wa(1049, 0x8),         // Dark Elf trap
+                wa(1078, 0x0040_0000), // Dwarf
+            ],
         };
         let held = [(1, 5)];
         let mage_ctx = Context {
@@ -781,7 +799,7 @@ mod tests {
             marks_undead: false,
         };
         let list = [
-            listed(0, 844, 2.0),      // dead
+            listed(0, 844, 2.0),      // shown for Battle Mage (3)
             listed(0, 814, 15.0),     // Battle Mage has no weapon arts
             listed(0, 845, 3.0),      // Battle Mage has no weapon arts
             listed(0, 13, 2.0),       // Seraphim spell
@@ -797,12 +815,29 @@ mod tests {
         ];
         assert_eq!(
             text(&list, &mage_ctx, &words()),
-            "<colorl=FF449BEA>[art 18]: +2<n>\
+            "<colorl=FFD8AB30>[1138]: +2<n>\
+             <colorl=FF449BEA>[art 18]: +2<n>\
              <colorl=FF449BEA>[9400]: +2<n>\
              <colorl=FFD8AB30>[1141]: +100%<n>\
              <colorl=FFD8AB30>[1125]: +10%<n>\
              <colorl=FFD8AB30>[1161] [1180] [1132]: +10 (+9.9%)"
         );
+        // #7573: 844 is shown for classes 1, 3, 5, 9 and hidden for 2, 4, 6, 7, 8.
+        for holder in [1, 3, 5, 9] {
+            let class_ctx = Context { holder, ..mage_ctx };
+            assert_eq!(
+                text(&[listed(0, 844, 2.0)], &class_ctx, &words()),
+                "<colorl=FFD8AB30>[1138]: +2",
+                "class {holder} must display 844"
+            );
+        }
+        for holder in [2, 4, 6, 7, 8] {
+            let class_ctx = Context { holder, ..mage_ctx };
+            assert!(
+                text(&[listed(0, 844, 2.0)], &class_ctx, &words()).is_empty(),
+                "class {holder} must omit 844"
+            );
+        }
 
         // Unmarked hero omits all item_effect rows.
         let unmarked = Context {

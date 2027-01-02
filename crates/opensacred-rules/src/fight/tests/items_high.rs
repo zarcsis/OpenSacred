@@ -774,3 +774,50 @@ fn ridden_bridle_applies_recomputation_stats_and_excludes_slot_0_18_rare_effects
     assert!((xp_entry.value - 12.0).abs() < 1e-6);
     assert!(listed_ring.iter().all(|b| b.effect != MAGIC_DEFENCE));
 }
+
+#[test]
+fn bonus_844_all_spells_applies_truncates_and_skips_dwarf_and_negatives() {
+    // #7573 (`0x57AA63`–`0x57AAC2`): item bonus 844 (`ALL_SPELLS`) emits `ArtBonus::Spells`
+    // truncated from attribute scaling, skips Dwarf (`base.id == 8`), drops negative values,
+    // and truncates in `listed_bonuses`.
+    let mut item = ItemValues::default();
+    // Attribute-scaled by a0 (byte 2 = 1): with a0 = 15, value 18 -> 18 * 15 / 100 = 2.7 -> 2.
+    item.bonuses[0] = Bonus {
+        condition: 0,
+        effect: (1 << 16) | ALL_SPELLS,
+        value: 18,
+    };
+    item.bonuses[1] = Bonus {
+        condition: 0,
+        effect: ALL_SPELLS,
+        value: -3,
+    };
+    let holds = Holds {
+        items: vec![item],
+        ..Holds::default()
+    };
+    let mage = Base {
+        id: 3,
+        attributes: [15, 0, 0, 0, 0, 0],
+        ..Base::default()
+    };
+    assert_eq!(
+        art_bonuses(&mage, 1, &holds),
+        vec![arts::ArtBonus::Spells(2)]
+    );
+
+    // Dwarf (`id == 8`) skips bonus 844 completely in `art_bonuses`.
+    let dwarf = Base {
+        id: crate::horses::DWARF,
+        ..mage
+    };
+    assert!(art_bonuses(&dwarf, 1, &holds).is_empty());
+
+    // `listed_bonuses` truncates attribute-scaled 844 (2.7 -> 2.0) alongside 845.
+    let mut single = ItemValues::default();
+    single.bonuses[0] = item.bonuses[0];
+    let grown = [15.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let listed = listed_bonuses(&[single], mage.id, grown, grown);
+    let entry = listed.iter().find(|b| b.effect == ALL_SPELLS).unwrap();
+    assert_eq!(entry.value, 2.0);
+}
