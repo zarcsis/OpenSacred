@@ -850,11 +850,13 @@ impl Mind {
     }
 
     /// Let go by the Gladiator's backbreaker 1010 where the roll keeps it held no more
-    /// (`0x4FF0B0`; docs/re/arts.md, "The Gladiator's", #3621): held still, its timer comes back
-    /// to fire within `seconds`, a hold due sooner kept, with no least time of a stun.
+    /// (`0x50182A`–`0x501845`; docs/re/arts.md, "The Gladiator's", #3621): without setting
+    /// `+0x200` bit `0x40000`, pulls an already-held timer back to fire within `seconds` (a hold
+    /// due sooner kept), leaving an unheld creature unheld.
     pub fn let_go(&mut self, seconds: f32) {
-        self.held = true;
-        self.clock = self.clock.max(self.period - seconds);
+        if self.held {
+            self.clock = self.clock.max(self.period - seconds);
+        }
     }
 
     /// Stunned where it stands by the Gladiator's jump (`0x4FF0B0` at `0x500973`): it leaves its

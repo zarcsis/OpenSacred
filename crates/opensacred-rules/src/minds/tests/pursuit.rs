@@ -2146,6 +2146,14 @@ fn a_knocked_creature_is_held_until_its_timer_fires_with_its_slide_over() {
     assert!(sooner.held());
     sooner.think(&senses(0.11, false), |_| true, || false, |_| true, &mut rng);
     assert!(!sooner.held());
+    // #7534 (d) (`0x50182A`): `let_go` on an unheld creature (e.g. neckless `1010` target where
+    // `can_hold` failed) leaves `!held` and leaves its AI clock unchanged.
+    let mut unheld = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    let clock_before = unheld.clock;
+    assert!(!unheld.held());
+    unheld.let_go(0.5);
+    assert!(!unheld.held());
+    assert!((unheld.clock - clock_before).abs() < 1e-6);
 }
 
 #[test]

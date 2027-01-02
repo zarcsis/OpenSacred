@@ -11,6 +11,7 @@ pub(super) fn backbreaker(around: &mut Around, parts: &mut Parts, act: &mut Act)
     let end = parts.end();
     let hit = parts.hit();
     let due = act.due();
+    let hero_level = parts.body.level();
     let Around {
         commands,
         experience,
@@ -22,7 +23,6 @@ pub(super) fn backbreaker(around: &mut Around, parts: &mut Parts, act: &mut Act)
         hits,
         blows,
         ranks,
-        ways,
         heights,
         sparks,
         worn,
@@ -60,28 +60,19 @@ pub(super) fn backbreaker(around: &mut Around, parts: &mut Parts, act: &mut Act)
     }
     arts.start_with(making.art, 1.0, None);
     // The let-go acts on the target found by its id whether living or dead (`0x5013F5`–
-    // `0x501769`; docs/re/arts.md, "The Gladiator's").
-    let target = creatures
+    // `0x501769`; docs/re/arts.md, "The Gladiator's"), putting it down on the Gladiator's own
+    // floor (`body.level()`, `0x5016E1`, `0x50172E`).
+    let target_level = creatures
         .get(playing.target)
         .ok()
-        .map(|(_, _, _, health)| {
-            (
-                health.level,
-                ways.get(playing.target).ok().and_then(|way| way.level),
-            )
-        })
+        .map(|(_, _, _, health)| health.level)
         .or_else(|| {
             let (_, _, mind, stashed) = dying.get(playing.target).ok()?;
             let mind = mind.or(stashed.map(|stashed| &stashed.mind))?;
-            let level = ways
-                .get(playing.target)
-                .ok()
-                .map(|way| way.level)
-                .or_else(|| stashed.map(|stashed| stashed.way.level))
-                .flatten();
-            Some((mind.thinks.level, level))
+            Some(mind.thinks.level)
         });
-    if let Some((target_level, level)) = target {
+    if let Some(target_level) = target_level {
+        let level = hero_level;
         let speed = arts
             .tables
             .weapon_arts
@@ -110,7 +101,7 @@ pub(super) fn backbreaker(around: &mut Around, parts: &mut Parts, act: &mut Act)
             "making: {} throws {} at {speed:.0}",
             making.art, playing.target
         );
-        crate::backbreaker::throw(commands, playing.target, hand, flight);
+        crate::backbreaker::throw(commands, playing.target, hand, flight, level);
         if creatures.contains(playing.target) {
             blows.write(crate::sfx::Blow::Swing {
                 striker: hero,
@@ -494,7 +485,8 @@ pub(super) fn throw(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         factor: playing.factor,
         clip_left: playing.seconds * (1.0 - done.clamp(0.0, 1.0)),
     });
-    arts.start(making.art);
+    // Gladiator `1013` starts regeneration with group `0` (`None`, `0x4FFB5A`).
+    arts.start_with(making.art, 1.0, None);
     playing.struck = 1;
     playing.act();
 }
@@ -568,23 +560,34 @@ pub(super) fn kick(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 is_boss(ranks, playing.target),
             );
             let record = arts.tables.weapon_arts.iter().find(|a| a.id == making.art);
-            if knocks
-                && let Some(left) =
+            if knocks {
+                if let Some(left) =
                     record.and_then(|record| arts::knockback(record, playing.level, mind.level))
-            {
-                // Not followed (#7554): NPC knock-back sites omit the STONEWALL (861) refusal
-                // check before sliding.
-                hit_clip(commands, playing.target, to_f32(left));
-                commands.entity(playing.target).queue(stop).insert(Knocked {
-                    by: hero,
-                    left: to_f32(left),
-                    held: 0.0,
-                    throw: None,
-                    unheld: false,
-                });
+                {
+                    // Not followed (#7554): NPC knock-back sites omit the STONEWALL (861) refusal
+                    // check before sliding.
+                    hit_clip(commands, playing.target, to_f32(left));
+                    commands.entity(playing.target).queue(stop).insert(Knocked {
+                        by: hero,
+                        left: to_f32(left),
+                        held: 0.0,
+                        throw: None,
+                        unheld: false,
+                    });
+                } else {
+                    // Distance `<= 10` writes `+0x24D = -1` (`0x507C49`, `0x5126F1`), ending any
+                    // active knock-back slide (`0x594D59`).
+                    commands.entity(playing.target).remove::<Knocked>();
+                }
             }
         }
-        arts.start(making.art);
+        // Gladiator `1060` (`0x501CE9`) and Seraphim `1072` (`0x50438A`) start regeneration with
+        // group `0` (`None`), while Dark Elf `1068` and Vampiress `1041`/`1076` pass their own id.
+        if matches!(making.art, 1060 | 1072) {
+            arts.start_with(making.art, 1.0, None);
+        } else {
+            arts.start(making.art);
+        }
         playing.act();
     }
     if finished {

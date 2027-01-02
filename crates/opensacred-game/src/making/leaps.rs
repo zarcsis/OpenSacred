@@ -303,16 +303,12 @@ pub(super) fn jump(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                         ward: false,
                         ..hit(entity, playing)
                     });
-                    if knocks_back(&mut dice.0, playing.level, mind, is_boss(ranks, entity)) {
-                        let seconds = arts::jump_stun(mind.level);
-                        // Its burning light for its hold, where the original's shows
-                        // at the Gladiator for 0.5 s (`0x5009F6`;
-                        // docs/decisions/arts.md, "Gladiator's jump's light at each
-                        // creature it stuns").
-                        crate::holding_sights::burn(commands, entity, seconds);
-                        // Stopped first (`0x500978`).
-                        crate::making::stun(commands, entity, seconds);
-                    }
+                    // Defer the stun roll and light 816 until after `fight::resolve` applies the
+                    // landing hit (`0x5008BF`–`0x500978`), so corpses killed by landing are
+                    // neither stunned nor given light 816 ([`jump_stuns`]).
+                    commands.entity(entity).insert(PendingJumpStun {
+                        level: playing.level,
+                    });
                 }
             }
             (arts::VAMPIRESS_BY_NIGHT, Some(record)) => {
@@ -367,5 +363,39 @@ pub(super) fn jump(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         playing.act();
     } else if finished {
         end(commands);
+    }
+}
+
+/// Marker inserted by Gladiator jump `1003` landing hits so [`jump_stuns`] resolves stun rolls
+/// and burning light `816` only on creatures that survive `fight::resolve` (`0x5008BF`–`0x500978`).
+#[derive(Component, Clone, Copy, Debug)]
+pub(super) struct PendingJumpStun {
+    /// The jump art's level in play used for the knockback roll.
+    level: u32,
+}
+
+/// Resolves Gladiator jump `1003` landing stun rolls and burning lights `816` after deferred
+/// landing [`fight::Hit`]s have applied (`0x5008BF`–`0x500978`; docs/re/arts.md, "The
+/// Gladiator's"), skipping any creature killed by the landing hit.
+pub(super) fn jump_stuns(
+    mut commands: Commands,
+    mut dice: ResMut<Dice>,
+    ranks: Query<&fight::Ranked>,
+    pending: Query<(Entity, &PendingJumpStun, &Mind, &Health, Has<Dies>)>,
+) {
+    for (entity, pending, mind, health, dying) in &pending {
+        commands.entity(entity).remove::<PendingJumpStun>();
+        if dying || health.current == 0 {
+            continue;
+        }
+        if knocks_back(&mut dice.0, pending.level, mind, is_boss(&ranks, entity)) {
+            let seconds = arts::jump_stun(mind.level);
+            // Its burning light for its hold, where the original's shows at the Gladiator for
+            // 0.5 s (`0x5009F6`; docs/decisions/arts.md, "Gladiator's jump's light at each
+            // creature it stuns").
+            crate::holding_sights::burn(&mut commands, entity, seconds);
+            // Stopped first (`0x500978`).
+            crate::making::stun(&mut commands, entity, seconds);
+        }
     }
 }
