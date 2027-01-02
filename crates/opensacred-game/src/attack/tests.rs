@@ -1675,3 +1675,219 @@ fn ended_skips_called_when_art_shot_ends_early() {
     assert!(world.get::<crate::making::Called>(normal_hero).is_some());
     assert!(world.get::<crate::making::Called>(cut_hero).is_none());
 }
+
+#[test]
+fn post_act_spell_click_cuts_cast_at_next_tick_including_in_combo() {
+    // #7525 (a) (`0x53AAAA`, docs/re/arts.md, "A click during the cast"): `waits_for_art` never
+    // holds a post-act `Style::Cast` under `combo_runs`, and a post-act left click cuts the cast
+    // at the next tick both standalone and in a combo.
+    let cast = crate::making::Playing::cast_letting_go_at(Entity::PLACEHOLDER);
+    assert!(!waits_for_art(Some(&cast), false));
+    assert!(!waits_for_art(Some(&cast), true));
+    let weapon = crate::making::Playing::letting_go_at(Entity::PLACEHOLDER);
+    assert!(!waits_for_art(Some(&weapon), false));
+    assert!(waits_for_art(Some(&weapon), true));
+
+    for in_combo in [false, true] {
+        let (mut app, hero, foe, _player) = ordered_at(reach());
+        if in_combo {
+            app.insert_resource(crate::combos::ComboRun::running_for_test(Some(foe)));
+        }
+        app.world_mut().entity_mut(hero).insert((
+            crate::making::Making {
+                art: 5,
+                target: foe,
+                point: None,
+                level: None,
+            },
+            crate::making::Playing::cast_letting_go_at(foe),
+        ));
+        frame::<crate::voices::Speak>(&mut app, true);
+        let world = app.world();
+        assert!(
+            world.get::<crate::making::Making>(hero).is_none(),
+            "combo={in_combo}"
+        );
+        assert!(
+            world.get::<crate::making::Playing>(hero).is_none(),
+            "combo={in_combo}"
+        );
+        assert!(
+            world.get::<crate::making::Cut>(hero).is_some(),
+            "combo={in_combo}"
+        );
+        assert_eq!(world.get::<Attack>(hero).unwrap().phase, Phase::Deciding);
+    }
+}
+
+#[test]
+fn left_click_on_far_foe_after_art_act_cuts_art_on_comes_on_and_plays_run_clip() {
+    // #7525 (b) (seen for 1024): walking in (`comes_on`) after an art's act calls `cut_art` so
+    // `hero::run` plays the run clip instead of gliding in the art's clip.
+    let (mut app, hero, foe, player) = ordered_at(500.0);
+    app.insert_resource(walled())
+        .insert_resource(hero::Hero::new(
+            String::new(),
+            [String::new(), String::new(), String::new()],
+            at_cell(5.0, 5.0),
+        ))
+        .init_resource::<crate::buildings::Buildings>()
+        .init_resource::<crate::crowd::Crowd>()
+        .init_resource::<crate::doors::ClosedDoors>()
+        .init_resource::<Assets<AnimationGraph>>()
+        .add_systems(Update, (hero::take_orders, hero::run).chain().after(engage));
+    // `Clips::played_by` places the run clip at node 2 (`moving[1]`).
+    let run_node = AnimationNodeIndex::new(2);
+    app.world_mut().entity_mut(hero).insert((
+        Transform::from_translation(at_cell(5.0, 5.0)),
+        crate::making::Making {
+            art: 1024,
+            target: foe,
+            point: None,
+            level: None,
+        },
+        crate::making::Playing::letting_go_at(foe),
+    ));
+    app.world_mut()
+        .entity_mut(foe)
+        .insert(GlobalTransform::from_translation(at_cell(12.0, 5.0)));
+
+    // Tick 1: `Ordered -> Deciding`.
+    frame::<crate::voices::Speak>(&mut app, true);
+    assert_eq!(
+        app.world().get::<Attack>(hero).unwrap().phase,
+        Phase::Deciding
+    );
+    // Tick 2: `Deciding -> ComesOn`, cuts the art, orders the walk, and `hero::run` plays run clip.
+    app.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(Duration::from_millis(100));
+    frame::<crate::voices::Speak>(&mut app, true);
+    let world = app.world();
+    assert_eq!(world.get::<Attack>(hero).unwrap().phase, Phase::ComesOn);
+    assert!(world.get::<crate::making::Making>(hero).is_none());
+    assert!(world.get::<crate::making::Playing>(hero).is_none());
+    assert!(world.get::<crate::making::Cut>(hero).is_some());
+    assert!(world.get::<Body>(hero).unwrap().target().is_some());
+    let main_clip = world
+        .get::<AnimationTransitions>(player)
+        .and_then(AnimationTransitions::get_main_animation);
+    assert_eq!(main_clip, Some(run_node));
+}
+
+#[test]
+fn attack_aim_and_hero_steer_see_same_frame_deaf_state_on_1022_and_1030() {
+    // #7525 (c) (`0x52FB88`, `0x52EE6B`): `hero::deafen` ordered before `attack::aim` and
+    // `hero::steer` applies deferred `Deaf` changes on the same frame for both start and clear.
+    use bevy::camera::CameraProjection;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<Aim>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .insert_resource(crate::hud::Pointer(Some(Vec2::new(400.0, 300.0))))
+        .insert_resource(walled())
+        .init_resource::<crate::buildings::Buildings>()
+        .add_systems(Update, (hero::deafen, hero::steer).chain())
+        .add_systems(Update, aim.after(hero::deafen).before(hero::steer));
+    let world = app.world_mut();
+    let mut projection = OrthographicProjection {
+        far: 5_000.0,
+        ..OrthographicProjection::default_3d()
+    };
+    projection.update(800.0, 600.0);
+    let mut camera = Camera::default();
+    camera.computed.clip_from_view = projection.get_clip_from_view();
+    camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+        physical_size: UVec2::new(800, 600),
+        scale_factor: 1.0,
+    });
+    world.spawn((
+        camera,
+        GlobalTransform::from(
+            Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+        ),
+    ));
+    let mut mind = Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2));
+    mind.side = 2;
+    let foe = world
+        .spawn((
+            mind,
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    let hero = world.spawn((Transform::default(), Body::standing())).id();
+
+    let click_foe = |app: &mut App| {
+        app.world_mut()
+            .insert_resource(crate::under_cursor::UnderCursor(Some(foe)));
+        app.world_mut().entity_mut(hero).remove::<Attack>();
+        click(app, true, true);
+        app.world().get::<Attack>(hero).is_some()
+    };
+    let click_ground = |app: &mut App| {
+        app.world_mut()
+            .insert_resource(crate::under_cursor::UnderCursor(None));
+        app.world_mut().get_mut::<Body>(hero).unwrap().stop();
+        click(app, true, true);
+        app.world().get::<Body>(hero).unwrap().ordered()
+    };
+
+    // 1022 start frame (no `Deaf` component yet): same-frame `deafen` inserts `Deaf`, dropping
+    // both attack and ground clicks on that very frame.
+    let making_1022 = crate::making::Making {
+        art: 1022,
+        target: hero,
+        point: None,
+        level: None,
+    };
+    app.world_mut()
+        .entity_mut(hero)
+        .insert((making_1022, crate::making::Playing::stand_in(hero)));
+    assert!(!click_foe(&mut app));
+    app.world_mut()
+        .entity_mut(hero)
+        .remove::<crate::hero::Deaf>();
+    assert!(!click_ground(&mut app));
+
+    // 1022 clear frame (`struck = 1`, `Deaf` still present): same-frame `deafen` removes `Deaf`,
+    // accepting both attack and ground clicks on that very frame.
+    app.world_mut()
+        .entity_mut(hero)
+        .insert((crate::making::Playing::struck_at(hero), crate::hero::Deaf));
+    assert!(click_foe(&mut app));
+    app.world_mut().entity_mut(hero).insert(crate::hero::Deaf);
+    assert!(click_ground(&mut app));
+
+    // 1030 act start frame (`struck = 1`, no `Deaf` component yet): drops both clicks same frame.
+    app.world_mut()
+        .entity_mut(hero)
+        .remove::<crate::hero::Deaf>()
+        .insert((
+            crate::making::Making {
+                art: 1030,
+                target: foe,
+                point: None,
+                level: None,
+            },
+            crate::making::Playing::struck_at(foe),
+        ));
+    assert!(!click_foe(&mut app));
+    app.world_mut()
+        .entity_mut(hero)
+        .remove::<crate::hero::Deaf>();
+    assert!(!click_ground(&mut app));
+
+    // 1030 clear frame (`Playing` removed, `Deaf` still present): accepts both clicks same frame.
+    app.world_mut()
+        .entity_mut(hero)
+        .remove::<crate::making::Playing>()
+        .insert(crate::hero::Deaf);
+    assert!(click_foe(&mut app));
+    app.world_mut().entity_mut(hero).insert(crate::hero::Deaf);
+    assert!(click_ground(&mut app));
+}

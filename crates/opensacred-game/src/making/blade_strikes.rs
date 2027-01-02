@@ -70,9 +70,10 @@ pub(super) fn blades(
         return;
     }
     for (hero, mut playing, blade, making, body) in &mut heroes {
-        // From the first run past its clip's blend (docs/re/arts.md, "The wait for the clip's
-        // blend"), which `styles::make` before this tells (`Playing::blended`).
-        if playing.style != Style::Blades || playing.blend > 0.0 {
+        // From the first run past its clip's blend until its queued stance starts (`+0x214`,
+        // `0x503B20`; docs/re/arts.md, "The wait for the clip's blend", "The art's end and the
+        // stance after it"), which `styles::make` before this tells (`Playing::blended`).
+        if playing.style != Style::Blades || playing.blend > 0.0 || playing.stance.is_some() {
             continue;
         }
         let Some(blade) = blade.copied() else {

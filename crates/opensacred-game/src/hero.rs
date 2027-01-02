@@ -1607,7 +1607,7 @@ pub struct Deaf;
     clippy::type_complexity,
     reason = "a Bevy system's query carries its components"
 )]
-fn deafen(
+pub(crate) fn deafen(
     mut commands: Commands,
     heroes: Query<
         (
@@ -3090,7 +3090,8 @@ impl Plugin for HeroPlugin {
             .add_systems(
                 Update,
                 (
-                    (pace, deafen, steer.in_set(crate::frame::OnWorld))
+                    deafen.in_set(Unpaused),
+                    (pace, steer.in_set(crate::frame::OnWorld))
                         .in_set(Unpaused)
                         .in_set(Control),
                     take_orders.run_if(crate::frame::ticked),

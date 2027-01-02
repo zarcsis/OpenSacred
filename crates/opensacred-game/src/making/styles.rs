@@ -346,9 +346,11 @@ pub(super) struct Act<'a> {
 
 impl Act<'_> {
     /// Whether its executor's run goes on to the art's case in this frame: at a tick of the world,
-    /// once its first clip has blended in (docs/re/arts.md, "The wait for the clip's blend").
+    /// once its first clip has blended in and before its queued stance has started (`+0x214` still
+    /// present; `0x503B20`, `0x50E8D7`–`0x50E905`; docs/re/arts.md, "The art's end and the stance
+    /// after it", "The wait for the clip's blend").
     pub(super) fn ready(&self) -> bool {
-        self.at_tick && self.blended
+        self.at_tick && self.blended && self.playing.stance.is_none()
     }
 
     /// Whether a point of the clip, its share still to play, is due with `done` of it played:
@@ -693,25 +695,30 @@ pub(super) fn advance<'a>(
     // Its clip, gone once the stance after it has blended in.
     let clip = player
         .animation(playing.node)
-        .map(|active| (active.seek_time(), active.speed()));
+        .map(|active| (active.seek_time(), active.speed(), active.is_finished()));
+    let mut clip_finished = false;
     let done = match clip {
-        Some((seek, rate)) => {
+        Some((seek, rate, ended)) => {
             playing.played = seek;
-            // The stance queued after its clip, of what the hero holds then, starts once
-            // what is left of the clip is the stance's blend, 0.1 over the rate of the attack
-            // speed, none after the jumps, at the rate 1.0 (docs/re/arts.md, "The art's end
-            // and the stance after it", #4203, "The art's later clips").
-            let left = (playing.length - seek).max(0.0) / rate.abs().max(f32::EPSILON);
-            let quickened =
-                fight::attack_speed(combat, frenzy, (arts.kind, effects, Some(&*rules)));
-            let blend = arts::stance_blend(arts.kind, playing.style, quickened);
-            if playing.stance.is_none() && arts::stance_starts(left, blend) {
-                let factor = factors.of_node(Some(&**graphs), clips.graph(), standing);
-                transitions
-                    .play(player, standing, Duration::from_secs_f32(blend))
-                    .repeat()
-                    .set_speed(speed.0 * factor);
-                playing.stance = Some(0);
+            clip_finished = ended;
+            // Spells (`0x51D150`, `0x51D68E`) do not queue a standing clip after their cast clip;
+            // `magic::cast` ends them once acted with less than 0.3 s left, or at the clip's end
+            // (docs/re/arts.md, "The spells' cast"). Weapon arts start their queued stance once
+            // what is left of the clip is `0.1/a` (docs/re/arts.md, "The art's end and the stance
+            // after it", #4203, "The art's later clips").
+            if !playing.is_cast() {
+                let left = (playing.length - seek).max(0.0) / rate.abs().max(f32::EPSILON);
+                let quickened =
+                    fight::attack_speed(combat, frenzy, (arts.kind, effects, Some(&*rules)));
+                let blend = arts::stance_blend(arts.kind, playing.style, quickened);
+                if playing.stance.is_none() && arts::stance_starts(left, blend) {
+                    let factor = factors.of_node(Some(&**graphs), clips.graph(), standing);
+                    transitions
+                        .play(player, standing, Duration::from_secs_f32(blend))
+                        .repeat()
+                        .set_speed(speed.0 * factor);
+                    playing.stance = Some(0);
+                }
             }
             seek / playing.length
         }
@@ -728,13 +735,18 @@ pub(super) fn advance<'a>(
     // Its executor runs at the world's ticks alone: it acts at the first tick past its share
     // of the clip, counted from the clip's start at a tick (docs/re/arts.md, "At the world's
     // ticks", #4135); it ends at the second tick after its stance started, the stance then
-    // whole (`arts::ends_after_stance`, #4203). An attack ordered while it plays is taken at
-    // the second tick after its last act (`Playing::act`), and its strike's clip ends the art
-    // (`attack::engage`; docs/decisions/arts.md, "Art after its act ended by the attack's
-    // strike", "A Ctrl click on the ground while an art plays"); the Vampiress's arts so too (`0x50E8D7`, `0x53AAAA`–`0x53AAC8`;
-    // docs/re/arts.md, "Her arts' ends", "The click after the act", #4072). It acts only
-    // once its first clip has blended in (`Playing::blended`, #4259).
-    let finished = arts::ends_after_stance(playing.stance);
+    // whole (`arts::ends_after_stance`, #4203), or at its clip's end for a spell cast (`0x521D60`).
+    // An attack ordered while a weapon art plays is taken at the second tick after its last act
+    // (`Playing::act`), and its strike's clip ends the art (`attack::engage`;
+    // docs/decisions/arts.md, "Art after its act ended by the attack's strike", "A Ctrl click on
+    // the ground while an art plays"); the Vampiress's arts so too (`0x50E8D7`,
+    // `0x53AAAA`–`0x53AAC8`; docs/re/arts.md, "Her arts' ends", "The click after the act", #4072).
+    // It acts only once its first clip has blended in (`Playing::blended`, #4259).
+    let finished = if playing.is_cast() {
+        (at_tick && clip_finished) || arts::ends_after_stance(playing.stance)
+    } else {
+        arts::ends_after_stance(playing.stance)
+    };
     let blended = playing.blended(done);
     let gun_held = holding.is_some_and(|holding| holding.0.gun);
     Some(Act {

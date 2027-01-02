@@ -408,11 +408,12 @@ impl Playing {
     }
 
     /// A spell's one act (`0x522480`): its hit counted (clearing `+0x200` bit `0x10` at the act,
-    /// `0x5293E4`), and the ticks after it counted from here on ([`Playing::lets_go`];
+    /// `0x5293E4`), and its post-act tick count started at 1 so a click ordered after the act is
+    /// taken at the next tick (`0x53AAAA` waits on weapon arts 8–15 alone; [`Playing::lets_go`];
     /// docs/re/arts.md, "A click during the cast").
     fn spell_acts(&mut self) {
         self.struck = 1;
-        self.act();
+        self.acted.get_or_insert(1);
     }
 
     /// Whether its first clip has blended in, `done` of its clip played: until then each later
@@ -449,6 +450,28 @@ impl Playing {
     pub(crate) fn letting_go_at(target: Entity) -> Self {
         Self {
             acted: Some(2),
+            ..Self::stand_in(target)
+        }
+    }
+
+    /// A spell cast of no clip at `target` that has acted and reached its post-act tick
+    /// ([`Playing::lets_go`]), for the other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn cast_letting_go_at(target: Entity) -> Self {
+        Self {
+            style: Style::Cast(155),
+            struck: 1,
+            acted: Some(2),
+            ..Self::stand_in(target)
+        }
+    }
+
+    /// An art's action of no clip at `target` whose act has struck (`struck = 1`), for the other
+    /// modules' tests.
+    #[cfg(test)]
+    pub(crate) fn struck_at(target: Entity) -> Self {
+        Self {
+            struck: 1,
             ..Self::stand_in(target)
         }
     }

@@ -493,12 +493,15 @@ pub(crate) fn aim(
     }
 }
 
-/// Whether an attack ordered while the art `playing` plays waits at this frame ([`engage`]): until
-/// the second tick after the art's last act ([`crate::making::Playing::lets_go`]), and on while a
-/// combo runs (`combo_runs`), whose next step or end past its last takes it away
-/// (`0x53AA63`–`0x53AAC8`; docs/re/arts.md, "A left click during a combo").
+/// Whether an attack ordered while the art `playing` plays waits at this frame ([`engage`]): for
+/// weapon arts, until the second tick after the art's last act
+/// ([`crate::making::Playing::lets_go`]), and on while a combo runs (`combo_runs`), whose next
+/// step or end past its last takes it away (`0x53AA63`–`0x53AAC8`; docs/re/arts.md, "A left click
+/// during a combo"). A spell's cast (action 4, [`crate::making::Playing::is_cast`]) is not held by
+/// `0x53AAAA` once it has acted: pre-act clicks are dropped by [`hero::Deaf`], and a post-act
+/// click is taken at the next tick, in a combo too (docs/re/arts.md, "A click during the cast").
 pub(crate) fn waits_for_art(playing: Option<&crate::making::Playing>, combo_runs: bool) -> bool {
-    playing.is_some_and(|playing| !playing.lets_go() || combo_runs)
+    playing.is_some_and(|playing| !playing.lets_go() || (!playing.is_cast() && combo_runs))
 }
 
 /// What a gun's shot needs to strike: the shooter's gun's muzzle ([`crate::gun_fires::muzzle`])
@@ -1229,6 +1232,14 @@ fn engage(
             continue;
         }
         if !now && attack.phase == Phase::Ordered && !attack.in_the_air() {
+            // A post-act click during a spell cast cuts the cast immediately on the tick the
+            // attack takes the AI state (`0x53AAAA` does not hold action 4, so a combo's spell
+            // cast must not advance to its next step over the click; docs/re/arts.md, "A click
+            // during the cast").
+            if playing.is_some_and(crate::making::Playing::is_cast) {
+                debug!("attack: a post-act click takes the action from its cast");
+                crate::making::cut_art(&mut commands, hero);
+            }
             // The click's order taken at this tick, it decides at the next. In melee, the hero of
             // set 60 first cages a ranged fighter or a mage beyond 200 by `R(0, 99)` below
             // `⌊30·D⌋`: ten cages of the plant cage at the level 2 (the AI's sub-state 0,
@@ -1271,6 +1282,13 @@ fn engage(
             minds::hero_comes_on(attack.at_once, distance, reach, levels_meet)
         };
         if comes_on {
+            // Walking to a target after an art's act cuts the art so `hero::run` plays the gait
+            // clip instead of gliding in the art's clip (seen for 1024; docs/re/arts.md, "The
+            // Vampiress's").
+            if playing.is_some() {
+                debug!("attack: the hero's approach takes the action from its art");
+                crate::making::cut_art(&mut commands, hero);
+            }
             body.send_to(aimed, onto);
             attack.phase = Phase::ComesOn;
             continue;
@@ -1494,6 +1512,7 @@ impl Plugin for AttackPlugin {
                 (
                     aim.in_set(Control)
                         .in_set(crate::frame::OnWorld)
+                        .after(hero::deafen)
                         .before(hero::steer),
                     // After the arts, whose acts and ends it waits for (#4203).
                     engage

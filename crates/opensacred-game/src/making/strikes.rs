@@ -298,21 +298,17 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         ref mut playing,
         ..
     } = *act;
-    // Its strikes at its points, then its clip plays on to its end, its last strike
-    // its act (seen for 1059, docs/re/arts.md, "The click after the act", #4203).
-    // With no hit points its act is marked at its first run past the blend and it plays
-    // on so too (#4264).
-    let Some(&point) = playing.points.get(playing.struck) else {
-        if playing.points.is_empty() && ready {
-            playing.act();
-        }
+    // Its strikes at its points, then its clip plays on to its end, its last strike (or empty-
+    // points act, target-gone end, or standing-clip end) marking `+0x16C` (`playing.acted`;
+    // seen for 1059, docs/re/arts.md, "The click after the act", #4203).
+    if playing.acted.is_some() {
         if finished && playing.lost {
             cut_art(commands, hero);
         } else if finished {
             end(commands);
         }
         return;
-    };
+    }
     if !ready {
         if finished {
             end(commands);
@@ -323,6 +319,10 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     // `0x514BA7` jumping to `0x514CA8`) and fires at each hit point at its one target, alive or
     // not, at any distance (`0x514B62` to `0x514CA8`, `0x514E8F`).
     if making.art == arts::DWARF_ATTACKE && gun_held {
+        let Some(&point) = playing.points.get(playing.struck) else {
+            playing.act();
+            return;
+        };
         if !due(point, done) {
             if finished {
                 end(commands);
@@ -395,24 +395,32 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             }
             // The Dwarf's (`0x514B5C`–`0x514CA8`): goes on to its hit points, turning to the
             // order's point and striking nothing at each.
-            arts::TargetGone::Points if due(point, done) => {
-                if making.art == arts::DWARF_ATTACKE {
-                    fires.write(crate::sfx::Gunfire { shooter: hero });
-                }
-                let toward = (playing.point - here).with_y(0.0);
-                if toward.length() > f32::EPSILON {
-                    transform.rotation = hero::facing(toward);
-                }
-                if playing.struck == 0 {
-                    arts.start(making.art);
-                }
-                playing.struck += 1;
-                if playing.struck >= playing.points.len() {
+            arts::TargetGone::Points => {
+                let Some(&point) = playing.points.get(playing.struck) else {
                     playing.act();
+                    return;
+                };
+                if due(point, done) {
+                    if making.art == arts::DWARF_ATTACKE {
+                        fires.write(crate::sfx::Gunfire { shooter: hero });
+                    }
+                    let toward = (playing.point - here).with_y(0.0);
+                    if toward.length() > f32::EPSILON {
+                        transform.rotation = hero::facing(toward);
+                    }
+                    if playing.struck == 0 {
+                        arts.start(making.art);
+                    }
+                    playing.struck += 1;
+                    if playing.struck >= playing.points.len() {
+                        playing.act();
+                    }
+                } else if finished {
+                    end(commands);
                 }
             }
-            arts::TargetGone::Points | arts::TargetGone::PlaysOn if finished => end(commands),
-            arts::TargetGone::Points | arts::TargetGone::PlaysOn => {}
+            arts::TargetGone::PlaysOn if finished => end(commands),
+            arts::TargetGone::PlaysOn => {}
         }
         return;
     }
@@ -455,6 +463,12 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         }
         playing.target = chosen;
     }
+    // With no hit points (`0x4FF7AB`, `0x4FF7CE`, `0x519996`), its act is marked at the first run
+    // past the blend once target-gone and `attacke_next` checks pass (#4264).
+    let Some(&point) = playing.points.get(playing.struck) else {
+        playing.act();
+        return;
+    };
     if !due(point, done) {
         if finished {
             end(commands);

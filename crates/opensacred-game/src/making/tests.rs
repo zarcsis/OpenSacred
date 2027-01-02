@@ -1133,8 +1133,9 @@ fn a_spell_holds_the_bit_0x10_until_its_act_and_an_art_by_its_own_runs() {
 }
 
 #[test]
-fn an_attack_ordered_after_a_spells_act_is_taken_at_the_second_tick_after_it() {
-    // docs/re/arts.md, "A click during the cast" (#5393): not held to the cast's end.
+fn an_attack_ordered_after_a_spells_act_is_taken_at_the_first_tick_after_it() {
+    // docs/re/arts.md, "A click during the cast" (#5393, #7525): `0x53AAAA` waits on weapon arts
+    // 8–15 alone, so a click after a spell's act is taken at the next tick (`acted` starts at 1).
     let mut cast = Playing {
         style: Style::Cast(154),
         ..Playing::stand_in(Entity::PLACEHOLDER)
@@ -1148,7 +1149,7 @@ fn an_attack_ordered_after_a_spells_act_is_taken_at_the_second_tick_after_it() {
         taken.push(cast.lets_go());
         cast.acted = cast.acted.map(|ticks| ticks + 1);
     }
-    assert_eq!(taken, [false, false, true]);
+    assert_eq!(taken, [false, true, true]);
 }
 
 #[test]
@@ -3568,6 +3569,210 @@ fn arts_1079_1083_1094_and_1092_wait_for_runner_under_combo_and_unacted_cast_cut
     cast.run(0.1, true);
     assert!(cast.app.world().get::<Playing>(cast.hero).is_none());
     assert!(cast.app.world().get::<Cut>(cast.hero).is_some());
+}
+
+#[test]
+fn late_acting_spell_cast_does_not_queue_stance_before_acting() {
+    // #7530 (a) (`0x51D150`, `0x51D68E`): `styles::advance` must not queue `stance_blend`
+    // (`0.1/a`) on `Style::Cast(_)`, so late-acting spells like spell 62 (share `0.1`,
+    // `point = 0.9`) act without cutting to standing first.
+    let record = weapon_art(62, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+    let mut stage = Stage::new(9, record);
+    let target = stage.creature(Vec3::X * 50.0, true, 100);
+    let mut playing = Playing::stand_in(target);
+    playing.style = Style::Cast(154);
+    playing.length = 1.0;
+    playing.seconds = 1.0;
+    playing.points = vec![0.9];
+    playing.blend = 0.0;
+    stage.play(playing);
+    // `left = 0.09 <= 0.1/a`, yet `done = 0.91 > 0.9`: must not play standing clip before acting.
+    let mut acted_spells = Vec::new();
+    stage.run(0.91, true);
+    let mut acts = stage
+        .app
+        .world_mut()
+        .resource_mut::<Messages<crate::spells::Acts>>();
+    acted_spells.extend(acts.drain().map(|event| event.spell));
+    assert_eq!(acted_spells, [62]);
+    // Because `left = 0.09 < 0.3` and `!combo`, `magic::cast` ends the cast after acting without
+    // having started the queued stance transition in `styles::advance`.
+    assert!(stage.app.world().get::<Playing>(stage.hero).is_none());
+    let main_clip = stage
+        .app
+        .world()
+        .get::<AnimationTransitions>(stage.player)
+        .and_then(AnimationTransitions::get_main_animation);
+    assert_eq!(main_clip, Some(AnimationNodeIndex::new(STAGE_NODE)));
+
+    // Under a combo (`cast_ends` stays false at `left = 0.09`), `playing.stance` stays `None`.
+    let mut combo_stage = Stage::new(9, weapon_art(62, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2])));
+    combo_stage
+        .app
+        .insert_resource(crate::combos::ComboRun::running_for_test(None));
+    let target = combo_stage.creature(Vec3::X * 50.0, true, 100);
+    let mut playing = Playing::stand_in(target);
+    playing.style = Style::Cast(154);
+    playing.length = 1.0;
+    playing.seconds = 1.0;
+    playing.points = vec![0.9];
+    playing.blend = 0.0;
+    combo_stage.play(playing);
+    combo_stage.run(0.91, true);
+    let playing = combo_stage
+        .app
+        .world()
+        .get::<Playing>(combo_stage.hero)
+        .expect("cast stays active under combo");
+    assert_eq!(playing.struck, 1);
+    assert_eq!(playing.stance, None);
+}
+
+#[test]
+fn rundum_and_blades_do_not_strike_once_stance_starts() {
+    // #7530 (b) (`0x503B20`, `0x50E8D7`–`0x50E905`): `Act::ready` and `blade_strikes::blades`
+    // must stop running once `playing.stance.is_some()` (tick 1 after stance starts).
+    let record = weapon_art(1057, [1.0, 0.0], [0.0; 2], ([120, 0], [0; 2]));
+    let mut stage = Stage::new(2, record);
+    stage.app.world_mut().spawn((
+        Name::new("Bip01 R Hand"),
+        GlobalTransform::IDENTITY,
+        ChildOf(stage.hero),
+    ));
+    let goblin = stage.creature(Vec3::ZERO, true, 100);
+    let mut playing = Playing::stand_in(goblin);
+    playing.style = Style::Rundum;
+    playing.length = 1.0;
+    playing.seconds = 1.0;
+    playing.blend = 0.0;
+    playing.stance = Some(0);
+    stage.play(playing);
+    // Tick 1 after stance starts (`stance` increments 0 -> 1, `finished == false`): no strike.
+    stage.run(0.5, true);
+    let hits: Vec<_> = stage
+        .app
+        .world_mut()
+        .resource_mut::<Messages<fight::Hit>>()
+        .drain()
+        .collect();
+    assert!(hits.is_empty());
+
+    // Without stance started (`stance == None`), `Rundum` strikes the goblin.
+    stage
+        .app
+        .world_mut()
+        .get_mut::<Playing>(stage.hero)
+        .unwrap()
+        .stance = None;
+    stage.run(0.5, true);
+    let hits: Vec<_> = stage
+        .app
+        .world_mut()
+        .resource_mut::<Messages<fight::Hit>>()
+        .drain()
+        .collect();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].target, goblin);
+
+    // Same for `blade_strikes::blades` when `playing.stance == Some(1)`.
+    #[derive(Resource, Default)]
+    struct Struck(Vec<Entity>);
+    fn struck(mut hits: MessageReader<fight::Hit>, mut struck: ResMut<Struck>) {
+        struck.0.extend(hits.read().map(|hit| hit.target));
+    }
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<WorldTick>()
+        .init_resource::<Struck>()
+        .add_message::<fight::Hit>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<Spark>()
+        .add_systems(Update, (blades, struck).chain());
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    let target = app.world_mut().spawn_empty().id();
+    let hero = app
+        .world_mut()
+        .spawn((
+            Playing {
+                style: Style::Blades,
+                blend: 0.0,
+                stance: Some(1),
+                ..Playing::stand_in(target)
+            },
+            Blade {
+                right: true,
+                size: 50.0,
+            },
+        ))
+        .id();
+    app.world_mut().spawn((
+        Name::new("Bone_weapon_01"),
+        GlobalTransform::IDENTITY,
+        ChildOf(hero),
+    ));
+    let mind = Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8));
+    let foe = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::IDENTITY,
+            mind,
+            Health {
+                current: 40,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    app.update();
+    assert!(app.world().resource::<Struck>().0.is_empty());
+    app.world_mut().get_mut::<Playing>(hero).unwrap().stance = None;
+    app.update();
+    assert_eq!(app.world().resource::<Struck>().0, [foe]);
+}
+
+#[test]
+fn empty_points_attacke_still_ends_on_target_gone_or_no_hostile_in_reach() {
+    // #7530 (c) (`0x4FF471`–`0x4FF7AB`, `0x4FF827`): an `Attacke` clip with empty `points` must
+    // still run target-gone and `attacke_next` standing-clip end checks before marking its act.
+    // Case 1: despawned target on Gladiator 1059 (`TargetGone::Ends`).
+    let record = weapon_art(1059, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+    let mut gone = Stage::new(2, record.clone());
+    let missing = gone.creature(Vec3::X * 50.0, true, 100);
+    gone.app.world_mut().despawn(missing);
+    let mut playing = Playing::stand_in(missing);
+    playing.style = Style::Attacke;
+    playing.points = Vec::new();
+    playing.blend = 0.0;
+    gone.play(playing);
+    gone.run(0.5, true);
+    let p = gone
+        .app
+        .world()
+        .get::<Playing>(gone.hero)
+        .expect("waits one tick to end");
+    assert!(p.lost && p.stance == Some(1) && p.acted.is_some());
+
+    // Case 2: living target far out of reach with no hostile in `Nearest` (`attacke_next == None`).
+    let mut out_of_reach = Stage::new(2, record);
+    let far = out_of_reach.creature(Vec3::X * 500.0, true, 100);
+    let mut playing = Playing::stand_in(far);
+    playing.style = Style::Attacke;
+    playing.points = Vec::new();
+    playing.blend = 0.0;
+    out_of_reach.play(playing);
+    out_of_reach.run(0.5, true);
+    let p = out_of_reach
+        .app
+        .world()
+        .get::<Playing>(out_of_reach.hero)
+        .expect("plays standing clip and waits to end");
+    assert!(p.stance.is_some() && p.acted.is_some());
+    let main_clip = out_of_reach
+        .app
+        .world()
+        .get::<AnimationTransitions>(out_of_reach.player)
+        .and_then(AnimationTransitions::get_main_animation);
+    assert_ne!(main_clip, Some(AnimationNodeIndex::new(STAGE_NODE)));
 }
 
 mod effects;
