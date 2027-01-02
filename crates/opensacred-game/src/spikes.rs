@@ -145,13 +145,12 @@ fn raise(
                         .with_scale(Vec3::ZERO),
                     Visibility::Hidden,
                     model_looks::Ordered::default(),
+                    crate::shadows::Casts,
+                    crate::shadows::AtTopDetail,
                     DespawnOnExit(AppState::InGame),
                 ));
                 if let Some(texture) = &looks.texture {
                     made.insert(Retexture::load(&assets, texture));
-                }
-                if top {
-                    made.insert(crate::shadows::Casts);
                 }
                 Some(made.id())
             })
@@ -237,6 +236,7 @@ fn glows(
                     Mesh3d(mesh.0.clone()),
                     MeshMaterial3d(material.clone()),
                     tag.clone(),
+                    crate::shadows::NoShadow,
                     RenderLayers::layer(iso::UNTINTED),
                     ChildOf(entity),
                 ));
@@ -399,14 +399,52 @@ mod tests {
         });
 
         app.update();
-        let mut q = app
-            .world_mut()
-            .query::<(Entity, &ChildOf, Option<&RenderLayers>)>();
+        let mut q = app.world_mut().query::<(
+            Entity,
+            &ChildOf,
+            Option<&RenderLayers>,
+            Has<crate::shadows::NoShadow>,
+        )>();
         let copies: Vec<_> = q
             .iter(app.world())
-            .filter(|(_, parent, _)| parent.parent() == base_mesh)
-            .map(|(_, _, layers)| layers.cloned())
+            .filter(|(_, parent, _, _)| parent.parent() == base_mesh)
+            .map(|(_, _, layers, no_shadow)| (layers.cloned(), no_shadow))
             .collect();
-        assert_eq!(copies, vec![Some(RenderLayers::layer(iso::UNTINTED))]);
+        assert_eq!(
+            copies,
+            vec![(Some(RenderLayers::layer(iso::UNTINTED)), true)]
+        );
+    }
+
+    #[test]
+    fn raise_attaches_casts_and_at_top_detail_at_every_spawn_detail() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .init_resource::<Dice>()
+            .insert_resource(Looks {
+                made: true,
+                models: vec![Some("models/spike.glb".into()); 10],
+                texture: None,
+                glows: [None, None],
+            });
+        let mut settings = crate::settings::Settings::default();
+        settings.graphics.detail = 1;
+        app.insert_resource(settings);
+        let world = app.world_mut();
+        world.spawn(Raise {
+            kind: SpikesKind::Demon,
+            ground: Vec3::ZERO,
+            origin: Vec3::ZERO,
+            glow: [1.0; 4],
+        });
+        world.run_system_cached(raise).unwrap();
+        let shown = world.query::<&Shown>().single(world).expect("Shown");
+        assert!(!shown.models.is_empty());
+        for model in shown.models.iter().flatten() {
+            assert!(world.get::<crate::shadows::Casts>(*model).is_some());
+            assert!(world.get::<crate::shadows::AtTopDetail>(*model).is_some());
+        }
     }
 }

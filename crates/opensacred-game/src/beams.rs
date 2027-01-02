@@ -45,7 +45,7 @@ pub(crate) enum End {
 /// The bones' names by their index (`0x401000`, the table of 32-byte names at `0x8E7200`;
 /// docs/re/effects.md, "The FX event"), of which the life leech's beam and the brain-footer's
 /// stare roll one of their target's.
-pub(crate) static BONES: [&str; 50] = [
+const BONE_NAMES: [&str; 50] = [
     "__Root",
     "Bip01 L Hand",
     "Bip01 R Hand",
@@ -98,11 +98,34 @@ pub(crate) static BONES: [&str; 50] = [
     "Shildbone",
 ];
 
+/// Static view of [`BONE_NAMES`] for callers taking runtime `&'static [&str]` slices.
+pub(crate) static BONES: [&str; 50] = BONE_NAMES;
+
+/// Each entry of [`BONE_NAMES`] paired with its `"__Root"` fallback (`0x44CA30`, bone 0).
+const fn bones_with_root(bones: [&'static str; 50]) -> [[&'static str; 2]; 50] {
+    let mut pairs = [["__Root"; 2]; 50];
+    let mut i = 0;
+    while i < bones.len() {
+        pairs[i] = [bones[i], bones[0]];
+        i += 1;
+    }
+    pairs
+}
+
+static BONES_OR_ROOT: [[&str; 2]; 50] = bones_with_root(BONE_NAMES);
+const NECK_OR_ROOT: [&str; 2] = [crate::making::NECK, "__Root"];
+
 impl End {
     /// A creature's bone of the table's `index` ([`BONES`]), else its root (`0x44CA30`, the bone
     /// 0).
     pub(crate) fn bone(of: Entity, index: usize) -> Self {
-        Self::Bone(of, BONES.get(index..=index).unwrap_or(&BONES[..1]), 0.0)
+        Self::Bone(
+            of,
+            BONES_OR_ROOT
+                .get(index)
+                .map_or(&BONES[..1], <[&str; 2]>::as_slice),
+            0.0,
+        )
     }
 
     /// A creature's spine (docs/decisions/fight.md, "Life-leech beam falls back to spine height
@@ -113,7 +136,7 @@ impl End {
 
     /// A creature's neck, else its root (`0x44CBB0` of the bone 3).
     pub(crate) fn neck(of: Entity) -> Self {
-        Self::Bone(of, &[crate::making::NECK], 0.0)
+        Self::Bone(of, &NECK_OR_ROOT, 0.0)
     }
 }
 
@@ -247,6 +270,7 @@ fn spawn_segment(
     ));
     segment.with_child((
         Transform::from_xyz(0.0, -start.y, 0.0),
+        Visibility::default(),
         crate::daynight::Light(LASER_LIGHT),
     ));
     let sets = [(material, Some(mesh)), (second.flatten(), second_mesh)];
@@ -455,5 +479,59 @@ impl Plugin for BeamsPlugin {
                 .in_set(Unpaused)
                 .run_if(in_state(AppState::InGame)),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn end_bone_and_neck_fall_back_to_root_bone_and_segment_light_has_visibility() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_resource::<Materials>()
+            .init_resource::<crate::terrain::Heights>()
+            .add_message::<crate::sfx::PlayAt>()
+            .add_systems(Update, place);
+
+        let target = app
+            .world_mut()
+            .spawn(GlobalTransform::from_xyz(10.0, 0.0, 10.0))
+            .id();
+        app.world_mut().spawn((
+            Name::new("__Root"),
+            GlobalTransform::from_xyz(10.0, 20.0, 10.0),
+            ChildOf(target),
+        ));
+
+        let end = Vec3::new(30.0, 20.0, 10.0);
+        app.world_mut()
+            .spawn(unlaid((End::bone(target, 20), End::At(end)), THROUGH | 1));
+        app.world_mut()
+            .spawn(unlaid((End::neck(target), End::At(end)), THROUGH | 1));
+        app.update();
+
+        let starts: Vec<Vec3> = app
+            .world_mut()
+            .query_filtered::<&Transform, With<Segment>>()
+            .iter(app.world())
+            .map(|t| t.translation)
+            .collect();
+        assert_eq!(starts.len(), 2);
+        for start in starts {
+            assert!(
+                (start.y - 20.0).abs() < 1e-4,
+                "expected __Root fallback at y = 20.0, got {start}"
+            );
+        }
+        let lights: Vec<bool> = app
+            .world_mut()
+            .query_filtered::<Has<Visibility>, With<crate::daynight::Light>>()
+            .iter(app.world())
+            .collect();
+        assert_eq!(lights, vec![true, true]);
     }
 }

@@ -281,6 +281,7 @@ fn show(
         let lamp = commands
             .spawn((
                 Transform::from_translation(at.with_y(0.0)),
+                Visibility::default(),
                 Light(particles::BUBBLE_LIGHT),
             ))
             .id();
@@ -539,6 +540,7 @@ fn sonar(
     // Its light of 200 on the ground at the height 0 under it, while it lasts.
     ring.with_child((
         Transform::from_translation(centre.with_y(0.0)),
+        Visibility::default(),
         Light(particles::SONAR_LIGHT),
     ));
     // Unlit and untinted, added whole (`0x763530`).
@@ -667,6 +669,35 @@ mod tests {
                     .is_some()
             );
         }
+        let lights: Vec<bool> = app
+            .world_mut()
+            .query_filtered::<Has<Visibility>, With<Light>>()
+            .iter(app.world())
+            .collect();
+        assert_eq!(lights, vec![true, true]);
+    }
+
+    #[test]
+    fn sonar_ring_child_light_has_visibility() {
+        let mut app = App::new();
+        app.init_resource::<Assets<Mesh>>();
+        let mut meshes = app.world_mut().resource_mut::<Assets<Mesh>>();
+        let mut mesh_assets = std::mem::take(&mut *meshes);
+        let mut commands = app.world_mut().commands();
+        sonar(
+            &mut commands,
+            (Vec3::new(1.0, 2.0, 3.0), SonarRing::default(), None),
+            None,
+            &mut mesh_assets,
+        );
+        app.world_mut().flush();
+        *app.world_mut().resource_mut::<Assets<Mesh>>() = mesh_assets;
+        let has_vis = app
+            .world_mut()
+            .query_filtered::<Has<Visibility>, With<Light>>()
+            .single(app.world())
+            .expect("sonar child light spawned");
+        assert!(has_vis);
     }
 
     #[test]

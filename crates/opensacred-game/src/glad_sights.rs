@@ -314,6 +314,7 @@ fn run(
             let (sin, cos) = turn.sin_cos();
             let corner = |x: f32, y: f32| {
                 root + (across * (x * cos + y * sin) + depth * (y * cos - x * sin)) * half * s
+                    + Vec3::Y * crate::iso::GROUND_LIFT
             };
             quads[2].push_corners(
                 [
@@ -493,5 +494,54 @@ mod tests {
         assert!(!check(false, false, None));
         assert!(!check(true, true, None));
         assert!(!check(false, true, Some((0, 0, 1))));
+    }
+
+    #[test]
+    fn awe_quads_sit_at_ground_lift() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<Dice>()
+            .add_systems(Update, run);
+        let caster = app
+            .world_mut()
+            .spawn(GlobalTransform::from_xyz(10.0, 0.0, 20.0))
+            .id();
+        let meshes: [Handle<Mesh>; 4] =
+            std::array::from_fn(|_| app.world_mut().resource_mut::<Assets<Mesh>>().add(empty()));
+        let aura_mesh = meshes[2].clone();
+        app.world_mut().spawn((
+            Sight {
+                caster,
+                look: GladSight::new(AWE).expect("awe"),
+                meshes,
+            },
+            Transform::default(),
+            GlobalTransform::default(),
+        ));
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f32(0.1));
+        app.update();
+        let mesh = app
+            .world()
+            .resource::<Assets<Mesh>>()
+            .get(&aura_mesh)
+            .unwrap();
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("expected awe aura mesh positions");
+        };
+        assert!(!positions.is_empty());
+        for &[_, y, _] in positions {
+            assert!(
+                (y - crate::iso::GROUND_LIFT).abs() < 1e-4,
+                "expected awe quad at GROUND_LIFT ({}), got y = {y}",
+                crate::iso::GROUND_LIFT
+            );
+        }
     }
 }

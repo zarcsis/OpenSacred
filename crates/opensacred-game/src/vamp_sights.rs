@@ -483,13 +483,14 @@ fn pentagram_on(
         crate::fx::lay(sight.place, (&mut transform, &mut global), parts, &mut laid);
         let (fade, turn) = (sight.look.fade(), sight.look.turn());
         let flat = |half: f32, angle: f32, colour: [f32; 4]| {
+            let lift = Vec3::Y * crate::iso::GROUND_LIFT;
             let mut quads = Quads::default();
             quads.push_corners(
                 [
-                    turned([-half, -half, 0.0], angle),
-                    turned([half, -half, 0.0], angle),
-                    turned([half, half, 0.0], angle),
-                    turned([-half, half, 0.0], angle),
+                    turned([-half, -half, 0.0], angle) + lift,
+                    turned([half, -half, 0.0], angle) + lift,
+                    turned([half, half, 0.0], angle) + lift,
+                    turned([-half, half, 0.0], angle) + lift,
                 ],
                 [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y],
                 colour,
@@ -784,10 +785,10 @@ mod tests {
                     .iter()
                     .zip([[-half, -half], [half, -half], [half, half], [-half, half]])
             {
-                let [mx, my, mz] = crate::bolt_looks::models(*corner);
+                let [mx, my, _] = crate::bolt_looks::models(*corner);
                 let turned = [x * cos + y * sin, y * cos - x * sin];
                 assert!((mx - turned[0]).abs() < 1e-3 && (my - turned[1]).abs() < 1e-3);
-                assert!(mz.abs() < 1e-4);
+                assert!((corner.y - crate::iso::GROUND_LIFT).abs() < 1e-4);
             }
         }
         // It follows its corpse, and stays where it last lay once it is gone.

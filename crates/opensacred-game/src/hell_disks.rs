@@ -303,6 +303,7 @@ fn dress(
                 Mesh3d(mesh.0.clone()),
                 MeshMaterial3d(made[1].clone()),
                 tag.clone(),
+                crate::shadows::NoShadow,
                 RenderLayers::layer(iso::UNTINTED),
                 ChildOf(entity),
             ));
@@ -536,14 +537,20 @@ mod tests {
 
         app.update();
         assert_eq!(app.world().get::<RenderLayers>(base_mesh), None);
-        let mut q = app
-            .world_mut()
-            .query::<(Entity, &ChildOf, Option<&RenderLayers>)>();
+        let mut q = app.world_mut().query::<(
+            Entity,
+            &ChildOf,
+            Option<&RenderLayers>,
+            Has<crate::shadows::NoShadow>,
+        )>();
         let copies: Vec<_> = q
             .iter(app.world())
-            .filter(|(_, parent, _)| parent.parent() == base_mesh)
-            .map(|(_, _, layers)| layers.cloned())
+            .filter(|(_, parent, _, _)| parent.parent() == base_mesh)
+            .map(|(_, _, layers, no_shadow)| (layers.cloned(), no_shadow))
             .collect();
-        assert_eq!(copies, vec![Some(RenderLayers::layer(iso::UNTINTED))]);
+        assert_eq!(
+            copies,
+            vec![(Some(RenderLayers::layer(iso::UNTINTED)), true)]
+        );
     }
 }
