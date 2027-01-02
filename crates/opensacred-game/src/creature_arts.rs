@@ -162,6 +162,13 @@ impl crate::doings::Saves for Makes {
 #[derive(Component, Debug, Default)]
 struct OnTheWay;
 
+/// Marks an NPC's `Attacke` once its ending flag `+0x16C` is set (immediately on its last strike,
+/// or on the first post-blend run of a clip with no hit points, `0x4FF7AB`, `0x4FF2E3`;
+/// docs/re/arts.md, "An art in a strike"), stopping further post-blend target tests while the clip
+/// plays out; cleared automatically whenever [`Makes`] ends.
+#[derive(Component, Debug, Default)]
+struct AttackeActed;
+
 /// Starts each order (`0x4FD0F0`): an art with a non-zero record distance (such as `130`, the two
 /// creatures' reach) walks or steps back until within reach before executing (`0x4FE630`,
 /// `0x4FDB3F`, `0x4FDB8A`, `0x4FDE34`, `0x4FD87A`; docs/re/arts.md, "The order's distance"), then
@@ -432,7 +439,18 @@ fn start(
         };
         let slot = match action.clip {
             ArtClip::Slot(slot) => slot,
-            ArtClip::Attack => crate::motions::Slots::attack_slot(class),
+            // For an NPC (`+0x200` bit `0x40` clear), `0x5467A0(4)` never rolls 4/5 across extra
+            // slots (that branch is hero-only): it returns small spider `27`, any fixed NPC attack
+            // slot (`minds::fixed_attack_slot`, `0x546BCE`–`0x546C47`), else the class's first
+            // slot (`0x546F4D`).
+            ArtClip::Attack => {
+                if mind.creature == 71 {
+                    27
+                } else {
+                    minds::fixed_attack_slot(mind.creature, class)
+                        .unwrap_or_else(|| crate::motions::Slots::attack_slot(class))
+                }
+            }
         };
         // The ice druid's own clip of the Seraphim's arts (`0x506017`, `0x506137`), and the hell
         // golems' and the minimummies' of the Gladiator's `Attacke` (`0x502667`, #3428).
@@ -465,6 +483,7 @@ fn start(
             "creature_arts: {entity} makes {} at {} (the slot {slot}, the level {level})",
             order.art, order.target
         );
+        let rate_scale = if action.fixed { 1.0 } else { action.rate };
         let clip = match &boon {
             Some((_, boon)) => {
                 ScriptClip::boon(slot, action.fixed.then_some(action.rate), boon.point)
@@ -480,7 +499,9 @@ fn start(
                     action.fixed.then_some(action.rate),
                 ),
             },
-        };
+        }
+        .with_blend(action.blend)
+        .with_rate_scale(rate_scale);
         // Its executor turns it to its target at once as the art starts, on foot, the type 701's
         // `Attacke` off it (docs/re/arts.md, "The maker's turn"), one made on itself to its
         // order's target (docs/decisions/arts.md, "Self-made arts keep the maker's facing").
@@ -652,29 +673,38 @@ fn turned(here: Vec3, there: Vec3, angle: f32) -> Option<Quat> {
         .then(|| Quat::from_rotation_y(-angle) * crate::hero::facing(direction))
 }
 
-/// Each hit point of a creature's art's clip ([`ArtHit`]): an `Attacke` strikes its target
-/// while it lives within the two creatures' reach and 45, whatever it is, else the first of the
-/// local hero's list of hostiles alive and hostile to it within them, which becomes its target
-/// and to which it turns, never the hero nor his followers (`arts::attacke_target`;
-/// docs/re/arts.md, "An art in a strike"); none, or its target gone from the world, strikes
-/// nothing (docs/re/arts.md, "Which arts end at their act"). A `Hardhit` strikes its target at
-/// its first, whatever the distance.
+/// Each post-blend tick and hit point ([`ArtHit`]) of a creature's art's clip: an `Attacke` runs
+/// its target check on every post-blend frame while `+0x16C` (`AttackeActed`) is clear (`0x4FF471`–
+/// `0x4FF827`, docs/re/arts.md, "An art in a strike"), striking its target while it lives within
+/// the two creatures' reach and 45, else taking the first of the local hero's list of hostiles
+/// alive and hostile to it (`Mind::hates`, honoring `turned`, `0x548F60`) within them, turning to
+/// it, and never taking the hero nor his followers (`arts::attacke_target`); with none, it plays
+/// its standing clip at its executor's blend and ends (`0x4FF80A`, `0x504071`, `0x506EF6`,
+/// `0x50B360`, `0x50D40A`, `0x50EDDA`, `0x5199D5`; docs/re/arts.md, "Which arts end at their
+/// act"); with its target despawned from the world, Gladiator- and Daemon-executor creatures end
+/// immediately (`0x4FF827`, `0x5199E4`; `arts::attacke_target_gone`). A `Hardhit` strikes its
+/// target at its first hit point, whatever the distance.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries take their components one by one"
 )]
 fn strike(
+    mut commands: Commands,
     mut points: MessageReader<ArtHit>,
     mut makers: Query<
         (
+            Entity,
             &mut Makes,
             Option<&mut Transform>,
             &GlobalTransform,
             &Mind,
             Option<&crate::crowd::InTheWay>,
+            Option<&ScriptClip>,
+            Has<AttackeActed>,
         ),
         Without<npcs::Dies>,
     >,
+    places: Query<(), With<GlobalTransform>>,
     targets: Query<(
         Entity,
         &GlobalTransform,
@@ -687,58 +717,114 @@ fn strike(
     nearest: Res<crate::crowd::Nearest>,
     (mut hits, mut blows): (MessageWriter<fight::Hit>, MessageWriter<crate::sfx::Blow>),
 ) {
+    let mut ended: Vec<Entity> = Vec::new();
+    let mut hit_checked: Vec<Entity> = Vec::new();
+    // Helper resolving `Attacke` target-gone / alive-and-reach / hostile replacement (`0x4FF471`–
+    // `0x4FF827`, `0x548F60`). Returns `true` when the `Attacke` stays active on a target, and
+    // `false` when it ended or skipped on a despawned target.
+    let check_attacke = |entity: Entity,
+                         makes: &mut Makes,
+                         transform: Option<&mut Transform>,
+                         here: Vec3,
+                         mind: &Mind,
+                         commands: &mut Commands,
+                         ended: &mut Vec<Entity>|
+     -> bool {
+        let kind = casts::executor(mind.creature).unwrap_or(0);
+        // Its target gone from the world (despawned, not a lying body): Gladiator- and
+        // Daemon-executor creatures end at once (`0x4FF827`, `0x5199E4`), while the others
+        // play on without striking.
+        if !places.contains(makes.target) {
+            if matches!(
+                arts::attacke_target_gone(kind),
+                arts::TargetGone::Ends | arts::TargetGone::EndsWithRunner
+            ) {
+                commands
+                    .entity(entity)
+                    .remove::<(Makes, ScriptClip, AttackeActed)>()
+                    .entry::<Mind>()
+                    .and_modify(|mut mind| mind.cast_ends());
+                ended.push(entity);
+            }
+            return false;
+        }
+        // A creature by its id: its whole distance, the two's reach, whether it lives, and
+        // whether it lives and the maker hates it (`Mind::hates`, honoring `turned`).
+        let candidate = |other_entity: Entity| {
+            let (_, there, health, other, hero, ..) = targets.get(other_entity).ok()?;
+            let size = other
+                .map(|other| other.size())
+                .or(hero.map(|size| size.0))
+                .unwrap_or(minds::SIZE);
+            let alive = health.current > 0;
+            Some(arts::Candidate {
+                id: 0,
+                distance: crate::making::whole_distance(there.translation(), here),
+                reach: minds::reach(mind.size(), size),
+                hostile: alive && other.is_some_and(|other| mind.hates(other)),
+                alive,
+            })
+        };
+        let listed: Vec<(Entity, arts::Candidate)> = nearest
+            .hostiles
+            .iter()
+            .filter(|&&e| e != entity)
+            .filter_map(|&other_entity| Some((other_entity, candidate(other_entity)?)))
+            .collect();
+        let found = candidate(makes.target);
+        let Some(chosen) = crate::making::attacke_next(makes.target, found, &listed) else {
+            // No hostile in reach: blend to standing at the executor's blend and end
+            // (`0x4FF80A`, `0x504071`, `0x506EF6`, `0x50B360`, `0x50D40A`, `0x50EDDA`,
+            // `0x5199D5`).
+            commands
+                .entity(entity)
+                .remove::<(Makes, ScriptClip, AttackeActed)>()
+                .insert(npcs::AttackeEnded(arts::attacke_end_blend(kind)))
+                .entry::<Mind>()
+                .and_modify(|mut mind| mind.cast_ends());
+            ended.push(entity);
+            return false;
+        };
+        if chosen != makes.target {
+            debug!("creature_arts: {entity} takes {chosen} for its art's target");
+            makes.target = chosen;
+            if let Some(transform) = transform
+                && let Ok((_, there, ..)) = targets.get(chosen)
+                && let Some(rotation) = turned(here, there.translation(), 0.0)
+            {
+                transform.rotation = rotation;
+            }
+        }
+        true
+    };
     for point in points.read() {
-        let Ok((mut makes, transform, at, mind, maker_way)) = makers.get_mut(point.creature) else {
+        if ended.contains(&point.creature) {
+            continue;
+        }
+        let Ok((entity, mut makes, mut transform, at, mind, maker_way, _, acted)) =
+            makers.get_mut(point.creature)
+        else {
             continue;
         };
         let here = at.translation();
         let maker_level = maker_way.and_then(|way| way.level);
         let strikes = match makes.style {
             Style::Attacke => {
-                // A creature by its id: its whole distance, the two's reach, whether it lives,
-                // and whether it lives and the maker may strike it by their sides.
-                let candidate = |entity: Entity| {
-                    let (_, there, health, other, hero, ..) = targets.get(entity).ok()?;
-                    let size = other
-                        .map(|other| other.size())
-                        .or(hero.map(|size| size.0))
-                        .unwrap_or(minds::SIZE);
-                    let alive = health.current > 0;
-                    Some(arts::Candidate {
-                        id: 0,
-                        distance: crate::making::whole_distance(there.translation(), here),
-                        reach: minds::reach(mind.size(), size),
-                        hostile: alive && other.is_some_and(|other| mind.hostile_to(other)),
-                        alive,
-                    })
-                };
-                let listed: Vec<(Entity, arts::Candidate)> = nearest
-                    .hostiles
-                    .iter()
-                    .filter(|&&e| e != point.creature)
-                    .filter_map(|&entity| Some((entity, candidate(entity)?)))
-                    .collect();
-                let found = candidate(makes.target);
-                let chosen =
-                    found.and_then(|_| crate::making::attacke_next(makes.target, found, &listed));
-                match chosen {
-                    Some(entity) => {
-                        if entity != makes.target {
-                            debug!(
-                                "creature_arts: {} takes {entity} for its art's target",
-                                point.creature
-                            );
-                            makes.target = entity;
-                            if let Some(mut transform) = transform
-                                && let Ok((_, there, ..)) = targets.get(entity)
-                                && let Some(rotation) = turned(here, there.translation(), 0.0)
-                            {
-                                transform.rotation = rotation;
-                            }
-                        }
-                        true
+                if acted {
+                    false
+                } else {
+                    if !hit_checked.contains(&entity) {
+                        hit_checked.push(entity);
                     }
-                    None => false,
+                    check_attacke(
+                        entity,
+                        &mut makes,
+                        transform.as_deref_mut(),
+                        here,
+                        mind,
+                        &mut commands,
+                        &mut ended,
+                    )
                 }
             }
             Style::Hardhit => {
@@ -764,15 +850,15 @@ fn strike(
                 continue;
             }
             debug!(
-                "creature_arts: {} strikes {} at its art's hit point {}",
-                point.creature, makes.target, point.n
+                "creature_arts: {entity} strikes {} at its art's hit point {}",
+                makes.target, point.n
             );
             blows.write(crate::sfx::Blow::Swing {
-                striker: point.creature,
+                striker: entity,
                 air: None,
             });
             hits.write(fight::Hit {
-                attacker: point.creature,
+                attacker: entity,
                 target: makes.target,
                 share: makes.factor,
                 ranged: false,
@@ -785,6 +871,35 @@ fn strike(
                 weapon: None,
             });
             // Not followed (#7382): NPC Attacke and Hardhit strikes do not spawn hit_sparks.
+        }
+    }
+    // Every post-blend tick on `Attacke` while `+0x16C` (`AttackeActed`) is clear (`0x4FF471`–
+    // `0x4FF827`): check targets even on frames without `ArtHit`, and mark `AttackeActed` once all
+    // hit points have passed (or on the first post-blend run of an empty-points clip).
+    for (entity, mut makes, mut transform, at, mind, _, clip, acted) in &mut makers {
+        if makes.style != Style::Attacke || acted || ended.contains(&entity) {
+            continue;
+        }
+        if hit_checked.contains(&entity) {
+            if clip.is_some_and(ScriptClip::all_hits_passed) {
+                commands.entity(entity).insert(AttackeActed);
+            }
+            continue;
+        }
+        if !clip.is_some_and(ScriptClip::is_blended) {
+            continue;
+        }
+        if check_attacke(
+            entity,
+            &mut makes,
+            transform.as_deref_mut(),
+            at.translation(),
+            mind,
+            &mut commands,
+            &mut ended,
+        ) && clip.is_some_and(ScriptClip::all_hits_passed)
+        {
+            commands.entity(entity).insert(AttackeActed);
         }
     }
 }
@@ -1061,6 +1176,8 @@ pub(crate) fn stare(
 /// The seconds of a dryad's leap's clip where its model has none (`DRF1_ATTACK_1H_A`'s, an
 /// **estimate** for another).
 const LEAP_CLIP: f32 = 1.22;
+/// The blend of a dryad's leap (`0x50C1AC`; docs/re/arts.md, "The blends of the arts' clips").
+const LEAP_BLEND: f32 = 0.15;
 
 /// A dryad's leap by the art 1003 (`0x50AC00`, #2566): its clip of the slot 84 at the jumps' rate
 /// by the distance (`arts::jump_rate`); once less than 0.8 of it is left, its flight from where
@@ -1103,7 +1220,7 @@ impl Leaps {
                 rate,
                 over: None,
             },
-            ScriptClip::leap(casts::LEAP_SLOT, rate, casts::LEAP_FLIES),
+            ScriptClip::leap(casts::LEAP_SLOT, rate, casts::LEAP_FLIES).with_blend(LEAP_BLEND),
         )
     }
 }
@@ -1561,6 +1678,11 @@ impl Plugin for CreatureArtsPlugin {
             .add_observer(|trigger: On<Remove<Ordered>>, mut commands: Commands| {
                 if let Ok(mut entity) = commands.get_entity(trigger.entity) {
                     entity.try_remove::<OnTheWay>();
+                }
+            })
+            .add_observer(|trigger: On<Remove<Makes>>, mut commands: Commands| {
+                if let Ok(mut entity) = commands.get_entity(trigger.entity) {
+                    entity.try_remove::<AttackeActed>();
                 }
             })
             .add_systems(
@@ -2207,18 +2329,6 @@ mod tests {
         assert!(same(rotation(&app, hardhit), facing));
         let off = Quat::from_rotation_y(-casts::ATTACKE_TURN) * facing;
         assert!(same(rotation(&app, attacke), off));
-        // Its target dead, the hero hostile within the reach and 45 but on no list of his own
-        // hostiles: the `Attacke` takes none and strikes nothing; the `Hardhit` strikes no dead
-        // target.
-        app.world_mut().get_mut::<Health>(target).unwrap().current = 0;
-        app.world_mut()
-            .resource_mut::<crate::crowd::Nearest>()
-            .hostiles = vec![target];
-        for creature in [hardhit, attacke] {
-            app.world_mut().write_message(ArtHit { creature, n: 0 });
-        }
-        app.update();
-        assert_eq!(app.world().get::<Makes>(attacke).unwrap().target, target);
         let struck = |app: &App| -> Vec<(Entity, Entity)> {
             app.world()
                 .resource::<Struck>()
@@ -2227,9 +2337,9 @@ mod tests {
                 .map(|hit| (hit.attacker, hit.target))
                 .collect()
         };
-        assert!(struck(&app).is_empty());
-        // Of the hero's list, the first alive and hostile to it within them, the side 13
-        // hostile to its side 2: taken, turned to and struck.
+        // Its target dead, of the hero's list the first alive and hostile to it within reach + 45
+        // (side 13 hostile to side 2): taken, turned to, and struck; the `Hardhit` strikes no dead
+        // target.
         let rival = |app: &mut App, x| {
             let mind = Mind::new(
                 Vec3::ZERO,
@@ -2243,27 +2353,44 @@ mod tests {
         };
         let first = rival(&mut app, -30.0);
         let second = rival(&mut app, -35.0);
+        app.world_mut().get_mut::<Health>(target).unwrap().current = 0;
         app.world_mut()
             .resource_mut::<crate::crowd::Nearest>()
             .hostiles = vec![target, first, second];
+        for creature in [hardhit, attacke] {
+            app.world_mut().write_message(ArtHit { creature, n: 0 });
+        }
+        app.update();
+        assert_eq!(app.world().get::<Makes>(attacke).unwrap().target, first);
+        let to_first = crate::hero::facing(Vec3::new(-30.0, 0.0, 0.0));
+        assert!(same(rotation(&app, attacke), to_first));
+        assert_eq!(struck(&app), [(attacke, first)]);
+        // Its target gone from the world, its id naming nothing: generic `1002` plays on, no other
+        // taken, nothing struck.
+        app.world_mut().despawn(first);
         app.world_mut().write_message(ArtHit {
             creature: attacke,
             n: 1,
         });
         app.update();
         assert_eq!(app.world().get::<Makes>(attacke).unwrap().target, first);
-        let to_first = crate::hero::facing(Vec3::new(-30.0, 0.0, 0.0));
-        assert!(same(rotation(&app, attacke), to_first));
         assert_eq!(struck(&app), [(attacke, first)]);
-        // Its target gone from the world, its id naming nothing: no other taken, nothing
-        // struck.
-        app.world_mut().despawn(first);
+        // Target dead with no hostile on `Nearest.hostiles` (the hero is hostile in reach, not on
+        // his own list): `Attacke` ends to standing clip (`Makes` and `ScriptClip` removed,
+        // `AttackeEnded` queued) and strikes nothing (`0x50D40A`).
+        let lone = app.world_mut().spawn(maker(1002)).id();
+        app.update();
+        app.world_mut()
+            .resource_mut::<crate::crowd::Nearest>()
+            .hostiles = vec![target];
         app.world_mut().write_message(ArtHit {
-            creature: attacke,
-            n: 2,
+            creature: lone,
+            n: 0,
         });
         app.update();
-        assert_eq!(app.world().get::<Makes>(attacke).unwrap().target, first);
+        assert!(app.world().get::<Makes>(lone).is_none());
+        assert!(app.world().get::<ScriptClip>(lone).is_none());
+        assert!(app.world().get::<npcs::AttackeEnded>(lone).is_some());
         assert_eq!(struck(&app), [(attacke, first)]);
     }
 
@@ -3179,6 +3306,199 @@ mod tests {
             (thrown.art.1 - 2.4).abs() < 1e-6,
             "minimummy 1013 volley must stay unhalved, got {}",
             thrown.art.1
+        );
+    }
+
+    #[test]
+    fn creature_arts_apply_executor_blend_rate_post_blend_end_target_gone_and_hates() {
+        // #7532 (`0x502667`–`0x5028A5`, `0x505DA1`, `0x50C1AC`, `0x4FF471`–`0x4FF827`, `0x548F60`):
+        // 1. Executor blend (`0.5` for Gladiator/Seraphim, `0.15` for dryad leap `1003`) and
+        // non-fixed `0.73` rate scale for Seraphim `1071` slot `211`.
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<fight::Rules>()
+            .insert_resource(ClipDice(crate::spawning::Rng::of(1, 2, 3)))
+            .init_resource::<Struck>()
+            .add_message::<fight::Hit>()
+            .add_message::<crate::sfx::Blow>()
+            .add_message::<ArtHit>()
+            .add_message::<crate::voices::Speak>()
+            .add_message::<crate::events::Made>()
+            .init_resource::<crate::crowd::Nearest>()
+            .add_systems(Update, (start, strike, collect).chain());
+        let health = Health {
+            current: 50,
+            most: 50,
+            level: 2,
+        };
+        let target = app
+            .world_mut()
+            .spawn((GlobalTransform::from_translation(Vec3::X * 20.0), health))
+            .id();
+        let make_mind = |creature, side| {
+            let mut mind = Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, false),
+                None,
+                [10.0, 20.0],
+                (creature, side),
+            );
+            mind.level = 10;
+            mind
+        };
+        // Hell golem `204` (`kind == 2`, `1059`): blend `0.5`, attack-speed rate (`rate_scale 1.0`).
+        let golem = app
+            .world_mut()
+            .spawn((
+                Ordered { art: 1059, target },
+                make_mind(204, 2),
+                Transform::default(),
+                GlobalTransform::default(),
+            ))
+            .id();
+        // Ice druid `141` (`kind == 1`, `1071`, class 1 -> slot 211): blend `0.5`, non-fixed
+        // rate scale `0.73`.
+        let druid = app
+            .world_mut()
+            .spawn((
+                Ordered { art: 1071, target },
+                make_mind(141, 2),
+                Transform::default(),
+                GlobalTransform::default(),
+            ))
+            .id();
+        // Fixed NPC attack override for `ArtClip::Attack` (`0x5467A0` NPC path, `0x546BCE`):
+        // dragon `52` (`kind == 4`, `1066`, class 3 -> `ArtClip::Attack`) takes slot `80`.
+        let dragon = app
+            .world_mut()
+            .spawn((
+                Ordered { art: 1066, target },
+                make_mind(52, 2),
+                npcs::Arms::for_test(
+                    opensacred_rules::fight::Base::default(),
+                    &[(100, 5, Some(3))],
+                    &[],
+                ),
+                Transform::default(),
+                GlobalTransform::default(),
+            ))
+            .id();
+        app.update();
+        let golem_clip = app.world().get::<ScriptClip>(golem).unwrap();
+        assert!((golem_clip.blend() - arts::CLIP_BLEND).abs() < 1e-6);
+        assert_eq!(golem_clip.rate(), None);
+        assert!((golem_clip.rate_scale() - 1.0).abs() < 1e-6);
+        let druid_clip = app.world().get::<ScriptClip>(druid).unwrap();
+        assert_eq!(druid_clip.slot(), 211);
+        assert!((druid_clip.blend() - arts::CLIP_BLEND).abs() < 1e-6);
+        assert_eq!(druid_clip.rate(), None);
+        assert!((druid_clip.rate_scale() - 0.73).abs() < 1e-6);
+        assert_eq!(app.world().get::<ScriptClip>(dragon).unwrap().slot(), 80);
+        let (_, leap_clip) = Leaps::start(Vec3::ZERO, Vec3::X * 200.0);
+        assert!((leap_clip.blend() - LEAP_BLEND).abs() < 1e-6);
+
+        // 2. `Mind::hates` with `turned`: same-side (`side == 2`) turned ally IS chosen and
+        // struck on `Attacke` when the original target dies.
+        let mut turned_ally_mind = make_mind(76, 2);
+        turned_ally_mind.turned = true;
+        let turned_ally = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(Vec3::X * 25.0),
+                health,
+                turned_ally_mind,
+            ))
+            .id();
+        app.world_mut().get_mut::<Health>(target).unwrap().current = 0;
+        app.world_mut()
+            .resource_mut::<crate::crowd::Nearest>()
+            .hostiles = vec![turned_ally];
+        app.world_mut().write_message(ArtHit {
+            creature: druid,
+            n: 0,
+        });
+        app.update();
+        assert_eq!(app.world().get::<Makes>(druid).unwrap().target, turned_ally);
+        assert!(
+            app.world()
+                .resource::<Struck>()
+                .0
+                .iter()
+                .any(|hit| hit.attacker == druid && hit.target == turned_ally)
+        );
+
+        // 3. Gladiator-executor (`204`, `1059`) ends `Attacke` immediately when its target entity
+        // is despawned from the world (`0x4FF827`, `TargetGone::Ends`).
+        let doomed = app
+            .world_mut()
+            .spawn((GlobalTransform::from_translation(Vec3::X * 20.0), health))
+            .id();
+        app.world_mut().get_mut::<Makes>(golem).unwrap().target = doomed;
+        app.world_mut().despawn(doomed);
+        app.world_mut().write_message(ArtHit {
+            creature: golem,
+            n: 0,
+        });
+        app.update();
+        assert!(app.world().get::<Makes>(golem).is_none());
+        assert!(app.world().get::<ScriptClip>(golem).is_none());
+
+        // 4. Post-blend `Attacke` target check without `ArtHit` (`0x4FF471`–`0x4FF80A`):
+        // while still blending in (`!is_blended`), dead target with no replacement does NOT end;
+        // once blend-in completes (`is_blended`), it ends to standing immediately without any
+        // `ArtHit` message.
+        let post_target = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(Vec3::X * 20.0),
+                Health {
+                    current: 0,
+                    most: 50,
+                    level: 2,
+                },
+            ))
+            .id();
+        let mid_mind = make_mind(204, 2);
+        let post_maker = app
+            .world_mut()
+            .spawn((
+                Ordered {
+                    art: 1059,
+                    target: post_target,
+                },
+                mid_mind,
+                Transform::default(),
+                GlobalTransform::default(),
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<crate::crowd::Nearest>()
+            .hostiles
+            .clear();
+        app.update();
+        app.world_mut()
+            .get_mut::<ScriptClip>(post_maker)
+            .unwrap()
+            .set_playing_for_test(false);
+        app.update();
+        assert!(
+            app.world().get::<Makes>(post_maker).is_some(),
+            "Attacke must not end before blend-in finishes"
+        );
+        app.world_mut()
+            .get_mut::<ScriptClip>(post_maker)
+            .unwrap()
+            .set_playing_for_test(true);
+        app.update();
+        assert!(
+            app.world().get::<Makes>(post_maker).is_none(),
+            "post-blend Attacke with no target in reach must end without waiting for ArtHit"
+        );
+        assert!(app.world().get::<ScriptClip>(post_maker).is_none());
+        assert_eq!(
+            app.world().get::<npcs::AttackeEnded>(post_maker).copied(),
+            Some(npcs::AttackeEnded(arts::attacke_end_blend(2)))
         );
     }
 }

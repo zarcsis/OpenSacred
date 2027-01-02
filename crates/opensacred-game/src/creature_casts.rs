@@ -263,10 +263,11 @@ pub(crate) fn begin(
             cast.spell, cast.variant
         );
         let clip = if cast.spell == casts::FLOWER_LEAP {
-            // The flowers' clip 144 at the panther's rate by its reach, as the hero's 182
-            // (`0x509FF5`, `0x50A02D`; #3160).
+            // The flowers' clip 144 at the panther's rate by its reach and blend 0.5, as the Dark
+            // Elf's 1043 (`0x509FF5`, `0x50A02D`, `0x50A057`; #3160).
             let reach = flower_reach(arts.as_deref(), &rules, (mind.level, rank));
             ScriptClip::leap(slot, opensacred_rules::arts::panther_rate(reach), played)
+                .with_blend(opensacred_rules::arts::CLIP_BLEND)
         } else if matches!(
             cast.spell,
             casts::SPIDER_SHOT | casts::DRAGON_FIRE | casts::GHOUL_FIREBALL | casts::SPIT
