@@ -202,6 +202,20 @@ fn the_items_bonus_of_every_weapon_art_leaves_the_spells_and_1019() {
     assert_eq!(bonuses, [(1080, 200), (55, 0), (1019, 0), (1085, 200)]);
     held.set_bonuses(&[ArtBonus::All(2)], crate::horses::DWARF);
     assert!(held.entries.iter().all(|e| e.bonus == 2));
+
+    // #7573 (`0x57AA63`–`0x57AAC2`): `ArtBonus::Spells` raises Table::Spells and Seraphim 1019
+    // with `skip_linked = 1` (leaving other weapon arts and linked forms untouched), skips Dwarf,
+    // and refuses slots that would overflow 255.
+    held.set_bonuses(&[ArtBonus::Spells(3)], 1);
+    let bonuses: Vec<_> = held.entries.iter().map(|e| (e.art, e.bonus)).collect();
+    assert_eq!(bonuses, [(1080, 0), (55, 3), (1019, 3), (1085, 0)]);
+    // Dwarf (8) skips `ArtBonus::Spells` completely.
+    held.set_bonuses(&[ArtBonus::Spells(3)], crate::horses::DWARF);
+    assert!(held.entries.iter().all(|e| e.bonus == 0));
+    // Earlier slots stick while an overflowing slot is refused (`0x581F80`).
+    held.set_bonuses(&[ArtBonus::Spells(200), ArtBonus::Spells(100)], 1);
+    let bonuses: Vec<_> = held.entries.iter().map(|e| (e.art, e.bonus)).collect();
+    assert_eq!(bonuses, [(1080, 0), (55, 200), (1019, 200), (1085, 0)]);
 }
 
 #[test]

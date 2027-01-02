@@ -131,12 +131,13 @@ pub fn skill_bonuses(base: &Base, level: u32, holds: &Holds) -> [u8; SLOTS] {
 }
 
 /// The ordered art-bonus steps of the items and sets of `holds` for a creature of `base` at level
-/// `level` (`0x5796A0` at `0x57A9E3`, `0x57ACD3` and `0x57AE80`): first every holding item bonus
-/// slot in item and slot order — [`CONCENTRATION`] (845) as [`arts::ArtBonus::WeaponArts`] and any
-/// effect below 200 (except 0) or above 999 as [`arts::ArtBonus::Single`], its value grown by its
-/// attribute and truncated, leaving out values below 0 which `0x581F80` would refuse past 255 —
-/// then the sets' separate steps in ascending set order (`0x571710`). Their entries take them by
-/// [`crate::arts::Arts::set_bonuses`].
+/// `level` (`0x5796A0` at `0x57A9E3`, `0x57AA63`–`0x57AAC2`, `0x57ACD3` and `0x57AE80`): first
+/// every holding item bonus slot in item and slot order — [`ALL_SPELLS`] (844) as
+/// [`arts::ArtBonus::Spells`] for non-Dwarf holders (`base.id != 8`), [`CONCENTRATION`] (845) as
+/// [`arts::ArtBonus::WeaponArts`], and any effect below 200 (except 0) or above 999 as
+/// [`arts::ArtBonus::Single`], its value grown by its attribute and truncated, leaving out values
+/// below 0 which `0x581F80` would refuse past 255 — then the sets' separate steps in ascending
+/// set order (`0x571710`). Their entries take them by [`crate::arts::Arts::set_bonuses`].
 pub fn art_bonuses(base: &Base, level: u32, holds: &Holds) -> Vec<arts::ArtBonus> {
     let grown = grown_whole(base, level);
     holds
@@ -146,7 +147,9 @@ pub fn art_bonuses(base: &Base, level: u32, holds: &Holds) -> Vec<arts::ArtBonus
         .filter_map(|bonus| {
             let effect = u16::try_from(bonus.effect & 0xFFFF).ok()?;
             let value = u16::try_from(whole_signed(bonus.value(grown))).ok()?;
-            if u32::from(effect) == CONCENTRATION {
+            if u32::from(effect) == ALL_SPELLS {
+                (base.id != crate::horses::DWARF).then_some(arts::ArtBonus::Spells(value))
+            } else if u32::from(effect) == CONCENTRATION {
                 Some(arts::ArtBonus::WeaponArts(value))
             } else if effect == 0 || (200..=999).contains(&effect) {
                 None
@@ -158,6 +161,9 @@ pub fn art_bonuses(base: &Base, level: u32, holds: &Holds) -> Vec<arts::ArtBonus
         .collect()
 }
 
+/// The item effect `844_Weisheit`, which raises every spell's and Seraphim 1019's bonus for
+/// non-Dwarf holders (`0x57AA63`–`0x57AAC2`).
+pub const ALL_SPELLS: u32 = 844;
 /// The item effect `845_Konzentration`, which raises every weapon art's bonus.
 pub const CONCENTRATION: u32 = 845;
 /// The item effect `848_Agilitat`, which raises `A`'s and `D`'s multipliers.

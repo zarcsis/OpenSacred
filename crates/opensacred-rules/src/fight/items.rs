@@ -568,7 +568,7 @@ fn listed_bonuses_split(
         };
         let raw = bonus.value(attrs);
         let value = match id {
-            1..200 | 600..=798 | 811 | 812 | 815..=820 | 845 | 1000.. => raw.trunc(),
+            1..200 | 600..=798 | 811 | 812 | 815..=820 | 844 | 845 | 1000.. => raw.trunc(),
             _ => raw,
         };
         match list
