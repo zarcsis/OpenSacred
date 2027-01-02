@@ -12,6 +12,7 @@ use super::*;
 /// strikes it once with its damages. The big demons' flies too
 /// (docs/decisions/arts.md, "Big demons' fire flies to its target").
 #[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[require(crate::sectors::EndsIdle)]
 pub struct HomingFire {
     /// Its caster, at whose hand it charges.
     #[serde(with = "crate::names::required")]
@@ -198,9 +199,10 @@ pub(super) fn home(
         Query<(&Name, &GlobalTransform)>,
         crate::making::Worn,
     ),
-    (heroes, minds, creatures, dying, mut dice): (
+    (heroes, minds, stashed, creatures, dying, mut dice): (
         Query<(Entity, &GlobalTransform, &Body, &crate::fight::Health), Without<Dies>>,
         Query<&Mind>,
+        Query<&crate::npcs::Stashed>,
         Foes,
         Query<(), With<Dies>>,
         ResMut<crate::spells::Dice>,
@@ -253,11 +255,21 @@ pub(super) fn home(
             }
             continue;
         }
-        // Its target's object destroyed, its stamp `+0x64` is another's (`0x5A7E16`–`0x5A7E29`):
-        // it ends at once, bursting not, where one whose target dies flies on.
-        if !entities.contains(fire.target) {
+        let caster_mind = minds
+            .get(fire.caster)
+            .ok()
+            .or_else(|| stashed.get(fire.caster).ok().map(|s| &s.mind));
+        // Its target's object destroyed (`0x5A7E16`–`0x5A7E29`) or its caster gone from the world
+        // (`0x5AB4ED`–`0x5AB508`, `fight::caster_here`): it ends at once, bursting not, where one
+        // whose target or caster merely dies (keeping `Stashed`) flies on.
+        if !entities.contains(fire.target)
+            || !crate::fight::caster_here((
+                heroes.contains(fire.caster),
+                caster_mind.map(|mind| &mind.thinks),
+            ))
+        {
             debug!(
-                "creature_casts: the fire of {} ends, its target {} gone",
+                "creature_casts: the fire of {} ends, its caster or target {} gone",
                 fire.caster, fire.target
             );
             commands.entity(entity).despawn();
@@ -265,11 +277,7 @@ pub(super) fn home(
         }
         fire.left -= dt;
         let here = transform.translation;
-        let caster = (
-            fire.caster,
-            heroes.contains(fire.caster),
-            minds.get(fire.caster).ok(),
-        );
+        let caster = (fire.caster, heroes.contains(fire.caster), caster_mind);
         let foes = |on| {
             foes_of(
                 caster,

@@ -557,6 +557,7 @@ pub fn bodies(world: &mut bevy::prelude::World) -> Vec<SavedBody> {
             hostile: mind.hostile(),
             flags: mind.flags,
             spell: mind.spell,
+            side: Some(mind.side),
         });
         saved.push(SavedBody {
             made: made_of((placed, named), mind, ranked),
@@ -585,7 +586,7 @@ pub fn lay_again(world: &mut bevy::prelude::World, bodies: Vec<SavedBody>) {
             made: body.made,
             stood: body.stood,
             flags: body.corpse.flags,
-            side: 0,
+            side: body.corpse.side.unwrap_or(0),
             stands: ways::InTheWay::object(),
             escorted: false,
             listed: false,

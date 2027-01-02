@@ -352,6 +352,7 @@ fn dead_kept_creature_with_lies_on_without_talk_survives_sector_exit_and_saves()
         hostile: false,
         flags: opensacred_rules::undead::LIES_ON,
         spell: 0,
+        side: None,
     };
     let plain_corpse = Corpse {
         flags: 0,

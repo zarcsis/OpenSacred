@@ -106,6 +106,7 @@ pub(super) fn spread(
             Entity,
             &GlobalTransform,
             &Mind,
+            Option<&InTheWay>,
             Option<&crate::effects::Effects>,
             Option<&crate::arrows::Size>,
             Has<crate::sectors::OffTimer>,
@@ -116,7 +117,7 @@ pub(super) fn spread(
     let dt = time.delta_secs();
     for (entity, mut aura, mut transform) in &mut auras {
         aura.left -= dt;
-        let Ok((_, mage, .., idle)) = creatures.get(aura.mage) else {
+        let Ok((_, mage, _, mage_way, .., idle)) = creatures.get(aura.mage) else {
             commands.entity(entity).despawn();
             continue;
         };
@@ -130,12 +131,19 @@ pub(super) fn spread(
             continue;
         }
         let here = transform.translation.xz();
-        for (sprinter, at, mind, effects, size, _) in &creatures {
+        let mage_level = mage_way.and_then(|way| way.level);
+        let mut gathered = false;
+        for (sprinter, at, mind, way, effects, size, _) in &creatures {
             let size = size.map_or(opensacred_rules::arrows::size(0), |size| size.0);
-            if casts::sprinter(mind.creature)
-                && in_aura(here, at.translation().xz(), size)
-                && !effects.is_some_and(|effects| effects.holds_any(&[casts::SPRINTERS_AURA]))
+            if way.is_some_and(|way| !way.creature)
+                || way.and_then(|way| way.level) != mage_level
+                || !casts::sprinter(mind.creature)
+                || !in_aura(here, at.translation().xz(), size)
             {
+                continue;
+            }
+            gathered = true;
+            if !effects.is_some_and(|effects| effects.holds_any(&[casts::SPRINTERS_AURA])) {
                 debug!(
                     "creature_casts: the aura of {} reaches {sprinter}",
                     aura.mage
@@ -160,6 +168,8 @@ pub(super) fn spread(
                     });
             }
         }
-        aura.cooldown = 1.0;
+        if gathered {
+            aura.cooldown = 1.0;
+        }
     }
 }

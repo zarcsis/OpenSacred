@@ -306,6 +306,7 @@ fn a_players_clips_are_told_as_they_begin_end_and_go_off_it() {
             hostile: true,
             flags: 1,
             spell: 0,
+            side: None,
         });
     assert_eq!(
         step(&mut app, &|player| {

@@ -36,15 +36,15 @@ impl Mind {
             return None;
         }
         let sixth = std::mem::take(&mut self.sixth);
-        if self.ranged {
-            return self.at_range(sight, clear, rng);
-        }
-        // Sub-state 3 (wounded flight or dodge, `0x4E14FE`–`0x4E151D`): waits while walking,
-        // keeping `flying` and `walks_on` without running give-up, bow-taking, charges, or band
-        // tests.
+        // Sub-state 3 (wounded flight, dodge, or banishing circle `0x539F60`;
+        // `0x4E14FE`–`0x4E151D`): waits while walking, keeping `flying` and `walks_on` without
+        // running ranged, give-up, bow-taking, charges, or band tests.
         if self.in_flight && sight.walk.is_some() {
             self.walks_on = true;
             return None;
+        }
+        if self.ranged {
+            return self.at_range(sight, clear, rng);
         }
         if sight.striking && self.mid_strike_4 {
             // Mid-strike AI state 4.0 (`0x4E0300`, #5909): clears step counters and shot chain,

@@ -3925,6 +3925,85 @@ fn turned_and_behaviour_mask_rules_match_original() {
     assert!(!pruned_active.joins_listed(false));
 }
 
+#[test]
+fn banished_enters_state_4_3_resets_shots_and_waits_while_walking_for_melee_and_ranged() {
+    // #7548 (b) (`0x539F60`): `banished()` resets shots' chain, clears active/melee transient
+    // flags, puts non-followers into state 4.3 (`fighting && in_flight`), and keeps both melee
+    // and ranged NPCs from interrupting their 700-unit run while walking.
+    let mut rng = crate::spawning::Rng::of(1, 2, 3);
+    for ranged in [false, true] {
+        let mut mind = Mind::new(
+            Spot::default(),
+            0x1,
+            (true, false),
+            None,
+            SPEEDS,
+            (GOBLIN, 2),
+        );
+        mind.ranged = ranged;
+        mind.active = true;
+        mind.deciding = true;
+        mind.mid_strike_4 = true;
+        mind.stepped = true;
+        mind.shot = true;
+        mind.sixth = true;
+        mind.dashing = true;
+        mind.in_swoop = true;
+        mind.charge = Charge::Run(1);
+        mind.placing = Some(true);
+        mind.stands = 2;
+        mind.walks_on = true;
+        mind.struck_mid_shot();
+        assert!(mind.chain() > 1.0);
+
+        mind.banished();
+        assert_eq!(mind.chain(), 1.0);
+        assert!(mind.fighting());
+        assert!(mind.melee_substate_2_or_3());
+        assert!(!mind.active);
+        assert!(!mind.deciding());
+        assert!(!mind.mid_strike_4);
+        assert!(!mind.stepped);
+        assert!(!mind.shot);
+        assert!(!mind.sixth);
+        assert!(!mind.dashing);
+        assert!(!mind.in_swoop);
+        assert_eq!(mind.charge, Charge::None);
+        assert_eq!(mind.placing, None);
+        assert_eq!(mind.stands, 0);
+        assert!(!mind.walks_on);
+
+        let running = Pursuit {
+            here: at(100.0, 0.0),
+            hero: at(0.0, 0.0),
+            walk: Some(Walking {
+                target: at(800.0, 0.0),
+                next: at(200.0, 0.0),
+                comes_on: false,
+                runs: true,
+            }),
+            ..hornets_sight(100.0, false)
+        };
+        assert_eq!(mind.decides_first(&running, &mut rng), None);
+        assert_eq!(mind.pursue(&running, || true, &mut rng), None);
+        assert!(mind.walks_on);
+        assert!(mind.fighting());
+    }
+
+    // Followers do not enter combat state 4.3 when banished (`0x539F60`).
+    let mut follower = Mind::new(
+        Spot::default(),
+        FOLLOWS | 0x1,
+        (true, false),
+        None,
+        SPEEDS,
+        (GOBLIN, 2),
+    );
+    follower.banished();
+    assert!(!follower.fighting());
+    assert!(!follower.melee_substate_2_or_3());
+}
+
 mod behaviour;
 mod casters;
 mod combat;

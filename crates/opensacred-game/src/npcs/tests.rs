@@ -2283,6 +2283,7 @@ fn a_save_keeps_a_body_as_it_lies_but_a_dialogues_held_one_and_a_followers() {
         hostile: true,
         flags: 1,
         spell: 0,
+        side: None,
     };
     let health = fight::Health {
         current: 0,

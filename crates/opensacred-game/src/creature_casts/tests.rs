@@ -32,6 +32,7 @@ fn a_raised_dead_stands_up_as_itself_of_its_rank_and_most_health_its_items_its_o
                     hostile: true,
                     flags: 0,
                     spell: 0,
+                    side: None,
                 },
                 Transform::from_translation(cell(x)),
                 crate::fight::Health {
@@ -177,10 +178,10 @@ fn a_sprinters_aura_of_a_mage_off_the_timer_gives_nothing_its_time_running_on() 
 }
 
 #[test]
-fn a_sprinters_aura_waits_a_second_even_when_it_finds_no_sprinter() {
+fn a_sprinters_aura_keeps_cooldown_zero_when_empty_and_waits_a_second_after_buffing() {
     use std::time::Duration;
-    // docs/re/arts.md, "The creatures' own spells" (#5405): `0x5B1C20` looks, gives, then waits
-    // 1 s whether it found a sprinter or not.
+    // docs/re/arts.md, "The objects' systems" (`0x5A868E`) and "The creatures' own spells"
+    // (`0x5B1C20`): empty gathers leave cooldown at 0, while a buff sets the 1 s cooldown.
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
@@ -217,25 +218,34 @@ fn a_sprinters_aura_waits_a_second_even_when_it_finds_no_sprinter() {
             Transform::default(),
         ))
         .id();
-    // First look finds no sprinter, yet sets the 1 s cooldown.
+    // First look finds no sprinter, so `0x5A868E` skips `0x5B1C20` and leaves cooldown at 0.
     app.update();
     let cooldown = app.world().get::<SprintersAura>(aura).unwrap().cooldown;
-    assert!((cooldown - 1.0).abs() < 1e-4, "{cooldown}");
-    // A sprinter arriving during that second waits until the 1 s cooldown elapses.
-    let sprinter = app
+    assert_eq!(cooldown, 0.0, "{cooldown}");
+    // A sprinter arriving is buffed immediately and sets the 1 s cooldown.
+    let first = app
         .world_mut()
         .spawn((GlobalTransform::from_xyz(10.0, 0.0, 0.0), mind(211)))
+        .id();
+    app.update();
+    assert!(
+        app.world()
+            .get::<crate::effects::Effects>(first)
+            .is_some_and(|effects| effects.holds_any(&[casts::SPRINTERS_AURA]))
+    );
+    let cooldown = app.world().get::<SprintersAura>(aura).unwrap().cooldown;
+    assert!((cooldown - 1.0).abs() < 1e-4, "{cooldown}");
+    // A second sprinter arriving during that second waits until the 1 s cooldown elapses.
+    let second = app
+        .world_mut()
+        .spawn((GlobalTransform::from_xyz(12.0, 0.0, 0.0), mind(211)))
         .id();
     for _ in 0..7 {
         app.update();
     }
-    assert!(
-        app.world()
-            .get::<crate::effects::Effects>(sprinter)
-            .is_none()
-    );
+    assert!(app.world().get::<crate::effects::Effects>(second).is_none());
     app.update();
-    let effects = app.world().get::<crate::effects::Effects>(sprinter);
+    let effects = app.world().get::<crate::effects::Effects>(second);
     assert!(effects.is_some_and(|effects| effects.holds_any(&[casts::SPRINTERS_AURA])));
 }
 
@@ -278,7 +288,7 @@ fn a_homing_fire_keeps_its_headings_rise_and_flies_down_at_its_target() {
         .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
         .add_systems(Update, home);
     let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, 10.5) + Vec3::Y * y;
-    let caster = app.world_mut().spawn_empty().id();
+    let caster = creature_at(app.world_mut(), 2, at(0.5, 0.0), false);
     let target = app
         .world_mut()
         .spawn(GlobalTransform::from_translation(at(16.0, 0.0)))
@@ -334,7 +344,7 @@ fn a_homing_fire_flies_over_water_and_bursts_at_rock() {
             .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
             .add_systems(Update, home);
         let at = |x: f32, y: f32| crate::iso::ground(x, 0.5) + Vec3::Y * y;
-        let caster = app.world_mut().spawn_empty().id();
+        let caster = creature_at(app.world_mut(), 2, at(0.5, 0.0), false);
         let target = app
             .world_mut()
             .spawn(GlobalTransform::from_translation(at(16.0, 0.0)))
@@ -739,7 +749,7 @@ fn a_homing_fire_whose_target_is_taken_out_of_the_world_ends_with_no_burst_after
         .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
         .add_systems(Update, home);
     let at = |x: f32, y: f32| crate::iso::ground(x, 0.5) + Vec3::Y * y;
-    let caster = app.world_mut().spawn_empty().id();
+    let caster = creature_at(app.world_mut(), 2, at(0.5, 0.0), false);
     let [gone, stays] = [0; 2].map(|_| {
         app.world_mut()
             .spawn(GlobalTransform::from_translation(at(3.5, 0.0)))
@@ -810,7 +820,7 @@ fn a_guards_fire_sounds_as_it_leaves_and_as_it_bursts_and_a_big_demons_not() {
             .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
             .add_systems(Update, home);
         let at = |x: f32, y: f32| crate::iso::ground(x, 0.5) + Vec3::Y * y;
-        let caster = app.world_mut().spawn_empty().id();
+        let caster = creature_at(app.world_mut(), 2, at(0.5, 0.0), false);
         let target = app
             .world_mut()
             .spawn(GlobalTransform::from_translation(at(16.0, 0.0)))
@@ -2122,5 +2132,240 @@ fn creature_heal_spell_scales_by_casters_magic_lore() {
             .unwrap()
             .current,
         50 + expected_heal
+    );
+}
+
+#[test]
+fn creature_casts_of_spells_2_17_22_and_24_grant_lasts_lock_effect() {
+    // #7547 (a) (`0x522480`, `0x539E70`): creature casts of STONE_SKIN (2), BLADES (17),
+    // HOLY_SHIELD (22), and FIRE_SKIN (24) must add effect `LASTS` (`0x22`) keyed by the spell.
+    let mk_spell = |id| opensacred_data::tables::Spell {
+        id,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 2,
+        regeneration: [0, 0],
+        effects: [[0, 0]; 13],
+        values: [[45, 0], [0, 0], [0, 0]],
+        caps: [0; 3],
+        element: 0,
+        classes: 0,
+        flags: 0,
+    };
+    let tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+        spells: vec![
+            mk_spell(casts::STONE_SKIN),
+            mk_spell(casts::BLADES),
+            mk_spell(casts::HOLY_SHIELD),
+            mk_spell(casts::FIRE_SKIN),
+        ],
+        weapon_arts: Vec::new(),
+    });
+    for spell in [
+        casts::STONE_SKIN,
+        casts::BLADES,
+        casts::HOLY_SHIELD,
+        casts::FIRE_SKIN,
+    ] {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Heights::row(&[0x40; 8]))
+            .init_resource::<Assets<AnimationClip>>()
+            .init_resource::<crate::fight::Rules>()
+            .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+            .insert_resource(crate::arts::HeroArts {
+                tables: tables.clone(),
+                ..default()
+            })
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::sfx::PlayAt>()
+            .add_message::<crate::bolts::Launch>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::spits::Spat>()
+            .add_message::<crate::fx::SmallFire>()
+            .add_systems(Update, act);
+        let here = crate::iso::ground(1.5, 0.5);
+        let caster = app
+            .world_mut()
+            .spawn((
+                ClipActs,
+                Transform::from_translation(here),
+                Mind::new(here, 0x1, (true, false), None, [70.0, 180.0], (140, 1)),
+                InTheWay::of(2, 0, None),
+                crate::effects::Effects::default(),
+            ))
+            .id();
+        app.world_mut()
+            .entity_mut(caster)
+            .insert(Casting::new(spell, 0, caster, here));
+        app.update();
+        let effects = app.world().get::<crate::effects::Effects>(caster).unwrap();
+        assert!(
+            effects
+                .list()
+                .iter()
+                .any(|e| e.id == spells::LASTS && e.art == u32::from(spell)),
+            "creature cast of spell {spell} must grant effect 0x22 (LASTS) keyed by {spell}: {:?}",
+            effects.list()
+        );
+    }
+}
+
+#[test]
+fn homing_fire_carries_ends_idle_and_despawns_when_caster_despawns() {
+    // #7547 (c) (`0x5AB4ED`): `HomingFire` requires `EndsIdle` and despawns on flight when its
+    // caster is no longer in the world (`fight::caster_here`).
+    use std::time::Duration;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(33),
+        ))
+        .insert_resource(Heights::row(&[0x40; 8]))
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::homing_fires::Bursts>()
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+        .add_systems(Update, home);
+    let at = |x: f32| crate::iso::ground(x, 0.5);
+    let caster = creature_at(app.world_mut(), 2, at(0.5), false);
+    let target = creature_at(app.world_mut(), 3, at(5.5), false);
+    let fire = app
+        .world_mut()
+        .spawn((
+            HomingFire {
+                caster,
+                target,
+                charge: 0.0,
+                left: casts::HOMING_FLIGHT,
+                direction: Vec2::X,
+                rise: 0.0,
+                size: 30.0,
+                damages: [1.0, 0.0, 0.0, 0.0],
+                level: None,
+            },
+            Transform::from_translation(at(0.5) + Vec3::Y * 120.0),
+        ))
+        .id();
+    assert!(
+        app.world().get::<crate::sectors::EndsIdle>(fire).is_some(),
+        "HomingFire must require EndsIdle"
+    );
+    app.update();
+    assert!(app.world().get_entity(fire).is_ok());
+    app.world_mut().despawn(caster);
+    app.update();
+    assert!(
+        app.world().get_entity(fire).is_err(),
+        "HomingFire must despawn once its caster is gone"
+    );
+}
+
+#[test]
+fn spell_43_revival_preserves_corpses_original_side() {
+    // #7547 (d) (`0x523220`): `Remade::of` / `Itself` preserves `mind.side` (e.g. side 14) on
+    // spell 43 revival rather than resetting it to default side 2.
+    let mut world = World::new();
+    world.insert_resource(Heights::row(&[0x40; 8]));
+    let at = crate::iso::ground(2.5, 0.5);
+    let corpse = world
+        .spawn((
+            crate::npcs::Corpse {
+                creature: 76,
+                class: 0,
+                dialogue: false,
+                level: None,
+                hostile: true,
+                flags: 0x1,
+                spell: 0,
+                side: Some(14),
+            },
+            crate::fight::Health {
+                current: 0,
+                most: 100,
+                level: 10,
+            },
+            Transform::from_translation(at),
+        ))
+        .id();
+    let (_, remade) = raising(&mut world, 264, at).expect("raises corpse");
+    assert_eq!(remade.side(), Some(14));
+    assert_eq!(remade.request.creature, 76);
+    assert_eq!(corpse, corpse);
+}
+
+#[test]
+fn sprinters_aura_1167_keeps_cooldown_zero_on_empty_ticks_and_filters_by_floor() {
+    // #7548 (c, d) (`0x5A868E`, `0x5B1C20`): sprinters' aura 1167 keeps cooldown 0.0 on empty
+    // ticks and only spreads to sprinters on the mage's floor.
+    let floor1 = Some((0, 0, 1));
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(100),
+        ))
+        .add_systems(Update, spread);
+    let here = crate::iso::ground(5.5, 5.5);
+    let at = GlobalTransform::from_translation(here);
+    let mk_mind =
+        |creature| Mind::new(here, 0x1, (true, false), None, [70.0, 180.0], (creature, 1));
+    let mage = app
+        .world_mut()
+        .spawn((at, InTheWay::of(0, 0, floor1), mk_mind(350)))
+        .id();
+    let sprinter_ground = app
+        .world_mut()
+        .spawn((at, InTheWay::of(0, 0, None), mk_mind(211)))
+        .id();
+    let given = vec![(
+        opensacred_rules::fight::Effect {
+            art: u32::from(casts::SPRINTERS_AURA),
+            ..opensacred_rules::fight::Effect::new(SPRINTERS_DAMAGE, SPRINTERS_DAMAGE_VALUE)
+        },
+        20.0,
+    )];
+    let aura = app
+        .world_mut()
+        .spawn((
+            SprintersAura {
+                mage,
+                left: 8.0,
+                cooldown: 0.0,
+                given,
+            },
+            Transform::from_translation(here),
+        ))
+        .id();
+    // Tick 1: only off-floor sprinter exists -> NOT buffed, cooldown stays 0.0!
+    app.update();
+    assert!(
+        app.world()
+            .get::<crate::effects::Effects>(sprinter_ground)
+            .is_none()
+    );
+    assert_eq!(
+        app.world().get::<SprintersAura>(aura).unwrap().cooldown,
+        0.0,
+        "empty tick must keep aura cooldown at 0.0"
+    );
+    // Tick 2: same-floor sprinter enters reach -> buffed immediately, cooldown becomes 1.0!
+    let sprinter_f1 = app
+        .world_mut()
+        .spawn((at, InTheWay::of(0, 0, floor1), mk_mind(211)))
+        .id();
+    app.update();
+    assert!(
+        app.world()
+            .get::<crate::effects::Effects>(sprinter_f1)
+            .is_some_and(|e| e.holds_any(&[casts::SPRINTERS_AURA])),
+        "same-floor sprinter must receive aura copy"
+    );
+    assert_eq!(
+        app.world().get::<SprintersAura>(aura).unwrap().cooldown,
+        1.0
     );
 }

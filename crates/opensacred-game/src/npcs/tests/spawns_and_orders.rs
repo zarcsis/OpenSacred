@@ -100,6 +100,7 @@ fn set_group_state_outside_0x51_updates_dead_in_world_members() {
                 hostile: false,
                 flags: 0,
                 spell: 0,
+                side: None,
             },
         ))
         .id();

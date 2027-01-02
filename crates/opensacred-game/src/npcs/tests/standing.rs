@@ -557,6 +557,7 @@ fn dead_shaddar_keeps_dies_on_unqueued_play_anim_and_leaps_across_multi_loop_spa
                 hostile: true,
                 flags: 0,
                 spell: 0,
+                side: None,
             },
             Stashed {
                 mind,
@@ -663,6 +664,7 @@ fn dead_shaddar_keeps_dies_on_unqueued_play_anim_and_leaps_across_multi_loop_spa
                 hostile: true,
                 flags: 0,
                 spell: 0,
+                side: None,
             },
             clip,
         ))

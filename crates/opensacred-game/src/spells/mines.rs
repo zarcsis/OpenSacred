@@ -97,7 +97,10 @@ pub(super) fn mine(
     ),
 ) {
     let dt = time.delta_secs();
-    let laid: Vec<Vec3> = mines.iter().map(|(_, _, at)| at.translation).collect();
+    let laid: Vec<(Vec3, Level)> = mines
+        .iter()
+        .map(|(_, mine, at)| (at.translation, mine.level))
+        .collect();
     for (entity, mut sign, mut transform) in &mut signs {
         let Ok((caster, body)) = casters.get(sign.caster) else {
             commands.entity(entity).despawn();
@@ -108,9 +111,9 @@ pub(super) fn mine(
         sign.level = body.level();
         sign.cooldown = (sign.cooldown - dt).max(0.0);
         let here = transform.translation;
-        let near = laid
-            .iter()
-            .any(|at| (*at - here).xz().length() < spells::MINES_APART);
+        let near = laid.iter().any(|&(at, level)| {
+            level == sign.level && (at - here).xz().length() < spells::MINES_APART
+        });
         if sign.cooldown > 0.0 || near {
             continue;
         }

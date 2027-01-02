@@ -469,6 +469,7 @@ fn morph_on_dead_creature_remakes_it_dead_in_slot_173() {
                 hostile: false,
                 flags: 0,
                 spell: 0,
+                side: None,
             },
             Remakes(Box::new(placement)),
         ))

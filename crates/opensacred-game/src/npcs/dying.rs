@@ -155,6 +155,10 @@ pub struct Corpse {
     pub flags: u32,
     #[serde(default)]
     pub spell: u8,
+    /// The creature's side (`+0x1F0`) at death, preserved across spell 43 revival (`0x523220`)
+    /// and corpse save/load; `None` in saves before version 179.
+    #[serde(default)]
+    pub side: Option<u8>,
 }
 
 /// A creature whose `+0x2B7` bit 8 a script's `0x6B` above 0 set ([`opensacred_rules::quests::npcs::RISES`]): a follower of the
@@ -311,6 +315,7 @@ pub(crate) fn die(
                 hostile: mind.hostile(),
                 flags: mind.flags,
                 spell: mind.spell,
+                side: Some(mind.side),
             });
             // Beside a soulcatcher's object 869 on its level, as its death is stamped
             // (`0x53E889`–`0x53E8F0`, #3387): every time counted from its death comes sooner.

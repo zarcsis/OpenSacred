@@ -523,6 +523,7 @@ mod tests {
             hostile: true,
             flags,
             spell: 0,
+            side: None,
         }
     }
 
