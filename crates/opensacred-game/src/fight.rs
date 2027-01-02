@@ -230,8 +230,9 @@ pub struct Holding(pub Holds);
 #[derive(Component, Clone, Copy, Debug, PartialEq, Deref)]
 pub struct Combat(pub opensacred_rules::fight::Combat);
 
-/// The hero's attack speed (`0x584FE0`), quickened by the Dwarf's frenzy and scaled by
-/// `Kampfdaemonbremse` on the Daemon while an effect keyed by 1097 holds.
+/// The hero's attack speed (`0x584FE0`), quickened by the Dwarf's frenzy while effect 47
+/// (`FRENZY`) holds and scaled by `Kampfdaemonbremse` on the Daemon while an effect keyed by 1097
+/// holds.
 pub(crate) fn attack_speed(
     combat: Option<&Combat>,
     frenzy: Option<&Frenzy>,
@@ -244,12 +245,14 @@ pub(crate) fn attack_speed(
         holds,
         rules.map_or(1.0, |rules| rules.daemon_brake()),
     );
+    let frenzied = effects.is_some_and(|effects| effects.holds(opensacred_rules::arts::FRENZY));
+    let frenzy = if frenzied {
+        frenzy.map_or(0.0, |frenzy| frenzy.0)
+    } else {
+        0.0
+    };
     combat.map_or(100.0, |combat| {
-        opensacred_rules::arts::quickened(
-            combat.speed,
-            frenzy.map_or(0.0, |frenzy| frenzy.0),
-            brake,
-        )
+        opensacred_rules::arts::quickened(combat.speed, frenzy, brake)
     })
 }
 

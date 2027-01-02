@@ -657,6 +657,13 @@ pub(super) fn pursue(
                 let facing = transform.rotation * Vec3::X;
                 Spot::new(facing.x, facing.z)
             },
+            intruder: minds::in_settlement(
+                mind.side,
+                (
+                    settled(&heights, (here.x, here.z)),
+                    settled(&heights, (mind.home.x, mind.home.y)),
+                ),
+            ),
         };
         // The hero itself, which a magician casts at in place of its follower (#1869).
         let heros_place = hero;

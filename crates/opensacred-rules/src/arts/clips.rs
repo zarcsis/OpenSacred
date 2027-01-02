@@ -45,11 +45,12 @@ pub(super) const SERAPHIMS_ATTACKE: f32 = 0.73;
 /// `0x5038F0`, the Dark Elf's `0x506770`, the Wood Elf's `0x50AC00`, the Vampiress's
 /// `0x50E6C0`, the Dwarf's `0x514790`, the Daemon's `0x5192E0`; docs/re/arts.md, "The arts'
 /// clips" and "The other classes' clips"), and the generic `Attacke` 1002 and `Hardhit`
-/// 1001 of the type 3's `0x50CD10`: none with a bow or a crossbow (the classes 7 and 12, whose
-/// arts are shots, not here), nor for the Daemon's `Rundum` (she has none; the second table holds
-/// no 1090) or the generic `Rundum` 1000 (no hero class and no creature special orders it;
-/// [`style`] gives `None` for 1000). The Vampiress by night (7) plays her claws' column
-/// (`+0x14` bit `0x2000`).
+/// 1001 of the type 3's `0x50CD10`: none for the Daemon's `Rundum` (she has none; the second
+/// table holds no 1090) or the generic `Rundum` 1000 (no hero class and no creature special
+/// orders it; [`style`] gives `None` for 1000). With a bow or crossbow (classes 7 and 12),
+/// bow-shot remapping (`Attacke`/`Hardhit`/`Rundum`) and Seraphim `1013`/`1020`/`1054` bow
+/// refusals (`0x5061F1`) run before this lookup so non-shot weapon arts keep their clips. The
+/// Vampiress by night (7) plays her claws' column (`+0x14` bit `0x2000`).
 pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
     // A spell's clip is its slot's whatever the class and the hand, at the rate of the casts'
     // speed (`0x51E110`).
@@ -61,9 +62,6 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
             blend: RIDER_BLEND,
             ..slot_of(slot)
         });
-    }
-    if matches!(class, 7 | 12) {
-        return None;
     }
     let slot = slot_of;
     let kick = |slot| ArtAction {
@@ -128,9 +126,9 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
             8 => 207,
             _ => 202,
         })),
-        // The hurled weapon 1013 the slot 147 at the blend 0.5 and the rate 1.0 (`0x50325C`),
-        // which need an item in a hand (`0x5031C6`; **hypothesis**: the class 0 holds none).
-        (2, Style::Throw) if class != 0 => Some(plain(147)),
+        // The hurled weapon 1013 plays slot 147 at the blend 0.5 and the rate 1.0 (`0x50325C`);
+        // requiring a weapon in hand (`0x5031C6`) is enforced by `sets.hurls` before clip lookup.
+        (2, Style::Throw) => Some(plain(147)),
         // The backbreaker: the slot 202 at the rate 1.0, whatever he holds (`0x50317E` to
         // `0x50318D`; seen with a one-handed weapon).
         (2, Style::Backbreaker) => Some(plain(202)),

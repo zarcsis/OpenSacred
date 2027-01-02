@@ -432,6 +432,7 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
         target_level: 1,
         time: 1.0,
         heading: Spot::new(1.0, 0.0),
+        intruder: false,
     };
     let cast = CastSight {
         ranged_target: false,
@@ -531,6 +532,7 @@ fn the_god_and_anducar_fight_hand_to_hand_after_some_turns() {
         target_level: 1,
         time: 1.0,
         heading: Spot::new(1.0, 0.0),
+        intruder: false,
     };
     let cast = CastSight {
         ranged_target: false,
@@ -632,6 +634,7 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
         target_level: 1,
         time: 1.0,
         heading: Spot::new(1.0, 0.0),
+        intruder: false,
     };
     let cast = |target_level| CastSight {
         ranged_target: false,
@@ -787,6 +790,7 @@ fn anducars_demon_beyond_400_stays_its_count_set() {
         target_level: 1,
         time: 1.0,
         heading: Spot::new(1.0, 0.0),
+        intruder: false,
     };
     let cast = CastSight {
         ranged_target: false,
@@ -1351,6 +1355,7 @@ fn a_creature_ordered_off_runs_on_until_its_run_ends_and_then_comes_on() {
         targeted: false,
         time: 1.0,
         heading: Spot::new(1.0, 0.0),
+        intruder: false,
     };
     let mut guard = on_guard();
     guard.fighting = true;
@@ -1413,6 +1418,7 @@ fn the_hero_of_set_58_strikes_down_a_creature_that_would_flee_it() {
         targeted: false,
         time: 1.0,
         heading: Spot::new(1.0, 0.0),
+        intruder: false,
     };
     let mut mind = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 6));
     mind.fighting = true;
@@ -1467,6 +1473,7 @@ fn a_boss_never_flees_and_a_levelled_creature_counts_as_fled() {
         targeted: false,
         time: 1.0,
         heading: Spot::new(1.0, 0.0),
+        intruder: false,
     };
     let goblin = || {
         let mut mind = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 6));
@@ -1541,6 +1548,7 @@ fn a_wounded_crow_takes_off_as_it_flees_outside_a_dungeon() {
         targeted: false,
         time: 1.0,
         heading: Spot::new(1.0, 0.0),
+        intruder: false,
     };
     // A bat 514 or crow 513 with slot 179 on the ground outside a dungeon takes wing as it flees
     // wounded (`0x4E1336`, #5572); indoors, without slot 179, or as a ghost it does not.
@@ -1612,6 +1620,7 @@ fn a_fleeing_creature_runs_on_and_a_coming_one_follows_the_hero() {
         targeted: false,
         time: 1.0,
         heading: Spot::new(1.0, 0.0),
+        intruder: false,
     };
     assert_eq!(goblin.pursue(&sight(false), || true, &mut rng), None);
     assert!(matches!(

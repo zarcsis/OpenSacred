@@ -3879,11 +3879,24 @@ mod tests {
         assert_eq!(live_pace(&hero, None, (1, None, &rules)), 132);
         assert_eq!(live_pace(&hero, Some(&horse), (1, None, &rules)), 200);
 
-        // Dwarf frenzy quickens attack speed and caps at SPEED_MOST (220).
+        // Dwarf frenzy quickens attack speed only while effect 47 (`FRENZY`) holds (`0x584FE0`),
+        // and caps at SPEED_MOST (220).
         let frenzy = crate::fight::Frenzy(25.0);
         let huge = crate::fight::Frenzy(100.0);
-        assert_eq!(live_speed(&hero, Some(&frenzy), (8, None, &rules)), 165);
-        assert_eq!(live_speed(&hero, Some(&huge), (8, None, &rules)), 220);
+        assert_eq!(live_speed(&hero, Some(&frenzy), (8, None, &rules)), 140);
+        let mut frenzied = Effects::default();
+        frenzied.add(
+            opensacred_rules::fight::Effect::new(opensacred_rules::arts::FRENZY, 5.0),
+            10.0,
+        );
+        assert_eq!(
+            live_speed(&hero, Some(&frenzy), (8, Some(&frenzied), &rules)),
+            165
+        );
+        assert_eq!(
+            live_speed(&hero, Some(&huge), (8, Some(&frenzied), &rules)),
+            220
+        );
 
         // Daemon (type 9) holding Battle Form 1097 applies Kampfdaemonbremse to pace and speed.
         let mut effects = Effects::default();
@@ -3976,6 +3989,14 @@ mod tests {
                 offset: Vec3::ZERO,
             },
             crate::fight::Frenzy(25.0),
+            {
+                let mut effects = Effects::default();
+                effects.add(
+                    opensacred_rules::fight::Effect::new(opensacred_rules::arts::FRENZY, 5.0),
+                    10.0,
+                );
+                effects
+            },
         ));
 
         // Hover Block::D: long foe name box clips horizontally inside SIDE_X.1 (255).

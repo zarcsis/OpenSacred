@@ -751,9 +751,9 @@ fn fire_burn(
 
 /// Makes the hero's attack, defence, damage, resistances, attack speed and regeneration anew with
 /// its effects whenever they change, at its level and with what it holds and wears, as its
-/// level-up makes them (`fight::level_up`); and as the right button's art changes, which its
-/// holds take for the art of the bar's right selected slot, whose arts' skills raise its casts'
-/// rate (`opensacred_rules::fight::Holds::art`).
+/// level-up makes them (`fight::level_up`); and as the right button's art changes or is learnt in
+/// `HeroArts`, which its holds take only when held (`0x565FEE`–`0x566035`,
+/// `opensacred_rules::fight::Holds::art`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -762,6 +762,7 @@ fn refit_hero(
     experience: Res<Experience>,
     rules: Res<Rules>,
     selected: Option<Res<crate::making::Selected>>,
+    arts: Option<Res<crate::arts::HeroArts>>,
     mut hero: Option<ResMut<crate::hero::Hero>>,
     mut heroes: Query<
         (
@@ -774,7 +775,13 @@ fn refit_hero(
         With<Body>,
     >,
 ) {
-    let art = selected.and_then(|selected| selected.0).map(u32::from);
+    let art = selected
+        .and_then(|selected| selected.0)
+        .filter(|&id| {
+            arts.as_deref()
+                .is_some_and(|arts| arts.arts.get(id).is_some())
+        })
+        .map(u32::from);
     for (base, mut holding, effects, mut combat, mut regenerates) in &mut heroes {
         let reselected = holding
             .as_deref()
@@ -876,16 +883,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_heros_holds_take_the_right_buttons_art_as_it_changes() {
+    fn the_heros_holds_take_the_right_buttons_art_only_when_held_in_hero_arts() {
         let mut app = App::new();
+        let mut hero_arts = crate::arts::HeroArts::default();
+        hero_arts.arts.entries.push(opensacred_rules::arts::Entry {
+            table: opensacred_rules::arts::Table::Spells,
+            art: 13,
+            level: 1,
+            bonus: 0,
+            flags: 0,
+            time: 10.0,
+            remaining: 0.0,
+            factor: 1.0,
+        });
         app.add_plugins(MinimalPlugins)
             .init_resource::<Experience>()
             .init_resource::<Rules>()
+            .insert_resource(hero_arts)
             .insert_resource(crate::making::Selected(Some(13)))
             .add_systems(Update, refit_hero);
-        let base = opensacred_rules::fight::Base::default();
+        let mut base = opensacred_rules::fight::Base {
+            id: 1,
+            attributes: [18, 15, 21, 15, 10, 15],
+            ..opensacred_rules::fight::Base::default()
+        };
+        // Skill 1 (Heavenly Magic) at level 10 raises cast speed for held selected art 13 or 15.
+        base.skills[0] = 1;
+        base.levels[0] = 10;
         let holds = opensacred_rules::fight::Holds::default();
         let rules = opensacred_rules::fight::Rules::default();
+        let base_cast =
+            opensacred_rules::fight::combat(&base, 1, holds.clone(), &[(1, 10)], &rules).cast;
         let hero = app
             .world_mut()
             .spawn((
@@ -897,7 +925,7 @@ mod tests {
                     &base,
                     1,
                     holds,
-                    &[],
+                    &[(1, 10)],
                     &rules,
                 )),
                 Regenerates(opensacred_rules::fight::Regenerates::new(0.0)),
@@ -908,14 +936,40 @@ mod tests {
                 .get::<Holding>(hero)
                 .map(|holding| holding.0.art)
         };
+        let cast = |app: &App| app.world().get::<Combat>(hero).unwrap().cast;
+        // Held art 13 populates `holding.0.art` and raises cast speed.
         app.update();
         assert_eq!(art(&app), Some(Some(13)));
-        app.world_mut().resource_mut::<crate::making::Selected>().0 = Some(200);
+        let boosted = cast(&app);
+        assert!(boosted > base_cast, "{boosted} vs {base_cast}");
+        // Selecting an unheld art 15 clears `holding.0.art` and drops the cast-speed curve.
+        app.world_mut().resource_mut::<crate::making::Selected>().0 = Some(15);
         app.update();
-        assert_eq!(art(&app), Some(Some(200)));
+        assert_eq!(art(&app), Some(None));
+        assert_eq!(cast(&app), base_cast);
+        // Learning the already-selected art 15 in `HeroArts` refits `holding.0.art` and cast speed.
+        app.world_mut()
+            .resource_mut::<crate::arts::HeroArts>()
+            .arts
+            .entries
+            .push(opensacred_rules::arts::Entry {
+                table: opensacred_rules::arts::Table::Spells,
+                art: 15,
+                level: 1,
+                bonus: 0,
+                flags: 0,
+                time: 10.0,
+                remaining: 0.0,
+                factor: 1.0,
+            });
+        app.update();
+        assert_eq!(art(&app), Some(Some(15)));
+        assert_eq!(cast(&app), boosted);
+        // Clearing selection clears `holding.0.art` again.
         app.world_mut().resource_mut::<crate::making::Selected>().0 = None;
         app.update();
         assert_eq!(art(&app), Some(None));
+        assert_eq!(cast(&app), base_cast);
     }
 
     #[test]

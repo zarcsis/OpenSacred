@@ -2222,6 +2222,7 @@ mod tests {
                 target_level: 1,
                 time: 1.0,
                 heading: minds::Spot::new(1.0, 0.0),
+                intruder: false,
             };
             let mut rng = spawning::Rng::of(0, 0, 1);
             let backed_off = (0..10).any(|_| {

@@ -568,6 +568,26 @@ impl Mind {
         if striking {
             return None;
         }
+        // Before state 8's sub-state switch (`0x4DC2B7`–`0x4DC310` -> `0x4DCB27`; docs/re/ai.md,
+        // "A held creature"): an NPC hostile to the local player (`0x549000`) at full health that
+        // is a settlement intruder (`0x4D4DA0`), slowed (`+0x2C9 <= 0.1`, `0x890D50`), or itself
+        // held (`+0x200` bit `0x40000`, `0x4DC2EE`) leaves state 8 into awake idle 0.1.
+        if self.hostile()
+            && sight.health.is_some_and(|(current, most)| current == most)
+            && (sight.intruder || sight.time <= casts::SLOWED_TO || self.held)
+        {
+            self.stops();
+            self.awake = true;
+            return Some(Pursues::StandsOff);
+        }
+        // Against a held player (`+0x0C <= 16` and `+0x200` bit `0x40000`, `0x4DC351`–`0x4DC382`,
+        // `0x4DC375`), state 8 stops unconditionally into dormant idle 0.0 (`0x54E6D0(1, 0)`),
+        // without melee's `SleepIdleSetIdleChance` roll.
+        if sight.held.is_some() {
+            self.stops();
+            self.awake = false;
+            return Some(Pursues::StandsOff);
+        }
         let d = (hero - here).length();
         if d < DROPS_BOW_WITHIN
             && self.class == 5
@@ -1028,6 +1048,9 @@ pub struct Pursuit {
     /// Its facing direction on the ground (`+0x70`, `+0x74`, unit direction in world xz),
     /// used by a swooping flyer's turn (`0x4E2E11`).
     pub heading: Spot,
+    /// Whether it is a settlement intruder (`0x4D4DA0`, [`in_settlement`]): standing on a
+    /// settlement cell while its home is not, of a side in [`AWAY_IN_SETTLEMENTS`].
+    pub intruder: bool,
 }
 
 impl Pursuit {

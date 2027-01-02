@@ -1102,11 +1102,11 @@ pub fn daemon_brake(kind: u32, holds_form: bool, factor: f32) -> Option<f32> {
 /// The attack speed of a creature whose stats give `speed`, its frenzy `frenzy`, and whose Daemon
 /// battle-form brake is `brake` (`Kampfdaemonbremse`, `Balance.bin +0x1270`, applied only for the
 /// Daemon while an effect keyed by `0x449` holds, [`daemon_brake`]) (`0x584FE0`): their sum
-/// truncated, times `brake` where given, then at most [`crate::fight::SPEED_MOST`].
+/// truncated, times `brake` truncated where given, then at most [`crate::fight::SPEED_MOST`].
 pub fn quickened(speed: f32, frenzy: f32, brake: Option<f32>) -> f32 {
     let base = (speed + frenzy).trunc();
     let scaled = match brake {
-        Some(factor) => base * factor,
+        Some(factor) => (base * factor).trunc(),
         None => base,
     };
     scaled.min(crate::fight::SPEED_MOST)
