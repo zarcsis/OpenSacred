@@ -642,7 +642,7 @@ fn run_off(
             (
                 Option<&crate::making::Knocked>,
                 Has<crate::backbreaker::Flung>,
-                Has<crate::creature_casts::Casting>,
+                Option<&crate::creature_casts::Casting>,
                 Option<&crate::creature_arts::Makes>,
             ),
         ),
@@ -666,7 +666,7 @@ fn run_off(
         if flung || knocked.is_some_and(|knock| knock.throw.is_some()) {
             continue;
         }
-        if casting
+        if casting.is_some_and(crate::creature_casts::Casting::holds_bit)
             || makes.is_some_and(crate::creature_arts::Makes::bars_walks)
             || mind.thinks.deaf()
         {
@@ -1723,8 +1723,7 @@ fn think(
         let mut entries: Vec<Option<&Other>> = Vec::new();
         let mut foes: Vec<Foe> = Vec::new();
         if (mind.hostile() || mind.turned) && !mind.fighting() {
-            let hero_hostile = !fallen
-                && (minds::hostile(mind.side, mind.creature, 1, hero_creature) != mind.turned);
+            let hero_hostile = !fallen && mind.hostile();
             for &listed in sector_lists.entries((x, y)) {
                 if listed == entity {
                     continue;
@@ -2761,7 +2760,7 @@ fn raise_alarms(
         (
             Option<&crate::followers::Follower>,
             Has<crate::riding::Horse>,
-            Has<crate::creature_casts::Casting>,
+            Option<&crate::creature_casts::Casting>,
             Option<&crate::creature_arts::Makes>,
             Option<&crate::creature_arts::Ordered>,
         ),
@@ -2793,7 +2792,7 @@ fn raise_alarms(
             let follows_hero =
                 follower.is_some_and(|follower| members.heroes.contains(follower.master));
             if horse
-                || casting
+                || casting.is_some_and(crate::creature_casts::Casting::holds_bit)
                 || makes.is_some_and(crate::creature_arts::Makes::bars_walks)
                 || mind.thinks.deaf()
                 || !(mind.hostile() || follows_hero)

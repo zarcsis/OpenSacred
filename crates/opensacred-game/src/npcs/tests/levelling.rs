@@ -2711,3 +2711,170 @@ fn dead_poisoner_uses_stashed_mind_for_level_hostility_and_kill_credit() {
         "dead poisoner must stay at 0 health even if a kill levels it up"
     );
 }
+
+#[test]
+fn emerging_slot_154_plays_unblended_at_1_0_and_turn_emerged_and_crowd_look_level_unfought_demon() {
+    // #7293 (a): an emerging NPC (`ScriptClip::emerging()`, slot 154) skips `first_clip` in
+    // `animate` and starts slot 154 unblended (`blended == true`, `blended_in == 0.0`) at
+    // `GameSpeed * 1.0` without motion factor scaling (`0x544BAA`).
+    let mut app = App::new();
+    let mut npcs_res = bare_npcs();
+    npcs_res.slots.insert(
+        "demon.glb".to_owned(),
+        crate::motions::Slots::of([(EMERGING, "EMERGE_CLIP"), (0, "STAND_CLIP")]),
+    );
+    let mut gltfs = Assets::<Gltf>::default();
+    let mut clip_assets = Assets::<AnimationClip>::default();
+    let mut stand_clip = AnimationClip::default();
+    stand_clip.set_duration(1.0);
+    let mut emerge_clip = AnimationClip::default();
+    emerge_clip.set_duration(2.0);
+    let stand_handle = clip_assets.add(stand_clip);
+    let emerge_handle = clip_assets.add(emerge_clip);
+    let mut named_animations = bevy::platform::collections::HashMap::new();
+    named_animations.insert("STAND_CLIP".into(), stand_handle.clone());
+    named_animations.insert("EMERGE_CLIP".into(), emerge_handle.clone());
+    let gltf_handle = gltfs.add(Gltf {
+        scenes: Vec::new(),
+        named_scenes: Default::default(),
+        meshes: Vec::new(),
+        named_meshes: Default::default(),
+        materials: Vec::new(),
+        named_materials: Default::default(),
+        nodes: Vec::new(),
+        named_nodes: Default::default(),
+        default_scene: None,
+        animations: vec![stand_handle],
+        named_animations,
+        source: None,
+        skins: Vec::new(),
+        named_skins: Default::default(),
+    });
+    let mut factors = crate::motions::Factors::default();
+    factors.insert_for_test(emerge_handle.id(), 2.5);
+    let mut tick = crate::frame::WorldTick::default();
+    tick.seconds = Some(0.1);
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .insert_resource(npcs_res)
+        .insert_resource(gltfs)
+        .insert_resource(clip_assets)
+        .init_resource::<Assets<AnimationGraph>>()
+        .insert_resource(hero::GameSpeed(1.25))
+        .insert_resource(factors)
+        .insert_resource(tick)
+        .add_message::<ArtHit>()
+        .add_systems(
+            Update,
+            (animating::animate, animating::script_clips).chain(),
+        );
+
+    let names = ClipNames {
+        stand: Some("STAND_CLIP".to_owned()),
+        ..ClipNames::default()
+    };
+    let npc = app
+        .world_mut()
+        .spawn((
+            Npc {
+                gltf: gltf_handle,
+                model: "demon.glb".to_owned(),
+                names,
+                graph: None,
+                player: None,
+                hands_empty: true,
+                instrument: None,
+                hits: Hits {
+                    class: 0,
+                    share: 1.0,
+                },
+                pace: 1.0,
+                time: 1.0,
+                stilled: None,
+            },
+            ScriptClip::emerging(),
+        ))
+        .id();
+    let player_entity = app
+        .world_mut()
+        .spawn((AnimationPlayer::default(), ChildOf(npc)))
+        .id();
+    app.update();
+    let clip = app.world().get::<ScriptClip>(npc).unwrap();
+    assert!(clip.playing.is_some(), "slot 154 must start playing");
+    assert!(
+        clip.blended && clip.blended_in == 0.0,
+        "slot 154 must start unblended"
+    );
+    assert!(
+        (clip.played_rate - 1.25).abs() < 1e-5,
+        "slot 154 must play at GameSpeed * 1.0 (1.25), ignoring factor 2.5; got {}",
+        clip.played_rate
+    );
+    assert!(
+        app.world()
+            .get::<AnimationTransitions>(player_entity)
+            .is_some()
+    );
+
+    // #7293 (b): `turn_emerged` levels newly-hostile `Unfought` Sakkara demon 53 from hero level;
+    // `crowd::look` -> `first_fight` also levels any `Unfought` NPC that turns hostile post-spawn.
+    let mut app = App::new();
+    let mut experience = fight::Experience::default();
+    experience.0.level = 20;
+    let mut tick = crate::frame::WorldTick::default();
+    tick.seconds = Some(0.35);
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .insert_resource(bare_npcs())
+        .insert_resource(experience)
+        .insert_resource(tick)
+        .init_resource::<crowd::Nearest>()
+        .add_message::<fight::Hit>()
+        .add_message::<fight::DecidesAtRange>()
+        .add_message::<fight::HeroSees>()
+        .add_systems(
+            Update,
+            (animating::turn_emerged, crowd::look, levels::first_fight).chain(),
+        );
+    app.world_mut()
+        .spawn((Transform::from_xyz(0.0, 0.0, 0.0), hero::Body::standing()));
+    let demon_emerged = ranked(app.world_mut(), fight::Rank::Boss, None);
+    {
+        let mut e = app.world_mut().entity_mut(demon_emerged);
+        e.get_mut::<ai::Mind>().unwrap().creature = BIG_DEMON;
+        e.get_mut::<ai::Mind>().unwrap().side = 3;
+        e.insert((
+            Transform::from_xyz(100.0, 0.0, 0.0),
+            fight::Unfought { big: true },
+            animating::Emerged,
+        ));
+    }
+    let demon_looked = ranked(app.world_mut(), fight::Rank::Boss, None);
+    {
+        let mut e = app.world_mut().entity_mut(demon_looked);
+        e.get_mut::<ai::Mind>().unwrap().creature = BIG_DEMON;
+        e.get_mut::<ai::Mind>().unwrap().side = 2;
+        e.insert((
+            Transform::from_xyz(120.0, 0.0, 0.0),
+            fight::Unfought { big: true },
+        ));
+    }
+    app.update();
+    assert!(
+        app.world().get::<fight::Unfought>(demon_emerged).is_none(),
+        "turn_emerged must level Unfought demon 53"
+    );
+    assert!(
+        app.world().get::<ai::Mind>(demon_emerged).unwrap().level >= 20,
+        "demon 53 must take hero level >= 20, got {}",
+        app.world().get::<ai::Mind>(demon_emerged).unwrap().level
+    );
+    assert!(
+        app.world().get::<fight::Unfought>(demon_looked).is_none(),
+        "crowd::look -> first_fight must level post-spawn hostile Unfought demon"
+    );
+    assert!(
+        app.world().get::<ai::Mind>(demon_looked).unwrap().level >= 20,
+        "looked demon must take hero level >= 20, got {}",
+        app.world().get::<ai::Mind>(demon_looked).unwrap().level
+    );
+}

@@ -437,12 +437,14 @@ pub(crate) fn look(
         Has<crate::ai::Shoos>,
     )>,
     busy: Query<(), (With<Body>, Busy)>,
+    mut sees: Option<ResMut<Messages<crate::fight::HeroSees>>>,
     creatures: Query<
         (
             Entity,
             &Transform,
             &crate::ai::Mind,
             Option<&crate::npcs::ScriptQueue>,
+            Has<crate::fight::Unfought>,
         ),
         (
             Without<Dies>,
@@ -483,27 +485,45 @@ pub(crate) fn look(
         ((p.x / side).floor(), (p.z / side).floor())
     };
     let (sx, sy) = sector(hero.translation);
-    let mut found: Vec<(f32, Entity)> = creatures
+    let mut found: Vec<(f32, Entity, bool)> = creatures
         .iter()
-        .filter(|(_, _, mind, queue)| {
+        .filter(|(_, _, mind, queue, _)| {
             (mind.hostile() || mind.turned) && queue.is_none_or(crate::npcs::ScriptQueue::is_empty)
         })
-        .filter(|(_, t, _, _)| {
+        .filter(|(_, t, ..)| {
             let (x, y) = sector(t.translation);
             (x - sx).abs() <= 1.0 && (y - sy).abs() <= 1.0
         })
-        .map(|(entity, t, _, _)| (rounded_distance(t.translation, hero.translation), entity))
-        .filter(|&(d, _)| d < minds::RANGE)
+        .map(|(entity, t, _, _, unfought)| {
+            (
+                rounded_distance(t.translation, hero.translation),
+                entity,
+                unfought,
+            )
+        })
+        .filter(|&(d, ..)| d < minds::RANGE)
         .collect();
+    // `0x547377`: the hero's look levels every hostile or turned `Unfought` boss, champion, or
+    // `Rank::Levelled` creature in its range from the hero's level.
+    if let Some(sees) = sees.as_deref_mut() {
+        for &(_, entity, unfought) in &found {
+            if unfought {
+                sees.write(crate::fight::HeroSees {
+                    creature: entity,
+                    hero: the_hero,
+                });
+            }
+        }
+    }
     found.sort_by(|a, b| a.0.total_cmp(&b.0));
     found.truncate(LISTED);
     nearest.found = !found.is_empty();
-    if let Some(&(distance, _)) = found.first() {
+    if let Some(&(distance, ..)) = found.first() {
         nearest.distance = distance;
     }
     // Replaces the list even when empty, leaving no stale id from a prior scan (docs/decisions/ai.md,
     // "Set 52's turned hold reads current hostiles without stale list entries").
-    nearest.hostiles = found.into_iter().map(|(_, entity)| entity).collect();
+    nearest.hostiles = found.into_iter().map(|(_, entity, _)| entity).collect();
 }
 
 /// The cells the creatures stand on, taken before the hero and the NPCs move, and the hero's

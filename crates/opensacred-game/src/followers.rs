@@ -1964,53 +1964,170 @@ pub(crate) fn rise_with(world: &mut World, hero: Entity, level: u32) {
 }
 
 /// Sends each follower not fighting of a master struck by a creature at a foe (the event 5's
-/// handler's tail, `0x535E8F`; docs/re/ai.md, "Its foes", #4131): the second nearest of the hero's
-/// hostiles where it stands within 300 of the master, else the attacker
-/// (`opensacred_rules::minds::answers_strike`). It sends none of the flag 4, not being of the flag
-/// `0x100`, nor the Vampiress's guarding bat, which takes her strikes on itself instead (`+0x260`
-/// bit 2, #4103). One of the flag 4 of a script's spell near its master it stops and wakes
-/// instead (`opensacred_rules::minds::escort_woken`), so that a healer walking by its master
-/// heals it at once. None while the master makes an art that sets its `+0x200` bit `0x10`
-/// (`0x534FB2`; docs/re/fight.md, "A strike at a holder of the bit `0x10`").
+/// handler's tail, `0x535A08` and `0x535E8F`; docs/re/ai.md, "Its foes", #4131): runs only on
+/// surviving resolved strikes (`fight::Struck` with `health > 0`), runs the master's `0x4E0010`
+/// alert against the striker first (`0x535A08`: sends the first idle hostile `0x100` follower at
+/// the striker and sends standing escorts within 400 running), then sends any remaining idle
+/// `0x100` followers at the second nearest of the hero's hostiles within 300 of the master else
+/// the attacker (`opensacred_rules::minds::answers_strike`), skipping the Vampiress's guarding
+/// bat (`+0x260` bit 2, #4103). One of the flag 4 of a script's spell near its master it stops
+/// and wakes instead (`0x535FA6`, `opensacred_rules::minds::escort_woken`), so that a healer
+/// walking by its master heals it at once. None while the master holds `+0x200` bit `0x10`: an
+/// art (`making::Playing::holds_bit`), mounting/dismounting (`riding::Seat::busy`), a pre-act
+/// cast (`creature_casts::Casting::holds_bit`), or a blocking creature art
+/// (`creature_arts::Makes::bars_walks`) (`0x534FB2`; docs/re/fight.md, "A strike at a holder of
+/// the bit `0x10`").
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components and filters"
+)]
 fn answer_strikes(
     mut commands: Commands,
-    mut hits: MessageReader<crate::fight::Hit>,
-    nearest: Res<Nearest>,
-    places: Query<&GlobalTransform>,
-    foes: Query<(), (With<Mind>, Without<Dies>)>,
-    mut followers: Query<(Entity, &mut Mind, &mut Follower), Without<Dies>>,
-    arts: Query<(&crate::making::Making, &crate::making::Playing)>,
+    mut hits: MessageReader<crate::fight::Struck>,
+    (nearest, list, heights, mut dice): (
+        Res<Nearest>,
+        Option<Res<List>>,
+        Option<Res<Heights>>,
+        Option<ResMut<Dice>>,
+    ),
+    places: Query<(&GlobalTransform, Option<&Body>, Option<&InTheWay>)>,
+    foes: Query<(&Mind, &GlobalTransform), (Without<Dies>, Without<Follower>)>,
+    mut followers: Query<
+        (
+            Entity,
+            &mut Mind,
+            &mut Follower,
+            &GlobalTransform,
+            Option<&InTheWay>,
+            Option<&Walk>,
+            Has<crate::creature_casts::Casting>,
+        ),
+        Without<Dies>,
+    >,
+    held_bit: Query<(
+        Option<(&crate::making::Making, &crate::making::Playing)>,
+        Option<&crate::riding::Seat>,
+        Option<&crate::creature_casts::Casting>,
+        Option<&crate::creature_arts::Makes>,
+    )>,
 ) {
     for hit in hits.read() {
-        if hit.attacker == hit.target || !foes.contains(hit.attacker) {
+        let Some(attacker) = hit.attacker else {
+            continue;
+        };
+        if hit.health == 0 || attacker == hit.target {
             continue;
         }
-        if arts
+        let Ok((attacker_mind, attacker_tf)) = foes.get(attacker) else {
+            continue;
+        };
+        if held_bit
             .get(hit.target)
-            .is_ok_and(|(making, playing)| playing.holds_bit(making.art))
+            .is_ok_and(|(art, seat, cast, makes)| {
+                art.is_some_and(|(making, playing)| playing.holds_bit(making.art))
+                    || seat.is_some_and(crate::riding::Seat::busy)
+                    || cast.is_some_and(crate::creature_casts::Casting::holds_bit)
+                    || makes.is_some_and(crate::creature_arts::Makes::bars_walks)
+            })
         {
             continue;
         }
-        let Ok(master) = places.get(hit.target).map(GlobalTransform::translation) else {
+        let Ok((master_tf, master_body, master_way)) = places.get(hit.target) else {
             continue;
         };
+        let master = master_tf.translation();
+        let master_level = master_body
+            .map(Body::level)
+            .unwrap_or_else(|| master_way.and_then(|way| way.level));
+        let entry = if hit.between {
+            minds::Entry::Between
+        } else {
+            minds::Entry::Sent
+        };
+        // `0x535A08`: alert the struck master's followers against the striker (`0x4E0010`) before
+        // `0x535E8F` dispatches remaining idle followers.
+        let afar = minds::alerts_from_afar(
+            attacker_mind.ranged,
+            attacker_mind.mark(),
+            attacker_mind.spell,
+        );
+        let mut listed: Vec<Alerted> = followers
+            .iter()
+            .filter(|(_, _, follower, ..)| follower.master == hit.target)
+            .map(|(entity, mind, follower, tf, _, walk, casting)| Alerted {
+                entity,
+                master: follower.master,
+                at: tf.translation(),
+                escorts: follower.escorted,
+                guards: mind.mark() & opensacred_rules::arts::BAT_GUARDS != 0,
+                foe: mind.foe(),
+                busy: mind.fighting() || casting,
+                moves: walk.is_some(),
+            })
+            .collect();
+        listed.sort_by_key(|one| order(list.as_deref(), one.entity));
+        let (sent, runs) = alerts(
+            &listed,
+            &[(attacker, attacker_tf.translation(), afar)],
+            |m| {
+                (m == hit.target
+                    && list
+                        .as_deref()
+                        .is_none_or(|list| list.0.len() < MAX_ALERT_LIST))
+                .then_some(master)
+            },
+            |entity, _| {
+                followers
+                    .get(entity)
+                    .is_ok_and(|(_, mind, ..)| mind.thinks.hates(&attacker_mind.thinks))
+            },
+        );
+        for (entity, comer) in sent {
+            if let Ok((_, mut mind, mut follower, ..)) = followers.get_mut(entity)
+                && mind.send_at(comer)
+            {
+                mind.enters(entry, false);
+                debug!(
+                    "followers: {entity} alerted at {comer}, as {} struck {}",
+                    attacker, hit.target
+                );
+                follower.stepping_off = false;
+            }
+        }
+        if let (Some(heights), Some(dice)) = (heights.as_deref(), dice.as_deref_mut()) {
+            let master_floor = heights.floor_number(master_level);
+            for entity in runs {
+                if let Ok((_, mut mind, mut follower, tf, way, ..)) = followers.get_mut(entity) {
+                    debug!("followers: {entity} runs from strike on {}", hit.target);
+                    mind.reset_shots();
+                    let level = way.and_then(|way| way.level);
+                    let walk = flight(
+                        tf.translation(),
+                        master,
+                        (level, master_floor),
+                        mind.run,
+                        (heights, &mut dice.0),
+                    );
+                    follower.stepping_off = false;
+                    commands.entity(entity).insert(walk);
+                }
+            }
+        }
         let second = nearest
             .hostiles
             .get(1)
             .filter(|&&second| foes.contains(second))
-            .and_then(|&second| Some((second, spot(places.get(second).ok()?.translation()))));
-        let foe = minds::answers_strike(spot(master), hit.attacker, second);
-        for (entity, mut mind, mut follower) in &mut followers {
+            .and_then(|&second| Some((second, spot(places.get(second).ok()?.0.translation()))));
+        let foe = minds::answers_strike(spot(master), attacker, second);
+        for (entity, mut mind, mut follower, tf, ..) in &mut followers {
             if follower.master != hit.target {
                 continue;
             }
             if follower.escorted {
-                let here = places.get(entity).map(GlobalTransform::translation);
-                if here.is_ok_and(|here| minds::escort_woken(mind.spell, spot(here), spot(master)))
-                {
+                if minds::escort_woken(mind.spell, spot(tf.translation()), spot(master)) {
                     debug!(
                         "followers: {entity} stops and wakes, as {} struck {}",
-                        hit.attacker, hit.target
+                        attacker, hit.target
                     );
                     mind.wake();
                     follower.stepping_off = false;
@@ -2026,10 +2143,10 @@ fn answer_strikes(
             // In the update of its master's striker, or between two ticks for a missile, after
             // the tick's fight (docs/decisions/ai.md, "The creatures' updates in no order within
             // a tick"); no creature holds a gun.
-            mind.enters(crate::ai::hit_entry(hit, false), false);
+            mind.enters(entry, false);
             debug!(
                 "followers: {entity} goes at {foe}, as {} struck {}",
-                hit.attacker, hit.target
+                attacker, hit.target
             );
             follower.stepping_off = false;
             // Keep any ongoing walk through decision (`0x4DC9B6`).
@@ -2076,7 +2193,11 @@ impl Plugin for FollowersPlugin {
             .add_systems(Update, paces.in_set(Step::Crowd))
             .add_systems(
                 Update,
-                answer_strikes.in_set(Step::Crowd).before(crate::ai::Thinks),
+                answer_strikes
+                    .after(crate::fight::resolve)
+                    .before(Step::Sectors)
+                    .in_set(crate::frame::Playing)
+                    .in_set(crate::frame::Unpaused),
             )
             .add_observer(risen)
             .add_observer(end_raised);
@@ -2168,7 +2289,7 @@ mod tests {
         use bevy::ecs::system::RunSystemOnce;
 
         let mut world = World::new();
-        world.init_resource::<Messages<crate::fight::Hit>>();
+        world.init_resource::<Messages<crate::fight::Struck>>();
         world.init_resource::<Nearest>();
         let at = |x: f32| GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0));
         let creature = |kind| {
@@ -2189,7 +2310,9 @@ mod tests {
         };
         let hero = world.spawn(at(0.0)).id();
         let far_master = world.spawn(at(1_000.0)).id();
-        let goblin = world.spawn((creature(76), at(100.0))).id();
+        // Attacker beyond 350 of `hero` so `0x4E0010` does not pre-empt `0x535E8F`'s second-hostile
+        // choice; `second` stands within 300.
+        let goblin = world.spawn((creature(76), at(400.0))).id();
         let second = world.spawn((creature(76), at(250.0))).id();
         world.resource_mut::<Nearest>().hostiles = vec![goblin, second];
         // Hers, free; hers, fighting another; her escort of the flag 4; her guarding bat; the far
@@ -2241,18 +2364,15 @@ mod tests {
         let theirs = world
             .spawn((follower(76), Follower::of(far_master), at(950.0)))
             .id();
-        let hit = |attacker, target| crate::fight::Hit {
-            attacker,
+        let hit = |attacker, target| crate::fight::Struck {
             target,
-            share: 1.0,
-            ranged: false,
-            art: None,
-            fixed: None,
-            kind: crate::fight::Kind::Plain,
-            word: crate::fight::Word::None,
-            ward: false,
-            object: false,
-            weapon: None,
+            attacker: Some(attacker),
+            damage: 5,
+            health: 95,
+            most: 100,
+            shooter: None,
+            through: None,
+            between: false,
         };
         world.write_message(hit(goblin, hero));
         world.write_message(hit(goblin, far_master));
@@ -3778,7 +3898,7 @@ mod tests {
         // Also test `answer_strikes` keeps `Walk` on fight entry.
         let mut world = World::new();
         world.init_resource::<Nearest>();
-        world.init_resource::<Messages<crate::fight::Hit>>();
+        world.init_resource::<Messages<crate::fight::Struck>>();
         let goblin = world
             .spawn((
                 Mind::new(
@@ -3811,18 +3931,15 @@ mod tests {
                 Walk::to(Vec3::ZERO, None, 70.0),
             ))
             .id();
-        world.write_message(crate::fight::Hit {
-            attacker: goblin,
+        world.write_message(crate::fight::Struck {
             target: hero,
-            share: 1.0,
-            ranged: false,
-            art: None,
-            fixed: None,
-            kind: crate::fight::Kind::Plain,
-            word: crate::fight::Word::None,
-            ward: false,
-            object: false,
-            weapon: None,
+            attacker: Some(goblin),
+            damage: 5,
+            health: 95,
+            most: 100,
+            shooter: None,
+            through: None,
+            between: false,
         });
         world.run_system_once(answer_strikes).unwrap();
         assert_eq!(world.get::<Mind>(archer).unwrap().foe(), Some(goblin));
@@ -4649,6 +4766,116 @@ mod tests {
             world.get::<Mind>(corpse).unwrap().mark(),
             0x3000,
             "raised corpse mark must keep only 0xF000 bits"
+        );
+    }
+
+    #[test]
+    fn answer_strikes_filters_resolved_hits_spares_busy_seat_and_alerts_0x4e0010() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        // #7273 (d): `answer_strikes` runs on surviving resolved `Struck`, spares `Seat::busy`,
+        // and runs `0x4E0010` (`0x535A08`) before `0x535E8F`.
+        let mut world = World::new();
+        world.init_resource::<Messages<crate::fight::Struck>>();
+        world.init_resource::<Nearest>();
+        world.init_resource::<List>();
+        world.insert_resource(Heights::row(&[]));
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        let at = |x: f32| GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0));
+        let make_mind = |side| {
+            let mut m = Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 2));
+            m.side = side;
+            m
+        };
+        let hero = world.spawn((Body::standing(), at(0.0))).id();
+        let striker = world.spawn((make_mind(2), at(100.0))).id();
+        let second = world.spawn((make_mind(2), at(250.0))).id();
+        world.resource_mut::<Nearest>().hostiles = vec![striker, second];
+
+        let mut f_mind = make_mind(HIRED_SIDE);
+        f_mind.flags = minds::FOLLOWS;
+        let first_follower = world
+            .spawn((f_mind.clone(), Follower::of(hero), at(50.0)))
+            .id();
+        let second_follower = world.spawn((f_mind, Follower::of(hero), at(60.0))).id();
+        let mut escort_mind = make_mind(HIRED_SIDE);
+        escort_mind.flags = minds::ESCORTED;
+        let escort = world
+            .spawn((
+                escort_mind,
+                Follower {
+                    escorted: true,
+                    ..Follower::of(hero)
+                },
+                at(80.0),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        world.resource_mut::<List>().0 = vec![escort, first_follower, second_follower];
+
+        // 1. Fatal strike (`health == 0`) does not trigger followers.
+        world.write_message(crate::fight::Struck {
+            target: hero,
+            attacker: Some(striker),
+            damage: 100,
+            health: 0,
+            most: 100,
+            shooter: None,
+            through: None,
+            between: false,
+        });
+        world.run_system_once(answer_strikes).unwrap();
+        assert_eq!(world.get::<Mind>(first_follower).unwrap().foe(), None);
+        assert!(world.get::<Walk>(escort).is_none());
+
+        // 2. Hero mounting (`Seat::busy`) is spared (`+0x200` bit `0x10`).
+        world
+            .entity_mut(hero)
+            .insert(crate::riding::Seat::Mounting {
+                horse: Entity::PLACEHOLDER,
+                left: 0.5,
+            });
+        world.write_message(crate::fight::Struck {
+            target: hero,
+            attacker: Some(striker),
+            damage: 5,
+            health: 95,
+            most: 100,
+            shooter: None,
+            through: None,
+            between: false,
+        });
+        world.run_system_once(answer_strikes).unwrap();
+        assert_eq!(world.get::<Mind>(first_follower).unwrap().foe(), None);
+        assert!(world.get::<Walk>(escort).is_none());
+
+        // 3. Surviving strike on idle hero: `0x4E0010` (`0x535A08`) runs escort away and sends
+        //    `first_follower` at `striker`, then `0x535E8F` sends `second_follower` at `second`.
+        world.entity_mut(hero).remove::<crate::riding::Seat>();
+        world.write_message(crate::fight::Struck {
+            target: hero,
+            attacker: Some(striker),
+            damage: 5,
+            health: 95,
+            most: 100,
+            shooter: None,
+            through: None,
+            between: false,
+        });
+        world.run_system_once(answer_strikes).unwrap();
+        assert!(
+            world.get::<Walk>(escort).is_some(),
+            "0x4E0010 strike alert must send standing escort within 400 running"
+        );
+        assert_eq!(
+            world.get::<Mind>(first_follower).unwrap().foe(),
+            Some(striker),
+            "0x4E0010 strike alert must send first idle follower at striker"
+        );
+        assert_eq!(
+            world.get::<Mind>(second_follower).unwrap().foe(),
+            Some(second),
+            "0x535E8F must send remaining idle follower at second nearest hostile within 300"
         );
     }
 }

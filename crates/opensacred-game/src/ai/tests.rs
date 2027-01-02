@@ -204,6 +204,7 @@ fn a_swooping_bat_turned_aloft_may_fall_and_a_blow_of_nothing_never_fells_it() {
             most: 100,
             shooter: None,
             through: None,
+            between: false,
         });
     }
     app.update();
@@ -324,6 +325,7 @@ fn a_gargoyle_turned_aloft_on_the_hero_may_fall_by_her_blow_and_a_held_one_never
             most: 100,
             shooter: None,
             through: None,
+            between: false,
         });
     }
     app.update();
@@ -942,6 +944,7 @@ fn a_struck_member_raises_its_alarm_after_its_turn_in_one_strike_of_three_and_at
             most: 100,
             shooter: None,
             through: None,
+            between: false,
         });
         app.update();
     };
@@ -2395,6 +2398,7 @@ fn a_dashs_strike_plays_its_targets_hit_clip_before_its_knock_holds_it() {
             most: 100,
             shooter: None,
             through: None,
+            between: false,
         });
         app.update();
         let world = app.world();

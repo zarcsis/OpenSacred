@@ -202,10 +202,10 @@ fn blow_does(struck: Struckee) -> Option<Reaction> {
 pub(crate) fn ask(
     mut commands: Commands,
     mut blows: MessageReader<Struck>,
-    creatures: Query<(
+    mut creatures: Query<(
         Option<&crate::fight::Health>,
-        Option<&crate::ai::Mind>,
-        Has<crate::creature_casts::Casting>,
+        Option<&mut crate::ai::Mind>,
+        Option<&crate::creature_casts::Casting>,
         Option<&crate::creature_arts::Makes>,
         Has<crate::npcs::Dies>,
         Option<&crate::hero::Body>,
@@ -220,6 +220,7 @@ pub(crate) fn ask(
             Has<crate::making::Making>,
             Has<crate::fight::Downed>,
             Option<&crate::riding::Seat>,
+            Has<crate::pickup::Picking>,
         ),
         With<crate::hero::Body>,
     >,
@@ -227,7 +228,7 @@ pub(crate) fn ask(
     arts: Query<(&crate::making::Making, &crate::making::Playing)>,
 ) {
     for blow in blows.read() {
-        let Ok((health, mind, casting, makes, dies, body, walks)) = creatures.get(blow.target)
+        let Ok((health, mind, casting, makes, dies, body, walks)) = creatures.get_mut(blow.target)
         else {
             continue;
         };
@@ -243,37 +244,51 @@ pub(crate) fn ask(
                     (target.translation() - shooter.translation()).xz().length() > STOPS_FROM
                 })
         });
+        let seat_busy = heroes
+            .get(blow.target)
+            .is_ok_and(|(.., seat, _)| seat.is_some_and(crate::riding::Seat::busy));
         let hero = body.map(|body| {
             body.moving().is_none()
                 && heroes.get(blow.target).is_ok_and(
-                    |(attack, striking, defending, making, downed, seat)| {
+                    |(attack, striking, defending, making, downed, seat, picking)| {
                         let defending =
                             defending.is_some_and(crate::hero_defence::Defending::plays);
-                        !(attack || striking || defending || making || downed)
-                            && seat.and_then(crate::riding::Seat::ridden).is_none()
+                        !(attack || striking || defending || making || downed || picking)
+                            && seat.is_none()
                     },
                 )
         });
         let struck = Struckee {
             alive: !dies && health.is_none_or(|health| health.current > 0),
-            // `+0x200` bit `0x10`: a cast's, a creature art's, a deaf mind's, or a hero art's that
+            // `+0x200` bit `0x10`: a pre-act cast (`0x5293E4`), a mounting/dismounting seat
+            // (`0x53D1FE`, `0x53AD4D`), a creature art's, a deaf mind's, or a hero art's that
             // sets it (`0x534FB2`).
-            spared: casting
+            spared: casting.is_some_and(crate::creature_casts::Casting::holds_bit)
+                || seat_busy
                 || makes.is_some_and(crate::creature_arts::Makes::bars_walks)
-                || mind.is_some_and(|mind| mind.thinks.deaf())
+                || mind.as_deref().is_some_and(|mind| mind.thinks.deaf())
                 || arts
                     .get(blow.target)
                     .is_ok_and(|(making, playing)| playing.holds_bit(making.art)),
             // The hero held by a knock-back as a creature held (`0x53588F`, #4147).
-            held: mind.is_some_and(|mind| mind.held()) || knock_held.contains(blow.target),
-            rides: mind.is_some_and(|mind| mind.rides),
+            held: mind.as_deref().is_some_and(|mind| mind.held())
+                || knock_held.contains(blow.target),
+            rides: mind.as_deref().is_some_and(|mind| mind.rides),
             hero,
-            heroes_class: hero.is_some() || mind.is_some_and(|mind| mind.class == HEROES_CLASS),
+            heroes_class: hero.is_some()
+                || mind
+                    .as_deref()
+                    .is_some_and(|mind| mind.class == HEROES_CLASS),
             shot_walking: walks && body.is_none() && from_afar,
         };
         match blow_does(struck) {
             Some(Reaction::Stops) => {
                 debug!("hit clips: {} stops, shot from afar", blow.target);
+                // `0x53594E` calls `0x54E6D0(1, 1)` so the stopped NPC leaves its fight and
+                // stands 2 ticks before taking up pursuit again.
+                if let Some(mut mind) = mind {
+                    mind.stopped();
+                }
                 commands
                     .entity(blow.target)
                     .remove::<crate::npcs::Walk>()
@@ -702,6 +717,7 @@ mod tests {
                 most: 50,
                 shooter: None,
                 through: Some([5.0, 0.0, 0.0, 0.0]),
+                between: false,
             });
             app.update();
             app.world().get::<HitClipAsked>(target).is_some()
@@ -717,5 +733,152 @@ mod tests {
             false
         ))));
         assert!(run(None));
+    }
+
+    #[test]
+    fn post_act_caster_plays_hit_clip_hero_busy_seat_or_picking_spared_and_ranged_stop_resets_mind()
+    {
+        // #7273 (a): pre-act `Casting` spares hit clip; post-act `Casting` (`0x5293E4`) plays it.
+        let run_cast = |acted: bool| {
+            let mut app = App::new();
+            app.add_message::<Struck>().add_systems(Update, ask);
+            let attacker = app.world_mut().spawn_empty().id();
+            let mut casting = crate::creature_casts::Casting::new(5, 0, attacker, Vec3::ZERO);
+            if acted {
+                casting.mark_acted();
+            }
+            let target = app
+                .world_mut()
+                .spawn((
+                    crate::fight::Health {
+                        current: 50,
+                        most: 50,
+                        level: 1,
+                    },
+                    casting,
+                ))
+                .id();
+            app.world_mut().write_message(Struck {
+                target,
+                attacker: Some(attacker),
+                damage: 5,
+                health: 45,
+                most: 50,
+                shooter: None,
+                through: Some([5.0, 0.0, 0.0, 0.0]),
+                between: false,
+            });
+            app.update();
+            app.world().get::<HitClipAsked>(target).is_some()
+        };
+        assert!(!run_cast(false), "pre-act Casting must spare hit clip");
+        assert!(run_cast(true), "post-act Casting must play hit clip");
+
+        // #7273 (c): `Seat::Mounting`, `Seat::Approaching`, and `pickup::Picking` spare the hero.
+        let run_hero = |setup: fn(&mut EntityWorldMut)| {
+            let mut app = App::new();
+            app.add_message::<Struck>().add_systems(Update, ask);
+            let attacker = app.world_mut().spawn_empty().id();
+            let mut hero = app.world_mut().spawn((
+                crate::hero::Body::standing(),
+                crate::fight::Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+            ));
+            setup(&mut hero);
+            let target = hero.id();
+            app.world_mut().write_message(Struck {
+                target,
+                attacker: Some(attacker),
+                damage: 5,
+                health: 45,
+                most: 50,
+                shooter: None,
+                through: Some([5.0, 0.0, 0.0, 0.0]),
+                between: false,
+            });
+            app.update();
+            app.world().get::<HitClipAsked>(target).is_some()
+        };
+        assert!(run_hero(|_| {}), "standing idle hero must play hit clip");
+        assert!(
+            !run_hero(|e| {
+                e.insert(crate::riding::Seat::Mounting {
+                    horse: Entity::PLACEHOLDER,
+                    left: 0.5,
+                });
+            }),
+            "mounting hero (`Seat::busy`) must be spared hit clip"
+        );
+        assert!(
+            !run_hero(|e| {
+                e.insert(crate::riding::Seat::Approaching {
+                    horse: Entity::PLACEHOLDER,
+                    point: Vec3::ZERO,
+                    heading: Vec3::X,
+                    tries: 0,
+                });
+            }),
+            "approaching hero (`Seat::Approaching`) must not play hit clip"
+        );
+        assert!(
+            !run_hero(|e| {
+                e.insert(crate::pickup::Picking::for_test(Entity::PLACEHOLDER));
+            }),
+            "picking hero (`pickup::Picking`) must not play hit clip"
+        );
+
+        // #7274 (c): ranged stop (`> 300`) resets `Mind` via `0x54E6D0` (`stopped()`) so the NPC
+        // leaves its fight and stands 2 ticks before coming on again.
+        let mut app = App::new();
+        app.add_message::<Struck>().add_systems(Update, ask);
+        let shooter = app
+            .world_mut()
+            .spawn(GlobalTransform::from_xyz(0.0, 0.0, 0.0))
+            .id();
+        let mut mind = crate::ai::Mind::new(
+            Vec3::new(500.0, 0.0, 0.0),
+            1,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        );
+        mind.side = 2;
+        assert!(mind.send_at_hero());
+        assert!(mind.fighting());
+        let npc = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_xyz(500.0, 0.0, 0.0),
+                crate::fight::Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+                mind,
+                crate::npcs::Walk::to(Vec3::ZERO, None, 70.0),
+            ))
+            .id();
+        app.world_mut().write_message(Struck {
+            target: npc,
+            attacker: Some(shooter),
+            damage: 5,
+            health: 45,
+            most: 50,
+            shooter: Some(shooter),
+            through: Some([5.0, 0.0, 0.0, 0.0]),
+            between: true,
+        });
+        app.update();
+        assert!(app.world().get::<crate::npcs::Walk>(npc).is_none());
+        assert!(app.world().get::<crate::npcs::Halted>(npc).is_some());
+        assert!(app.world().get::<HitClipAsked>(npc).is_none());
+        assert!(
+            !app.world().get::<crate::ai::Mind>(npc).unwrap().fighting(),
+            "ranged stop from >300 must reset Mind fight state (`0x54E6D0`)"
+        );
     }
 }

@@ -267,7 +267,11 @@ pub(super) fn pursue(
         .collect();
     let hates_foe = |attacker: &Mind, foe: Entity, info: &FoeInfo| {
         if Some(foe) == hero_horse {
-            attacker.hostile()
+            // `0x42381F`–`0x4238C6`: table lookup against rider's side replaces prior rules, then
+            // XORs `(attacker.turned || horse.turned)`.
+            (minds::hostile(attacker.side, 0, info.side, 0)
+                || minds::hostile(attacker.side, 0, 1, 0))
+                != (attacker.turned || info.turned)
         } else {
             info.hated_by(attacker)
         }

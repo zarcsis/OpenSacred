@@ -530,3 +530,216 @@ fn hurled_sub_one_damage_sets_fixed_and_is_not_floored_to_15() {
     // Bypassing `roll_damage` keeps 0.5 (held to 1 by `0x56D1BB`), not floored to 15.
     assert_eq!(app.world().get::<Health>(target).unwrap().current, 99);
 }
+
+#[test]
+fn pre_act_casting_and_busy_seat_spared_set_blows_and_ridden_horse_hostility() {
+    // #7273 (b): `fight::spared` spares pre-act `Casting` and `Seat::busy` from set 61/64 blows,
+    // while post-act `Casting` (`0x5293E4`) takes them.
+    let run_set_blow = |setup: fn(&mut World, Entity, Entity)| {
+        let mut app = resolving();
+        let world = app.world_mut();
+        let hero = hero_in(world);
+        let mut held = Holding::default();
+        held.0.sets.flags = opensacred_rules::set_bonuses::FIREBALLS;
+        world.entity_mut(hero).insert((
+            plain_combat(),
+            held,
+            Health {
+                current: 100,
+                most: 100,
+                level: 10,
+            },
+            GlobalTransform::default(),
+        ));
+        let goblin = creatures_of(world, 2, 1)[0];
+        world.entity_mut(goblin).insert((
+            plain_combat(),
+            Health {
+                current: 500,
+                most: 500,
+                level: 1,
+            },
+            GlobalTransform::from_xyz(40.0, 0.0, 0.0),
+        ));
+        setup(world, hero, goblin);
+        world.write_message(Hit {
+            attacker: hero,
+            target: goblin,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: Some([10.0, 0.0, 0.0, 0.0]),
+            kind: Kind::Plain,
+            word: Word::None,
+            ward: false,
+            object: false,
+            weapon: None,
+        });
+        app.update();
+        app.world()
+            .resource::<Messages<SetBlow>>()
+            .iter_current_update_messages()
+            .count()
+    };
+    assert_eq!(
+        run_set_blow(|world, hero, goblin| {
+            world
+                .entity_mut(goblin)
+                .insert(crate::creature_casts::Casting::new(5, 0, hero, Vec3::ZERO));
+        }),
+        0,
+        "pre-act Casting must spare target from set blows"
+    );
+    assert_eq!(
+        run_set_blow(|world, hero, goblin| {
+            let mut cast = crate::creature_casts::Casting::new(5, 0, hero, Vec3::ZERO);
+            cast.mark_acted();
+            world.entity_mut(goblin).insert(cast);
+        }),
+        1,
+        "post-act Casting must take set blows"
+    );
+    // Mounting/dismounting hero (`Seat::busy`) spared open wounds / set blows when struck.
+    let run_hero_busy = |busy: bool| {
+        let mut app = resolving();
+        let world = app.world_mut();
+        let hero = hero_in(world);
+        world.entity_mut(hero).insert((
+            plain_combat(),
+            Health {
+                current: 500,
+                most: 500,
+                level: 10,
+            },
+            GlobalTransform::default(),
+        ));
+        if busy {
+            world
+                .entity_mut(hero)
+                .insert(crate::riding::Seat::Mounting {
+                    horse: Entity::PLACEHOLDER,
+                    left: 0.5,
+                });
+        }
+        let mut held = Holding::default();
+        held.0.sets.flags = opensacred_rules::set_bonuses::FIREBALLS;
+        let attacker = creatures_of(world, 2, 1)[0];
+        world.entity_mut(attacker).insert((
+            plain_combat(),
+            held,
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+            GlobalTransform::from_xyz(40.0, 0.0, 0.0),
+        ));
+        world.write_message(Hit {
+            attacker,
+            target: hero,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: Some([10.0, 0.0, 0.0, 0.0]),
+            kind: Kind::Plain,
+            word: Word::None,
+            ward: false,
+            object: false,
+            weapon: None,
+        });
+        app.update();
+        app.world()
+            .resource::<Messages<SetBlow>>()
+            .iter_current_update_messages()
+            .count()
+    };
+    assert_eq!(run_hero_busy(true), 0, "Seat::busy must spare hero");
+    assert_eq!(run_hero_busy(false), 1, "idle hero takes set blow");
+
+    // #7292: `fight::enters` ridden-horse hostility (`0x42381F`–`0x4238C6`).
+    let enters_case =
+        |horse_turned: bool, attacker_side: u8, foe_of_bearer: bool, horse_strikes: bool| {
+            let mut app = resolving();
+            let world = app.world_mut();
+            let hero = hero_in(world);
+            let mut horse_mind =
+                crate::ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (500, 4));
+            horse_mind.side = 4;
+            horse_mind.turned = horse_turned;
+            let horse = world
+                .spawn((
+                    horse_mind,
+                    crate::riding::Ridden::by(hero, None),
+                    plain_combat(),
+                    Health {
+                        current: 500,
+                        most: 500,
+                        level: 1,
+                    },
+                    GlobalTransform::default(),
+                ))
+                .id();
+            let mut other_mind = crate::ai::Mind::new(
+                Vec3::ZERO,
+                0,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (516, attacker_side),
+            );
+            other_mind.side = attacker_side;
+            other_mind.foe_of_bearer = foe_of_bearer;
+            let other = world
+                .spawn((
+                    other_mind,
+                    plain_combat(),
+                    Health {
+                        current: 500,
+                        most: 500,
+                        level: 1,
+                    },
+                    GlobalTransform::from_xyz(40.0, 0.0, 0.0),
+                ))
+                .id();
+            let (attacker, target) = if horse_strikes {
+                (horse, other)
+            } else {
+                (other, horse)
+            };
+            world.write_message(Hit {
+                attacker,
+                target,
+                share: 1.0,
+                ranged: false,
+                art: None,
+                fixed: Some([20.0, 0.0, 0.0, 0.0]),
+                kind: Kind::Plain,
+                word: Word::None,
+                ward: false,
+                object: false,
+                weapon: None,
+            });
+            app.update();
+            app.world().get::<Health>(target).unwrap().current < 500
+        };
+    assert!(
+        enters_case(false, 2, false, false),
+        "goblin strikes unturned hero-ridden horse"
+    );
+    assert!(
+        !enters_case(true, 2, false, false),
+        "goblin respects horse.turned on hero-ridden horse"
+    );
+    assert!(
+        !enters_case(false, 6, true, false),
+        "0x42381F replaces bonus-864 foe_of_bearer against hero-ridden horse"
+    );
+    assert!(
+        enters_case(false, 2, false, true),
+        "unturned ridden horse (side 4) strikes goblin (side 2)"
+    );
+    assert!(
+        !enters_case(true, 2, false, true),
+        "turned ridden horse (side 4, turned) does not strike goblin (side 2)"
+    );
+}
