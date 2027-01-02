@@ -4407,6 +4407,7 @@ fn rise(
                     },
                     TextColor(color),
                     Visibility::Hidden,
+                    Pickable::IGNORE,
                     DespawnOnExit(AppState::InGame),
                 ))
                 .id();
@@ -4797,3 +4798,48 @@ pub struct Health {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod number_tests {
+    use super::*;
+
+    #[test]
+    fn damage_number_labels_carry_pickable_ignore() {
+        // #7453 (e): damage number `Text` nodes carry `Pickable::IGNORE` so they never block
+        // world clicks.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_resource::<UiScale>()
+            .init_resource::<crate::lines::Floating>()
+            .add_systems(Update, rise);
+        app.world_mut().spawn((
+            Camera::default(),
+            Camera3d::default(),
+            Projection::Orthographic(OrthographicProjection::default_3d()),
+            GlobalTransform::default(),
+        ));
+        let num = app
+            .world_mut()
+            .spawn(Number {
+                at: Vec3::ZERO,
+                left: NUMBER_SHOWS,
+                text: "42".to_owned(),
+                color: NUMBER_COLOR,
+                label: None,
+            })
+            .id();
+        app.update();
+        let label = app
+            .world()
+            .get::<Number>(num)
+            .unwrap()
+            .label
+            .expect("damage number label spawned");
+        let pickable = app.world().get::<Pickable>(label).copied();
+        assert!(
+            pickable.is_some_and(|p| !p.is_hoverable && !p.should_block_lower),
+            "damage number label must carry Pickable::IGNORE"
+        );
+    }
+}

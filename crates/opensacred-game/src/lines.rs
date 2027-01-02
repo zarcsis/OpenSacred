@@ -51,12 +51,12 @@ pub(crate) fn floor_higher(floor: u8) -> f32 {
         0.0
     }
 }
-/// The font 1's size, as the game's other texts of it take it (`foe_panel`).
-const FONT_SIZE: f32 = 19.5;
-/// The height of the font's capitals at [`FONT_SIZE`], in the interface's pixels, the share of
-/// its size that the damage's numbers' capitals take (`fight`): a line's box in the layout is its
-/// text's width and this height, 2 pixels larger each way (`0x41E590`).
-const CAP: f32 = 13.5;
+/// The font 1's size for floating lines (`0x41E590`, matching `fight::NUMBER_SIZE`).
+const FONT_SIZE: f32 = 16.0;
+/// The height of the font's capitals at [`FONT_SIZE`], in the interface's pixels, matching the
+/// damage numbers' capitals (`fight`): a line's box in the layout is its text's width and this
+/// height, 2 pixels larger each way (`0x41E590`), so same-place lines stack 14 pixels apart.
+const CAP: f32 = 11.0;
 
 /// The game's texts, by their ids.
 #[derive(Resource, Default)]
@@ -153,6 +153,10 @@ struct Said {
     /// How much higher than [`ABOVE`] it starts, in the original's pixels at the zoom 1.
     higher: f32,
     left: f32,
+    /// Ground point (`y = 0`) captured once when the line is first seen (`0x6190E7`;
+    /// docs/re/ai.md, "The lines over the creatures", "Where it starts"), so a floating line
+    /// stays over the place where it was emitted even if the speaker moves.
+    origin: Option<Vec3>,
     label: Option<Entity>,
 }
 
@@ -191,6 +195,7 @@ impl Says {
                 color,
                 higher: 0.0,
                 left: SHOWS,
+                origin: None,
                 label: None,
             }],
         }
@@ -369,9 +374,11 @@ fn show(
             commands.entity(entity).remove::<Says>();
             continue;
         }
-        // Its point on the ground of the height 0.
-        let ground = at.translation().with_y(0.0);
+        // Its point on the ground of the height 0, captured once when the line first appears
+        // (`0x6190E7`).
+        let speaker_ground = at.translation().with_y(0.0);
         for said in &mut says.lines {
+            let ground = *said.origin.get_or_insert(speaker_ground);
             let (risen, share) = run(SHOWS - said.left);
             let color = said.color.with_alpha(said.color.alpha() * share);
             let Some((label, (_, mut shown, mut visibility, computed))) = said
@@ -583,5 +590,57 @@ mod tests {
         assert_eq!(older_rect, rect);
         assert!(older_rect.intersect(newer_rect).is_empty());
         assert!(app.world().resource::<Floating>().wanted.is_empty());
+    }
+
+    #[test]
+    fn same_place_lines_stack_14_px_apart_and_show_anchors_origin_once() {
+        // #7453 (a) & (d) (`0x41E590`, `0x6190E7`): two lines at the same place stack 14 px apart
+        // vertically, and `show` captures the speaker's ground position once on receipt rather
+        // than tracking a moving speaker live.
+        let size = Vec2::new(60.0, CAP) + 2.0;
+        let corner = line_corner(Vec2::new(500.0, 300.0), size, 0.0);
+        let laid = crate::labels::lay_out_in(&[0, 1], &[corner, corner], &[size; 2]);
+        assert_eq!(laid[0].map(|rect| rect.min), Some(corner));
+        assert_eq!(
+            laid[1].map(|rect| corner.y - rect.min.y),
+            Some(14.0),
+            "same-place lines must stack 14 px apart"
+        );
+
+        // Moving speaker after line receipt keeps the original ground anchor.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_resource::<UiScale>()
+            .init_resource::<Floating>()
+            .add_systems(Update, show);
+        app.world_mut().spawn((
+            Camera::default(),
+            Camera3d::default(),
+            GlobalTransform::default(),
+        ));
+        let start = Vec3::new(100.0, 50.0, 200.0);
+        let moved = Vec3::new(900.0, 50.0, 800.0);
+        let speaker = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(start),
+                Says::own("hi", Color::WHITE),
+            ))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<Says>(speaker).unwrap().lines[0].origin,
+            Some(start.with_y(0.0))
+        );
+        app.world_mut()
+            .entity_mut(speaker)
+            .insert(GlobalTransform::from_translation(moved));
+        app.update();
+        assert_eq!(
+            app.world().get::<Says>(speaker).unwrap().lines[0].origin,
+            Some(start.with_y(0.0)),
+            "floating line origin must stay anchored where emitted"
+        );
     }
 }

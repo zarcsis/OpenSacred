@@ -833,7 +833,8 @@ pub(super) fn pursue(
             order.filter(|order| match *order {
                 Pursues::BlinksTo(to) => {
                     let at = point(to, here.y);
-                    heights.standing(at.x, at.z, way.level).is_some()
+                    heights.walkable_on(paths::cell_of(at.x, at.z), way.level)
+                        && heights.standing(at.x, at.z, way.level).is_some()
                 }
                 Pursues::Hides { from } => {
                     hidden = hiding_place(
@@ -1729,25 +1730,35 @@ pub(super) fn pursue(
                     });
             }
             Pursues::Strolls(to, runs) => {
-                // Hornet 190's flank runs on the target's floor (`0x4D89F2`), and a prince's
-                // guard walks to its place on its group's first member's floor (`0x4DA8AB`).
-                let level = if mind.creature == opensacred_rules::casts::HORNET {
-                    target_level
+                // Hornet 190's flank (`0x4D89F2`) and plain minimummy's circle (`0x4D93C1`) target
+                // the target's floor, and a prince's guard walks onto its group's first member's
+                // floor (`0x4DA8AB`), each starting from `way.level` with `.onto(...)`.
+                let onto = if mind.creature == opensacred_rules::casts::HORNET
+                    || opensacred_rules::casts::own_mark(mind.creature)
+                        == Some(opensacred_rules::casts::OwnMark::Minimummy)
+                {
+                    Some(target_level)
                 } else if opensacred_rules::casts::own_mark(mind.creature)
                     == Some(opensacred_rules::casts::OwnMark::PrincesGuard)
                 {
-                    groups
-                        .as_deref()
-                        .and_then(|groups| groups.first_level(entity))
-                        .unwrap_or(way.level)
+                    Some(
+                        groups
+                            .as_deref()
+                            .and_then(|groups| groups.first_level(entity))
+                            .unwrap_or(way.level),
+                    )
                 } else {
-                    way.level
+                    None
                 };
                 let to = point(to, here.y);
                 let walk = if runs {
-                    Walk::run(to, level, mind.run)
+                    Walk::run(to, way.level, mind.run)
                 } else {
-                    Walk::to(to, level, mind.speed)
+                    Walk::to(to, way.level, mind.speed)
+                };
+                let walk = match onto {
+                    Some(level) => walk.onto(level),
+                    None => walk,
                 };
                 commands.entity(entity).insert(walk.within(STROLL_WITHIN));
             }
@@ -1755,7 +1766,9 @@ pub(super) fn pursue(
                 // Where it may stand, which the special's answer above tested, with a battle fog
                 // where it leaves and where it lands (`0x54D9D0`, `0x4D8F49`).
                 let at = point(to, here.y);
-                if let Some(height) = heights.standing(at.x, at.z, way.level) {
+                if heights.walkable_on(paths::cell_of(at.x, at.z), way.level)
+                    && let Some(height) = heights.standing(at.x, at.z, way.level)
+                {
                     let to = Vec3::new(at.x, height, at.z);
                     let seconds = opensacred_rules::casts::blink_fog_seconds(mind.level);
                     debug!("ai: {entity} blinks from {here} to {to}");
@@ -1848,9 +1861,11 @@ pub(super) fn pursue(
             Pursues::Hides { .. } => {
                 if let Some(to) = hidden {
                     debug!("ai: {entity} hides from the hero at {to}");
-                    commands
-                        .entity(entity)
-                        .insert(Walk::run(to, None, mind.run).within(STROLL_WITHIN));
+                    commands.entity(entity).insert(
+                        Walk::run(to, way.level, mind.run)
+                            .onto(None)
+                            .within(STROLL_WITHIN),
+                    );
                 }
             }
             Pursues::Blinks => {
@@ -1888,6 +1903,9 @@ pub(super) fn pursue(
             Pursues::DruidBlinks { to, level } => {
                 // The blink where it may stand there (`0x54D9D0`), else nothing.
                 let at = point(to, here.y);
+                if !heights.walkable_on(paths::cell_of(at.x, at.z), way.level) {
+                    continue;
+                }
                 let Some(height) = heights.standing(at.x, at.z, way.level) else {
                     continue;
                 };
@@ -2137,13 +2155,17 @@ pub(super) fn hiding_place(
 ) -> Option<Vec3> {
     opensacred_rules::minds::hiding_points(spot(here), from).find_map(|to| {
         let at = point(to, here.y);
+        if !heights.walkable_on(paths::cell_of(at.x, at.z), None) {
+            return None;
+        }
         let height = heights.standing(at.x, at.z, None)?;
         // From the hiding point to the target, every other creature stopping it, sparing the
         // larva itself and the target (`0x4D9950`, `0x4D9995`, `0x4F823D`).
         let seen = paths::straight(at.xz(), hero.xz(), |cell| {
             heights.walkable_on(cell, None) && !crowd.stops_but(cell, None, (entity, false), aimed)
         });
-        (!seen && way_to(here, level, to, heights)).then_some(Vec3::new(at.x, height, at.z))
+        (!seen && way_onto(here, level, (to, Some(None)), heights))
+            .then_some(Vec3::new(at.x, height, at.z))
     })
 }
 
@@ -2176,7 +2198,8 @@ pub(super) fn dryads_leap(
     };
     opensacred_rules::casts::leap_point(spot(here), rng, |to| {
         let at = Vec2::new(to.x, to.y);
-        heights.standing(at.x, at.y, level).is_some()
+        heights.walkable_on(paths::cell_of(at.x, at.y), level)
+            && heights.standing(at.x, at.y, level).is_some()
             && !paths::straight(at, here.xz(), |cell| {
                 heights.straight_level(cell, level).is_some_and(|at_level| {
                     heights.walkable_on(cell, at_level)
@@ -2788,5 +2811,396 @@ mod tests {
             ),
             0
         );
+    }
+
+    #[test]
+    fn blink_hide_and_leap_reject_unwalkable_wall_cells() {
+        // #7447 (`0x4F7710`, `0x54D9D0`): `BlinksTo`, `DruidBlinks`, `hiding_place`, and
+        // `dryads_leap` must test `heights.walkable_on`, not `heights.standing` alone (which
+        // returns a height on walls/water/cliffs).
+        use opensacred_data::world::{Cell, SIDE, Sector};
+        let mk_cell = |ground| Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground,
+        };
+        let make_wall_heights = || {
+            let mut cells = vec![mk_cell(0x51); SIDE * SIDE];
+            // Small 3x3 grass island around `(20, 20)` so creatures can stand and have a line to
+            // each other while every blink / hide / leap ring cell (`>= 100` units away) is wall
+            // `0x51`.
+            for x in 19..=21_usize {
+                for y in 19..=21_usize {
+                    cells[y * SIDE + x] = mk_cell(0x40);
+                }
+            }
+            let mut heights = Heights::default();
+            heights.add(&Sector {
+                x: 0,
+                y: 0,
+                id: 0,
+                liquids: [0; 2],
+                cells,
+                statics: Vec::new(),
+                layers: Vec::new(),
+                buildings: Vec::new(),
+            });
+            heights
+        };
+        let heights = make_wall_heights();
+        let island = crate::iso::ground(20.5, 20.5);
+        let wall_pt = crate::iso::ground(26.5, 20.5);
+        assert!(heights.standing(wall_pt.x, wall_pt.z, None).is_some());
+        assert!(!heights.walkable_on(paths::cell_of(wall_pt.x, wall_pt.z), None));
+
+        let crowd = Crowd::default();
+        // 1. `hiding_place` rejects unwalkable wall points.
+        assert_eq!(
+            hiding_place(
+                (Entity::PLACEHOLDER, island, None),
+                (Entity::PLACEHOLDER, island + Vec3::X * 20.0),
+                0,
+                (&heights, &crowd),
+            ),
+            None
+        );
+
+        // 2. `dryads_leap` rejects unwalkable wall points even when straight ray back is blocked.
+        let mut dryad_mind = Mind::new(island, 0x1, (false, true), None, [70.0, 180.0], (218, 2));
+        dryad_mind.side = 2;
+        assert_eq!(
+            dryads_leap(
+                (Entity::PLACEHOLDER, &dryad_mind),
+                (Entity::PLACEHOLDER, island, island + Vec3::X * 20.0, 20),
+                (None, &heights, &crowd, false),
+                &mut Rng::of(1, 2, 3),
+            ),
+            None
+        );
+
+        // 3. Boss minimummy (`BlinksTo`) and dryad druid (`DruidBlinks`) do not blink onto walls.
+        for (creature, is_boss) in [(192_u32, true), (216_u32, false)] {
+            for seed in 1..15_usize {
+                let mut app = App::new();
+                app.add_plugins(MinimalPlugins)
+                    .add_message::<crate::voices::Speak>()
+                    .add_message::<Push>()
+                    .add_message::<crate::fight::Hit>()
+                    .add_message::<crate::sfx::Blow>()
+                    .add_message::<SwoopPassed>()
+                    .add_message::<crate::fight::DecidesAtRange>()
+                    .insert_resource(Minds {
+                        rng: crate::seed::dice(seed),
+                        specials_origin: None,
+                    })
+                    .init_resource::<Crowd>()
+                    .init_resource::<Nearest>()
+                    .insert_resource(make_wall_heights())
+                    .add_systems(Update, pursue);
+                let mut mind = Mind::new(
+                    island,
+                    0x1,
+                    (false, true),
+                    None,
+                    [70.0, 180.0],
+                    (creature, 2),
+                );
+                mind.side = 2;
+                assert!(mind.send_at_hero());
+                let reach = minds::reach_f32(mind.thinks.size(), minds::SIZE);
+                let here = island + Vec3::X * (reach.min(40.0) - 1.0);
+                let mut entity_cmd = app.world_mut().spawn((
+                    mind,
+                    Transform::from_translation(here),
+                    InTheWay::of(0, 0, None),
+                    crate::buildings::Layered {
+                        building: None,
+                        layer: 0,
+                        open: false,
+                    },
+                ));
+                if is_boss {
+                    entity_cmd.insert(crate::fight::Ranked(crate::fight::Rank::Boss));
+                }
+                let entity = entity_cmd.id();
+                app.world_mut().spawn((
+                    Transform::from_translation(island),
+                    Body::standing(),
+                    crate::making::Making {
+                        art: 0,
+                        target: entity,
+                        point: None,
+                        level: None,
+                    },
+                ));
+                app.update();
+                let after = app.world().get::<Transform>(entity).unwrap().translation;
+                assert!(
+                    heights.walkable_on(paths::cell_of(after.x, after.z), None),
+                    "creature {creature} (seed {seed}) blinked onto unwalkable cell at {after:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn cross_floor_strolls_hides_and_minimummy_preserve_way_level_and_set_onto() {
+        // #7447 (`0x4D89F2`, `0x4D93C1`, `0x4DA8AB`, `0x4D9789`): `Strolls` (`Hornet`, plain
+        // `Minimummy`, `PrincesGuard`) and `Hides` must start from `way.level` with
+        // `.onto(target_floor)` rather than passing the destination floor as starting `Walk::level`.
+        let inside = Some((0, 0, 1));
+        let cell_pt = |c: (i32, i32)| {
+            let p = paths::centre(c);
+            Vec3::new(p.x, 0.0, p.y)
+        };
+        let inside_pos = cell_pt((5, 5));
+        let outside_pos = cell_pt((5, 8));
+
+        let setup = |seed: usize| {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, crate::groups::GroupsPlugin))
+                .add_message::<crate::voices::Speak>()
+                .add_message::<Push>()
+                .add_message::<crate::fight::Hit>()
+                .add_message::<crate::sfx::Blow>()
+                .add_message::<SwoopPassed>()
+                .add_message::<crate::fight::DecidesAtRange>()
+                .insert_resource(Minds {
+                    rng: crate::seed::dice(seed),
+                    specials_origin: None,
+                })
+                .init_resource::<crate::frame::WorldTick>()
+                .init_resource::<Crowd>()
+                .init_resource::<Nearest>()
+                .insert_resource(Heights::built_house())
+                .add_systems(Update, pursue.in_set(Step::Crowd).in_set(Thinks));
+            app.world_mut()
+                .resource_mut::<crate::frame::WorldTick>()
+                .seconds = Some(0.1);
+            app
+        };
+
+        // 1. Hornet 190 on `inside`, hero on `None`, another hornet striking in `Nearest`:
+        //    flanks with `level == inside` and `onto_level == Some(None)`.
+        let mut hornet_walk = None;
+        for seed in 1..20_usize {
+            let mut app = setup(seed);
+            let hero = app
+                .world_mut()
+                .spawn((Transform::from_translation(outside_pos), Body::standing()))
+                .id();
+            let mut mate_mind = Mind::new(
+                outside_pos,
+                0x1,
+                (false, true),
+                None,
+                [70.0, 180.0],
+                (190, 2),
+            );
+            mate_mind.side = 2;
+            let mate = app
+                .world_mut()
+                .spawn((
+                    mate_mind,
+                    Transform::from_translation(outside_pos + Vec3::X * 30.0),
+                    InTheWay::of(0, 0, None),
+                    crate::npcs::Strikes::for_test(hero),
+                ))
+                .id();
+            let mut h_mind = Mind::new(
+                inside_pos,
+                0x1,
+                (false, true),
+                None,
+                [70.0, 180.0],
+                (190, 2),
+            );
+            h_mind.side = 2;
+            assert!(h_mind.send_at_hero());
+            let hornet = app
+                .world_mut()
+                .spawn((
+                    h_mind,
+                    Transform::from_translation(inside_pos),
+                    InTheWay::of(0, 0, inside),
+                    crate::buildings::Layered {
+                        building: Some((0, 0)),
+                        layer: 1,
+                        open: false,
+                    },
+                ))
+                .id();
+            app.world_mut().resource_mut::<Nearest>().hostiles = vec![mate, hornet];
+            app.update();
+            if let Some(walk) = app.world().get::<Walk>(hornet) {
+                hornet_walk = Some((walk.level(), walk.onto_level()));
+                break;
+            }
+        }
+        assert_eq!(hornet_walk, Some((inside, Some(None))));
+
+        // 2. Plain minimummy 192 on `inside`, hero on `None`, 2 group strikers -> circles with
+        //    `level == inside` and `onto_level == Some(None)`.
+        let mut mummy_walk = None;
+        for seed in 1..20_usize {
+            let mut app = setup(seed);
+            let hero = app
+                .world_mut()
+                .spawn((Transform::from_translation(outside_pos), Body::standing()))
+                .id();
+            for offset in [20.0_f32, 40.0] {
+                let mut m = Mind::new(
+                    outside_pos,
+                    0x1,
+                    (false, true),
+                    Some(77),
+                    [70.0, 180.0],
+                    (192, 2),
+                );
+                m.side = 2;
+                app.world_mut().spawn((
+                    m,
+                    Transform::from_translation(outside_pos + Vec3::X * offset),
+                    InTheWay::of(0, 0, None),
+                    crate::npcs::Strikes::for_test(hero),
+                ));
+            }
+            let mut m_mind = Mind::new(
+                inside_pos,
+                0x1,
+                (false, true),
+                Some(77),
+                [70.0, 180.0],
+                (192, 2),
+            );
+            m_mind.side = 2;
+            assert!(m_mind.send_at_hero());
+            let mummy = app
+                .world_mut()
+                .spawn((
+                    m_mind,
+                    Transform::from_translation(inside_pos),
+                    InTheWay::of(0, 0, inside),
+                    crate::buildings::Layered {
+                        building: Some((0, 0)),
+                        layer: 1,
+                        open: false,
+                    },
+                ))
+                .id();
+            app.update();
+            if let Some(walk) = app.world().get::<Walk>(mummy) {
+                mummy_walk = Some((walk.level(), walk.onto_level()));
+                break;
+            }
+        }
+        assert_eq!(mummy_walk, Some((inside, Some(None))));
+
+        // 3. Prince's guard 187 on `inside`, group's first member on `None` -> walks onto `None`
+        //    starting from `inside`.
+        let mut guard_walk = None;
+        for seed in 1..20_usize {
+            let mut app = setup(seed);
+            app.world_mut()
+                .spawn((Transform::from_translation(outside_pos), Body::standing()));
+            // Group's first member on ground `None` (`0x4DA8AB`).
+            let mut first_mind = Mind::new(
+                outside_pos,
+                0x1,
+                (false, true),
+                Some(88),
+                [70.0, 180.0],
+                (185, 2),
+            );
+            first_mind.side = 2;
+            app.world_mut().spawn((
+                first_mind,
+                Transform::from_translation(outside_pos),
+                InTheWay::of(0, 0, None),
+            ));
+            let mut g_mind = Mind::new(
+                inside_pos,
+                0x1,
+                (false, true),
+                Some(88),
+                [70.0, 180.0],
+                (187, 2),
+            );
+            g_mind.side = 2;
+            assert!(g_mind.send_at_hero());
+            let guard = app
+                .world_mut()
+                .spawn((
+                    g_mind,
+                    Transform::from_translation(inside_pos),
+                    InTheWay::of(0, 0, inside),
+                    crate::buildings::Layered {
+                        building: Some((0, 0)),
+                        layer: 1,
+                        open: false,
+                    },
+                ))
+                .id();
+            app.update();
+            if let Some(walk) = app.world().get::<Walk>(guard) {
+                guard_walk = Some((walk.level(), walk.onto_level()));
+                break;
+            }
+        }
+        assert_eq!(guard_walk, Some((inside, Some(None))));
+
+        // 4. Larva 191 on `inside` hiding onto ground `None` (`hiding_place` + `Pursues::Hides`):
+        //    `Walk` starts from `inside` and sets `.onto(None)`.
+        let mut hide_walk = None;
+        let hero_in_house = cell_pt((4, 5));
+        for seed in 1..30_usize {
+            let mut app = setup(seed);
+            let mut l_mind = Mind::new(
+                inside_pos,
+                0x1,
+                (false, true),
+                None,
+                [70.0, 180.0],
+                (191, 2),
+            );
+            l_mind.side = 2;
+            assert!(l_mind.send_at_hero());
+            let larva = app
+                .world_mut()
+                .spawn((
+                    l_mind,
+                    Transform::from_translation(inside_pos),
+                    InTheWay::of(0, 0, inside),
+                    crate::buildings::Layered {
+                        building: Some((0, 0)),
+                        layer: 1,
+                        open: false,
+                    },
+                ))
+                .id();
+            app.world_mut().spawn((
+                Transform::from_translation(hero_in_house),
+                Body::standing_on(inside),
+                crate::making::Making {
+                    art: 0,
+                    target: larva,
+                    point: None,
+                    level: None,
+                },
+            ));
+            app.update();
+            if let Some(walk) = app.world().get::<Walk>(larva)
+                && walk.onto_level().is_some()
+            {
+                hide_walk = Some((walk.level(), walk.onto_level()));
+                break;
+            }
+        }
+        assert_eq!(hide_walk, Some((inside, Some(None))));
     }
 }
