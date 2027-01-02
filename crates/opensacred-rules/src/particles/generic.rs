@@ -224,7 +224,7 @@ pub fn falling_sparks(points: &[[f32; 3]], colour: u32) -> Burst {
     Burst {
         texture: "PARTICLE_SPARK06",
         grid: 1,
-        blend: Blend::Add,
+        blend: Blend::Whole,
         layer: Layer {
             buoyancy: FALLING_GROWS,
             size: FALLING_SHRINKS,

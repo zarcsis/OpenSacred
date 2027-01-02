@@ -89,7 +89,7 @@ pub fn lightning_sparks(colour: [f32; 4], dice: &mut impl Dice) -> Burst {
     Burst {
         texture: "PARTICLE_SPARK06",
         grid: 1,
-        blend: Blend::Add,
+        blend: Blend::Whole,
         layer: Layer {
             life: -250.0,
             size: -2.0,

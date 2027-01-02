@@ -199,7 +199,7 @@ pub fn changeling_sparks(points: &[[f32; 3]], back: bool, dice: &mut impl Dice) 
     Burst {
         texture: "PARTICLE_SPARK06",
         grid: 1,
-        blend: Blend::Add,
+        blend: Blend::Whole,
         layer: Layer {
             size: -2.0,
             ..Layer::default()
@@ -218,9 +218,8 @@ pub fn changeling_sparks(points: &[[f32; 3]], back: bool, dice: &mut impl Dice) 
 /// #2211): one at each of the points `points` of a model in the system's frame
 /// ([`vertex_picks_at_most`]), an item's that leaves the Seraphim's hands or a creature's that rises a
 /// level ([`Riser`]), of a size of 7 ± 3 that falls by 5 a second, still, never ageing; each
-/// `PARTICLE_SPARK06` added in the colour by its alpha ([`Blend::Add`]), whole for the callers'
-/// opaque colours as the original's flags `0x11` add it; no light. The system ends with its last
-/// spark, within 2 s.
+/// `PARTICLE_SPARK06` added whole ([`Blend::Whole`], the original's flags `0x11`); no light. The
+/// system ends with its last spark, within 2 s.
 pub fn vertex_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) -> Burst {
     let [a, r, g, b] = colour.to_be_bytes().map(|c| f32::from(c) / 255.0);
     let size = spread(7.0, 3.0);
@@ -243,7 +242,7 @@ pub fn vertex_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) -> 
     Burst {
         texture: "PARTICLE_SPARK06",
         grid: 1,
-        blend: Blend::Add,
+        blend: Blend::Whole,
         layer: Layer {
             size: -5.0,
             ..Layer::default()
@@ -263,9 +262,8 @@ pub fn vertex_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) -> 
 /// (the original's every `⌊V/500⌋`th vertex of its model, the game's points; of a model of fewer
 /// vertices one at each, `0x767FB0`, #4149), each of a buoyancy of 150 ± 30, a size of 5 ± 2 that
 /// falls by 2 a second, a velocity of ± (3, 3, 0), never ageing otherwise, bouncing at the ground
-/// of the system's frame (0); `PARTICLE_SPARK06` added in the colour by its alpha
-/// ([`Blend::Add`]), whole for the callers' opaque colours as the original's flags `0x11` add it;
-/// a light of 100 while they live.
+/// of the system's frame (0); `PARTICLE_SPARK06` added whole ([`Blend::Whole`], the original's
+/// flags `0x11`); a light of 100 while they live.
 pub fn generic_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) -> Burst {
     let [a, r, g, b] = colour.to_be_bytes().map(|c| f32::from(c) / 255.0);
     let block = Block {
@@ -293,7 +291,7 @@ pub fn generic_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) ->
     Burst {
         texture: "PARTICLE_SPARK06",
         grid: 1,
-        blend: Blend::Add,
+        blend: Blend::Whole,
         layer: Layer {
             size: -2.0,
             ..Layer::default()

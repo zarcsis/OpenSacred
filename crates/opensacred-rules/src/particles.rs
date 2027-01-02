@@ -739,7 +739,7 @@ fn age(
     }
     match ground {
         Some(Ground::Bounces(ground)) if particle.place[2] <= ground => {
-            particle.velocity[2] = -particle.velocity[2];
+            particle.velocity[2] = particle.velocity[2].abs();
         }
         Some(Ground::Stops(ground)) if particle.place[2] <= ground => particle.life = 0.0,
         _ => {}

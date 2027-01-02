@@ -2685,13 +2685,13 @@ fn a_pentagrams_sparks_lie_at_their_rolled_angles_on_its_ring() {
     let angle = |[x, y, _]: [f32; 3]| x.atan2(y);
     let mut pentagram = PentagramKiller::new(30.0);
     for _ in 0..30 {
-        pentagram.update(1.0 / 30.0, false, &mut Quarter);
+        pentagram.update(1.0 / 30.0, false, false, &mut Quarter);
     }
     // Half drawn: the ring's sparks at `U·f·2π`, `f` its fade of 0.5.
     let sparks = pentagram.sparks(&mut Quarter);
     assert!(same_turn(angle(sparks[0]), QUARTER * 0.5 * tau));
     for _ in 0..31 {
-        pentagram.update(1.0 / 30.0, false, &mut Quarter);
+        pentagram.update(1.0 / 30.0, false, false, &mut Quarter);
     }
     // Armed: after the ring's 160, each comet's `i`th spark `U·i/30` on from its head.
     let sparks = pentagram.sparks(&mut Quarter);
@@ -2726,5 +2726,170 @@ fn a_shield_wall_and_a_domination_live_past_their_growth_to_their_seconds_and_a_
         }));
         assert!((walls - life).abs() < 0.03, "{seconds}: {walls}");
         assert!((rings - life).abs() < 0.03, "{seconds}: {rings}");
+    }
+}
+
+#[test]
+fn one_one_burst_sparks_use_blend_whole() {
+    let mut dice = Rng::of(1, 2, 3);
+    let points = [[0.0, 0.0, 10.0]];
+    for sparks in [
+        Sparks::Glad,
+        Sparks::Sera,
+        Sparks::Elve,
+        Sparks::Vamp,
+        Sparks::Dark,
+    ] {
+        assert_eq!(hit_sparks(sparks, &mut dice).blend, Blend::Whole);
+    }
+    assert_eq!(ring_sparks(&mut dice).blend, Blend::Whole);
+    assert_eq!(blast_sparks(&mut dice).blend, Blend::Whole);
+    assert_eq!(lightning_sparks([1.0; 4], &mut dice).blend, Blend::Whole);
+    assert_eq!(
+        changeling_sparks(&points, false, &mut dice).blend,
+        Blend::Whole
+    );
+    assert_eq!(
+        vertex_sparks(&points, 0xFFFF_FFFF, &mut dice).blend,
+        Blend::Whole
+    );
+    assert_eq!(
+        generic_sparks(&points, 0xFFFF_FFFF, &mut dice).blend,
+        Blend::Whole
+    );
+    assert_eq!(falling_sparks(&points, 0xFFFF_FFFF).blend, Blend::Whole);
+}
+
+#[test]
+fn shaddar_bolt_trail_at_once_clears_without_bursting() {
+    let mut dice = Rng::of(9, 2, 2);
+    // Fresh Shaddar trail ended `at_once` does not burst and is immediately done.
+    let mut fresh = BoltTrail::new(TrailKind::Shaddar);
+    fresh.end(true, false, &mut dice);
+    assert!(fresh.done() && fresh.system.particles.is_empty());
+
+    // Flying Shaddar trail with live puffs clears them immediately on `at_once`.
+    let mut flying = BoltTrail::new(TrailKind::Shaddar);
+    for _ in 0..5 {
+        flying.update(0.05, [0.0; 3], &mut dice);
+    }
+    assert!(!flying.system.particles.is_empty());
+    flying.end(true, false, &mut dice);
+    assert!(flying.done() && flying.system.particles.is_empty());
+
+    // Timed-out Shaddar trail keeps existing puffs without bursting a new one.
+    let mut timed = BoltTrail::new(TrailKind::Shaddar);
+    for _ in 0..5 {
+        timed.update(0.05, [0.0; 3], &mut dice);
+    }
+    let before = timed.system.particles.len();
+    timed.end(false, true, &mut dice);
+    assert!(!timed.done());
+    assert_eq!(timed.system.particles.len(), before);
+
+    // Windstrike ended `at_once` also clears live puffs immediately.
+    let mut wind = BoltTrail::new(TrailKind::Windstrike);
+    for k in 1..=5 {
+        wind.update(0.02, [k as f32 * 5.0, 0.0, 0.0], &mut dice);
+    }
+    assert!(!wind.system.particles.is_empty());
+    wind.end(true, false, &mut dice);
+    assert!(wind.done() && wind.system.particles.is_empty());
+}
+
+#[test]
+fn rising_back_change_changeling_sparks_rise_and_falling_sparks_bounce() {
+    let mut dice = Rng::of(8, 4, 5);
+    let burst = changeling_sparks(&[[0.0; 3]; 8], true, &mut dice);
+    let mut system = System::new(burst.particles.len());
+    system.particles = burst.particles;
+    let layers = [burst.layer];
+    for _ in 0..3 {
+        system.update_over(0.1, &layers, Some(0.0));
+    }
+    assert!(!system.particles.is_empty());
+    assert!(
+        system
+            .particles
+            .iter()
+            .all(|p| p.place[2] > 0.0 && p.velocity[2] > 0.0),
+        "expected rising back-change sparks above ground, got {:?}",
+        system.particles
+    );
+
+    // A falling particle hitting the ground rebounds upward.
+    let mut falling = System::new(1);
+    falling.particles.push(Particle {
+        place: [0.0, 0.0, 1.0],
+        velocity: [0.0, 0.0, -50.0],
+        buoyancy: 0.0,
+        size: 5.0,
+        life: 255.0,
+        angle: 0.0,
+        spin: 0.0,
+        layer: 0,
+        frame: 0,
+        colour: [1.0; 3],
+    });
+    falling.update_over(0.1, &[Layer::default()], Some(0.0));
+    assert_eq!(falling.particles[0].velocity[2], 50.0);
+
+    // A falling particle still above the ground keeps falling without bouncing early.
+    let mut aloft = System::new(1);
+    aloft.particles.push(Particle {
+        place: [0.0, 0.0, 100.0],
+        velocity: [0.0, 0.0, -50.0],
+        buoyancy: 0.0,
+        size: 5.0,
+        life: 255.0,
+        angle: 0.0,
+        spin: 0.0,
+        layer: 0,
+        frame: 0,
+        colour: [1.0; 3],
+    });
+    aloft.update_over(0.1, &[Layer::default()], Some(0.0));
+    assert_eq!(aloft.particles[0].velocity[2], -50.0);
+}
+
+#[test]
+fn teleport_loose_sparks_clamp_to_ground_and_never_sink() {
+    let mut dice = Rng::of(7, 7, 4);
+    let mut sight = TeleportSight::new(1.0, &mut dice);
+    sight.sparks[0].loose = Some(([0.0, 0.0, 1.0], [0.0, 0.0, -5.0], 5.0));
+    // Already-rising spark below ground: clamped to ground without damping upward velocity.
+    sight.sparks[1].loose = Some(([0.0, 0.0, -2.0], [0.0, 0.0, 20.0], 5.0));
+    // Falling spark landing at exactly `at[2] == ground`: strict `<` does not bounce on this step.
+    sight.sparks[2].loose = Some(([0.0, 0.0, 0.5], [0.0, 0.0, -10.0], 5.0));
+    for step in 0..10 {
+        sight.update(0.05, 0.0, &mut dice);
+        let (at, velocity, _) = sight.sparks[0].loose.expect("spark 0 still alive");
+        assert!(
+            at[2] >= 0.0,
+            "step {step}: spark 0 sank below ground: {at:?}"
+        );
+        if step == 0 {
+            let (at1, vel1, _) = sight.sparks[1].loose.expect("spark 1 still alive");
+            assert_eq!(at1[2], 0.0);
+            assert!(
+                (vel1[2] - 15.5).abs() < 1e-4,
+                "rising spark below ground should not be damped/flipped, got {vel1:?}"
+            );
+            let (at2, vel2, _) = sight.sparks[2].loose.expect("spark 2 still alive");
+            assert_eq!(at2[2], 0.0);
+            assert!(
+                (vel2[2] - (-14.5)).abs() < 1e-4,
+                "exact ground contact should not bounce under strict `<`, got {vel2:?}"
+            );
+        }
+        if step == 2 {
+            // Pre-bounce velocity after 3 steps of gravity is -18.5; damped bounce `* -0.9` = 16.65.
+            assert_eq!(at[2], 0.0);
+            assert!(
+                (velocity[2] - 16.65).abs() < 1e-3,
+                "expected damped bounce 16.65, got {}",
+                velocity[2]
+            );
+        }
     }
 }

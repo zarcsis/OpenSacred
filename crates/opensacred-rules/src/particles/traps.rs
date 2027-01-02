@@ -613,9 +613,10 @@ impl PentagramKiller {
         )
     }
 
-    /// A run of `dt` seconds (`0x772C40`), its object `gone`: it arms, and gone it bursts, or
-    /// fades out past its seconds.
-    pub fn update(&mut self, dt: f32, gone: bool, dice: &mut impl Dice) {
+    /// A run of `dt` seconds (`0x772C40`), its object `gone` and whether it `burst` on targets:
+    /// it arms, bursts only when `burst` is set, and otherwise fades out when `gone` or past its
+    /// seconds.
+    pub fn update(&mut self, dt: f32, gone: bool, burst: bool, dice: &mut impl Dice) {
         self.system.clock += dt;
         let clock = self.system.clock;
         self.turn = (self.turn + dt).rem_euclid(std::f32::consts::TAU);
@@ -630,8 +631,8 @@ impl PentagramKiller {
                     Pentagram::Arming
                 }
             }
-            Pentagram::Armed if expired => Pentagram::Expired,
-            Pentagram::Armed if gone => Pentagram::Burst(0.0),
+            Pentagram::Armed if burst => Pentagram::Burst(0.0),
+            Pentagram::Armed if gone || expired => Pentagram::Expired,
             Pentagram::Burst(b) => {
                 let b = b + dt;
                 let layers = [Self::layer()];

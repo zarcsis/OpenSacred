@@ -281,7 +281,11 @@ pub fn laser_axes(direction: [f32; 3]) -> [[f32; 3]; 3] {
     let axis = [0.0, -n[2], n[1]];
     let size = axis.iter().map(|v| v * v).sum::<f32>().sqrt();
     if size < 1e-7 {
-        return identity;
+        return if n[0].is_sign_negative() {
+            [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]]
+        } else {
+            identity
+        };
     }
     let a = axis.map(|v| v / size);
     let angle = n[0].clamp(-1.0, 1.0).acos();
