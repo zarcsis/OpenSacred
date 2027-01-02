@@ -935,10 +935,12 @@ pub const RINGS_OF_FLAMES: [(f32, u16); 3] = [(0.0, 1), (160.0, 8), (320.0, 12)]
 /// `0x400` window holds (`0x7C04B0`, `0x5B1947`).
 pub const FLAMES_SIZE: f32 = 90.0;
 
-/// The terror sprinter mage's aura (`0x7C1390`): its life, its reach, the sprinters it gives its
-/// copy (211, 349), the effect it gives the mage for its life (35, keyed by 72) and the copy's
-/// physical damage's effect (3 of 4.0).
+/// The terror sprinter mage's aura (`0x7C1390`, `0x7C1120`): its active seconds, its phase-2
+/// fade seconds after them while the object still lives and spreads, its reach, the sprinters it
+/// gives its copy (211, 349), the effect it gives the mage for its life (35, keyed by 72) and the
+/// copy's physical damage's effect (3 of 4.0).
 pub const SPRINTERS_AURA_LIFE: f32 = 8.0;
+pub const SPRINTERS_AURA_FADE: f32 = 1.0 / crate::particles::TERROR_FADE_RATE;
 pub const SPRINTERS_AURA_REACH: f32 = 270.0;
 pub fn sprinter(creature: u32) -> bool {
     matches!(creature, 211 | 349)
@@ -2280,6 +2282,7 @@ mod tests {
         assert!(!raisable(263, (264, 2), true, 0) && !raisable(263, (266, 2), true, 0));
         assert!(!raisable(263, (52, 10), true, 0) && !raisable(312, (36, 5), true, 0));
         assert!(sprinter(211) && sprinter(349) && !sprinter(212));
+        assert!((SPRINTERS_AURA_FADE - 0.5).abs() < 1e-6);
     }
 
     #[test]

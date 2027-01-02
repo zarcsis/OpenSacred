@@ -640,17 +640,19 @@ pub fn ray_meets(origin: [f32; 3], direction: [f32; 3], [a, b, c]: [[f32; 3]; 3]
 
 /// Where a stopped arrow at `origin` flying along the unit `direction` sticks into the creature of
 /// the posed triangles `triangles` (`0x5BAB40`, #3978): its ray's nearest meeting with them, then
-/// [`STUCK_BACK`] back along its flight; none where its ray meets none, and it does not stick.
+/// `back` back along its flight (for world-space triangles, [`STUCK_BACK`] scaled into world
+/// units); none where its ray meets none, and it does not stick.
 pub fn stuck_at(
     origin: [f32; 3],
     direction: [f32; 3],
+    back: f32,
     triangles: impl IntoIterator<Item = [[f32; 3]; 3]>,
 ) -> Option<[f32; 3]> {
     let t = triangles
         .into_iter()
         .filter_map(|triangle| ray_meets(origin, direction, triangle))
         .min_by(f32::total_cmp)?;
-    let along = t - STUCK_BACK;
+    let along = t - back;
     Some([
         origin[0] + direction[0] * along,
         origin[1] + direction[1] * along,
@@ -790,10 +792,18 @@ mod tests {
         // A triangle in the plane x + y = 100, met by a ray along x = y at (50, 50, 0).
         let tilted = [[100.0, 0.0, -10.0], [0.0, 100.0, -10.0], [50.0, 50.0, 10.0]];
         assert_eq!(ray_meets([0.0; 3], [1.0, 1.0, 0.0], tilted), Some(50.0));
-        // It sticks 8.5 short of the nearest, whatever their order; none where its ray meets none.
-        let stuck = stuck_at([0.0; 3], [1.0, 0.0, 0.0], [at(150.0), near]);
+        // It sticks `back` short of the nearest, whatever their order; none where its ray meets none.
+        let stuck = stuck_at([0.0; 3], [1.0, 0.0, 0.0], STUCK_BACK, [at(150.0), near]);
         assert_eq!(stuck, Some([100.0 - STUCK_BACK, 0.0, 0.0]));
-        assert_eq!(stuck_at([0.0; 3], [0.0, 1.0, 0.0], [near]), None);
+        let scaled = STUCK_BACK * 1.5;
+        assert_eq!(
+            stuck_at([0.0; 3], [1.0, 0.0, 0.0], scaled, [near]),
+            Some([100.0 - scaled, 0.0, 0.0])
+        );
+        assert_eq!(
+            stuck_at([0.0; 3], [0.0, 1.0, 0.0], STUCK_BACK, [near]),
+            None
+        );
         // Along y and along z, from a start off the ray's axis.
         let across_y = [
             [-10.0, 100.0, -10.0],
@@ -801,7 +811,7 @@ mod tests {
             [0.0, 100.0, 10.0],
         ];
         assert_eq!(
-            stuck_at([1.0, 0.0, 2.0], [0.0, 1.0, 0.0], [across_y]),
+            stuck_at([1.0, 0.0, 2.0], [0.0, 1.0, 0.0], STUCK_BACK, [across_y]),
             Some([1.0, 100.0 - STUCK_BACK, 2.0])
         );
         let across_z = [
@@ -810,11 +820,16 @@ mod tests {
             [0.0, 10.0, 100.0],
         ];
         assert_eq!(
-            stuck_at([1.0, 2.0, 0.0], [0.0, 0.0, 1.0], [across_z]),
+            stuck_at([1.0, 2.0, 0.0], [0.0, 0.0, 1.0], STUCK_BACK, [across_z]),
             Some([1.0, 2.0, 100.0 - STUCK_BACK])
         );
         assert_eq!(
-            stuck_at([0.0, 0.0, 30.0], [1.0, 0.0, 0.0], [near, at(150.0)]),
+            stuck_at(
+                [0.0, 0.0, 30.0],
+                [1.0, 0.0, 0.0],
+                STUCK_BACK,
+                [near, at(150.0)],
+            ),
             None
         );
     }

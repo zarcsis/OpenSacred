@@ -257,6 +257,7 @@ fn throw(
     mut emptied: MessageWriter<crate::sets::Hurled>,
     assets: Option<Res<AssetServer>>,
     heroes: Query<(Entity, &Transform, &Body, &Hurls)>,
+    mut streaks: Query<&mut crate::weapon_streaks::Streak>,
     (children, bones, worn): (
         Query<&Children>,
         Query<(&Name, &GlobalTransform)>,
@@ -318,6 +319,9 @@ fn throw(
             spawned.insert(layered);
         }
         let entity = spawned.id();
+        for mut streak in &mut streaks {
+            streak.retarget(hero, HURLED, entity);
+        }
         if let Some(assets) = assets.as_deref() {
             dress(&mut commands, entity, assets, item_id, look);
         }
@@ -1338,5 +1342,52 @@ mod tests {
                 .is_some(),
             "hostile undead must be marked by hurled weapon"
         );
+    }
+
+    #[test]
+    fn throw_retargets_active_1013_streak_to_flying_entity() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::sets::Hurled>()
+            .add_systems(Update, throw);
+        let mut sets = WeaponSets::default();
+        sets.halves[0][0] = Some(Tables::of_items(&[(500, 5, 0)]).held_item(500, 1, None));
+        app.insert_resource(sets);
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_xyz(10.0, 0.0, 20.0),
+                Body::standing(),
+                Hurls {
+                    at: Vec3::new(200.0, 0.0, 20.0),
+                    level: 1,
+                    factor: 1.0,
+                    clip_left: 0.5,
+                },
+            ))
+            .id();
+        let old_wielded = app.world_mut().spawn_empty().id();
+        let old_bone = app.world_mut().spawn_empty().id();
+        let streak = app
+            .world_mut()
+            .spawn(crate::weapon_streaks::Streak::for_test(
+                hero,
+                old_wielded,
+                HURLED,
+                Some([old_bone, old_bone]),
+            ))
+            .id();
+        app.update();
+        let flying = app
+            .world_mut()
+            .query_filtered::<Entity, With<Flying>>()
+            .single(app.world())
+            .expect("flying hurled item");
+        let streak = app
+            .world()
+            .get::<crate::weapon_streaks::Streak>(streak)
+            .unwrap();
+        assert_eq!(streak.weapon_entity(), flying);
+        assert!(!streak.has_bones());
     }
 }

@@ -24,6 +24,9 @@ const TERROR_TURN: f32 = -3.2;
 /// width at its whole fade (its draw `0x7C11C0`).
 const TERROR_RINGS: [(f32, f32); 2] = [(34.0, 4.0), (21.0, 2.5)];
 
+/// Fade rate of the terror sprinters' aura in phases 0 and 2, per second (`0x7C1120`).
+pub const TERROR_FADE_RATE: f32 = 2.0;
+
 /// The name of the terror sprinters' rune `rune`, 1 to 5.
 pub fn terror_rune(rune: u8) -> String {
     format!("fx_terrorsp_rune{rune}")
@@ -69,7 +72,7 @@ impl TerrorSprinter {
         self.clock += dt;
         match self.phase {
             0 => {
-                self.fade += 2.0 * dt;
+                self.fade += TERROR_FADE_RATE * dt;
                 if self.fade > 1.0 {
                     self.fade = 1.0;
                     self.phase = 1;
@@ -81,7 +84,7 @@ impl TerrorSprinter {
                 }
             }
             _ => {
-                self.fade -= 2.0 * dt;
+                self.fade -= TERROR_FADE_RATE * dt;
                 if self.fade < 0.0 {
                     self.fade = 0.0;
                     return false;

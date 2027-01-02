@@ -1088,13 +1088,12 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 duration(),
             ]
         }
-        // Ten-thousandths of 0 shown as 0 and total fear duration from constants
+        // Ten-thousandths of 0 shown as 0 and total fear duration from value 0 plus fade
         // (docs/decisions/arts.md, "Ten-thousandths of nothing shown as 0", "Arts' tooltips'
         // numbers from their code").
         67 if spell => {
-            let secs = f64::from(
-                opensacred_rules::spells::FEAR_LIFE + opensacred_rules::spells::FEAR_FADES,
-            );
+            let secs = f64::from(i32::try_from(v.v(0)).unwrap_or(0))
+                + f64::from(opensacred_rules::spells::FEAR_FADES);
             vec![
                 pc(k("UI_REDUCED_ATTACK"), ten_thousandth(v.e(4))),
                 pc(k("UI_REDUCED_DEFENSE"), ten_thousandth(v.e(5))),
@@ -3594,5 +3593,27 @@ mod tests {
             l1089.contains(&"<1167>: +70% (<UI_STAT_ON_ALLIES>: +35%)".to_owned()),
             "{l1089:?}"
         );
+    }
+
+    #[test]
+    fn frost_ring_and_fear_tooltips_read_duration_from_value_zero() {
+        let mut frost = spell(35);
+        frost.values[0] = [40, 0];
+        let mut fear = spell(67);
+        fear.values[0] = [40, 0];
+        let tables = Tables {
+            spells: vec![frost, fear],
+            weapon_arts: Vec::new(),
+        };
+        let arts = Arts {
+            entries: vec![
+                entry(Table::Spells, 35, 1, 10.0),
+                entry(Table::Spells, 67, 1, 10.0),
+            ],
+        };
+        let l35 = shown(35, &arts, &tables);
+        assert!(l35.contains(&"<1097>: 40s".to_owned()), "{l35:?}");
+        let l67 = shown(67, &arts, &tables);
+        assert!(l67.contains(&"<1097>: 43.3s".to_owned()), "{l67:?}");
     }
 }

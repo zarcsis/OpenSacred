@@ -110,7 +110,7 @@ const SOULS_LOOP: u32 = 2058;
 /// The Daemon's objects' loops from their starts while they live: the hell disk's
 /// `DEMON_HOELLENDISK_LOOP` (1005, `0x7AE040`), the demon fire's `DEMON_HOELLENFEUER` (1015,
 /// `0x7B3110`) and the tentacles' `DEMON_TENTAKEL_LOOP` (1013, `0x7B1990`).
-const HELL_DISK_LOOP: u32 = 2119;
+pub(crate) const HELL_DISK_LOOP: u32 = 2119;
 /// The Daemon's other two loops ([`HELL_DISK_LOOP`]): the demon fire's and the tentacles'.
 const DEMON_FIRE_LOOP: u32 = 2124;
 const TENTACLES_LOOP: u32 = 2123;

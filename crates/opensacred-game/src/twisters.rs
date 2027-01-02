@@ -16,6 +16,9 @@ use crate::iso;
 
 /// The puffs' texture.
 const TEXTURE: &str = "PARTICLE_CLOUD01";
+/// The gust's looping sound (`MAGE_WIRBELWIND_LOOP`, 826, `0x788D90`), played on its [`Gust`]
+/// entity through phase 2 until the gust ends.
+const GUST_LOOP: u32 = 2017;
 
 /// A gust's object to give its look: its bearer and its seconds (`spells::strikes_about`).
 #[derive(Component)]
@@ -128,6 +131,12 @@ fn spawn_gust(
     (material, mesh): (Option<Handle<Effect>>, Handle<Mesh>),
     (twister, bearer, place, colour): (Twister, Option<Entity>, Vec3, Option<u32>),
 ) {
+    let hum = commands
+        .spawn((
+            crate::hums::Hum(GUST_LOOP),
+            Transform::from_translation(place),
+        ))
+        .id();
     let mut gust = commands.spawn((
         Gust {
             twister,
@@ -135,11 +144,13 @@ fn spawn_gust(
             place,
             colour,
             mesh: mesh.clone(),
+            hum,
         },
         Transform::IDENTITY,
         Visibility::default(),
         DespawnOnExit(AppState::InGame),
     ));
+    gust.add_child(hum);
     if let Some(material) = material {
         gust.with_child((
             Mesh3d(mesh),
@@ -150,7 +161,8 @@ fn spawn_gust(
     }
 }
 
-/// A gust: its puffs and column, its bearer, its place, its colour, and its mesh.
+/// A gust: its puffs and column, its bearer, its place, its colour, its mesh and its looping
+/// sound entity.
 #[derive(Component)]
 struct Gust {
     twister: Twister,
@@ -160,6 +172,7 @@ struct Gust {
     /// `0x788D90`): of its first frame for a gust of a save that kept none.
     colour: Option<u32>,
     mesh: Handle<Mesh>,
+    hum: Entity,
 }
 
 /// The colour (ARGB) of the ground's nature at `place` (`0x41BA00`), else the colour of none.
@@ -218,14 +231,15 @@ fn show(
     }
 }
 
-/// Runs each gust a frame on (`0x7888E0`, `0x788B80`) about its bearer, in its colour; once it
-/// has gone it ends.
+/// Runs each gust a frame on (`0x7888E0`, `0x788B80`) about its bearer, in its colour; it ends
+/// once its bearer dies or goes, or once its column finishes climbing.
 fn blow(
     mut commands: Commands,
     time: Res<Time>,
     heights: Res<crate::terrain::Heights>,
     mut gusts: Query<(Entity, &mut Gust)>,
-    bearers: Query<&GlobalTransform>,
+    bearers: Query<&GlobalTransform, Without<crate::npcs::Dies>>,
+    mut hums: Query<&mut Transform, With<crate::hums::Hum>>,
     (mut meshes, orders): (ResMut<Assets<Mesh>>, crate::fx::Orders),
 ) {
     let dt = time.delta_secs().min(0.1);
@@ -233,8 +247,15 @@ fn blow(
     let (across, down) = iso::fx_axes();
     for (entity, mut gust) in &mut gusts {
         let gust = &mut *gust;
-        if let Some(place) = gust.bearer.and_then(|bearer| bearers.get(bearer).ok()) {
+        if let Some(bearer) = gust.bearer {
+            let Ok(place) = bearers.get(bearer) else {
+                commands.entity(entity).despawn();
+                continue;
+            };
             gust.place = place.translation();
+        }
+        if let Ok(mut at) = hums.get_mut(gust.hum) {
+            at.translation = gust.place;
         }
         gust.twister.update(dt);
         if gust.twister.done() {
@@ -517,5 +538,61 @@ mod tests {
             .map(|gust| gust.colour)
             .collect();
         assert_eq!(colours, [Some(particles::GROUND_COLOURS[3])]);
+    }
+
+    #[test]
+    fn a_gust_despawns_on_bearer_death_and_keeps_hum_through_phase_two() {
+        let mut app = gusts(0x30);
+        let world = app.world_mut();
+        let at = Vec3::new(300.0, 0.0, 300.0);
+        let dying_bearer = world.spawn(GlobalTransform::from_translation(at)).id();
+        let living_bearer = world.spawn(GlobalTransform::from_translation(at)).id();
+        gust_about(world, Some(dying_bearer), at, 0.2);
+        gust_about(world, Some(living_bearer), at, 0.2);
+        world.run_system_cached(show).unwrap();
+        assert_eq!(
+            world
+                .query::<&crate::hums::Hum>()
+                .iter(world)
+                .filter(|h| h.0 == GUST_LOOP)
+                .count(),
+            2
+        );
+        // Killing the first bearer despawns its gust and its `Hum(2017)` immediately.
+        world
+            .entity_mut(dying_bearer)
+            .insert(crate::npcs::Dies::unkilled());
+        tick(world, 0.1);
+        world.run_system_cached(blow).unwrap();
+        assert_eq!(world.query::<&Gust>().iter(world).count(), 1);
+        assert_eq!(
+            world
+                .query::<&crate::hums::Hum>()
+                .iter(world)
+                .filter(|h| h.0 == GUST_LOOP)
+                .count(),
+            1
+        );
+        // Past phase 0+1 into phase 2, the living bearer's gust and `Hum(2017)` stay alive until
+        // phase 2 finishes (2 s after phase 0+1).
+        for _ in 0..40 {
+            tick(world, 0.1);
+            world.run_system_cached(blow).unwrap();
+        }
+        assert_eq!(world.query::<&Gust>().iter(world).count(), 1);
+        assert_eq!(
+            world
+                .query::<&crate::hums::Hum>()
+                .iter(world)
+                .filter(|h| h.0 == GUST_LOOP)
+                .count(),
+            1
+        );
+        for _ in 0..30 {
+            tick(world, 0.1);
+            world.run_system_cached(blow).unwrap();
+        }
+        assert_eq!(world.query::<&Gust>().iter(world).count(), 0);
+        assert_eq!(world.query::<&crate::hums::Hum>().iter(world).count(), 0);
     }
 }

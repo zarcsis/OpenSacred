@@ -675,13 +675,26 @@ fn ghosts(
 }
 
 /// Runs each curse a frame on (`0x792F60`) and draws it (`0x793230`): its drops along its
-/// creature's neck, a blood splash where one is due, with the violence on, and its drops facing
-/// the camera in the ramp's colours, else its glow at the neck, after its creature's model
-/// (`fx::Orders::over`); it goes with its last drop.
+/// creature's neck, a blood splash 20 world units from its moving target's place and floor where
+/// one is due, with the violence on, and its drops facing the camera in the ramp's colours, else
+/// its glow at the neck, after its creature's model (`fx::Orders::over`); it goes with its last
+/// drop or when its target despawns.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments, grouped"
+)]
 fn curses(
     mut commands: Commands,
     time: Res<Time>,
     mut curses: Query<(Entity, &mut Curse, (&mut Transform, &mut GlobalTransform)), LaidApart>,
+    targets: Query<
+        (
+            &GlobalTransform,
+            Option<&crate::crowd::InTheWay>,
+            Option<&crate::hero::Body>,
+        ),
+        (Without<Curse>, Without<BoneMesh>),
+    >,
     (children, bones, worn): (
         Query<&Children>,
         Query<(&Name, &GlobalTransform)>,
@@ -700,10 +713,14 @@ fn curses(
     let ramp = SkullCurse::ramp();
     for (entity, mut curse, (mut transform, mut global)) in &mut curses {
         let curse = &mut *curse;
-        // At its neck, else where its neck last was; no neck ever, its start's place (`0x5B6730`).
+        let Ok((target_at, target_way, target_body)) = targets.get(curse.target) else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        // At its neck, else where its neck last was; no neck ever, its target's place (`0x5B6730`).
         let neck = crate::making::bone(curse.target, &NECK, &children, (&bones, &worn));
         let placed = neck.or(curse.before);
-        let now = placed.unwrap_or(curse.origin.0);
+        let now = placed.unwrap_or(target_at.translation());
         let splash = curse.look.update(dt, models(now), &mut dice.0);
         curse.before = placed;
         if curse.look.done() {
@@ -718,10 +735,14 @@ fn curses(
         );
         if let Some(angle) = splash.filter(|_| violence) {
             let (sin, cos) = angle.sin_cos();
-            let at =
-                curse.origin.0 + world([CURSE_SPLASH_REACH * cos, CURSE_SPLASH_REACH * sin, 0.0]);
+            let at = target_at.translation()
+                + Vec3::new(CURSE_SPLASH_REACH * cos, 0.0, CURSE_SPLASH_REACH * sin);
+            let level = target_body
+                .map(crate::hero::Body::level)
+                .or_else(|| target_way.map(|way| way.level))
+                .unwrap_or(curse.origin.1);
             let [r, g, b, _] = opaque(CURSE_SPLASH_COLOUR);
-            crate::marks::splashes(&mut commands, (at, curse.origin.1), [r, g, b]);
+            crate::marks::splashes(&mut commands, (at, level), [r, g, b]);
         }
         let mut drops = Quads::default();
         let mut glow = Quads::default();
@@ -895,5 +916,56 @@ mod tests {
             depth > un_clamped + 100.0,
             "expected ghost ribbon to take bearer upper-floor clamp ({depth} vs {un_clamped})"
         );
+    }
+
+    #[test]
+    fn curse_spawns_splashes_20_world_units_from_moving_target_and_despawns_with_target() {
+        let mut app = looks_app();
+        app.init_resource::<Dice>();
+        let mut settings = crate::settings::Settings::default();
+        settings.gameplay.violence = true;
+        app.insert_resource(settings);
+        let world = app.world_mut();
+        let target = world.spawn(GlobalTransform::from_xyz(50.0, 0.0, 50.0)).id();
+        let meshes: [Handle<Mesh>; 2] =
+            std::array::from_fn(|_| world.resource_mut::<Assets<Mesh>>().add(crate::fx::empty()));
+        let curse = world
+            .spawn((
+                Curse {
+                    target,
+                    look: SkullCurse::new(50.0),
+                    origin: (Vec3::new(50.0, 0.0, 50.0), crate::terrain::Level::default()),
+                    before: None,
+                    meshes,
+                },
+                Transform::IDENTITY,
+                GlobalTransform::IDENTITY,
+            ))
+            .id();
+        // Move target before the 1.5 s blood splash triggers.
+        let moved = Vec3::new(200.0, 0.0, 300.0);
+        world
+            .entity_mut(target)
+            .insert(GlobalTransform::from_translation(moved));
+        for _ in 0..16 {
+            tick(world, 0.1);
+            world.run_system_cached(curses).unwrap();
+        }
+        let marks: Vec<Vec3> = world
+            .query_filtered::<&Transform, With<crate::marks::Unmade>>()
+            .iter(world)
+            .map(|t| t.translation)
+            .collect();
+        assert_eq!(marks.len(), 1);
+        let dist = (marks[0] - moved).xz().length();
+        assert!(
+            (dist - CURSE_SPLASH_REACH).abs() < 1e-3,
+            "splash distance from moving target should be {CURSE_SPLASH_REACH}, got {dist}"
+        );
+        // Despawning the target despawns the curse immediately on the next tick.
+        world.despawn(target);
+        tick(world, 0.1);
+        world.run_system_cached(curses).unwrap();
+        assert!(world.get_entity(curse).is_err());
     }
 }

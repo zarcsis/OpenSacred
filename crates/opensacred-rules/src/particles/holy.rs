@@ -76,6 +76,16 @@ pub struct HolyLight {
 /// Its sparks at most (`0x5A0C50`'s count for the type 804).
 const HOLY_SPARKS: usize = 50;
 
+/// Fade threshold at which a holy light ends (`0x781030`): `fade <= 0.01`, ending the object
+/// after `0.99 · seconds`.
+pub const HOLY_END_FADE: f32 = 0.01;
+
+/// Active lifetime of a holy light object of nominal `seconds` (`0x781030`): ends when its fade
+/// falls from `1.0` to [`HOLY_END_FADE`].
+pub fn holy_light_life(seconds: f32) -> f32 {
+    seconds * (1.0 - HOLY_END_FADE)
+}
+
 impl HolyLight {
     /// The look of a holy light of `seconds`.
     pub fn new(seconds: f32) -> Self {
@@ -118,9 +128,9 @@ impl HolyLight {
         }
     }
 
-    /// Whether it ended: its fade at 0.01 or below.
+    /// Whether it ended: its fade at [`HOLY_END_FADE`] or below.
     pub fn done(&self) -> bool {
-        self.fade <= 0.01
+        self.fade <= HOLY_END_FADE
     }
 }
 

@@ -31,7 +31,7 @@ use crate::terrain::Level;
 
 /// A mark to lay: its texture, what is laid ([`Kind`]) and the level it lies on.
 #[derive(Component)]
-struct Unmade {
+pub(crate) struct Unmade {
     texture: &'static str,
     kind: Kind,
     on: Level,

@@ -563,6 +563,7 @@ pub(super) fn hardhit(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         fires,
         ways,
         sparks,
+        places,
         ..
     } = around;
     let hero_level = parts.body.level();
@@ -590,17 +591,17 @@ pub(super) fn hardhit(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         if making.art == arts::DWARF_HARDHIT {
             fires.write(crate::sfx::Gunfire { shooter: hero });
         }
-        if creatures.get(playing.target).is_ok() {
-            if same_floor(hero_level, ways, playing.target) {
-                blows.write(crate::sfx::Blow::Swing {
-                    striker: hero,
-                    air: None,
-                });
-                hits.write(fight::Hit {
-                    ranged: making.art == arts::DWARF_HARDHIT && gun_held,
-                    ..hit(playing.target, playing)
-                });
-            }
+        if creatures.get(playing.target).is_ok() && same_floor(hero_level, ways, playing.target) {
+            blows.write(crate::sfx::Blow::Swing {
+                striker: hero,
+                air: None,
+            });
+            hits.write(fight::Hit {
+                ranged: making.art == arts::DWARF_HARDHIT && gun_held,
+                ..hit(playing.target, playing)
+            });
+        }
+        if places.contains(playing.target) {
             sparks.write(Spark {
                 art: making.art,
                 by: hero,

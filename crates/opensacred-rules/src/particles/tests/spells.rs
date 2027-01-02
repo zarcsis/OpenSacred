@@ -2238,18 +2238,18 @@ fn the_dark_elfs_sights_stand_fade_and_crackle() {
     let mut dice = Rng::of(4, 2, 864);
     // The viper's circle: white, added whole, turning a radian a second, its time.
     let mut circle = DarkSight::new(DarkSightKind::Circle, 1.0);
-    assert!(circle.update(0.5, &mut dice));
+    assert!(circle.update(0.5, [0.0; 3], &mut dice));
     let flat = circle.flat().unwrap();
     assert_eq!(
         (flat.texture, flat.turn, flat.colour, flat.whole),
         (DARK_CIRCLE, 0.5, [1.0; 4], true)
     );
-    assert!(circle.update(0.5, &mut dice));
-    assert!(!circle.update(0.25, &mut dice));
+    assert!(circle.update(0.5, [0.0; 3], &mut dice));
+    assert!(!circle.update(0.25, [0.0; 3], &mut dice));
     assert!(circle.glow(0.5).is_none());
     // A turned spell's fire symbol fades by 0.75 a second; the fear's turns four times.
     let mut symbol = DarkSight::new(DarkSightKind::Symbol(2), 0.0);
-    assert!(symbol.update(0.5, &mut dice));
+    assert!(symbol.update(0.5, [0.0; 3], &mut dice));
     let flat = symbol.flat().unwrap();
     assert_eq!(
         (flat.texture, flat.turn, flat.whole),
@@ -2259,8 +2259,8 @@ fn the_dark_elfs_sights_stand_fade_and_crackle() {
         flat.colour,
         [1.0, 1.0, 1.0, (255.0_f32 * 0.625).floor() / 255.0]
     );
-    assert!(symbol.update(0.5, &mut dice));
-    assert!(!symbol.update(0.5, &mut dice));
+    assert!(symbol.update(0.5, [0.0; 3], &mut dice));
+    assert!(!symbol.update(0.5, [0.0; 3], &mut dice));
     // The symbol of a turned spell's largest kind, the first of equal ones.
     assert_eq!(
         DarkSightKind::turned([1.0, 0.0, 0.0, 0.0]),
@@ -2280,7 +2280,7 @@ fn the_dark_elfs_sights_stand_fade_and_crackle() {
     );
     assert_eq!(DarkSightKind::turned([0.0; 4]), DarkSightKind::Symbol(0));
     let mut fear = DarkSight::new(DarkSightKind::Fear, 0.0);
-    fear.update(0.25, &mut dice);
+    fear.update(0.25, [0.0; 3], &mut dice);
     let flat = fear.flat().unwrap();
     assert_eq!((flat.texture, flat.turn), (DARK_FEAR, 1.0));
     assert_eq!(
@@ -2297,23 +2297,34 @@ fn the_dark_elfs_sights_stand_fade_and_crackle() {
             .texture,
         "FXGROUND_GIFT"
     );
-    // A boon's crackle: bolts of 0.32 s while its time runs, then its last die.
+    // A boon's crackle: bolts of 0.32 s while its time runs, trailing in bearer space, then dying.
     let mut crackle = DarkSight::new(DarkSightKind::Crackle { red: true }, 0.2);
     assert!(crackle.flat().is_none());
-    for _ in 0..4 {
-        assert!(crackle.update(0.05, &mut dice));
+    assert!(crackle.update(0.05, [10.0, 0.0, 0.0], &mut dice));
+    let first_x = crackle.system.particles[0].place[0];
+    assert!((first_x - 10.0).abs() < 1e-3, "{first_x}");
+    for _ in 0..3 {
+        assert!(crackle.update(0.05, [110.0, 0.0, 0.0], &mut dice));
     }
     let count = crackle.system.particles.len();
     assert!((8..=12).contains(&count), "{count}");
-    assert!(crackle.update(0.05, &mut dice));
+    assert!(
+        (crackle.system.particles[0].place[0] - 10.0).abs() < 1e-3,
+        "earlier bolt stays where emitted in bearer space"
+    );
+    assert!(
+        (crackle.system.particles.last().unwrap().place[0] - 110.0).abs() < 1e-3,
+        "latest bolt emits at current hand offset"
+    );
+    assert!(crackle.update(0.05, [110.0, 0.0, 0.0], &mut dice));
     let mut ended = false;
     for _ in 0..10 {
-        ended |= !crackle.update(0.05, &mut dice);
+        ended |= !crackle.update(0.05, [110.0, 0.0, 0.0], &mut dice);
     }
     assert!(ended && crackle.system.particles.is_empty());
     // One whose time is over at its start makes no bolt and ends at once.
     let mut over = DarkSight::new(DarkSightKind::Crackle { red: false }, 0.0);
-    assert!(!over.update(0.05, &mut dice) && over.system.particles.is_empty());
+    assert!(!over.update(0.05, [0.0; 3], &mut dice) && over.system.particles.is_empty());
     assert_eq!(DarkSight::layers()[0].life, -800.0);
     assert_eq!(
         (

@@ -468,6 +468,16 @@ impl System {
         self.factor
     }
 
+    /// Carries the clock, last emission moment, detail factor and last emission points from
+    /// `earlier` into this system so the next emission waits a full interval from `earlier.clock`
+    /// and bridges from `earlier`'s last emission point (`0x7B378A`).
+    pub fn continue_from(&mut self, earlier: &Self) {
+        self.clock = earlier.clock;
+        self.last = earlier.clock;
+        self.way = earlier.way;
+        self.factor = earlier.factor;
+    }
+
     /// One frame of `dt` seconds of each living particle by its layer's rates (`0x7640C0`): its
     /// place moves by its velocity, its upward velocity falls by `dt` times its buoyancy and its
     /// velocity takes that much of the wind, its angle turns by its speed, and its buoyancy, life,

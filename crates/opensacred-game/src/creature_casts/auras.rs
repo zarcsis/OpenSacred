@@ -48,7 +48,7 @@ pub(super) fn aura(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     commands.spawn((
         SprintersAura {
             mage: entity,
-            left: casts::SPRINTERS_AURA_LIFE,
+            left: casts::SPRINTERS_AURA_LIFE + casts::SPRINTERS_AURA_FADE,
             cooldown: 0.0,
             given,
         },
@@ -101,6 +101,14 @@ pub(super) fn spread(
     mut commands: Commands,
     time: Res<Time>,
     mut auras: Query<(Entity, &mut SprintersAura, &mut Transform)>,
+    mages: Query<
+        (
+            &GlobalTransform,
+            Option<&InTheWay>,
+            Has<crate::sectors::OffTimer>,
+        ),
+        Without<SprintersAura>,
+    >,
     creatures: Query<
         (
             Entity,
@@ -109,7 +117,6 @@ pub(super) fn spread(
             Option<&InTheWay>,
             Option<&crate::effects::Effects>,
             Option<&crate::arrows::Size>,
-            Has<crate::sectors::OffTimer>,
         ),
         Without<Dies>,
     >,
@@ -117,7 +124,7 @@ pub(super) fn spread(
     let dt = time.delta_secs();
     for (entity, mut aura, mut transform) in &mut auras {
         aura.left -= dt;
-        let Ok((_, mage, _, mage_way, .., idle)) = creatures.get(aura.mage) else {
+        let Ok((mage, mage_way, idle)) = mages.get(aura.mage) else {
             commands.entity(entity).despawn();
             continue;
         };
@@ -133,7 +140,7 @@ pub(super) fn spread(
         let here = transform.translation.xz();
         let mage_level = mage_way.and_then(|way| way.level);
         let mut gathered = false;
-        for (sprinter, at, mind, way, effects, size, _) in &creatures {
+        for (sprinter, at, mind, way, effects, size) in &creatures {
             let size = size.map_or(opensacred_rules::arrows::size(0), |size| size.0);
             if way.is_some_and(|way| !way.creature)
                 || way.and_then(|way| way.level) != mage_level
@@ -171,5 +178,88 @@ pub(super) fn spread(
         if gathered {
             aura.cooldown = 1.0;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sprinters_aura_lives_through_phase_two_and_spreads_from_dead_non_destroyed_mage() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins).add_systems(Update, spread);
+        let mage = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+                InTheWay {
+                    stands: opensacred_rules::ways::InTheWay {
+                        stops: true,
+                        hostile: true,
+                        creature: true,
+                    },
+                    level: None,
+                },
+                Dies::unkilled(),
+            ))
+            .id();
+        let sprinter = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_xyz(50.0, 0.0, 0.0),
+                Mind::new(
+                    Vec3::new(50.0, 0.0, 0.0),
+                    1,
+                    (false, false),
+                    None,
+                    [70.0, 180.0],
+                    (211, 2),
+                ),
+                InTheWay {
+                    stands: opensacred_rules::ways::InTheWay {
+                        stops: true,
+                        hostile: true,
+                        creature: true,
+                    },
+                    level: None,
+                },
+            ))
+            .id();
+        let aura = app
+            .world_mut()
+            .spawn((
+                SprintersAura {
+                    mage,
+                    left: casts::SPRINTERS_AURA_LIFE + casts::SPRINTERS_AURA_FADE,
+                    cooldown: 8.2,
+                    given: vec![(
+                        opensacred_rules::fight::Effect {
+                            id: SPRINTERS_DAMAGE,
+                            whole: 0,
+                            value: SPRINTERS_DAMAGE_VALUE,
+                            art: u32::from(casts::SPRINTERS_AURA),
+                            level: 0,
+                        },
+                        5.0,
+                    )],
+                },
+                Transform::from_xyz(0.0, 0.0, 0.0),
+            ))
+            .id();
+        // Advance 8.2 s (past 8.0 s active time, into 0.5 s phase-2 fade) with a dead mage:
+        // aura stays alive and spreads to the nearby sprinter!
+        crate::fx::tests::tick(app.world_mut(), 8.2);
+        app.world_mut().run_system_cached(spread).unwrap();
+        assert!(app.world().get_entity(aura).is_ok());
+        assert!(
+            app.world()
+                .get::<crate::effects::Effects>(sprinter)
+                .is_some_and(|e| e.holds_any(&[casts::SPRINTERS_AURA]))
+        );
+        // Advance 0.4 s more (past 8.5 s total): aura ends.
+        crate::fx::tests::tick(app.world_mut(), 0.4);
+        app.world_mut().run_system_cached(spread).unwrap();
+        assert!(app.world().get_entity(aura).is_err());
     }
 }

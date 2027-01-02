@@ -100,7 +100,7 @@ fn show(
             continue;
         };
         for (old, sight) in &shown {
-            if sight.bearer == ward.bearer && sight.arrows == ward.arrows {
+            if sight.bearer == ward.bearer && sight.arrows == ward.arrows && !sight.look.sinking() {
                 commands.entity(sight.model).try_despawn();
                 commands.entity(old).despawn();
             }
@@ -410,6 +410,71 @@ mod tests {
         assert_eq!(
             app.world().get::<crate::buildings::LayerOf>(model),
             Some(&crate::buildings::LayerOf(bearer))
+        );
+    }
+
+    #[test]
+    fn recast_preserves_sinking_ward_and_replaces_active_ward() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<WorldAsset>()
+            .init_asset::<Gltf>()
+            .init_resource::<Looks>()
+            .add_systems(Update, show);
+        // Pre-seed Looks so `show` runs without `Data`.
+        {
+            let mut looks = app.world_mut().resource_mut::<Looks>();
+            looks.made = true;
+            looks.models = [Some("a.glb".into()), Some("b.glb".into())];
+        }
+        let bearer = app
+            .world_mut()
+            .spawn(GlobalTransform::from_xyz(10.0, 0.0, 20.0))
+            .id();
+        let mut sinking_look = DarkWard::new(1.0, true);
+        sinking_look.update(1.0);
+        sinking_look.update(0.2);
+        assert!(sinking_look.sinking() && !sinking_look.done());
+        let active_look = DarkWard::new(10.0, true);
+        assert!(!active_look.sinking());
+        let sinking_model = app.world_mut().spawn_empty().id();
+        let active_model = app.world_mut().spawn_empty().id();
+        let sinking = app
+            .world_mut()
+            .spawn(Shown {
+                bearer,
+                arrows: true,
+                look: sinking_look,
+                model: sinking_model,
+                material: None,
+                playing: false,
+            })
+            .id();
+        let active = app
+            .world_mut()
+            .spawn(Shown {
+                bearer,
+                arrows: true,
+                look: active_look,
+                model: active_model,
+                material: None,
+                playing: false,
+            })
+            .id();
+        app.world_mut().spawn(Ward {
+            bearer,
+            arrows: true,
+            seconds: 44.0,
+        });
+        app.update();
+        // Sinking ward survives to finish sinking; active ward is replaced by the new cast.
+        assert!(app.world().get_entity(sinking).is_ok());
+        assert!(app.world().get_entity(sinking_model).is_ok());
+        assert!(app.world().get_entity(active).is_err());
+        assert!(app.world().get_entity(active_model).is_err());
+        assert_eq!(
+            app.world_mut().query::<&Shown>().iter(app.world()).count(),
+            2
         );
     }
 }
