@@ -133,10 +133,10 @@ pub(crate) fn saved(world: &mut World) -> (Vec<(Entity, SavedSplinters)>, Vec<Sa
             .and_then(|bolt| world.get::<Splinters>(bolt))
             .map(|marker| (marker.hero, marker.direction));
         let kept = SavedSplinters {
-            look,
+            look: look.clone(),
             place,
             along,
-            hero: marker.is_some_and(|(hero, _)| hero),
+            hero: marker.map_or(look.hero, |(hero, _)| hero),
             direction: marker.map_or(along.xz(), |(_, direction)| direction),
             flies: bolt.is_some(),
         };
@@ -203,31 +203,35 @@ fn show(
             || Vec3::new(splinters.direction.x, 0.0, splinters.direction.y).normalize_or(Vec3::X),
             |saved| saved.along,
         );
-        let icicles = looks
-            .model
-            .as_ref()
-            .map(|model| {
-                look.offsets
-                    .iter()
-                    .map(|&offset| {
-                        let mut icicle = commands.spawn((
-                            model_looks::scene(&assets, model),
-                            icicle_transform(at + world(offset), along, 0.0),
-                            model_looks::Ordered::default(),
-                            crate::buildings::OnLayer::of(bolt),
-                            DespawnOnExit(AppState::InGame),
-                        ));
-                        // Another caster's in its own texture (`0x401BD0`).
-                        if !splinters.hero
-                            && let Some(texture) = &looks.others
-                        {
-                            icicle.insert(Retexture::load(&assets, texture));
-                        }
-                        icicle.id()
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let icicles = if alone {
+            Vec::new()
+        } else {
+            looks
+                .model
+                .as_ref()
+                .map(|model| {
+                    look.offsets
+                        .iter()
+                        .map(|&offset| {
+                            let mut icicle = commands.spawn((
+                                model_looks::scene(&assets, model),
+                                icicle_transform(at + world(offset), along, 0.0),
+                                model_looks::Ordered::default(),
+                                crate::buildings::OnLayer::of(bolt),
+                                DespawnOnExit(AppState::InGame),
+                            ));
+                            // Another caster's in its own texture (`0x401BD0`).
+                            if !splinters.hero
+                                && let Some(texture) = &looks.others
+                            {
+                                icicle.insert(Retexture::load(&assets, texture));
+                            }
+                            icicle.id()
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
         let parts = [meshes.add(empty()), meshes.add(empty())];
         let mut shown = commands.spawn((
             Transform::IDENTITY,
@@ -283,29 +287,42 @@ fn icicle_transform(at: Vec3, along: Vec3, turn: f32) -> Transform {
 /// way and their rings, its burst where its bolt ends, its sparks, and its end with its last.
 fn fly(
     mut commands: Commands,
-    time: Res<Time>,
-    heights: Res<Heights>,
+    (time, heights): (Res<Time>, Res<Heights>),
     mut shown: Query<(Entity, &mut Shown)>,
     bolts: Query<&Transform, (With<Splinters>, Without<Shown>)>,
     mut icicles: Query<&mut Transform, (Without<Splinters>, Without<Shown>)>,
+    mut ends: MessageReader<crate::bolt_looks::Ended>,
     (mut dice, mut meshes, orders): (ResMut<Dice>, ResMut<Assets<Mesh>>, crate::fx::Orders),
 ) {
     let dt = time.delta_secs().min(0.1);
     let s = iso::MODEL_SCALE;
+    let ended: Vec<crate::bolt_looks::Ended> = ends.read().copied().collect();
     for (entity, mut look) in &mut shown {
         let look = &mut *look;
-        match look.bolt.map(|bolt| bolts.get(bolt)) {
-            Some(Ok(place)) => look.place = place.translation,
-            _ => {
-                if look.bolt.take().is_some() {
-                    // Their time's end or a cell that stops them (`+0x74`'s bit `0x2`): they
-                    // burst.
-                    let along = Vec3::from_array(models(look.along)).normalize_or_zero();
-                    look.look
-                        .burst(models(look.place), along.to_array(), &mut dice.0);
-                    for icicle in look.icicles.drain(..) {
-                        commands.entity(icicle).despawn();
-                    }
+        if let Some(bolt) = look.bolt {
+            if let Some(end) = ended.iter().find(|end| end.bolt == bolt) {
+                look.bolt = None;
+                for icicle in look.icicles.drain(..) {
+                    commands.entity(icicle).despawn();
+                }
+                if end.at_once {
+                    commands.entity(entity).despawn();
+                    continue;
+                }
+                look.place = end.at;
+                let along = Vec3::from_array(models(look.along)).normalize_or_zero();
+                look.look
+                    .burst(models(look.place), along.to_array(), &mut dice.0);
+            } else if let Ok(place) = bolts.get(bolt) {
+                look.place = place.translation;
+            } else {
+                // Their time's end or a cell that stops them (`+0x74`'s bit `0x2`): they burst.
+                look.bolt = None;
+                let along = Vec3::from_array(models(look.along)).normalize_or_zero();
+                look.look
+                    .burst(models(look.place), along.to_array(), &mut dice.0);
+                for icicle in look.icicles.drain(..) {
+                    commands.entity(icicle).despawn();
                 }
             }
         }
@@ -314,6 +331,9 @@ fn fly(
             .unwrap_or(look.place.y - crate::bolts::HEIGHT);
         look.look.update(dt, models(look.place), ground / s);
         if look.look.done() {
+            for icicle in look.icicles.drain(..) {
+                commands.entity(icicle).despawn();
+            }
             commands.entity(entity).despawn();
             continue;
         }
@@ -385,9 +405,132 @@ impl Plugin for IceSplintersPlugin {
                 Update,
                 (show, fly)
                     .chain()
+                    .after(crate::bolts::Flown)
                     .in_set(Playing)
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reloaded_alone_splinters_spawn_no_icicles_and_preserve_hero_flag() {
+        use bevy::asset::AssetApp;
+
+        // #7344 (`docs/re/effects.md`, "The ice splinters"): reloading already-burst splinters
+        // (`flies == false`) spawns zero icicles and keeps `hero == true` on subsequent saves.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_resource::<Dice>()
+            .insert_resource(Looks {
+                made: true,
+                model: Some("models/icicle.glb".into()),
+                others: None,
+                rings: None,
+                sparks: None,
+            })
+            .add_systems(Update, show);
+
+        let mut dice = Rng::of(1, 2, 3);
+        let mut burst = IceSplinters::new([0.0; 3], true, &mut dice);
+        burst.burst([0.0; 3], [1.0, 0.0, 0.0], &mut dice);
+        again(
+            app.world_mut(),
+            vec![SavedSplinters {
+                look: burst,
+                place: Vec3::new(10.0, 0.0, 20.0),
+                along: Vec3::X,
+                hero: true,
+                direction: Vec2::X,
+                flies: false,
+            }],
+        );
+        app.update();
+
+        let shown: Vec<&Shown> = app
+            .world_mut()
+            .query::<&Shown>()
+            .iter(app.world())
+            .collect();
+        assert_eq!(shown.len(), 1);
+        assert!(shown[0].bolt.is_none());
+        assert!(
+            shown[0].icicles.is_empty(),
+            "burst reload must spawn zero icicles"
+        );
+        let ordered = app
+            .world_mut()
+            .query::<&model_looks::Ordered>()
+            .iter(app.world())
+            .count();
+        assert_eq!(ordered, 0);
+
+        let (flying, alone) = saved(app.world_mut());
+        assert!(flying.is_empty());
+        assert_eq!(alone.len(), 1);
+        assert!(alone[0].hero, "hero flag must survive burst reload save");
+    }
+
+    #[test]
+    fn splinters_ended_at_once_despawn_without_bursting() {
+        // #7344 (`docs/re/effects.md`, "The ice splinters"): `Ended { at_once: true }` despawns
+        // both `Shown` and its icicles immediately without bursting sparks.
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::bolt_looks::Ended>()
+            .init_resource::<Dice>()
+            .init_resource::<Heights>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<Assets<Mesh>>()
+            .add_systems(Update, fly);
+
+        let mut dice = Rng::of(1, 2, 3);
+        let bolt = app
+            .world_mut()
+            .spawn((
+                Splinters {
+                    hero: true,
+                    direction: Vec2::X,
+                },
+                Transform::from_xyz(10.0, 5.0, 20.0),
+            ))
+            .id();
+        let icicle = app.world_mut().spawn(Transform::IDENTITY).id();
+        let meshes = [
+            app.world_mut().resource_mut::<Assets<Mesh>>().add(empty()),
+            app.world_mut().resource_mut::<Assets<Mesh>>().add(empty()),
+        ];
+        let shown = app
+            .world_mut()
+            .spawn(Shown {
+                bolt: Some(bolt),
+                look: IceSplinters::new([0.0; 3], true, &mut dice),
+                icicles: vec![icicle],
+                place: Vec3::new(10.0, 5.0, 20.0),
+                along: Vec3::X,
+                meshes,
+            })
+            .id();
+
+        app.world_mut().write_message(crate::bolt_looks::Ended {
+            bolt,
+            at: Vec3::new(10.0, 5.0, 20.0),
+            hit: None,
+            timed: false,
+            at_once: true,
+        });
+        app.update();
+
+        assert!(app.world().get_entity(shown).is_err());
+        assert!(app.world().get_entity(icicle).is_err());
     }
 }

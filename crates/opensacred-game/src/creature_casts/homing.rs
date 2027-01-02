@@ -184,7 +184,7 @@ pub(super) const DEMON_FIRE_SOUND: u32 = 2084;
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
 )]
-pub(super) fn home(
+pub(crate) fn home(
     mut commands: Commands,
     (time, heights, entities): (Res<Time>, Res<Heights>, &bevy::ecs::entity::Entities),
     mut fires: Query<(

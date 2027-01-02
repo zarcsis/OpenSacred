@@ -193,11 +193,13 @@ fn show(
                 entity,
             ))
             .id();
-        sounds.write(crate::sfx::Play {
-            sound: crate::sfx::Of::Id(CAST),
-            at: Some(form.bearer),
-            rate: (0.5, crate::sfx::Roll::None),
-        });
+        if resumed.is_none() {
+            sounds.write(crate::sfx::Play {
+                sound: crate::sfx::Of::Id(CAST),
+                at: Some(form.bearer),
+                rate: (0.5, crate::sfx::Roll::None),
+            });
+        }
         commands.entity(entity).insert((
             Shown {
                 bearer: form.bearer,
@@ -281,8 +283,11 @@ fn whirl(
         let head = crate::making::bone_entity(look.bearer, &HEAD, &children, (&bones, &worn))
             .and_then(|bone| bones.get(bone).ok())
             .map(|(_, at)| *at);
-        let (true, Some(head)) = (holds && !look.look.done(), head) else {
+        if !(holds && !look.look.done()) {
             commands.entity(entity).despawn();
+            continue;
+        }
+        let Some(head) = head else {
             continue;
         };
         crate::fx::lay(
@@ -582,5 +587,91 @@ mod tests {
             ]);
         app.update();
         assert!(app.world().get::<Shown>(set_look).is_none());
+    }
+
+    #[test]
+    fn whirl_survives_missing_bone_frame_and_resumed_show_skips_cast_sound() {
+        use bevy::asset::AssetApp;
+
+        // #7346 (`docs/re/effects.md`, "The Daemon's forms"): `whirl` skips frames where
+        // `HEAD`/`NECK` is not yet spawned instead of permanently despawning `Shown`, and `show`
+        // skips replaying `CAST` (2122) when `Resumes` is present.
+        #[derive(Resource, Default)]
+        struct Played(Vec<crate::sfx::Play>);
+        fn collect(mut sounds: MessageReader<crate::sfx::Play>, mut played: ResMut<Played>) {
+            played.0.extend(sounds.read().cloned());
+        }
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_resource::<Looks>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .insert_resource(crate::spells::Dice(crate::seed::dice(1)))
+            .init_resource::<Played>()
+            .add_message::<crate::sfx::Play>()
+            .add_systems(Update, (show, whirl, collect).chain());
+
+        let mut effects = Effects::default();
+        effects.add(
+            opensacred_rules::fight::Effect {
+                art: 1098,
+                ..opensacred_rules::fight::Effect::new(8, 0.2)
+            },
+            30.0,
+        );
+        effects.add(
+            opensacred_rules::fight::Effect {
+                art: opensacred_rules::arts::DAEMON_FORM,
+                ..opensacred_rules::fight::Effect::new(opensacred_rules::arts::FORM_MARK, 0.0)
+            },
+            30.0,
+        );
+        let daemon = app.world_mut().spawn(effects).id();
+
+        // Reloaded form (`Resumes`) must not emit `CAST` sound, and must survive a frame without
+        // `HEAD`/`NECK`.
+        let resumed_look = DemonForm::new(DemonForm::variant_of(1098), 30.0);
+        let resumed = app
+            .world_mut()
+            .spawn((
+                Form {
+                    bearer: daemon,
+                    art: 1098,
+                    seconds: 30.0,
+                },
+                crate::fx::Resumes(resumed_look),
+            ))
+            .id();
+        app.update();
+        assert!(app.world().resource::<Played>().0.is_empty());
+        assert!(
+            app.world().get::<Shown>(resumed).is_some(),
+            "Shown must survive a missing-bone frame"
+        );
+
+        // Once `HEAD` spawns, `Shown` stays alive and lays at the head bone.
+        let head_pos = Vec3::new(12.0, 34.0, 56.0);
+        app.world_mut().spawn((
+            Name::new(crate::making::HEAD),
+            GlobalTransform::from_translation(head_pos),
+            ChildOf(daemon),
+        ));
+        app.update();
+        assert!(app.world().get::<Shown>(resumed).is_some());
+        assert_eq!(
+            app.world().get::<Transform>(resumed).unwrap().translation,
+            head_pos
+        );
+
+        // A freshly cast form (without `Resumes`) still emits `CAST` sound once.
+        app.world_mut().spawn(Form {
+            bearer: daemon,
+            art: 1098,
+            seconds: 30.0,
+        });
+        app.update();
+        assert_eq!(app.world().resource::<Played>().0.len(), 1);
     }
 }
