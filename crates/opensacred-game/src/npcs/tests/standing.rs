@@ -2288,3 +2288,203 @@ fn npc_bolt_shot_cuts_short_to_standing_when_effects_16_and_17_expire() {
         "expired NPC bolt shot must transition immediately to standing clip"
     );
 }
+
+#[test]
+fn unmarked_npc_chains_melee_early_at_0_3s_while_marked_or_blocked_waits_for_clip_end() {
+    // #7317 (`0x4E7494`–`0x4E7628`): unmarked NPCs (`mark() == 0`) with `0x4DB8A0` true end
+    // their melee strike early once `<= 0.3 s` of a single-loop clip remains, whereas marked
+    // NPCs (e.g. goblin 76, mark `0x400`) and unmarked NPCs whose `0x4DB8A0` fails wait until
+    // `active.is_finished()`.
+    let mut app = App::new();
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .init_resource::<WorldTick>()
+        .insert_resource(hero::GameSpeed(1.0))
+        .init_resource::<Assets<AnimationClip>>()
+        .init_resource::<Assets<Gltf>>()
+        .init_resource::<Assets<AnimationGraph>>()
+        .insert_resource(bare_npcs())
+        .init_resource::<crate::motions::Factors>()
+        .init_resource::<crate::motions::Releases>()
+        .init_resource::<crate::crowd::Crowd>()
+        .add_message::<fight::Hit>()
+        .add_message::<arrows::Loose>()
+        .add_message::<crate::bolts::Fire>()
+        .add_message::<sfx::Blow>()
+        .add_message::<sfx::Gunfire>()
+        .add_message::<crate::voices::Speak>()
+        .add_systems(Update, strike);
+
+    // Grass sector (0, 0) with a solid wall column at x = 12 (`0x41`).
+    let mut cells = vec![
+        opensacred_data::world::Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        SIDE * SIDE
+    ];
+    for y in 0..SIDE {
+        cells[y * SIDE + 12].ground = 0x41;
+    }
+    let mut heights = Heights::default();
+    heights.add(&opensacred_data::world::Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells,
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    });
+    app.insert_resource(heights);
+
+    let at_cell = |x: f32, y: f32| iso::ground(x + 0.5, y + 0.5);
+    let hero_clear = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::from_translation(at_cell(10.0, 10.0)),
+            hero::Body::standing(),
+            fight::Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    let hero_blocked = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::from_translation(at_cell(14.0, 10.0)),
+            hero::Body::standing(),
+            fight::Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+
+    let clip_handle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(AnimationClip::default());
+    let mut graph = AnimationGraph::new();
+    let idle = graph.add_clip(clip_handle.clone(), 1.0, graph.root);
+    let atk_node = graph.add_clip(clip_handle.clone(), 1.0, graph.root);
+    let graph_handle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationGraph>>()
+        .add(graph);
+
+    let spawn_striker = |app: &mut App, creature: u32, target: Entity| -> (Entity, Entity) {
+        let mut player = AnimationPlayer::default();
+        player.play(atk_node).set_speed(1.0).seek_to(0.55);
+        let player_ent = app
+            .world_mut()
+            .spawn((player, AnimationTransitions::new()))
+            .id();
+        let clips = Clips {
+            graph: graph_handle.clone(),
+            idle,
+            walk: None,
+            run: None,
+            fly: None,
+            stance: None,
+            idle_again: idle,
+            stance_again: None,
+            talk: None,
+            fun: [None; 4],
+            attacks: vec![(atk_node, clip_handle.clone(), [0.5, 0.0])],
+            dying: Vec::new(),
+            scripted: HashMap::new(),
+            layered: None,
+        };
+        let mut mind = ai::Mind::new(
+            at_cell(9.0, 10.0),
+            0x1,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (creature, 2),
+        );
+        mind.side = 2;
+        let mut strikes = Strikes::at(target, 0);
+        strikes.playing = Some((atk_node, 1.0, [0.5, 0.0]));
+        strikes.struck = 1;
+        let npc = app
+            .world_mut()
+            .spawn((
+                Npc {
+                    gltf: Handle::default(),
+                    model: String::new(),
+                    names: ClipNames::default(),
+                    graph: Some(clips),
+                    player: Some(player_ent),
+                    hands_empty: true,
+                    instrument: None,
+                    hits: Hits {
+                        class: 0,
+                        share: 1.0,
+                    },
+                    pace: 1.0,
+                    time: 1.0,
+                    stilled: None,
+                },
+                mind,
+                strikes,
+                GlobalTransform::from_translation(at_cell(9.0, 10.0)),
+                crowd::InTheWay::of(0, 0, None),
+            ))
+            .id();
+        (npc, player_ent)
+    };
+
+    // Skeleton (32, mark 0) clear, goblin (76, mark 0x400) clear, skeleton (32, mark 0) blocked.
+    let (unmarked_clear, p_clear) = spawn_striker(&mut app, 32, hero_clear);
+    let (marked_clear, p_marked) = spawn_striker(&mut app, 76, hero_clear);
+    let (unmarked_blocked, p_blocked) = spawn_striker(&mut app, 32, hero_blocked);
+    assert_eq!(
+        app.world().get::<ai::Mind>(unmarked_clear).unwrap().mark(),
+        0
+    );
+    assert_ne!(app.world().get::<ai::Mind>(marked_clear).unwrap().mark(), 0);
+
+    // At 0.55 s (`left = 0.45 s > 0.3 s`): none has ended.
+    app.update();
+    for npc in [unmarked_clear, marked_clear, unmarked_blocked] {
+        assert!(app.world().get::<Strikes>(npc).is_some());
+        assert!(app.world().get::<StrikeEnded>(npc).is_none());
+    }
+
+    // At 0.75 s (`left = 0.25 s <= 0.3 s`, clip not finished): only unmarked + 0x4DB8A0 ends early.
+    for player_ent in [p_clear, p_marked, p_blocked] {
+        app.world_mut()
+            .get_mut::<AnimationPlayer>(player_ent)
+            .unwrap()
+            .animation_mut(atk_node)
+            .unwrap()
+            .seek_to(0.75);
+    }
+    app.update();
+    assert!(
+        app.world().get::<Strikes>(unmarked_clear).is_none()
+            && app.world().get::<StrikeEnded>(unmarked_clear).is_some(),
+        "unmarked NPC with 0x4DB8A0 must end early at <= 0.3 s remaining"
+    );
+    assert!(
+        app.world().get::<Strikes>(marked_clear).is_some()
+            && app.world().get::<StrikeEnded>(marked_clear).is_none(),
+        "marked NPC must wait for clip completion"
+    );
+    assert!(
+        app.world().get::<Strikes>(unmarked_blocked).is_some()
+            && app.world().get::<StrikeEnded>(unmarked_blocked).is_none(),
+        "unmarked NPC with blocked 0x4DB8A0 must wait for clip completion"
+    );
+}

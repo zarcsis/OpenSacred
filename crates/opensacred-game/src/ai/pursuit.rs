@@ -722,6 +722,21 @@ pub(super) fn pursue(
                 })
             })
         };
+        // Unchained melee strike start (`0x4E4EC2`) passes the target's id, or its mount's when
+        // riding (`0x4E4E70`–`0x4E4E7E`; docs/re/movement.md, "The straight way (`0x4FCC80`)").
+        let strike_goal = seats
+            .get(aimed)
+            .ok()
+            .and_then(crate::riding::Seat::ridden)
+            .unwrap_or(aimed);
+        let strike_walked = || {
+            paths::straight(here.xz(), hero.xz(), |cell| {
+                line_passes(&heights, floor, cell, |cell, at| {
+                    heights.walkable_on(cell, at)
+                        && !crowd.stops_but(cell, at, (entity, false), strike_goal)
+                })
+            })
+        };
         // The type 56's straight way at its target, which its dash's decision asks (`0x4D5B20`,
         // `0x4FCC80` with own id and flag 0: terrain/triggers only, skipping creatures, #4133).
         sight.way = mind.creature == minds::DASHER
@@ -1071,14 +1086,19 @@ pub(super) fn pursue(
                         }
                     }
                 }
-                commands.entity(entity).insert(come_on(
-                    &mind,
-                    aimed,
-                    (hero, target_level),
-                    way,
-                    runs,
-                    within,
-                ));
+                // If a mode-15 walk already reached `+0x152 = 2` (`walk.is_arrived()`), `0x4E4726`
+                // leaves `+0x152 = 2` untouched so `npcs::walking::walk` (`0x4F4770` ->
+                // `0x4F7136`) ends the walk on this tick.
+                if !walk.is_some_and(Walk::is_arrived) {
+                    commands.entity(entity).insert(come_on(
+                        &mind,
+                        aimed,
+                        (hero, target_level),
+                        way,
+                        runs,
+                        within,
+                    ));
+                }
             }
             Pursues::TakesPlace { to, runs, within } => {
                 debug!(
@@ -1258,29 +1278,42 @@ pub(super) fn pursue(
             // In the band, turned to the hero (or by `mount_facing` while mounted, `0x4E50CC`),
             // it strikes, its walk to its place ended.
             Pursues::Strikes(starts) | Pursues::Pushes { starts, .. } => {
-                let ridden = seats.get(entity).ok().and_then(crate::riding::Seat::ridden);
-                let mounted = ridden.is_some() || mind.rides;
-                transform.rotation = if mounted {
-                    let mount = ridden
-                        .and_then(|horse| {
-                            mount_types.get(&horse).copied().or_else(|| {
-                                arms.get(horse).ok().map(crate::npcs::Arms::creature_id)
-                            })
-                        })
-                        .unwrap_or(0);
-                    crate::riding::mount_facing(
-                        hero - here,
-                        opensacred_rules::horses::MountTurn::Strike,
-                        (mind.creature, mount),
-                    )
-                    .unwrap_or_else(|| crate::hero::facing(hero - here))
-                } else {
-                    crate::hero::facing(hero - here)
-                };
                 if starts {
-                    // Not followed (#7318): unchained melee strike start checks 0x4FCC80 and
-                    // aborts to sub-state 2 when blocked (0x4E4EC2, 0x4E64DD).
                     let chains = std::mem::take(&mut mind.chains);
+                    // Unchained melee strike start (`0x4E4E20` -> `0x4E4EC2`) checks `0x4FCC80`
+                    // before parry, landing, and turning; when blocked, aborts directly to
+                    // sub-state 2 (`0x4E64DD`) with no clip.
+                    if !chains && !strike_walked() {
+                        if was_flying {
+                            mind.flying = true;
+                            mind.descends = false;
+                        }
+                        debug!("ai: {entity}'s unchained strike at {aimed} blocked by 0x4FCC80");
+                        commands
+                            .entity(entity)
+                            .remove::<Walk>()
+                            .insert(crate::npcs::StrikeEnded);
+                        continue;
+                    }
+                    let ridden = seats.get(entity).ok().and_then(crate::riding::Seat::ridden);
+                    let mounted = ridden.is_some() || mind.rides;
+                    transform.rotation = if mounted {
+                        let mount = ridden
+                            .and_then(|horse| {
+                                mount_types.get(&horse).copied().or_else(|| {
+                                    arms.get(horse).ok().map(crate::npcs::Arms::creature_id)
+                                })
+                            })
+                            .unwrap_or(0);
+                        crate::riding::mount_facing(
+                            hero - here,
+                            opensacred_rules::horses::MountTurn::Strike,
+                            (mind.creature, mount),
+                        )
+                        .unwrap_or_else(|| crate::hero::facing(hero - here))
+                    } else {
+                        crate::hero::facing(hero - here)
+                    };
                     // A parry (`opensacred_rules::minds::parry`, #2487), at a target that fights
                     // (the hero attacking, a creature fighting) along its walk's line: it plays
                     // its defending clip once in place of the strike, neither striking nor
@@ -1292,7 +1325,7 @@ pub(super) fn pursue(
                     if let Some(slot) = opensacred_rules::minds::parry(
                         chains,
                         target_fights,
-                        walked,
+                        strike_walked,
                         || minds.rng.below(4),
                         parry_slot(clips.get(entity).ok(), mind.creature, mounted, was_flying),
                     ) {
@@ -1320,12 +1353,47 @@ pub(super) fn pursue(
                         .entity(entity)
                         .remove::<Walk>()
                         .insert(Strikes::at(aimed, 0).opening(!chains));
+                } else {
+                    let ridden = seats.get(entity).ok().and_then(crate::riding::Seat::ridden);
+                    let mounted = ridden.is_some() || mind.rides;
+                    transform.rotation = if mounted {
+                        let mount = ridden
+                            .and_then(|horse| {
+                                mount_types.get(&horse).copied().or_else(|| {
+                                    arms.get(horse).ok().map(crate::npcs::Arms::creature_id)
+                                })
+                            })
+                            .unwrap_or(0);
+                        crate::riding::mount_facing(
+                            hero - here,
+                            opensacred_rules::horses::MountTurn::Strike,
+                            (mind.creature, mount),
+                        )
+                        .unwrap_or_else(|| crate::hero::facing(hero - here))
+                    } else {
+                        crate::hero::facing(hero - here)
+                    };
                 }
             }
             // Its strike refused by the attack's start, nearer than its band (#4582): turned to
             // its target, it parries where the parry takes it, else stands, its walk ended, and
             // decides again at its next update; it does not speak.
             Pursues::Refused => {
+                let chains = std::mem::take(&mut mind.chains);
+                if !chains && !strike_walked() {
+                    if was_flying {
+                        mind.flying = true;
+                        mind.descends = false;
+                    }
+                    debug!(
+                        "ai: {entity}'s refused unchained strike at {aimed} blocked by 0x4FCC80"
+                    );
+                    commands
+                        .entity(entity)
+                        .remove::<Walk>()
+                        .insert(crate::npcs::StrikeEnded);
+                    continue;
+                }
                 let ridden = seats.get(entity).ok().and_then(crate::riding::Seat::ridden);
                 let mounted = ridden.is_some() || mind.rides;
                 transform.rotation = if mounted {
@@ -1345,7 +1413,6 @@ pub(super) fn pursue(
                 } else {
                     crate::hero::facing(hero - here)
                 };
-                let chains = std::mem::take(&mut mind.chains);
                 let target_fights = match foe {
                     Some(foe) => foes.get(&foe).is_some_and(|info| info.fighting),
                     None => attacking,
@@ -1353,7 +1420,7 @@ pub(super) fn pursue(
                 if let Some(slot) = opensacred_rules::minds::parry(
                     chains,
                     target_fights,
-                    walked,
+                    strike_walked,
                     || minds.rng.below(4),
                     parry_slot(clips.get(entity).ok(), mind.creature, mounted, was_flying),
                 ) {
@@ -1552,18 +1619,15 @@ pub(super) fn pursue(
                         })
                 });
                 let launch = launch_raw.and_then(|launch| u8::try_from(launch).ok());
-                let floor_refused = if opensacred_rules::casts::on_a_friend(spell) {
+                // Check cross-floor refusal from `tables/spells.ron` (`0x51D840`), including
+                // launch-2 spells beyond `on_a_friend` (e.g. druid spell 17); self-targets pass.
+                let floor_refused = launch.is_some_and(|launch| {
                     opensacred_rules::arts::launch_refused(
-                        2,
+                        launch,
                         way.level,
                         (aimed != entity).then_some(aimed_level),
                     )
-                } else if opensacred_rules::casts::on_itself(spell) {
-                    false
-                } else {
-                    launch_raw
-                        .is_some_and(|launch| decision_refused(launch, way.level, aimed_level))
-                };
+                });
                 // Its cast's start writes its count (with `launched = false` when refused, so an
                 // art >= 1000 does not count a refused launch; `0x4FE0EC`, `0x51D1B4`).
                 mind.orders(spell, !floor_refused);

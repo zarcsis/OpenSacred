@@ -616,6 +616,7 @@ fn engage(
             &Health,
             Option<&crate::ai::Mind>,
             Option<&crate::crowd::InTheWay>,
+            Option<&crate::riding::Seat>,
         ),
         Without<Dies>,
     >,
@@ -631,7 +632,7 @@ fn engage(
         MessageWriter<crate::sfx::Blow>,
         MessageWriter<crate::sfx::Gunfire>,
     ),
-    (difficulty, arts, the_hero, under, nearest, arsenal, combo, rules): (
+    (difficulty, arts, the_hero, under, nearest, arsenal, combo, rules, crowd): (
         Option<Res<crate::game::Difficulty>>,
         Option<Res<crate::arts::HeroArts>>,
         Option<Res<crate::hero::Hero>>,
@@ -640,6 +641,7 @@ fn engage(
         Option<Res<crate::arsenal::Arsenal>>,
         Option<Res<crate::combos::ComboRun>>,
         Option<Res<fight::Rules>>,
+        Option<Res<crate::crowd::Crowd>>,
     ),
     sight: GunSight,
 ) {
@@ -694,7 +696,7 @@ fn engage(
         // on ask, and the attack's going on after a strike (`0x549080`, `0x548F60` at `0x4E67E4`
         // and `0x4E67F4`; docs/re/fight.md, "The hero's attack").
         let mut foe = target
-            .and_then(|(_, _, mind, _)| mind)
+            .and_then(|(_, _, mind, ..)| mind)
             .is_some_and(|mind| mind.hostile());
         // With the Seraphim's effect 17, or 16 beyond 200, it shoots bolts (`0x53A170` at
         // `0x53AACE`), by the effect 16's clip where that holds (`Bolt::of`).
@@ -725,7 +727,7 @@ fn engage(
         let mount = seat
             .and_then(crate::riding::Seat::ridden)
             .and_then(|horse| targets.get(horse).ok())
-            .and_then(|(_, _, mind, _)| mind)
+            .and_then(|(_, _, mind, ..)| mind)
             .map_or(0, |mind| mind.creature);
         // The reach of the hero and its target, by their own sizes (`0x4DBC60`, #642;
         // docs/re/horses.md, "Fighting from horseback").
@@ -733,17 +735,19 @@ fn engage(
         let mut reach = minds::reach(
             hero_size,
             target
-                .and_then(|(_, _, mind, _)| mind)
+                .and_then(|(_, _, mind, ..)| mind)
                 .map_or(minds::SIZE, |mind| mind.size()),
         );
         // The level it stands on, which the hero's way to it is tested on (`0x4F8560`), and
         // whether the hero stands on it, its layer and its floor, on which alone its melee
         // strikes (`0x4E1DE8`–`0x4E1E12`; docs/re/fight.md, "Across a building's levels", #4379).
-        let mut onto = target.and_then(|(.., way)| way).map(|way| way.level);
+        let mut onto = target
+            .and_then(|(_, _, _, way, _)| way)
+            .map(|way| way.level);
         let mut levels_meet = onto.is_none_or(|onto| onto == body.level());
         // A ranged fighter or a mage, which set 60's cages take (`0x4E07D2`).
         let bindable = target
-            .and_then(|(_, _, mind, _)| mind)
+            .and_then(|(_, _, mind, ..)| mind)
             .is_some_and(|mind| minds::bindable(mind.ranged, mind.creature, mind.spell));
         let mut target = target.map(|(at, ..)| at.translation());
         let here = transform.translation;
@@ -997,7 +1001,7 @@ fn engage(
                     .0
                     .filter(|&foe| Some(foe) != attack.target && foe != hero)
                     .and_then(|foe| {
-                        let (at, health, mind, way) = targets.get(foe).ok()?;
+                        let (at, health, mind, way, _) = targets.get(foe).ok()?;
                         (health.current > 0 && mind.is_some_and(|mind| mind.hostile()))
                             .then(|| (foe, at.translation(), way.map(|way| way.level)))
                     })
@@ -1085,7 +1089,7 @@ fn engage(
             // `< R + 30` on the same floor, else pursue it (`Phase::Deciding`).
             let cursor_melee = || {
                 let candidate = under.0.filter(|&e| e != hero)?;
-                let (at, health, mind, way) = targets.get(candidate).ok()?;
+                let (at, health, mind, way, _) = targets.get(candidate).ok()?;
                 let mind = mind.filter(|mind| health.current > 0 && mind.hostile())?;
                 let next_onto = way.map(|way| way.level);
                 let next_levels_meet = next_onto.is_none_or(|level| level == body.level());
@@ -1350,8 +1354,43 @@ fn engage(
             attack.phase = Phase::InBand;
             continue;
         }
-        // Not followed (#7318): unchained melee strike start checks 0x4FCC80 and aborts to
-        // sub-state 2 when blocked (0x4E4EC2, 0x4E64DD).
+        // Unchained melee strike start (`0x4E4E20` -> `0x4E4EC2`) checks `0x4FCC80` (with target's
+        // or target mount's id, flag 0) and aborts to sub-state 2 with no clip (`0x4E64DD`) when
+        // blocked (docs/re/fight.md, "Melee: the AI's state 4").
+        if !ranged
+            && !attack.spoke
+            && let Some(target_entity) = attack.target
+            && let Some(heights) = sight.3.as_deref()
+        {
+            let floor = heights.floor_number(body.level());
+            let goal = targets
+                .get(target_entity)
+                .ok()
+                .and_then(|(.., seat)| seat.and_then(crate::riding::Seat::ridden))
+                .unwrap_or(target_entity);
+            let clear = crate::paths::straight(here.xz(), aimed.xz(), |cell| {
+                heights.line_level(cell, floor).is_some_and(|at| {
+                    heights.walkable_on(cell, at)
+                        && crowd
+                            .as_deref()
+                            .is_none_or(|crowd| !crowd.stops_but(cell, at, (hero, true), goal))
+                })
+            });
+            if !clear {
+                debug!("attack: hero's unchained strike at {target_entity} blocked by 0x4FCC80");
+                if minds::attack_ends(
+                    attack.at_once && !attack.asked,
+                    attack.ends,
+                    foe,
+                    attack.held || attack.asked,
+                ) {
+                    ended(&mut commands, hero, &attack);
+                } else {
+                    attack.phase = Phase::Deciding;
+                }
+                continue;
+            }
+        }
         // A shot of bolts plays its own clip, the railgun's slot 164 or the BFG's 145, where the
         // model has it (`0x4DCB80`, #1371); else one of its attack clips by its roll.
         let shot = bolt.and_then(|bolt| match bolt {
