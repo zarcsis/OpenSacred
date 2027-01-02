@@ -665,7 +665,10 @@ fn ghosts(
             }
         }
         if let Some(mut mesh) = meshes.get_mut(&ghost.mesh) {
-            quads.in_order(orders.at(origin), origin);
+            quads.in_order(
+                orders.borne_by(ghost.target).or_else(|| orders.at(origin)),
+                origin,
+            );
             quads.into_mesh(&mut mesh);
         }
     }
@@ -833,5 +836,64 @@ mod tests {
     fn curse_drops_material_uses_objects_layer_bias() {
         let mat = drops_material(Handle::default());
         assert_eq!(mat.base.depth_bias, crate::blended::Layer::Objects.bias());
+    }
+
+    #[test]
+    fn ghosts_order_ribbon_by_target_bearer() {
+        // #7353: `bite_sights::ghosts` must use `orders.borne_by(ghost.target)` rather than
+        // `orders.at(origin)` so the ribbon honours the target's `Ordered` slot and upper floor.
+        let back = -iso::forward();
+        let looked = iso::ground(10.0, 10.0);
+        let at = iso::ground(22.7, 13.6);
+        let anchor = iso::ground(30.5, 13.5).extend(crate::models::PLACE);
+        let mut app = looks_app();
+        let world = app.world_mut();
+        world.spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(looked - iso::forward() * iso::DISTANCE),
+        ));
+        let slot = world
+            .resource_mut::<crate::models::Anchors>()
+            .set_test_slot(anchor, Vec4::ZERO);
+        let target = world
+            .spawn((
+                crate::models::Ordered::with_slot(slot),
+                GlobalTransform::from_translation(at),
+            ))
+            .id();
+        let points: [Entity; 9] = std::array::from_fn(|i| {
+            #[expect(clippy::cast_precision_loss, reason = "small loop index 0..9")]
+            let x = i as f32 * 5.0;
+            world.spawn(GlobalTransform::from_xyz(x, 10.0, 0.0)).id()
+        });
+        let lamp = world.spawn_empty().id();
+        let mesh = world.resource_mut::<Assets<Mesh>>().add(empty());
+        let mut dice = Rng::of(1, 2, 3);
+        world.spawn((
+            Ghost {
+                target,
+                look: MasterGhost::new(50.0, 5.0, &mut dice),
+                at,
+                clip: 0.0,
+                model: None,
+                lamp,
+                points: Some(points),
+                mesh: mesh.clone(),
+                playing: true,
+            },
+            Transform::from_translation(at),
+        ));
+
+        tick(world, 0.05);
+        world.run_system_cached(ghosts).unwrap();
+
+        let ribbon = quads_of(world, &mesh);
+        assert!(!ribbon.is_empty());
+        let un_clamped = (at - looked).dot(back);
+        let depth = (at + ribbon[0].0[0] - looked).dot(back);
+        assert!(
+            depth > un_clamped + 100.0,
+            "expected ghost ribbon to take bearer upper-floor clamp ({depth} vs {un_clamped})"
+        );
     }
 }

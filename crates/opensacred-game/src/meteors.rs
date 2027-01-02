@@ -27,6 +27,7 @@ use crate::{ai, fight, iso, models, npcs};
 /// A meteor to make at its entity's place on its level, falling after its wait in seconds, and
 /// its caster, none for one of a save that keeps none.
 #[derive(Component)]
+#[require(crate::sectors::EndsIdle)]
 struct Unmade {
     level: Level,
     wait: f32,
@@ -114,6 +115,7 @@ pub(crate) fn fall(commands: &mut Commands, at: Vec3, level: Level, wait: f32, c
 /// trail's, the glow's and the crater's), its caster, and whether it heeds its caster in this
 /// frame, the one after its landing's.
 #[derive(Component)]
+#[require(crate::sectors::EndsIdle)]
 struct Shown {
     meteor: Meteor,
     dice: Rng,
@@ -122,6 +124,11 @@ struct Shown {
     caster: Option<Entity>,
     heeds: bool,
 }
+
+/// Links an unparented meteor rock model to its [`Shown`] look so [`gone`] despawns it even
+/// when [`crate::sectors::EndsIdle`] despawns the meteor outside active sectors.
+#[derive(Component)]
+struct RockOf(Entity);
 
 /// The rock's model and texture, relative to the asset directory, and the materials: the trail's,
 /// its fire and smoke in one ([`mixed_material`]), the glow's and the two craters'; made as the
@@ -238,6 +245,7 @@ fn make(
                 models::scene(&assets, model),
                 Transform::from_scale(Vec3::ZERO),
                 models::Ordered::default(),
+                RockOf(shown),
                 DespawnOnExit(AppState::InGame),
             ));
             if let Some(texture) = &looks.texture {
@@ -400,6 +408,16 @@ fn run(
     }
 }
 
+/// Takes away each unparented rock whose [`Shown`] meteor is gone (including idle-sector
+/// despawns via [`crate::sectors::EndsIdle`]).
+fn gone(mut commands: Commands, rocks: Query<(Entity, &RockOf)>, meteors: Query<(), With<Shown>>) {
+    for (rock, of) in &rocks {
+        if !meteors.contains(of.0) {
+            commands.entity(rock).try_despawn();
+        }
+    }
+}
+
 /// The meteors' looks.
 pub struct MeteorsPlugin;
 
@@ -407,7 +425,7 @@ impl Plugin for MeteorsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Looks>().add_systems(
             Update,
-            (make, run)
+            (make, run, gone)
                 .chain()
                 .in_set(Playing)
                 .run_if(in_state(AppState::InGame)),
@@ -449,6 +467,99 @@ mod tests {
         assert_eq!(
             alphas,
             [smoke.at(200.0)[3], -fire.at(200.0)[3], smoke.at(150.0)[3]]
+        );
+    }
+
+    #[test]
+    fn idle_sector_despawns_meteor_and_rock_without_quake() {
+        // #7368: `meteors::{Unmade, Shown}` require `EndsIdle`, and `gone` despawns the unparented
+        // rock model so an idle-sector meteor never lands or triggers a global `Quake`.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_resource::<Heights>()
+            .insert_resource(crate::weather::Weather::new(
+                &opensacred_data::world::World {
+                    sectors: Vec::new(),
+                    sheets: Vec::new(),
+                    atlases: Vec::new(),
+                    assembled_from: Vec::new(),
+                },
+            ))
+            .init_resource::<crate::models::Anchors>()
+            .insert_resource(Looks {
+                made: true,
+                model: Some("models/gibs01.glb".into()),
+                texture: None,
+                materials: [None, None, None, None],
+            })
+            .add_systems(Update, (crate::sectors::end_idle, run, gone).chain());
+
+        let meteor_at = crate::iso::ground(5.0, 5.0);
+        let unmade = app
+            .world_mut()
+            .spawn((
+                Unmade {
+                    level: None,
+                    wait: 0.0,
+                    caster: None,
+                },
+                Transform::from_translation(meteor_at),
+            ))
+            .id();
+        assert!(
+            app.world()
+                .get::<crate::sectors::EndsIdle>(unmade)
+                .is_some()
+        );
+
+        let mut dice = crate::seed::dice(SEED);
+        let mut meteor = Meteor::new(0.0, &mut dice);
+        // Almost landed: one step would otherwise land and fire `Quake(30)`.
+        meteor.update(0.6, &mut dice);
+        let shown = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(meteor_at),
+                Shown {
+                    meteor,
+                    dice,
+                    rock: None,
+                    parts: std::array::from_fn(|_| Handle::default()),
+                    caster: None,
+                    heeds: false,
+                },
+            ))
+            .id();
+        let rock = app
+            .world_mut()
+            .spawn((Transform::IDENTITY, RockOf(shown)))
+            .id();
+        app.world_mut().get_mut::<Shown>(shown).unwrap().rock = Some(rock);
+        assert!(app.world().get::<crate::sectors::EndsIdle>(shown).is_some());
+
+        // Hero far outside the 3 x 3 active sectors around `meteor_at`.
+        let far_hero = crate::iso::ground(500.0, 500.0);
+        app.world_mut().spawn((
+            crate::hero::Body::standing(),
+            Transform::from_translation(far_hero),
+        ));
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f32(0.1));
+        app.update();
+
+        assert!(app.world().get_entity(unmade).is_err());
+        assert!(app.world().get_entity(shown).is_err());
+        assert!(app.world().get_entity(rock).is_err());
+        assert_eq!(
+            app.world().resource::<crate::weather::Weather>().quakes,
+            0,
+            "idle-sector meteor must not trigger global Quake"
         );
     }
 }

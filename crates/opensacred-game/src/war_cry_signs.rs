@@ -296,7 +296,7 @@ fn run(
         let mut rays = Quads::default();
         for ray in sign.look.rays() {
             let corner = |x: f32, y: f32| {
-                let [x, y] = opensacred_rules::particles::flat_turn([x, y], ray.angle);
+                let [x, y] = opensacred_rules::particles::flat_turn([x, y], -ray.angle);
                 world([x, y, crate::iso::GROUND_LIFT])
             };
             let w = WAR_CRY_RAY_HALF;
@@ -480,6 +480,56 @@ mod tests {
                 .get::<Effects>(f)
                 .is_some_and(|e| e.holds_any(&[WAR_CRY]))),
             "99 followers must all receive the war cry"
+        );
+    }
+
+    #[test]
+    fn run_turns_rays_positive_ccw_matching_doc() {
+        // #7357 (`0x7B89C0`): ray corner `(x, y)` turns to `(x cos a - y sin a, x sin a + y cos a)`,
+        // so at `a = +pi/2`, `[1, 0]` maps to `[0, 1]` and `[0, outer]` lands at
+        // `world([-outer, 0, GROUND_LIFT])`.
+        assert_eq!(
+            opensacred_rules::particles::flat_turn([1.0, 0.0], -std::f32::consts::FRAC_PI_2)
+                .map(f32::round),
+            [0.0, 1.0]
+        );
+        let mut app = crate::fx::tests::looks_app();
+        let world = app.world_mut();
+        let bearer = world.spawn(GlobalTransform::IDENTITY).id();
+        let parts: [Handle<Mesh>; 2] =
+            std::array::from_fn(|_| world.resource_mut::<Assets<Mesh>>().add(empty()));
+        let mut sign = WarCrySign::new(10.0);
+        // Advance slightly so fade > 0 and phase < 0.25 < phase + sweep (`i = 20`, angle = pi/2).
+        sign.update(0.1);
+        let pi_half_ray = sign
+            .rays()
+            .into_iter()
+            .find(|ray| (ray.angle - std::f32::consts::FRAC_PI_2).abs() < 1e-4)
+            .expect("ray at +pi/2");
+        let expected_mid =
+            crate::bolt_looks::world([-pi_half_ray.outer, 0.0, crate::iso::GROUND_LIFT]);
+
+        world.spawn((
+            Shown {
+                bearer,
+                look: sign,
+                meshes: parts.clone(),
+            },
+            Transform::IDENTITY,
+            GlobalTransform::IDENTITY,
+        ));
+        crate::fx::tests::tick(world, 0.0);
+        world.run_system_cached(run).unwrap();
+
+        let ray_quads = crate::fx::tests::quads_of(world, &parts[1]);
+        assert!(!ray_quads.is_empty());
+        let found = ray_quads.iter().any(|(corners, _)| {
+            let outer_mid = (corners[0] + corners[1]) * 0.5;
+            outer_mid.distance(expected_mid) < 1e-2
+        });
+        assert!(
+            found,
+            "expected a ray outer midpoint at {expected_mid} for angle +pi/2"
         );
     }
 }

@@ -258,10 +258,11 @@ pub(super) fn disk(
         // purgatory's way to its target.
         let target_gone = disk.flight != Flight::Homes
             && disk.target.is_some_and(|target| !entities.contains(target));
-        if disk.left <= 0.0 || !fight::caster_here(caster) || target_gone {
+        if !fight::caster_here(caster) || target_gone {
             commands.entity(entity).despawn();
             continue;
         }
+        let expired = disk.left <= 0.0;
         let here = transform.translation.xz();
         let level = disk.level;
         // A creature's (#1854) flies at the nearest of its foes within its look, the hero and its
@@ -295,28 +296,30 @@ pub(super) fn disk(
                 let next = homed(here, toward, disk.speed * dt);
                 transform.translation = Vec3::new(next.x, transform.translation.y, next.y);
             }
-            if disk.cooldown > 0.0 {
-                continue;
-            }
-            let here = transform.translation.xz();
-            for (target, at, size) in foes {
-                if (at - here).length() < disk.reach + size {
-                    debug!("spells: {entity} of {} strikes {target}", disk.caster);
-                    hits.write(fight::Hit {
-                        attacker: disk.caster,
-                        target,
-                        share: 1.0,
-                        ranged: false,
-                        art: None,
-                        fixed: Some(disk.damages),
-                        kind: fight::Kind::Plain,
-                        word: fight::Word::None,
-                        ward: true,
-                        object: true,
-                        weapon: None,
-                    });
-                    disk.cooldown = BEAT;
+            if disk.cooldown <= 0.0 {
+                let here = transform.translation.xz();
+                for (target, at, size) in foes {
+                    if (at - here).length() < disk.reach + size {
+                        debug!("spells: {entity} of {} strikes {target}", disk.caster);
+                        hits.write(fight::Hit {
+                            attacker: disk.caster,
+                            target,
+                            share: 1.0,
+                            ranged: false,
+                            art: None,
+                            fixed: Some(disk.damages),
+                            kind: fight::Kind::Plain,
+                            word: fight::Word::None,
+                            ward: true,
+                            object: true,
+                            weapon: None,
+                        });
+                        disk.cooldown = BEAT;
+                    }
                 }
+            }
+            if expired {
+                commands.entity(entity).despawn();
             }
             continue;
         }
@@ -458,46 +461,47 @@ pub(super) fn disk(
                 }
             }
         }
-        if disk.cooldown > 0.0 {
-            continue;
+        if disk.cooldown <= 0.0 {
+            let here = transform.translation.xz();
+            let touched: Vec<Entity> = creatures
+                .iter()
+                .filter(|(_, at, way, mind, health, size)| {
+                    way.creature
+                        && way.level == level
+                        && mind.hostile()
+                        && health.current > 0
+                        && (at.translation().xz() - here).length()
+                            < disk.reach + size.map_or(arrows::size(0), |size| size.0)
+                })
+                .map(|(target, ..)| target)
+                .take(if disk.all { usize::MAX } else { 1 })
+                .collect();
+            if let Some(&struck) = touched.first() {
+                for &target in &touched {
+                    debug!("spells: {entity} strikes {target} for {:?}", disk.damages);
+                    hits.write(fight::Hit {
+                        attacker: disk.caster,
+                        target,
+                        share: 1.0,
+                        ranged: false,
+                        art: None,
+                        fixed: Some(disk.damages),
+                        kind: fight::Kind::Plain,
+                        word: fight::Word::None,
+                        ward: true,
+                        object: true,
+                        weapon: None,
+                    });
+                }
+                disk.cooldown = BEAT;
+                disk.last = Some(struck);
+                if disk.flight != Flight::Homes {
+                    disk.target = nearest(Some(struck)).or(Some(struck));
+                }
+            }
         }
-        let here = transform.translation.xz();
-        let touched: Vec<Entity> = creatures
-            .iter()
-            .filter(|(_, at, way, mind, health, size)| {
-                way.creature
-                    && way.level == level
-                    && mind.hostile()
-                    && health.current > 0
-                    && (at.translation().xz() - here).length()
-                        < disk.reach + size.map_or(arrows::size(0), |size| size.0)
-            })
-            .map(|(target, ..)| target)
-            .take(if disk.all { usize::MAX } else { 1 })
-            .collect();
-        let Some(&struck) = touched.first() else {
-            continue;
-        };
-        for &target in &touched {
-            debug!("spells: {entity} strikes {target} for {:?}", disk.damages);
-            hits.write(fight::Hit {
-                attacker: disk.caster,
-                target,
-                share: 1.0,
-                ranged: false,
-                art: None,
-                fixed: Some(disk.damages),
-                kind: fight::Kind::Plain,
-                word: fight::Word::None,
-                ward: true,
-                object: true,
-                weapon: None,
-            });
-        }
-        disk.cooldown = BEAT;
-        disk.last = Some(struck);
-        if disk.flight != Flight::Homes {
-            disk.target = nearest(Some(struck)).or(Some(struck));
+        if expired {
+            commands.entity(entity).despawn();
         }
     }
 }

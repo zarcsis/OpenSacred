@@ -161,7 +161,7 @@ fn show(
 /// which goes with its caster.
 fn run(
     time: Res<Time>,
-    mut shown: Query<(&mut Shown, &GlobalTransform)>,
+    mut shown: Query<(&Look, &mut Shown, &GlobalTransform)>,
     mut meshes: ResMut<Assets<Mesh>>,
     orders: crate::fx::Orders,
 ) {
@@ -170,7 +170,7 @@ fn run(
     let (across, down) = iso::fx_axes();
     // A point of its frame about its place, at the world's scale.
     let at = |[x, y, z]: [f32; 3]| (across * x + down * y + Vec3::Y * z) * s;
-    for (mut shown, place) in &mut shown {
+    for (&Look(caster), mut shown, place) in &mut shown {
         let shown = &mut *shown;
         shown.blades.update(dt);
         let mut disc = Quads::default();
@@ -202,9 +202,9 @@ fn run(
         for at_top in shown.blades.sparks(shown.radius) {
             sparks.push_facing(at(at_top), spark, [[1.0; 4]; 4]);
         }
-        // At its object's place in the order, as the original draws the system (#2188).
+        // At its caster's place in the order, as the original draws a borne system (#3458).
         let origin = place.translation();
-        let order = orders.at(origin);
+        let order = orders.borne_by(caster).or_else(|| orders.at(origin));
         for (handle, mut quads) in shown.parts.iter().zip([disc, dots, sparks]) {
             if let Some(mut mesh) = meshes.get_mut(handle) {
                 quads.in_order(order, origin);
@@ -387,5 +387,46 @@ mod tests {
         assert_eq!(entity.get::<Look>().map(|look| look.0), Some(hero));
         assert_eq!((again.blades, again.radius, again.dice.clone()), shown);
         assert!(!entity.contains::<crate::fx::Resumes<(Blades, f32, Rng)>>());
+    }
+
+    #[test]
+    fn run_orders_blades_by_bearer_ordered_slot_and_upper_floor() {
+        // #7353: blades of light follow their caster and must use `orders.borne_by(caster)` so
+        // they honour the caster's `Ordered` slot and upper-storey floor clamp.
+        let back = -iso::forward();
+        let looked = iso::ground(10.0, 10.0);
+        let at = iso::ground(22.7, 13.6);
+        let anchor = iso::ground(30.5, 13.5).extend(crate::models::PLACE);
+        let mut app = blades();
+        let world = app.world_mut();
+        world.spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(looked - iso::forward() * iso::DISTANCE),
+        ));
+        let slot = world
+            .resource_mut::<crate::models::Anchors>()
+            .set_test_slot(anchor, Vec4::ZERO);
+        let caster = world
+            .spawn((
+                crate::arrows::Size(60.0),
+                crate::models::Ordered::with_slot(slot),
+                GlobalTransform::from_translation(at),
+            ))
+            .id();
+        let object = blades_of(world, caster, at);
+        world.run_system_cached(show).unwrap();
+        let parts = world.get::<Shown>(object).unwrap().parts.clone();
+        tick(world, 0.1);
+        world.run_system_cached(run).unwrap();
+
+        let disc = quads_of(world, &parts[0]);
+        assert!(!disc.is_empty());
+        // Upper-floor clamp (`behind = 500.0`) pulls vertices ahead of `at`'s un-clamped depth.
+        let un_clamped = (at - looked).dot(back);
+        let depth = (at + disc[0].0[0] - looked).dot(back);
+        assert!(
+            depth > un_clamped + 100.0,
+            "expected bearer upper-floor clamp to lift depth ({depth}) well above {un_clamped}"
+        );
     }
 }

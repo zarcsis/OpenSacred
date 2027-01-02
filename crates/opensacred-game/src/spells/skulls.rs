@@ -194,10 +194,10 @@ pub(super) fn skulls(
                         && mind.hostile()
                         && health.current > 0
                         && (!uncursed || (!cursed(*effects) && !given.contains(target)))
-                        && (at.translation - here).length() < within
+                        && (at.translation - here).xz().length() < within
                 })
                 .min_by(|a, b| {
-                    let d = |at: &Transform| (at.translation - here).length();
+                    let d = |at: &Transform| (at.translation - here).xz().length();
                     d(a.1).total_cmp(&d(b.1))
                 })
                 .map(|(target, ..)| target)
@@ -233,10 +233,7 @@ pub(super) fn skulls(
         let next = here + step;
         transform.translation = next;
         let cell = crate::paths::cell_of(next.x, next.z);
-        if skull.left <= 0.0 || !heights.passes(cell, level) {
-            commands.entity(entity).despawn();
-            continue;
-        }
+        let ends = skull.left <= 0.0 || !heights.passes(cell, level);
         let touched: Vec<(Entity, f32)> = creatures
             .iter()
             .filter(|(target, at, way, mind, health, effects, size)| {
@@ -252,6 +249,9 @@ pub(super) fn skulls(
             .map(|(target, .., size)| (target, size.map_or(arrows::size(0), |size| size.0)))
             .collect();
         if touched.is_empty() {
+            if ends {
+                commands.entity(entity).despawn();
+            }
             continue;
         }
         let effect = |id, value| Effect {
@@ -290,6 +290,10 @@ pub(super) fn skulls(
             // lives (`bite_sights`, #2028, #3062).
             crate::bite_sights::curse(&mut commands, target, size);
             given.push(target);
+        }
+        if ends {
+            commands.entity(entity).despawn();
+            continue;
         }
         // On to the nearest uncursed hostile creature within 1,000, else it ends
         // (docs/decisions/arts.md, "The kiss's skull goes on to the nearest").

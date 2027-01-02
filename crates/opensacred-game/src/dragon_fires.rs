@@ -371,7 +371,7 @@ fn make(
 )]
 fn breathe_on(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, orders): (Res<Time>, crate::fx::Orders),
     mut breaths: Query<(Entity, &mut Breath, &Transform)>,
     places: Query<&GlobalTransform>,
     (data, assets): (Option<Res<Data>>, Res<AssetServer>),
@@ -450,6 +450,10 @@ fn breathe_on(
             );
         }
         if let Some(mut mesh) = meshes.get_mut(&*mesh) {
+            quads.in_order(
+                orders.borne_by(caster).or_else(|| orders.at(origin)),
+                origin,
+            );
             quads.into_mesh(&mut mesh);
         }
     }
@@ -831,5 +835,73 @@ mod tests {
             .map(|h| h.target)
             .collect();
         assert_eq!(targets, vec![foe_floor1]);
+    }
+
+    #[test]
+    fn breathe_on_orders_flames_by_dragon_bearer() {
+        // #7353: `dragon_fires::breathe_on` must order breath flames via `quads.in_order` with
+        // `orders.borne_by(caster)`.
+        let back = -iso::forward();
+        let looked = iso::ground(10.0, 10.0);
+        let origin = iso::ground(22.7, 13.6);
+        let anchor = iso::ground(30.5, 13.5).extend(crate::models::PLACE);
+        let mut app = crate::fx::tests::looks_app();
+        app.init_resource::<Materials>()
+            .init_resource::<Dice>()
+            .insert_resource(crate::fight::Rules(
+                opensacred_rules::fight::Rules::default(),
+            ));
+        let world = app.world_mut();
+        world.spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(looked - iso::forward() * iso::DISTANCE),
+        ));
+        let slot = world
+            .resource_mut::<crate::models::Anchors>()
+            .set_test_slot(anchor, Vec4::ZERO);
+        let dragon = world
+            .spawn((
+                crate::models::Ordered::with_slot(slot),
+                GlobalTransform::from_translation(origin),
+            ))
+            .id();
+        let head = world
+            .spawn(GlobalTransform::from_translation(origin + Vec3::Y * 40.0))
+            .id();
+        let mesh = world.resource_mut::<Assets<Mesh>>().add(empty());
+        let mut fire = DragonFire::new(0, &mut Rng::of(1, 2, 3));
+        fire.system.particles.push(particles::Particle {
+            place: [0.0, 0.0, 40.0],
+            velocity: [0.0; 3],
+            buoyancy: 0.0,
+            size: 10.0,
+            life: 200.0,
+            angle: 0.0,
+            spin: 0.0,
+            layer: 0,
+            frame: 0,
+            colour: [1.0; 3],
+        });
+        world.spawn((
+            Transform::from_translation(origin),
+            Breath {
+                fire,
+                dragon,
+                head,
+                mesh: mesh.clone(),
+                lit: false,
+            },
+        ));
+        crate::fx::tests::tick(world, 0.05);
+        world.run_system_cached(breathe_on).unwrap();
+
+        let quads = crate::fx::tests::quads_of(world, &mesh);
+        assert!(!quads.is_empty());
+        let un_clamped = (origin - looked).dot(back);
+        let depth = (origin + quads[0].0[0] - looked).dot(back);
+        assert!(
+            depth > un_clamped + 100.0,
+            "expected dragon breath flames to take bearer floor clamp ({depth} vs {un_clamped})"
+        );
     }
 }

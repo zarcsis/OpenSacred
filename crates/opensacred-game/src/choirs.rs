@@ -23,11 +23,12 @@ pub(crate) struct Look {
     pub seconds: f32,
 }
 
-/// A choir's look: its object while it lives, its system, its dice, its place, and its parts'
-/// meshes, the wisps' and the discs'.
+/// A choir's look: its object while it lives, the bearer it rides on (from `Aura::follows`),
+/// its system, its dice, its place, and its parts' meshes, the wisps' and the discs'.
 #[derive(Component)]
 struct Shown {
     object: Option<Entity>,
+    bearer: Option<Entity>,
     choir: Choir,
     dice: Rng,
     place: Vec3,
@@ -95,6 +96,7 @@ fn show(
         (
             Entity,
             &Look,
+            Option<&crate::spells::Aura>,
             &GlobalTransform,
             Option<&crate::fx::Resumes<(Choir, Rng, Vec3)>>,
         ),
@@ -108,7 +110,7 @@ fn show(
         ResMut<Assets<Mesh>>,
     ),
 ) {
-    for (object, look, place, resumed) in &choirs {
+    for (object, look, aura, place, resumed) in &choirs {
         let material = made
             .0
             .get_or_insert_with(|| {
@@ -157,6 +159,7 @@ fn show(
             .remove::<crate::fx::Resumes<(Choir, Rng, Vec3)>>();
         commands.entity(shown).insert(Shown {
             object: Some(object),
+            bearer: aura.and_then(|aura| aura.follows),
             choir,
             dice,
             place,
@@ -219,8 +222,11 @@ fn sing(
                 [0.0, 0.0, 0.0, 1.0],
             );
         }
-        // At its object's place in the order, as the original draws the system (#2188).
-        let order = orders.at(look.place);
+        // At its bearer's place in the order while it rides on it, else at its last place (#3458).
+        let order = look
+            .bearer
+            .and_then(|bearer| orders.borne_by(bearer))
+            .or_else(|| orders.at(look.place));
         for (handle, mut part) in look.parts.iter().zip([wisps, discs]) {
             if let Some(mut mesh) = meshes.get_mut(handle) {
                 part.in_order(order, look.place);
@@ -241,6 +247,64 @@ impl Plugin for ChoirsPlugin {
                 .chain()
                 .in_set(Playing)
                 .run_if(in_state(AppState::InGame)),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fx::tests::{looks_app, quads_of, tick};
+
+    #[test]
+    fn show_captures_aura_bearer_and_sing_orders_by_bearer() {
+        // #7353: `choirs::show` captures `Aura.follows` as bearer and `sing` uses
+        // `orders.borne_by(bearer)` so discs/wisps honour the bearer's `Ordered` slot and floor.
+        let back = -iso::forward();
+        let looked = iso::ground(10.0, 10.0);
+        let at = iso::ground(22.7, 13.6);
+        let anchor = iso::ground(30.5, 13.5).extend(crate::models::PLACE);
+        let mut app = looks_app();
+        app.init_resource::<Material>();
+        let world = app.world_mut();
+        world.spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(looked - iso::forward() * iso::DISTANCE),
+        ));
+        let slot = world
+            .resource_mut::<crate::models::Anchors>()
+            .set_test_slot(anchor, Vec4::ZERO);
+        let bearer = world
+            .spawn((
+                crate::models::Ordered::with_slot(slot),
+                GlobalTransform::from_translation(at),
+            ))
+            .id();
+        world.spawn((
+            crate::spells::Aura::for_test_following(bearer),
+            Look {
+                size: 50.0,
+                seconds: 5.0,
+            },
+            GlobalTransform::from_translation(at),
+        ));
+        world.run_system_cached(show).unwrap();
+        let (shown_bearer, parts) = {
+            let mut q = world.query::<&Shown>();
+            let s = q.single(world).expect("Shown");
+            (s.bearer, s.parts.clone())
+        };
+        assert_eq!(shown_bearer, Some(bearer));
+
+        tick(world, 0.1);
+        world.run_system_cached(sing).unwrap();
+        let discs = quads_of(world, &parts[1]);
+        assert!(!discs.is_empty());
+        let un_clamped = (at - looked).dot(back);
+        let depth = (at + discs[0].0[0] - looked).dot(back);
+        assert!(
+            depth > un_clamped + 100.0,
+            "expected choir discs to take bearer upper-floor clamp ({depth} vs {un_clamped})"
         );
     }
 }

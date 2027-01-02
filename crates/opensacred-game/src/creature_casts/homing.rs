@@ -343,15 +343,6 @@ pub(crate) fn home(
         let next = here + step;
         let ground = next.xz();
         let cell = crate::paths::cell_of(ground.x, ground.y);
-        if fire.left <= 0.0 || !heights.passes(cell, fire.level) {
-            // A cell that stops it bursts it (its word `+0x74`'s bit `0x2`); its flight's end does
-            // not.
-            if fire.left > 0.0 {
-                burst(transform.translation);
-            }
-            commands.entity(entity).despawn();
-            continue;
-        }
         // Never under the ground.
         let height = heights
             .standing(ground.x, ground.y, fire.level)
@@ -363,6 +354,14 @@ pub(crate) fn home(
             .map(|(foe, ..)| foe)
             .collect();
         if struck.is_empty() {
+            if fire.left <= 0.0 || !heights.passes(cell, fire.level) {
+                // A cell that stops it bursts it at `next` (its word `+0x74`'s bit `0x2`); its
+                // flight's end does not.
+                if fire.left > 0.0 {
+                    burst(transform.translation);
+                }
+                commands.entity(entity).despawn();
+            }
             continue;
         }
         for target in struck {
@@ -473,6 +472,125 @@ mod tests {
             pos.y > fire_at.y,
             "expected homing fire to climb toward __Root at y = {}, got {pos}",
             target_at.y + 20.0
+        );
+    }
+
+    #[test]
+    fn homing_fire_strikes_on_timeout_and_wall_frames_and_bursts_at_next() {
+        // #7365: `homing::home` updates position and strikes before despawning on timeout/wall,
+        // and wall bursts occur at `next` rather than pre-step position.
+        let mut app = App::new();
+        // Cell (3, 0) blocked (`0x41`), rest walkable (`0x40`).
+        app.init_resource::<Time>()
+            .insert_resource(crate::terrain::Heights::row(&[
+                0x40, 0x40, 0x40, 0x41, 0x40, 0x40,
+            ]))
+            .insert_resource(Dice(crate::seed::dice(1)))
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::sfx::PlayAt>()
+            .add_message::<Bursts>()
+            .add_systems(Update, home);
+        let caster_at = crate::iso::ground(0.5, 0.5);
+        let caster = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(caster_at),
+                GlobalTransform::from_translation(caster_at),
+                Mind::new(caster_at, 0, (false, false), None, [70.0, 180.0], (76, 8)),
+                InTheWay::of(0, 0, None),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        // Case 1: timeout frame (`left = 0.05`, `dt = 0.05`) stepping onto the hero.
+        let hero_at = crate::iso::ground(1.5, 0.5);
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(hero_at),
+                GlobalTransform::from_translation(hero_at),
+                Body::standing(),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        let timeout_start = hero_at - Vec3::X * 12.0;
+        let timeout_fire = app
+            .world_mut()
+            .spawn((
+                HomingFire {
+                    caster,
+                    target: hero,
+                    charge: 0.0,
+                    left: 0.05,
+                    direction: Vec2::X,
+                    rise: 0.0,
+                    size: 10.0,
+                    damages: [12.0, 0.0, 0.0, 0.0],
+                    level: None,
+                },
+                Transform::from_translation(timeout_start),
+            ))
+            .id();
+        // Case 2: wall-hit frame (`left = 5.0`) stepping from cell 2 into blocked cell 3 with no target.
+        let wall_aim = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(crate::iso::ground(4.5, 0.5)),
+                GlobalTransform::from_translation(crate::iso::ground(4.5, 0.5)),
+            ))
+            .id();
+        let wall_start = crate::iso::ground(2.95, 0.5);
+        let wall_fire = app
+            .world_mut()
+            .spawn((
+                HomingFire {
+                    caster,
+                    target: wall_aim,
+                    charge: 0.0,
+                    left: 5.0,
+                    direction: Vec2::X,
+                    rise: 0.0,
+                    size: 10.0,
+                    damages: [12.0, 0.0, 0.0, 0.0],
+                    level: None,
+                },
+                Transform::from_translation(wall_start),
+            ))
+            .id();
+
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f32(0.05));
+        app.update();
+
+        assert!(app.world().get_entity(timeout_fire).is_err());
+        assert!(app.world().get_entity(wall_fire).is_err());
+        let hits: Vec<Entity> = app
+            .world_mut()
+            .resource_mut::<Messages<crate::fight::Hit>>()
+            .drain()
+            .map(|h| h.target)
+            .collect();
+        assert_eq!(hits, vec![hero], "timeout frame must still strike hero");
+        let bursts: Vec<Vec3> = app
+            .world_mut()
+            .resource_mut::<Messages<Bursts>>()
+            .drain()
+            .map(|b| b.at)
+            .collect();
+        assert_eq!(bursts.len(), 2);
+        assert!(
+            bursts.iter().any(|&at| at.x > wall_start.x + 1.0),
+            "wall burst must occur at `next` (> {}), got {bursts:?}",
+            wall_start.x
         );
     }
 }
