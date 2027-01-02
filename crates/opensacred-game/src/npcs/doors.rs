@@ -32,8 +32,14 @@ impl Door {
     /// A door for a test.
     #[cfg(test)]
     pub(crate) fn for_test(open: bool) -> Self {
+        Self::for_test_kind(5700, open)
+    }
+
+    /// A door of type `kind` for a test.
+    #[cfg(test)]
+    pub(crate) fn for_test_kind(kind: u32, open: bool) -> Self {
         Self {
-            kind: 5700,
+            kind,
             gltf: Handle::default(),
             clips: None,
             player: None,

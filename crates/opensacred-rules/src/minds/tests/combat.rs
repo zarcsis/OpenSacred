@@ -2999,3 +2999,31 @@ fn non_hero_come_on_mirrors_below_lo_and_substate_0_entries_clear_counters_and_p
     assert_eq!((pushed.comes, pushed.mirrors), (0, 0));
     assert!(!pushed.stepped && pushed.placing.is_none() && !pushed.shot);
 }
+
+#[test]
+fn sync_arms_reconciles_ranged_armed_and_takes_bow() {
+    let mut rng = crate::spawning::Script::new(vec![1, 0, 1]);
+    let mut archer = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (308, 2));
+    archer.ranged = true;
+    archer.armed = true;
+    assert!(archer.sent_at());
+    let sight = Pursuit {
+        here: at(0.0, 0.0),
+        hero: at(100.0, 0.0),
+        targeted: true,
+        ..listed(at(0.0, 0.0), 0, at(0.0, 0.0))
+    };
+    assert!(matches!(
+        archer.pursue(&sight, || true, &mut rng),
+        Some(Pursues::ToMelee(Some(_)))
+    ));
+    assert!(!archer.ranged && archer.armed && archer.takes_bow());
+
+    // Keeping melee arms preserves `takes_bow` while updating `armed`.
+    archer.sync_arms(false, false);
+    assert!(!archer.ranged && !archer.armed && archer.takes_bow());
+
+    // Restoring bow arms updates `ranged` and `armed` and clears `takes_bow`.
+    archer.sync_arms(true, true);
+    assert!(archer.ranged && archer.armed && !archer.takes_bow());
+}

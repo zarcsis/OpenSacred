@@ -11,7 +11,8 @@ use super::*;
 struct FoeInfo {
     /// Current world position.
     at: Vec3,
-    /// Whether the creature is currently casting a spell.
+    /// Whether the creature is casting a spell or ordering/making a weapon art (AI states 6 or 11,
+    /// actions 4 or 8 to 15; `0x4E0D40`, `0x4E0FB0`, `0x4E0ACA`).
     casts: bool,
     /// Current non-hero foe target, if fighting another creature.
     foe: Option<Entity>,
@@ -21,7 +22,8 @@ struct FoeInfo {
     level: u32,
     /// Whether it is a follower of the local hero.
     led: bool,
-    /// Whether it is currently fighting (AI state 4 or 8).
+    /// Whether it is currently fighting (AI state 4 or 8 excluding dormant post-shot AI state 0,
+    /// or action 3 or 5; `0x4E4ECF`–`0x4E4F85`, `0x4DFD47`).
     fighting: bool,
     /// Building floor level, or `None` on the ground.
     layer: Level,
@@ -242,18 +244,34 @@ pub(super) fn pursue(
     let foes: std::collections::HashMap<Entity, FoeInfo> = creatures
         .iter()
         .map(
-            |(entity, transform, way, mind, _, _, health, _, _, (_, casting, _, follower, ..))| {
+            |(
+                entity,
+                transform,
+                way,
+                mind,
+                _,
+                strikes,
+                health,
+                _,
+                _,
+                (_, casting, _, follower, shot_ended, ..),
+            )| {
                 let led = follower.is_some_and(|follower| follower.master == the_hero);
+                // Dormant post-shot archers sit in AI state 0, action 0 (`0x4DFD47`) until woken
+                // (`ShotEnded::dormant`), so they do not count as fighting for parry (`0x4E4ECF`).
+                let after_shot_dormant = strikes.is_none()
+                    && (shot_ended.is_some_and(crate::npcs::ShotEnded::dormant)
+                        || (mind.after_shot() && shot_ended.is_none()));
                 (
                     entity,
                     FoeInfo {
                         at: transform.translation,
-                        casts: casting,
+                        casts: casting || makers.contains(entity),
                         foe: mind.foe(),
                         size: mind.size(),
                         level: mind.level,
                         led,
-                        fighting: mind.fighting(),
+                        fighting: (mind.fighting() && !after_shot_dormant) || strikes.is_some(),
                         layer: way.level,
                         side: mind.side,
                         creature: mind.creature,
@@ -512,7 +530,7 @@ pub(super) fn pursue(
                 (
                     hero,
                     the_hero,
-                    hero_makes,
+                    hero_makes || making.is_some(),
                     nearest
                         .hostiles
                         .iter()
@@ -3696,5 +3714,248 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn target_makes_blocks_flight_for_hero_making_and_creature_makes_and_dormant_archer_never_parried()
+     {
+        // #7306: (1) hero `Making` (AI state 6/11) blocks wounded flight (`0x4E0FB0`);
+        // (2) creature `Makes` (action 8..=15) blocks wounded flight;
+        // (3) dormant post-shot archer (`ShotEnded`, no `Strikes`, `0x4DFD47`) cannot be parried
+        // (`0x4E4ECF`–`0x4E4F85`).
+        let hero_at = crate::iso::ground(10.0, 10.0);
+        let npc_at = hero_at + Vec3::X * 100.0;
+
+        // 1. Hero `Making` blocks wounded goblin flight.
+        let run_hero_flight = |with_making: bool| {
+            let mut fled = 0u32;
+            for seed in 0u32..32 {
+                let mut app = App::new();
+                app.add_plugins(MinimalPlugins)
+                    .add_message::<crate::voices::Speak>()
+                    .add_message::<Push>()
+                    .add_message::<crate::fight::Hit>()
+                    .add_message::<crate::sfx::Blow>()
+                    .add_message::<SwoopPassed>()
+                    .add_message::<crate::fight::DecidesAtRange>()
+                    .insert_resource(Minds {
+                        rng: crate::spawning::Rng::of(seed, 3, 7),
+                        ..Default::default()
+                    })
+                    .init_resource::<Crowd>()
+                    .init_resource::<Nearest>()
+                    .insert_resource(crate::ai::tests::open_field())
+                    .add_systems(Update, pursue);
+                let mut mind = Mind::new(npc_at, 0x1, (true, false), None, [70.0, 180.0], (76, 2));
+                assert!(mind.send_at_hero());
+                let goblin = app
+                    .world_mut()
+                    .spawn((
+                        mind,
+                        Transform::from_translation(npc_at),
+                        InTheWay::of(0, 0, None),
+                        crate::buildings::Layered {
+                            building: None,
+                            layer: 0,
+                            open: false,
+                        },
+                        crate::fight::Health {
+                            current: 10,
+                            most: 100,
+                            level: 1,
+                        },
+                    ))
+                    .id();
+                let mut hero = app
+                    .world_mut()
+                    .spawn((Transform::from_translation(hero_at), Body::standing()));
+                if with_making {
+                    hero.insert(crate::making::Making {
+                        art: 1059,
+                        target: goblin,
+                        point: None,
+                        level: None,
+                    });
+                }
+                app.update();
+                if app.world().get::<Mind>(goblin).unwrap().thinks.fled() {
+                    fled += 1;
+                }
+            }
+            fled
+        };
+        assert_eq!(run_hero_flight(true), 0, "hero Making must block flight");
+        assert!(run_hero_flight(false) > 0, "goblin flees without Making");
+
+        // 2. Creature `Makes` blocks wounded goblin flight against an NPC foe.
+        let run_npc_flight = |with_makes: bool| {
+            let mut fled = 0u32;
+            for seed in 0u32..32 {
+                let mut app = App::new();
+                app.add_plugins(MinimalPlugins)
+                    .add_message::<crate::voices::Speak>()
+                    .add_message::<Push>()
+                    .add_message::<crate::fight::Hit>()
+                    .add_message::<crate::sfx::Blow>()
+                    .add_message::<SwoopPassed>()
+                    .add_message::<crate::fight::DecidesAtRange>()
+                    .insert_resource(Minds {
+                        rng: crate::spawning::Rng::of(seed, 3, 7),
+                        ..Default::default()
+                    })
+                    .init_resource::<Crowd>()
+                    .init_resource::<Nearest>()
+                    .insert_resource(crate::ai::tests::open_field())
+                    .add_systems(Update, pursue);
+                app.world_mut().spawn((
+                    Transform::from_translation(hero_at + Vec3::Z * 1000.0),
+                    Body::standing(),
+                ));
+                let mut foe_mind =
+                    Mind::new(hero_at, 0x1, (false, false), None, [70.0, 180.0], (280, 7));
+                foe_mind.side = 7;
+                let foe = app
+                    .world_mut()
+                    .spawn((
+                        foe_mind,
+                        Transform::from_translation(hero_at),
+                        InTheWay::of(0, 0, None),
+                        crate::buildings::Layered {
+                            building: None,
+                            layer: 0,
+                            open: false,
+                        },
+                        crate::fight::Health {
+                            current: 100,
+                            most: 100,
+                            level: 1,
+                        },
+                    ))
+                    .id();
+                let mut mind = Mind::new(npc_at, 0x1, (true, false), None, [70.0, 180.0], (76, 2));
+                assert!(mind.send_at(foe));
+                let goblin = app
+                    .world_mut()
+                    .spawn((
+                        mind,
+                        Transform::from_translation(npc_at),
+                        InTheWay::of(0, 0, None),
+                        crate::buildings::Layered {
+                            building: None,
+                            layer: 0,
+                            open: false,
+                        },
+                        crate::fight::Health {
+                            current: 10,
+                            most: 100,
+                            level: 1,
+                        },
+                    ))
+                    .id();
+                if with_makes {
+                    app.world_mut()
+                        .entity_mut(foe)
+                        .insert(crate::creature_arts::Makes::for_test(1059, goblin, false));
+                }
+                app.update();
+                if app.world().get::<Mind>(goblin).unwrap().thinks.fled() {
+                    fled += 1;
+                }
+            }
+            fled
+        };
+        assert_eq!(run_npc_flight(true), 0, "creature Makes must block flight");
+        assert!(run_npc_flight(false) > 0, "goblin flees without Makes");
+
+        // 3. Melee NPC cannot parry a dormant post-shot archer (`ShotEnded`, no `Strikes`).
+        let run_parry = |dormant: bool| {
+            let mut parried = 0u32;
+            let slots = crate::motions::Slots::of([(53, "SOLD_DEFEND_BH")]);
+            for seed in 0u32..32 {
+                let mut app = App::new();
+                app.add_plugins(MinimalPlugins)
+                    .add_message::<crate::voices::Speak>()
+                    .add_message::<Push>()
+                    .add_message::<crate::fight::Hit>()
+                    .add_message::<crate::sfx::Blow>()
+                    .add_message::<SwoopPassed>()
+                    .add_message::<crate::fight::DecidesAtRange>()
+                    .insert_resource(Minds {
+                        rng: crate::spawning::Rng::of(seed, 1, 2),
+                        ..Default::default()
+                    })
+                    .init_resource::<Crowd>()
+                    .init_resource::<Nearest>()
+                    .insert_resource(crate::ai::tests::open_field())
+                    .add_systems(Update, pursue);
+                app.world_mut().spawn((
+                    Transform::from_translation(hero_at + Vec3::Z * 1000.0),
+                    Body::standing(),
+                ));
+                let mut archer_mind =
+                    Mind::new(hero_at, 0x1, (false, false), None, [70.0, 180.0], (308, 2));
+                archer_mind.side = 7;
+                archer_mind.ranged = true;
+                assert!(archer_mind.send_at_hero());
+                let archer = app
+                    .world_mut()
+                    .spawn((
+                        archer_mind,
+                        Transform::from_translation(hero_at),
+                        InTheWay::of(0, 0, None),
+                        crate::buildings::Layered {
+                            building: None,
+                            layer: 0,
+                            open: false,
+                        },
+                        crate::fight::Health {
+                            current: 100,
+                            most: 100,
+                            level: 1,
+                        },
+                    ))
+                    .id();
+                if dormant {
+                    app.world_mut()
+                        .entity_mut(archer)
+                        .insert(crate::npcs::ShotEnded::default());
+                }
+                let mut fighter_mind =
+                    Mind::new(npc_at, 0x1, (true, false), None, [70.0, 180.0], (279, 2));
+                fighter_mind.side = 2;
+                let reach = minds::reach_f32(fighter_mind.thinks.size(), minds::SIZE);
+                let fighter_at = hero_at + Vec3::X * (reach - 1.0);
+                assert!(fighter_mind.send_at(archer));
+                let fighter = app
+                    .world_mut()
+                    .spawn((
+                        fighter_mind,
+                        Transform::from_translation(fighter_at),
+                        InTheWay::of(0, 0, None),
+                        crate::buildings::Layered {
+                            building: None,
+                            layer: 0,
+                            open: false,
+                        },
+                        crate::npcs::Npc::with_slots(&slots, 0, 279),
+                    ))
+                    .id();
+                app.update();
+                if app
+                    .world()
+                    .get::<crate::npcs::ScriptClip>(fighter)
+                    .is_some_and(crate::npcs::ScriptClip::parries)
+                {
+                    parried += 1;
+                }
+            }
+            parried
+        };
+        assert_eq!(
+            run_parry(true),
+            0,
+            "dormant post-shot archer must not allow parry"
+        );
+        assert!(run_parry(false) > 0, "active fighting archer allows parry");
     }
 }

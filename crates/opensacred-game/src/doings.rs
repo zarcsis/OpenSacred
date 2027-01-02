@@ -351,6 +351,31 @@ impl Doing {
         put::<crate::npcs::ClipActs>(&mut creature, self.acts, &at);
         put::<crate::npcs::Plays>(&mut creature, self.plays, &at);
         put::<crate::npcs::Rearms>(&mut creature, self.rearms, &at);
+        // `Arms` is derived from the placement on sector reload and load
+        // (docs/decisions/fight.md, "Archers' melee switch and rearming"), so reconcile a restored
+        // `Mind` with what the creature holds when no pending `Rearms` is about to replace it.
+        if !creature.contains::<crate::npcs::Rearms>()
+            && let Some((ranged, armed)) = creature
+                .get::<crate::npcs::Arms>()
+                .map(|arms| (arms.ranged(), arms.class() != 0))
+        {
+            let mut switched = false;
+            if let Some(mut mind) = creature.get_mut::<crate::ai::Mind>() {
+                switched = mind.ranged != ranged;
+                mind.sync_arms(ranged, armed);
+            }
+            if switched {
+                if creature
+                    .get::<crate::npcs::Strikes>()
+                    .is_some_and(|strikes| strikes.is_shot() != ranged)
+                {
+                    creature.remove::<crate::npcs::Strikes>();
+                }
+                if !ranged {
+                    creature.remove::<crate::npcs::ShotEnded>();
+                }
+            }
+        }
         put::<crate::attack::Attack>(&mut creature, self.attack, &at);
         put::<crate::attack::Striking>(&mut creature, self.striking, &at);
         // A pick-up under way is taken again from its walk (#3763).

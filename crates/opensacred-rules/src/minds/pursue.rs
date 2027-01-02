@@ -779,6 +779,16 @@ impl Mind {
         self.takes_bow
     }
 
+    /// Reconciles weapon flags after restoring a saved [`Mind`] onto freshly rebuilt arms
+    /// (docs/decisions/fight.md, "Archers' melee switch and rearming").
+    pub fn sync_arms(&mut self, ranged: bool, armed: bool) {
+        self.ranged = ranged;
+        self.armed = armed;
+        if ranged {
+            self.takes_bow = false;
+        }
+    }
+
     /// Where it parts to at this tick of the world, standing at `here`, given [`Parting`]
     /// (`0x544890`, `0x54FCB0`, `0x5454E5`–`0x545B2A`): idle in AI state 0 ([`Self::idle`]),
     /// unless it stays (`CreateNPC`'s tag `0x74`), has a dialogue or stable stamp, is a trader,

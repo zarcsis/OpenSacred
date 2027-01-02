@@ -26,7 +26,7 @@ use crate::hero::{self, Body};
 use crate::hud::Pointer;
 use crate::npcs::{Door, Npcs, Object, Swing};
 use crate::terrain::{Heights, Level};
-use opensacred_rules::minds::{AT_THE_DOOR_POINT, meets, opens_within};
+use opensacred_rules::minds::{AT_THE_DOOR_POINT, meets, opens_within, rides_through};
 
 /// The door that the hero was sent to by a click, which it turns as it stands near.
 #[derive(Component)]
@@ -74,7 +74,9 @@ impl crate::doings::Saves for Opens {
 /// floor (`0x53A170`, `0x43B290`; docs/re/fight.md, "The hero's click"), or stands where it is
 /// within 25 of it along each axis, in place of the click's ground (`hero::steer`), as near as its
 /// way goes where none reaches the point (docs/decisions/fight.md, "The hero's walk to a door with
-/// no way"); any press ends the last such order.
+/// no way"); a mounted hero only approaches the 19 gate types (`rides_through`) and dismounts on
+/// any other door (`0x53A170`, docs/re/fight.md, "Doors in the way"); any press ends the last
+/// such order.
 /// A [`crate::hero::Deaf`] hero loses the press, its last order kept.
 #[expect(
     clippy::too_many_arguments,
@@ -86,7 +88,10 @@ pub(crate) fn pick(
     (pointer, under): (Res<Pointer>, Res<crate::under_cursor::UnderCursor>),
     aim: Res<Aim>,
     doors: Query<(&Door, &Object)>,
-    mut heroes: Query<(Entity, &Transform, &mut Body), Without<crate::hero::Deaf>>,
+    mut heroes: Query<
+        (Entity, &Transform, &mut Body, Option<&crate::riding::Seat>),
+        Without<crate::hero::Deaf>,
+    >,
     npcs: Option<Res<crate::npcs::Npcs>>,
     heights: Option<Res<crate::terrain::Heights>>,
 ) {
@@ -105,14 +110,34 @@ pub(crate) fn pick(
     else {
         return;
     };
-    let (Some(npcs), Some(heights)) = (npcs, heights) else {
-        return;
-    };
-    let points = crate::ai::door_points(door, npcs.door_cell(door), &heights);
-    for (hero, transform, mut body) in &mut heroes {
+    let points = npcs
+        .as_deref()
+        .zip(heights.as_deref())
+        .map(|(npcs, heights)| crate::ai::door_points(door, npcs.door_cell(door), heights));
+    for (hero, transform, mut body, seat) in &mut heroes {
+        if seat.is_some_and(crate::riding::Seat::busy) {
+            continue;
+        }
+        // A rider in the saddle only opens the 19 gate/palisade/fence/cage types; another door
+        // takes its mount as its target and dismounts it (`0x53A170`, docs/re/fight.md, "Doors in
+        // the way").
+        if seat.is_some_and(|seat| seat.ridden().is_some()) && !rides_through(door.kind()) {
+            debug!(
+                "doors: the mounted hero dismounts instead of opening door {entity} (kind {})",
+                door.kind()
+            );
+            body.stop();
+            commands.queue(move |world: &mut World| {
+                crate::riding::get_off(world, hero, (true, true));
+            });
+            continue;
+        }
+        let (Some(points), Some(heights)) = (points, heights.as_deref()) else {
+            continue;
+        };
         let here = transform.translation;
         let level = body.level();
-        let point = crate::ai::door_point(points, object.at, here, level, &heights);
+        let point = crate::ai::door_point(points, object.at, here, level, heights);
         debug!("doors: the hero goes to turn {entity} from {point}");
         if stands(here, point) {
             body.stop();
@@ -170,17 +195,36 @@ fn list_closed(
 fn turn(
     mut commands: Commands,
     mut doors: Query<(&Object, &Layered, &mut Door)>,
-    mut heroes: Query<(Entity, &Transform, &mut Body, &Opens)>,
+    mut heroes: Query<(
+        Entity,
+        &Transform,
+        &mut Body,
+        &Opens,
+        Option<&crate::riding::Seat>,
+    )>,
     heights: Option<Res<Heights>>,
 ) {
     let Some(heights) = heights else {
         return;
     };
-    for (hero, transform, mut body, opens) in &mut heroes {
+    for (hero, transform, mut body, opens, seat) in &mut heroes {
         let Ok((at, door_layer, door)) = doors.get_mut(opens.0) else {
             commands.entity(hero).remove::<Opens>();
             continue;
         };
+        if seat.is_some_and(|seat| seat.ridden().is_some()) && !rides_through(door.kind()) {
+            debug!(
+                "doors: the mounted hero stops short of non-gate door {} (kind {})",
+                opens.0,
+                door.kind()
+            );
+            body.stop();
+            commands.entity(hero).remove::<Opens>();
+            commands.queue(move |world: &mut World| {
+                crate::riding::get_off(world, hero, (true, true));
+            });
+            continue;
+        }
         let here = transform.translation;
         let layer = Layered::at(&heights, here.x, here.z, body.level()).layer;
         if !meets(layer, door_layer.layer) {
@@ -282,5 +326,129 @@ mod tests {
         assert!(stands(point + Vec3::new(-24.0, 0.0, 7.0), point));
         assert!(!stands(point + Vec3::new(26.0, 0.0, 0.0), point));
         assert!(!stands(point + Vec3::new(0.0, 0.0, -30.0), point));
+    }
+
+    #[test]
+    fn mounted_hero_clicking_house_door_dismounts_while_gate_sets_opens() {
+        // #7305: `doors::pick` checks `Seat::Riding` + `rides_through` (`0x53A170`).
+        let run = |door_kind: u32| {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .init_resource::<ButtonInput<MouseButton>>()
+                .insert_resource(Pointer(Some(Vec2::ZERO)))
+                .init_resource::<crate::under_cursor::UnderCursor>()
+                .init_resource::<Aim>()
+                .insert_resource(crate::npcs::Npcs::with_gear(&[]))
+                .insert_resource(crate::ai::tests::open_field())
+                .add_systems(Update, pick);
+            let at = crate::iso::ground(10.0, 10.0);
+            let door = app
+                .world_mut()
+                .spawn((
+                    Door::for_test_kind(door_kind, false),
+                    Object {
+                        at: at + Vec3::X * 150.0,
+                        level: None,
+                    },
+                ))
+                .id();
+            let horse = app
+                .world_mut()
+                .spawn((
+                    Transform::from_translation(at),
+                    crate::riding::Horse { class: 1 },
+                ))
+                .id();
+            let mut body = Body::standing();
+            body.send_onto(at + Vec3::X * 300.0, None);
+            let hero = app
+                .world_mut()
+                .spawn((
+                    Transform::from_translation(at),
+                    body,
+                    crate::riding::Seat::Riding {
+                        horse,
+                        speeds: [120.0, 300.0],
+                        offset: Vec3::ZERO,
+                    },
+                ))
+                .id();
+            app.world_mut()
+                .entity_mut(horse)
+                .insert(crate::riding::Ridden::by(hero, None));
+            app.world_mut()
+                .resource_mut::<crate::under_cursor::UnderCursor>()
+                .0 = Some(door);
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .press(MouseButton::Left);
+            app.update();
+            let mounted = app
+                .world()
+                .get::<crate::riding::Seat>(hero)
+                .is_some_and(|seat| seat.ridden().is_some());
+            let has_opens = app.world().get::<Opens>(hero).is_some();
+            let ordered = app.world().get::<Body>(hero).unwrap().ordered();
+            (mounted, has_opens, ordered)
+        };
+        // Non-gate house door (5700): stops, dismounts, never inserts `Opens`.
+        assert_eq!(run(5700), (false, false, false));
+        // Gate (5740, in `rides_through`): stays mounted and inserts `Opens`.
+        assert_eq!(run(5740), (true, true, true));
+    }
+
+    #[test]
+    fn mounted_hero_in_turn_drops_non_gate_opens_and_dismounts() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(crate::ai::tests::open_field())
+            .add_systems(Update, turn);
+        let at = crate::iso::ground(10.0, 10.0);
+        let door = app
+            .world_mut()
+            .spawn((
+                Door::for_test_kind(5700, false),
+                Object {
+                    at: at + Vec3::X * 50.0,
+                    level: None,
+                },
+                Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+            ))
+            .id();
+        let horse = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(at),
+                crate::riding::Horse { class: 1 },
+            ))
+            .id();
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(at),
+                Body::standing(),
+                Opens(door),
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [120.0, 300.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        app.world_mut()
+            .entity_mut(horse)
+            .insert(crate::riding::Ridden::by(hero, None));
+        app.update();
+        assert!(app.world().get::<Opens>(hero).is_none());
+        assert!(app.world().get::<Swing>(door).is_none());
+        assert!(
+            app.world()
+                .get::<crate::riding::Seat>(hero)
+                .is_none_or(|seat| seat.ridden().is_none())
+        );
     }
 }
