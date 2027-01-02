@@ -510,6 +510,7 @@ fn pass(world: &mut World) {
                             entity.insert((
                                 crate::making::Knocked {
                                     by: horse,
+                                    origin: None,
                                     left: horses::TRAMPLE_KNOCK,
                                     held: 0.0,
                                     throw: None,

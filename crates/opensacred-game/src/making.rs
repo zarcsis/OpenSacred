@@ -43,6 +43,8 @@ mod magic;
 mod order;
 mod strikes;
 mod styles;
+#[cfg(test)]
+pub(crate) use flights::knock as knock_for_test;
 mod vampiress;
 
 pub(crate) use aiming::*;

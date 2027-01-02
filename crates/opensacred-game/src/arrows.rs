@@ -1121,6 +1121,7 @@ fn fly(
                 .queue(crate::making::stop)
                 .insert(crate::making::Knocked {
                     by: arrow.shooter,
+                    origin: None,
                     left: f32::from(u16::try_from(left).unwrap_or(u16::MAX)),
                     held: 0.0,
                     throw: None,

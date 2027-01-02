@@ -262,7 +262,7 @@ const CHARGE_PEAK: f32 = 0.1;
 /// A burn of the effect 62, which the caster keeps keyed by its target (the adder `0x584DDB`;
 /// docs/re/arts.md, "The Daemon's"): its damage in its kind for its seconds, a blow whenever its
 /// count of seconds passes 1.0, at once at its first update ([`Burn::step`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Burn {
     pub damage: f32,
     pub kind: usize,

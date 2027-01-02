@@ -695,7 +695,7 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     // its act, its clip playing on to its stance (`0x515C21` to `0x516028`, #3122); each
     // shot at the world's first tick after its point, as its executor runs (seen, #3607).
     if making.art == arts::DWARF_RUNDUM && gun_held {
-        while tick.seconds.is_some()
+        if tick.seconds.is_some()
             && playing
                 .points
                 .get(playing.fired)
@@ -862,6 +862,7 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             {
                 commands.entity(chosen).queue(stop).insert(Knocked {
                     by: hero,
+                    origin: None,
                     left,
                     held: 0.0,
                     throw: None,

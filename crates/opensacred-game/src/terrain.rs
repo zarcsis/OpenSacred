@@ -1212,6 +1212,22 @@ impl Heights {
         self.floor(level).map_or(0, |(_, floor)| usize::from(floor))
     }
 
+    /// Whether `a` and `b` lie on the same floor byte (`+0x24`, `0x5FFC70`, `0x5FF951`):
+    /// matches ground against ground (`None`), compares [`Self::floor`] numbers across buildings
+    /// when both layers have building floor metadata so neighbouring buildings' matching floors
+    /// agree, and falls back to layer equality for unregistered synthetic layers so an inside
+    /// layer never aliases the ground.
+    pub fn same_floor_number(&self, a: Level, b: Level) -> bool {
+        match (a, b) {
+            (None, None) => true,
+            (Some(_), Some(_)) => match (self.floor(a), self.floor(b)) {
+                (Some((_, fa)), Some((_, fb))) => fa == fb,
+                _ => a == b,
+            },
+            _ => false,
+        }
+    }
+
     /// The level of a hero at a level that steps onto a cell: on the ground, an entrance of a
     /// building takes it onto the building's inside ([`Self::level_of`]); on an inside layer, an
     /// exit takes it out onto the ground; any other cell leaves it where it is (`0x5FCCB0`).

@@ -168,9 +168,7 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
     let Around {
         commands,
         creatures,
-        sizes,
         launches,
-        ways,
         heights,
         rings,
         points,
@@ -204,7 +202,12 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
         return;
     }
     let record = arts.tables.weapon_arts.iter().find(|a| a.id == making.art);
-    let multipliers = combat.map_or([1.0; 4], |combat| combat.multipliers);
+    // `0x4D2250`/`0x4D2280`/`0x4D22B0` return 1.0 for every creature but the Daemon (type 9).
+    let multipliers = if arts.kind == 9 {
+        combat.map_or([1.0; 4], |combat| combat.multipliers)
+    } else {
+        [1.0; 4]
+    };
     if let Some(record) = record {
         if playing.style == Style::Breath {
             // Her breath toward her point (`0x51AD2B`).
@@ -235,37 +238,37 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
                 .as_deref()
                 .and_then(|data| data.0.tables.item_size(arts::RING_ITEM))
                 .unwrap_or_else(|| crate::arrows::size(0));
-            let burned: Vec<Entity> = creatures
-                .iter()
-                .filter(|&(entity, at, mind, health)| {
-                    let size = sizes.get(entity).map_or(crate::arrows::size(0), |s| s.0);
-                    mind.hostile()
-                        && health.current > 0
-                        && ways.get(entity).ok().and_then(|way| way.level) == level
-                        && (at.translation() - here).xz().length() < ring_reach + size
-                })
-                .map(|(entity, ..)| entity)
-                .collect();
-            info!(
-                "making: {}'s ring burns {} creatures for {poison} a second, {seconds} s",
-                making.art,
-                burned.len()
+            // Object 1008 sits at her cast cell's centre on the ground (`0x51A97D`), lives 3.0 s,
+            // and burns hostiles in reach at its first occupied update (`0x5AFC45`).
+            let centre = crate::paths::centre(crate::paths::cell_of(here.x, here.z));
+            let at = Vec3::new(
+                centre.x,
+                heights
+                    .standing(centre.x, centre.y, level)
+                    .unwrap_or(here.y),
+                centre.y,
             );
-            // Its look, the object 1008 at her (`0x51A97D`).
+            info!(
+                "making: {}'s ring spawns at ({:.0}, {:.0}) for {poison} a second, {seconds} s",
+                making.art, at.x, at.z
+            );
             rings.write(crate::poison_rings::Made {
-                at: here,
+                at,
                 kind: crate::poison_rings::Kind::Poison,
-                level: body.level(),
+                level,
             });
-            commands
-                .entity(hero)
-                .entry::<crate::burns::Burns>()
-                .or_default()
-                .and_modify(move |mut burns| {
-                    for entity in burned {
-                        burns.add(entity, arts::Burn::new(poison, 3, seconds));
-                    }
-                });
+            commands.spawn((
+                crate::burns::PoisonRing {
+                    caster: hero,
+                    at,
+                    level,
+                    reach: ring_reach,
+                    poison,
+                    seconds,
+                    left: crate::burns::RING_LIFE,
+                },
+                DespawnOnExit(crate::game::AppState::InGame),
+            ));
         } else {
             let aim = creatures
                 .get(playing.target)

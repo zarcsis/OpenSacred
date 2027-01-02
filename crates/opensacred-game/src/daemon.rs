@@ -26,11 +26,13 @@ struct Dice(Rng);
 
 /// A building's footprint's cell takes her form off the Daemon: on a cell of the ground's
 /// flag bit 0 (`0x635240`) every effect keyed by 1094 and [`DAEMON_FORM`] ends, its seconds set to
-/// 0 (`0x5888F0`), so that [`ends`] puts her where she may stand, but while she makes a weapon art
-/// (`0x594C42`, `0x594C48` in `0x5941A0`, her action not 15; a spell's cast is action 4, so it
-/// does not hold the take-off back); the inside layers' cells have no such flag.
+/// 0 (`0x5888F0`), so that [`ends`] puts her where she may stand, only for the Daemon (type 9,
+/// `0x594C42`) while an effect 50 ([`FORMED`]) lies in her list (`0x5948CA`–`0x5948ED`), and not
+/// while she makes a weapon art (`0x594C48` in `0x5941A0`, her action not 15; a spell's cast is
+/// action 4, so it does not hold the take-off back); the inside layers' cells have no such flag.
 fn towns(
     heights: Res<Heights>,
+    arts: Option<Res<crate::arts::HeroArts>>,
     mut heroes: Query<(
         &Transform,
         &Body,
@@ -38,9 +40,12 @@ fn towns(
         Option<&crate::making::Playing>,
     )>,
 ) {
+    if !arts.is_some_and(|arts| arts.kind == 9) {
+        return;
+    }
     for (transform, body, mut effects, playing) in &mut heroes {
         if body.level().is_some()
-            || !effects.holds_any(&[FORM])
+            || !effects.holds(FORMED)
             || playing.is_some_and(|playing| !playing.is_cast())
         {
             continue;
@@ -152,13 +157,14 @@ fn argb(colour: u32) -> Color {
     Color::srgba_u8(red, green, blue, alpha)
 }
 
-/// The form's end, at each tick before the effects wear (`0x5635BB`, its taker `0x5881A0`–
-/// `0x5884B7`): a
-/// number over her counts its last seconds down ([`rules::countdown`]); as it goes where she may
-/// walk the drowning goes with it; where she may not, she is put on the first ring about her that
-/// holds a cell she may ([`rules::landing`]); with none, the form holds 1 s more and gives her,
-/// unless one holds, the drowning's effect 55 ([`rules::drowning`]), which holds while the form
-/// does. At her death both go.
+/// The form's end and the drowning's renewal, at each tick before the effects wear (`0x5635BB`,
+/// its takers `0x5881A0`–`0x5884B7`): a number over her counts effect 50's last seconds down
+/// ([`rules::countdown`]); as effect 50 ends off walkable ground, she is put on the first ring
+/// about her that holds ground she may walk on ([`rules::landing`]); with none and while effect
+/// 50's value is below `1.0`, it holds 1 s more and gives her, unless one holds, the drowning's
+/// effect 55 ([`rules::drowning`]). Effect 55 renews by 5 s while she lives and its word
+/// (`level`) is not 1, persists past landing, and ends both 55 and 50 at her death independently
+/// of whether effect 50 holds.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -181,14 +187,36 @@ fn ends(
         return;
     };
     for (hero, mut transform, mut body, mut effects, health, dead) in &mut heroes {
-        let Some(left) = effects.left(FORMED) else {
+        // Effect 55's taker runs independently of effect 50 (`0x5881A0`–`0x5884B7`): ends when
+        // word == 1, removes both 55 and 50 on death, else renews for 5 s while alive.
+        if let Some(drowns) = effects
+            .timed()
+            .iter()
+            .find(|timed| timed.effect.id == DROWNS)
+            .copied()
+        {
+            if dead {
+                effects.remove(DROWNS);
+                effects.remove(FORMED);
+                continue;
+            }
+            if drowns.left - seconds <= 0.0 && drowns.effect.level != 1 {
+                effects.prolong(DROWNS, rules::DROWNING_SECONDS);
+            }
+        }
+        let Some(formed) = effects
+            .timed()
+            .iter()
+            .find(|timed| timed.effect.id == FORMED)
+            .copied()
+        else {
             continue;
         };
         if dead {
-            effects.remove(DROWNS);
             effects.remove(FORMED);
             continue;
         }
+        let left = formed.left;
         let at = transform.translation;
         let cell = paths::cell_of(at.x, at.z);
         let walkable = heights.walkable_on(cell, body.level());
@@ -202,18 +230,7 @@ fn ends(
                 Says::own(format!(" {number} "), argb(colour)).higher(UNWORDED_HIGHER),
             );
         }
-        // The drowning holds while the form does, 5 s more each time while she lives.
-        if effects
-            .left(DROWNS)
-            .is_some_and(|drowns| drowns - seconds <= 0.0)
-        {
-            effects.prolong(DROWNS, rules::DROWNING_SECONDS);
-        }
-        if after > 0.0 {
-            continue;
-        }
-        if walkable {
-            effects.remove(DROWNS);
+        if after > 0.0 || walkable {
             continue;
         }
         if let Some(dry) = rules::landing(cell, |next| heights.walkable_on(next, None), &mut dice.0)
@@ -226,28 +243,32 @@ fn ends(
                 None,
                 &heights,
             );
-            effects.remove(DROWNS);
             continue;
         }
-        effects.prolong(FORMED, 1.0);
-        if !effects.holds(DROWNS) {
-            let whole = rules::drowning(health.current);
-            debug!("daemon: her form ends off the ground, none about her, she drowns by {whole}");
-            effects.add(
-                Effect {
-                    id: DROWNS,
-                    whole: i32::try_from(whole).unwrap_or(i32::MAX),
-                    value: 0.0,
-                    art: DAEMON_FORM,
-                    level: 0,
-                },
-                rules::DROWNING_SECONDS,
-            );
+        if formed.effect.value < 1.0 {
+            effects.prolong(FORMED, 1.0);
+            if !effects.holds(DROWNS) {
+                let whole = rules::drowning(health.current);
+                debug!(
+                    "daemon: her form ends off the ground, none about her, she drowns by {whole}"
+                );
+                effects.add(
+                    Effect {
+                        id: DROWNS,
+                        whole: i32::try_from(whole).unwrap_or(i32::MAX),
+                        value: 0.0,
+                        art: DAEMON_FORM,
+                        level: 0,
+                    },
+                    rules::DROWNING_SECONDS,
+                );
+            }
         }
     }
 }
 
-/// The drowning's strikes: every 0.5 s while its effect 55 holds, [`drowning`] from herself.
+/// The drowning's strikes: every 0.5 s while its effect 55 holds with word (`level`) 0,
+/// [`drowning`] from herself (`0x5881A0`–`0x5884B7`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -265,7 +286,7 @@ fn drown(
         let Some(whole) = effects
             .timed()
             .iter()
-            .find(|timed| timed.effect.id == DROWNS)
+            .find(|timed| timed.effect.id == DROWNS && timed.effect.level == 0)
             .map(|timed| timed.effect.whole)
         else {
             *since = 0.0;
@@ -331,7 +352,7 @@ mod tests {
     fn keyed(id: u32, art: u32) -> Effect {
         Effect {
             art,
-            ..Effect::new(id, 1.0)
+            ..Effect::new(id, 0.0)
         }
     }
 
@@ -341,6 +362,10 @@ mod tests {
         let mut world = World::new();
         world.insert_resource(heights);
         world.insert_resource(Dice(Rng::of(0, 0, 11)));
+        world.insert_resource(crate::arts::HeroArts {
+            kind: 9,
+            ..default()
+        });
         let mut tick = WorldTick::default();
         tick.seconds = Some(0.1);
         world.insert_resource(tick);
@@ -485,8 +510,10 @@ mod tests {
     }
 
     #[test]
-    fn her_form_ending_where_she_may_walk_leaves_her_there_and_takes_her_drowning() {
+    fn her_form_ending_where_she_may_walk_leaves_her_there_and_preserves_drowning() {
         use bevy::ecs::system::RunSystemOnce;
+        // Landing on walkable ground preserves active DROWNS (word 0); word 1 lets it end
+        // without renewal (`0x5881A0`–`0x5884B7`, #7543).
         let given = [
             (keyed(FORMED, u32::from(FORM)), 0.05),
             (keyed(DROWNS, DAEMON_FORM), 3.0),
@@ -494,11 +521,14 @@ mod tests {
         let (mut world, hero) = daemon_on(Heights::row(&[]), (5, 5), &given);
         world.run_system_once(ends).unwrap();
         assert_eq!(cell(&world, hero), (5, 5));
-        assert_eq!(timed(&world, hero), [(FORMED, u32::from(FORM), 0.05)]);
+        assert_eq!(
+            timed(&world, hero),
+            [(FORMED, u32::from(FORM), 0.05), (DROWNS, DAEMON_FORM, 3.0),]
+        );
     }
 
     #[test]
-    fn her_form_ending_where_she_may_not_stand_puts_her_on_the_first_ring_that_holds_ground() {
+    fn her_form_ending_where_she_may_not_stand_puts_her_on_the_first_ring_and_preserves_drowning() {
         use bevy::ecs::system::RunSystemOnce;
         // Her cell and the first ring closed, the second open at one cell alone.
         let heights = closed_about((5, 5), 2, &[(7, 4)]);
@@ -509,7 +539,76 @@ mod tests {
         let (mut world, hero) = daemon_on(heights, (5, 5), &given);
         world.run_system_once(ends).unwrap();
         assert_eq!(cell(&world, hero), (7, 4));
+        assert_eq!(
+            timed(&world, hero),
+            [(FORMED, u32::from(FORM), 0.05), (DROWNS, DAEMON_FORM, 3.0),]
+        );
+    }
+
+    #[test]
+    fn towns_triggers_on_any_effect_50_for_daemon_alone_and_effect_55_word_and_value_gate() {
+        use bevy::ecs::system::RunSystemOnce;
+        // 1. `towns` triggers on effect 50 with any key (e.g. art = 0) for Daemon (kind == 9),
+        //    and skips non-Daemon heroes (e.g. kind == 2).
+        let footprint = (5, 7);
+        let unkeyed_50 = [(keyed(FORMED, 0), 30.0), (keyed(2, DAEMON_FORM), 30.0)];
+        let (mut world, hero) = daemon_on(Heights::house(), footprint, &unkeyed_50);
+        world.run_system_once(towns).unwrap();
+        assert_eq!(
+            timed(&world, hero),
+            [(FORMED, 0, 30.0), (2, DAEMON_FORM, 0.0)]
+        );
+        let (mut non_daemon, other) = daemon_on(Heights::house(), footprint, &rage());
+        non_daemon.resource_mut::<crate::arts::HeroArts>().kind = 2;
+        non_daemon.run_system_once(towns).unwrap();
+        assert!(
+            timed(&non_daemon, other)
+                .iter()
+                .all(|&(_, _, left)| left == 30.0)
+        );
+
+        // 2. Effect 50 with value >= 1.0 off ground neither prolongs nor adds effect 55.
+        let heights = closed_about((10, 10), rules::LANDS_WITHIN, &[]);
+        let mut formed_one = keyed(FORMED, u32::from(FORM));
+        formed_one.value = 1.0;
+        let (mut world, hero) = daemon_on(heights, (10, 10), &[(formed_one, 0.05)]);
+        world.run_system_once(ends).unwrap();
         assert_eq!(timed(&world, hero), [(FORMED, u32::from(FORM), 0.05)]);
+
+        // 3. Effect 55 renews and cleans up on death independently of effect 50; word == 1 does
+        //    not renew and does not strike in `drown`.
+        let (mut world, hero) = daemon_on(
+            Heights::row(&[]),
+            (5, 5),
+            &[(keyed(DROWNS, DAEMON_FORM), 0.05)],
+        );
+        world.run_system_once(ends).unwrap();
+        assert_eq!(
+            timed(&world, hero),
+            [(DROWNS, DAEMON_FORM, 0.05 + rules::DROWNING_SECONDS)]
+        );
+        world.entity_mut(hero).insert(crate::npcs::Dies::default());
+        world.run_system_once(ends).unwrap();
+        assert_eq!(timed(&world, hero), []);
+
+        let mut ending = keyed(DROWNS, DAEMON_FORM);
+        ending.whole = 25;
+        ending.level = 1;
+        let (mut world, hero) = daemon_on(Heights::row(&[]), (5, 5), &[(ending, 0.05)]);
+        world.init_resource::<Messages<Hit>>();
+        world.resource_mut::<WorldTick>().seconds = Some(0.6);
+        world.run_system_once(ends).unwrap();
+        // Word == 1 does not renew on expiry.
+        assert_eq!(timed(&world, hero), [(DROWNS, DAEMON_FORM, 0.05)]);
+        world.run_system_once(drown).unwrap();
+        assert!(
+            world
+                .resource_mut::<Messages<Hit>>()
+                .drain()
+                .next()
+                .is_none(),
+            "word == 1 must not emit drowning hits"
+        );
     }
 
     #[test]

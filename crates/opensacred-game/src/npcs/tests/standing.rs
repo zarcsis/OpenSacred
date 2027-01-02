@@ -159,6 +159,7 @@ fn a_knocked_creature_takes_its_standing_clip_at_once_and_keeps_one_in_play() {
         };
         let knock = crate::making::Knocked {
             by: player,
+            origin: None,
             left: 200.0,
             held: 0.0,
             throw: None,

@@ -3508,8 +3508,8 @@ fn the_executors_that_turn_the_mount_from_the_saddle() {
 
 #[test]
 fn the_makers_bit_holds_by_the_art_and_its_acts() {
-    // The jumps from their first run to their landing.
-    for jump in [1003, 1017] {
+    // The jumps and Daemon's charge 1091 from their first run to their landing (`0x519EC0`).
+    for jump in [1003, 1017, 1091] {
         assert!(holds_bit(jump, 0) && holds_bit(jump, 1) && !holds_bit(jump, 2));
     }
     // Her change to the change, the backbreaker to its let-go, the Daemon's 1094 to its point.
@@ -3517,7 +3517,7 @@ fn the_makers_bit_holds_by_the_art_and_its_acts() {
         assert!(holds_bit(art, 0) && !holds_bit(art, 1));
     }
     // To their end, whatever they made.
-    for art in [1018, 1019, 1091] {
+    for art in [1018, 1019] {
         assert!(holds_bit(art, 0) && holds_bit(art, 1) && holds_bit(art, 2));
     }
     // The bite from its act, the flamethrower from its flames to their end.

@@ -130,7 +130,10 @@ fn explode(
             let flat = |v: Vec2| opensacred_rules::minds::Spot::new(v.x, v.y);
             if opensacred_rules::arts::shell_strikes(
                 (flat(place.translation.xz()), size),
-                way.creature && way.level == level && mind.hostile() && health.current > 0,
+                way.creature
+                    && heights.same_floor_number(way.level, level)
+                    && mind.hostile()
+                    && health.current > 0,
                 flat(at),
             ) {
                 debug!("guns: {entity} of {by} strikes {target}");
@@ -346,5 +349,106 @@ mod tests {
         assert!(run(&mut world, IMPACT_WINDOW + 0.05).is_empty());
         world.get_mut::<Transform>(goblin).unwrap().translation.x = at.x;
         assert!(run(&mut world, 0.05).is_empty());
+    }
+
+    #[test]
+    fn mortar_matches_same_floor_number_across_neighbouring_buildings() {
+        // #7541 (b) (`0x5FF951`): mortar 1020 compares floor byte `+0x24`, striking foes on the
+        // same floor number in a neighbouring building while skipping other floor numbers.
+        use opensacred_data::world::{Building, Cell, Layer, LayerCell, SIDE, Sector};
+        let open = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        let layer_cell = LayerCell {
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        let layer = |x: u32, y: u32| Layer {
+            x,
+            y,
+            width: 3,
+            height: 3,
+            cells: vec![layer_cell; 9],
+        };
+        // Two neighbouring buildings at (4,4) and (8,4): building A has layer 1 (floor 1),
+        // building B has layer 2 (floor 1) and layer 3 (floor 2).
+        let mut heights = crate::terrain::Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![open; SIDE * SIDE],
+            statics: Vec::new(),
+            layers: vec![layer(4, 4), layer(8, 4), layer(8, 4)],
+            buildings: vec![
+                Building {
+                    cell: u16::try_from(4 * SIDE + 4).unwrap(),
+                    floors: vec![1],
+                    heights: vec![0],
+                    open: false,
+                },
+                Building {
+                    cell: u16::try_from(4 * SIDE + 8).unwrap(),
+                    floors: vec![2, 3],
+                    heights: vec![0, 1],
+                    open: false,
+                },
+            ],
+        });
+        let level_a_f1 = Some((0, 0, 1));
+        let level_b_f1 = Some((0, 0, 2));
+        let level_b_f2 = Some((0, 0, 3));
+        assert_eq!(heights.floor_number(level_a_f1), 1);
+        assert_eq!(heights.floor_number(level_b_f1), 1);
+        assert_eq!(heights.floor_number(level_b_f2), 2);
+
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<Messages<fight::Hit>>();
+        world.init_resource::<Messages<crate::sfx::PlayAt>>();
+        world.insert_resource(heights);
+        let dwarf = world.spawn_empty().id();
+        let at = crate::paths::centre((6, 5));
+        let mut spawn_on = |lvl: Level| {
+            let mind = Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8));
+            world
+                .spawn((
+                    Transform::from_xyz(at.x + 20.0, 0.0, at.y),
+                    InTheWay::of(0, 0, lvl),
+                    mind,
+                    Health {
+                        current: 40,
+                        most: 40,
+                        level: 1,
+                    },
+                ))
+                .id()
+        };
+        let same_floor_other_bldg = spawn_on(level_b_f1);
+        let other_floor_other_bldg = spawn_on(level_b_f2);
+        let on_ground = spawn_on(None);
+        world.spawn(Shell::thrown(dwarf, at, level_a_f1, [20.0, 20.0, 0.0, 0.0]));
+        world
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f32(MORTAR_DELAY + 0.05));
+        world.run_system_once(explode).expect("explode runs");
+        let struck: Vec<Entity> = world
+            .resource_mut::<Messages<fight::Hit>>()
+            .drain()
+            .map(|h| h.target)
+            .collect();
+        assert_eq!(struck, [same_floor_other_bldg]);
+        assert!(!struck.contains(&other_floor_other_bldg));
+        assert!(!struck.contains(&on_ground));
     }
 }
