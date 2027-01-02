@@ -264,15 +264,15 @@ fn flash_copies(
 fn run_mines(
     mut commands: Commands,
     time: Res<Time>,
-    mut shown: Query<(Entity, &mut MineLook)>,
+    mut shown: Query<(Entity, &mut MineLook, &Transform)>,
     mines: Query<(), With<Mine>>,
     mut visibility: Query<&mut Visibility>,
-    (mut dice, mut meshes): (ResMut<Dice>, ResMut<Assets<Mesh>>),
+    (mut dice, mut meshes, orders): (ResMut<Dice>, ResMut<Assets<Mesh>>, crate::fx::Orders),
 ) {
     let dt = time.delta_secs().min(0.1);
     let s = iso::MODEL_SCALE;
     let ramp = DwarfMine::ramp();
-    for (entity, mut look) in &mut shown {
+    for (entity, mut look, place) in &mut shown {
         if !mines.contains(look.mine) {
             if let Some(model) = look.model {
                 commands.entity(model).try_despawn();
@@ -310,6 +310,7 @@ fn run_mines(
             );
         }
         if let Some(mut mesh) = meshes.get_mut(&*smoke) {
+            quads.in_order(orders.at(place.translation), place.translation);
             quads.into_mesh(&mut mesh);
         }
     }
@@ -350,13 +351,13 @@ fn sign(
 /// each standing on its foot on the circle and pointing out by its turn, the texture's foot at it.
 fn run_signs(
     time: Res<Time>,
-    mut signs: Query<(&Sign, &mut SignLook)>,
-    (mut dice, mut meshes): (ResMut<Dice>, ResMut<Assets<Mesh>>),
+    mut signs: Query<(&Sign, &mut SignLook, &Transform)>,
+    (mut dice, mut meshes, orders): (ResMut<Dice>, ResMut<Assets<Mesh>>, crate::fx::Orders),
 ) {
     let dt = time.delta_secs().min(0.1);
     let ramp = MineSign::ramp();
     let lift = Vec3::Y * crate::iso::GROUND_LIFT;
-    for (sign, mut look) in &mut signs {
+    for (sign, mut look, place) in &mut signs {
         let SignLook {
             look: tongues,
             mesh,
@@ -386,6 +387,11 @@ fn run_signs(
             );
         }
         if let Some(mut mesh) = meshes.get_mut(&*mesh) {
+            let origin = place.translation;
+            quads.in_order(
+                orders.borne_by(sign.caster).or_else(|| orders.at(origin)),
+                origin,
+            );
             quads.into_mesh(&mut mesh);
         }
     }
@@ -478,5 +484,95 @@ mod tests {
             Some(&RenderLayers::layer(iso::UNTINTED))
         );
         assert_eq!(app.world().get::<RenderLayers>(base_mesh), None);
+    }
+
+    #[test]
+    fn run_mines_and_run_signs_order_quads_in_order() {
+        // #7353: `mines::run_mines` uses `orders.at(origin)` and `mines::run_signs` uses
+        // `orders.borne_by(sign.caster)`.
+        let back = -iso::forward();
+        let looked = iso::ground(10.0, 10.0);
+        let origin = iso::ground(22.7, 13.6);
+        let anchor = iso::ground(30.5, 13.5).extend(crate::models::PLACE);
+        let mut app = crate::fx::tests::looks_app();
+        app.init_resource::<Dice>();
+        let world = app.world_mut();
+        world.spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(looked - iso::forward() * iso::DISTANCE),
+        ));
+        let slot = world
+            .resource_mut::<crate::models::Anchors>()
+            .set_test_slot(anchor, Vec4::ZERO);
+        let dwarf = world
+            .spawn((
+                crate::models::Ordered::with_slot(slot),
+                GlobalTransform::from_translation(origin),
+            ))
+            .id();
+
+        let mine_entity = world
+            .spawn((Mine::for_test(dwarf), Transform::from_translation(origin)))
+            .id();
+        let smoke_mesh = world.resource_mut::<Assets<Mesh>>().add(empty());
+        let mut mine_look = DwarfMine::new(&mut Rng::of(1, 2, 3));
+        mine_look.system.particles.push(particles::Particle {
+            place: [0.0, 0.0, 80.0],
+            velocity: [0.0; 3],
+            buoyancy: 0.0,
+            size: 12.0,
+            life: 200.0,
+            angle: 0.0,
+            spin: 0.0,
+            layer: 0,
+            frame: 0,
+            colour: [1.0; 3],
+        });
+        world.spawn((
+            Transform::from_translation(origin),
+            MineLook {
+                mine: mine_entity,
+                look: mine_look,
+                model: None,
+                flashes: Vec::new(),
+                smoke: smoke_mesh.clone(),
+            },
+        ));
+
+        let sign_mesh = world.resource_mut::<Assets<Mesh>>().add(empty());
+        world.spawn((
+            Transform::from_translation(origin),
+            Sign::for_test(dwarf),
+            SignLook {
+                look: MineSign::new(),
+                mesh: sign_mesh.clone(),
+            },
+        ));
+
+        crate::fx::tests::tick(world, 0.05);
+        world.run_system_cached(run_mines).unwrap();
+        world.run_system_cached(run_signs).unwrap();
+
+        let smoke_quads = crate::fx::tests::quads_of(world, &smoke_mesh);
+        assert!(!smoke_quads.is_empty());
+        let max_depth = (origin - looked).dot(back) + 5.0;
+        for (corners, _) in smoke_quads {
+            for corner in corners {
+                let depth = (origin + corner - looked).dot(back);
+                assert!(
+                    depth <= max_depth,
+                    "mine smoke unsqueezed: depth={depth} > max={max_depth}"
+                );
+            }
+        }
+
+        let sign_quads = crate::fx::tests::quads_of(world, &sign_mesh);
+        assert!(!sign_quads.is_empty());
+        let un_clamped = (origin - looked).dot(back);
+        let sign_depth = (origin + sign_quads[0].0[0] - looked).dot(back);
+        assert!(
+            sign_depth > un_clamped + 100.0,
+            "expected mine sign tongues to take bearer floor clamp ({sign_depth} vs {un_clamped})"
+        );
     }
 }

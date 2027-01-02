@@ -90,7 +90,12 @@ pub(super) fn chain(
             continue;
         }
         let first = chain.first.take();
-        let Ok(from) = places.get(chain.last).map(GlobalTransform::translation) else {
+        let Some(from) = chain.impact.or_else(|| {
+            places
+                .get(chain.last)
+                .ok()
+                .map(GlobalTransform::translation)
+        }) else {
             commands.entity(entity).despawn();
             continue;
         };

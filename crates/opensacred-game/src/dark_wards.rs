@@ -109,10 +109,11 @@ fn show(
             .spawn((
                 model_looks::scene(&assets, &model),
                 Transform::from_translation(at.translation()).with_scale(Vec3::ZERO),
-                model_looks::Ordered::default(),
+                model_looks::OrderedWith(ward.bearer),
                 DespawnOnExit(AppState::InGame),
             ))
             .id();
+        crate::buildings::follow_layer(&mut commands, model, vec![ward.bearer]);
         commands
             .entity(entity)
             .remove::<(Ward, crate::fx::Resumes<DarkWard>)>()
@@ -130,8 +131,10 @@ fn show(
                     playing: false,
                 },
                 Transform::from_translation(at.translation()),
+                Visibility::default(),
                 daynight::Light(DARK_WARD_LIGHT),
             ));
+        crate::buildings::follow_layer(&mut commands, entity, vec![ward.bearer]);
     }
 }
 
@@ -346,5 +349,67 @@ mod tests {
             false,
             u32::from(opensacred_rules::spells::SHIELD_WALL)
         ));
+    }
+
+    #[test]
+    fn show_orders_ward_model_with_bearer_and_follows_bearer_layer() {
+        // #7353: dark ward model uses `OrderedWith(bearer)` (inheriting the bearer's anchor and
+        // upper-floor clamp) and follows the bearer's building layer (`Layered`/`LayerOf`).
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .insert_resource(Looks {
+                made: true,
+                models: [
+                    Some("models/magicshield2.glb".into()),
+                    Some("models/magicshield.glb".into()),
+                ],
+            })
+            .add_systems(Update, show);
+        let bearer_layer = crate::buildings::Layered {
+            building: Some((5, 5)),
+            layer: 2,
+            open: false,
+        };
+        let bearer = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_xyz(10.0, 40.0, 20.0),
+                model_looks::Ordered::with_slot(0),
+                bearer_layer,
+            ))
+            .id();
+        let ward_entity = app
+            .world_mut()
+            .spawn(Ward {
+                bearer,
+                arrows: true,
+                seconds: 10.0,
+            })
+            .id();
+
+        app.update();
+
+        let shown = app.world().get::<Shown>(ward_entity).expect("Shown");
+        let model = shown.model;
+        assert!(
+            app.world().get::<model_looks::Ordered>(model).is_none(),
+            "ward model must use OrderedWith, not standalone Ordered"
+        );
+        assert_eq!(
+            app.world()
+                .get::<model_looks::OrderedWith>(model)
+                .map(|w| w.0),
+            Some(bearer)
+        );
+        assert_eq!(
+            app.world().get::<crate::buildings::Layered>(model),
+            Some(&bearer_layer)
+        );
+        assert_eq!(
+            app.world().get::<crate::buildings::LayerOf>(model),
+            Some(&crate::buildings::LayerOf(bearer))
+        );
     }
 }

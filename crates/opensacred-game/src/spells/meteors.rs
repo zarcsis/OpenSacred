@@ -93,7 +93,7 @@ pub(super) fn meteor(
     ),
     (mut hits, mut sounds, mut dice): (
         MessageWriter<fight::Hit>,
-        MessageWriter<crate::sfx::Play>,
+        MessageWriter<crate::sfx::PlayAt>,
         ResMut<Dice>,
     ),
 ) {
@@ -103,18 +103,19 @@ pub(super) fn meteor(
         if meteor.lands > spells::METEOR_FALLS {
             continue;
         }
-        if meteor.lands + dt > spells::METEOR_FALLS {
+        if *visibility == Visibility::Hidden {
+            *visibility = Visibility::Inherited;
             let tenths = f32::from(u16::try_from(dice.0.below(10)).unwrap_or(0));
             let coin = usize::try_from(dice.0.below(2)).unwrap_or(0);
-            sounds.write(crate::sfx::Play {
+            sounds.write(crate::sfx::PlayAt {
                 sound: crate::sfx::Of::Id(METEOR_SOUNDS[coin]),
-                at: Some(entity),
+                point: meteor.at,
                 rate: (0.4 + tenths / 45.0, crate::sfx::Roll::None),
+                factor: 1.0,
             });
         }
         if meteor.lands > 0.0 {
             // Falling from 500 at 800 a second.
-            *visibility = Visibility::Inherited;
             transform.translation =
                 meteor.at + Vec3::Y * (meteor.lands / spells::METEOR_FALLS * 500.0);
             continue;

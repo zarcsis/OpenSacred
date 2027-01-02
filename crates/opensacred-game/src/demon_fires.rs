@@ -246,7 +246,7 @@ fn dress(
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
 )]
 fn run(
-    time: Res<Time>,
+    (time, orders): (Res<Time>, crate::fx::Orders),
     mut fires: Query<(&mut Shown, &Transform)>,
     mut spheres: Query<&mut Transform, (With<SphereOf>, Without<Shown>)>,
     (looks, mut dice, mut meshes, mut materials): (
@@ -289,6 +289,7 @@ fn run(
             );
         }
         if let Some(mut mesh) = meshes.get_mut(&shown.mesh) {
+            quads.in_order(orders.at(place.translation), place.translation);
             quads.into_mesh(&mut mesh);
         }
     }
@@ -452,5 +453,60 @@ mod tests {
             app.world().get::<RenderLayers>(outer_mesh),
             Some(&RenderLayers::layer(iso::UNTINTED))
         );
+    }
+
+    #[test]
+    fn run_orders_demon_fire_rays_in_order() {
+        // #7353: `demon_fires::run` must call `quads.in_order(orders.at(origin), origin)`.
+        let back = -iso::forward();
+        let looked = iso::ground(10.0, 10.0);
+        let origin = iso::ground(22.7, 13.6);
+        let mut app = crate::fx::tests::looks_app();
+        app.init_resource::<Dice>()
+            .init_resource::<Looks>()
+            .init_asset::<ModelMaterial>();
+        let world = app.world_mut();
+        world.spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(looked - iso::forward() * iso::DISTANCE),
+        ));
+        let mesh = world.resource_mut::<Assets<Mesh>>().add(empty());
+        let mut fire = DemonFire::new((1.5, 4.0));
+        fire.system.particles.push(particles::Particle {
+            place: [0.0, 0.0, 80.0],
+            velocity: [0.0; 3],
+            buoyancy: 0.0,
+            size: 20.0,
+            life: 200.0,
+            angle: 0.0,
+            spin: 0.0,
+            layer: 0,
+            frame: 0,
+            colour: [1.0; 3],
+        });
+        world.spawn((
+            Transform::from_translation(origin),
+            Shown {
+                fire,
+                spheres: [None, None],
+                materials: None,
+                mesh: mesh.clone(),
+            },
+        ));
+        crate::fx::tests::tick(world, 0.05);
+        world.run_system_cached(run).unwrap();
+
+        let quads = crate::fx::tests::quads_of(world, &mesh);
+        assert!(!quads.is_empty());
+        let max_depth = (origin - looked).dot(back) + 5.0;
+        for (corners, _) in quads {
+            for corner in corners {
+                let depth = (origin + corner - looked).dot(back);
+                assert!(
+                    depth <= max_depth,
+                    "demon fire ray unsqueezed: depth={depth} > max={max_depth}"
+                );
+            }
+        }
     }
 }

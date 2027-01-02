@@ -161,7 +161,7 @@ struct StepFires {
 /// until it may strike again; ends as its sector leaves the 3 × 3 about the hero, as the
 /// original's 878 does (`0x495711`, `0x5A6210`; [`crate::sectors::EndsIdle`]).
 #[derive(Component)]
-#[require(crate::sectors::EndsIdle)]
+#[require(crate::sectors::EndsIdle, Transform)]
 pub struct StepFire {
     fire: Arc<Fire>,
     system: System,
@@ -218,6 +218,7 @@ struct Unburnt(u8);
 /// A last burning of the generic system's variant 7 or 8 (#1262): its flames' data, particles and
 /// dice, its flames' mesh and its scorch's.
 #[derive(Component)]
+#[require(Transform)]
 struct DeathFire {
     fire: Arc<Fire>,
     system: System,
@@ -305,11 +306,12 @@ fn ignite(
 fn burn_on(
     mut commands: Commands,
     time: Res<Time>,
-    mut fires: Query<(Entity, &mut DeathFire)>,
+    mut fires: Query<(Entity, &mut DeathFire, &Transform)>,
     mut meshes: ResMut<Assets<Mesh>>,
+    orders: Orders,
 ) {
     let dt = time.delta_secs().min(0.1);
-    for (entity, mut burning) in &mut fires {
+    for (entity, mut burning, place) in &mut fires {
         let DeathFire {
             fire,
             system,
@@ -325,8 +327,12 @@ fn burn_on(
             commands.entity(entity).despawn();
             continue;
         };
+        let origin = place.translation;
+        let order = orders.at(origin);
         if let Some(mut mesh) = meshes.get_mut(&*flames) {
-            layer_quads(fire, system, 0).into_mesh(&mut mesh);
+            let mut quads = layer_quads(fire, system, 0);
+            quads.in_order(order, origin);
+            quads.into_mesh(&mut mesh);
         }
         if let Some(mut mesh) = scorch.as_ref().and_then(|handle| meshes.get_mut(handle)) {
             let half = SCORCH_HALF;
@@ -346,6 +352,7 @@ fn burn_on(
                 ],
                 [1.0, 1.0, 1.0, alpha],
             );
+            quads.in_order(order, origin + Vec3::Y * crate::iso::GROUND_LIFT);
             quads.into_mesh(&mut mesh);
         }
     }
@@ -1884,13 +1891,13 @@ fn push_particle(quads: &mut Quads, fire: &Fire, particle: &Particle, sign: f32)
 fn smoulder(
     mut commands: Commands,
     time: Res<Time>,
-    mut fires: Query<(Entity, &mut StepFire)>,
+    mut fires: Query<(Entity, &mut StepFire, &Transform)>,
     mut meshes: ResMut<Assets<Mesh>>,
-    settings: Option<Res<crate::settings::Settings>>,
+    (settings, orders): (Option<Res<crate::settings::Settings>>, Orders),
 ) {
     let dt = time.delta_secs().min(0.1);
     let top = crate::settings::detail(settings.as_deref()) == 2;
-    for (entity, mut step) in &mut fires {
+    for (entity, mut step, place) in &mut fires {
         let StepFire {
             fire,
             system,
@@ -1912,13 +1919,16 @@ fn smoulder(
             commands.entity(entity).despawn();
             continue;
         }
+        let origin = place.translation;
+        let order = orders.at(origin);
         let quads = if drawn {
             drawn_quads(fire, system, layers.len())
         } else {
             layers.iter().map(|_| Quads::default()).collect()
         };
-        for (quads, handle) in quads.into_iter().zip(layers) {
+        for (mut quads, handle) in quads.into_iter().zip(layers) {
             if let Some(mut mesh) = meshes.get_mut(handle) {
+                quads.in_order(order, origin);
                 quads.into_mesh(&mut mesh);
             }
         }
@@ -1950,6 +1960,7 @@ fn smoulder(
                     [1.0; 4],
                 );
             }
+            quads.in_order(order, origin + Vec3::Y * crate::iso::GROUND_LIFT);
             quads.into_mesh(&mut mesh);
         }
     }

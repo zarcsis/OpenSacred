@@ -729,6 +729,8 @@ fn a_steps_small_fire_draws_its_flames_and_smoke_at_the_top_detail_alone_the_bre
         let mut world = World::new();
         world.init_resource::<Time>();
         world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<bevy::render::storage::ShaderBuffer>>();
+        world.init_resource::<crate::models::Anchors>();
         let mut settings = crate::settings::Settings::default();
         settings.graphics.detail = detail;
         world.insert_resource(settings);
@@ -780,6 +782,8 @@ fn a_steps_small_fire_lays_its_burnt_ground_at_every_detail_and_goes_with_it() {
         let mut world = World::new();
         world.init_resource::<Time>();
         world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<bevy::render::storage::ShaderBuffer>>();
+        world.init_resource::<crate::models::Anchors>();
         let mut settings = crate::settings::Settings::default();
         settings.graphics.detail = detail;
         world.insert_resource(settings);
@@ -1696,4 +1700,109 @@ fn scorch_keeps_dead_npc_casters_fire_burning_and_strikes_turned_former_ally() {
     world.entity_mut(dead_caster).despawn();
     world.run_system_cached(scorch).unwrap();
     assert!(world.get::<StepFire>(fire).is_none());
+}
+
+#[test]
+fn burn_on_and_smoulder_squeeze_flames_scorch_and_ground_in_order() {
+    // #7353: `burn_on` (flames + scorch) and `smoulder` (flames + ground) must call
+    // `quads.in_order` so vertices nearer than the cell depth are laid back into cell order.
+    let back = -iso::forward();
+    let looked = iso::ground(10.0, 10.0);
+    let origin = iso::ground(22.7, 13.6);
+    let mut app = looks_app();
+    let world = app.world_mut();
+    world.spawn((
+        Camera3d::default(),
+        GlobalTransform::from_translation(looked - iso::forward() * iso::DISTANCE),
+    ));
+
+    let death_flames = world.resource_mut::<Assets<Mesh>>().add(empty());
+    let death_scorch = world.resource_mut::<Assets<Mesh>>().add(empty());
+    let mut death_sys = System::new(4);
+    death_sys.particles.push(Particle {
+        place: [0.0, 0.0, 60.0],
+        velocity: [0.0; 3],
+        buoyancy: 0.0,
+        size: 10.0,
+        life: 200.0,
+        angle: 0.0,
+        spin: 0.0,
+        layer: 0,
+        frame: 0,
+        colour: [1.0; 3],
+    });
+    world.spawn((
+        Transform::from_translation(origin),
+        DeathFire {
+            fire: Arc::new(small_fire()),
+            system: death_sys,
+            dice: Rng::of(1, 2, 3),
+            flames: death_flames.clone(),
+            scorch: Some(death_scorch.clone()),
+        },
+    ));
+
+    let step_flames = world.resource_mut::<Assets<Mesh>>().add(empty());
+    let step_ground = world.resource_mut::<Assets<Mesh>>().add(empty());
+    let mut step_sys = System::new(4);
+    step_sys.particles.push(Particle {
+        place: [0.0, 0.0, 60.0],
+        velocity: [0.0; 3],
+        buoyancy: 0.0,
+        size: 10.0,
+        life: 200.0,
+        angle: 0.0,
+        spin: 0.0,
+        layer: 0,
+        frame: 0,
+        colour: [1.0; 3],
+    });
+    world.spawn((
+        Transform::from_translation(origin),
+        StepFire {
+            fire: Arc::new(small_fire()),
+            system: step_sys,
+            dice: Rng::of(1, 2, 3),
+            meshes: vec![step_flames.clone()],
+            ground: Some(step_ground.clone()),
+            top_detail: false,
+            level: None,
+            caster: None,
+            object: None,
+            cooldown: 0.0,
+        },
+    ));
+
+    tick(world, 0.05);
+    world.run_system_cached(burn_on).unwrap();
+    world.run_system_cached(smoulder).unwrap();
+
+    // Expected cell depth at `origin` (`Orders::at(origin)`).
+    let expected = InOrder::of(
+        crate::models::anchor(&crate::terrain::Heights::default(), origin),
+        0.0,
+        origin,
+        looked,
+        BODY,
+    );
+    let max_depth = (expected.place - looked).dot(back) + expected.beyond + 0.05;
+    for (label, handle, lift) in [
+        ("death flames", &death_flames, 0.0),
+        ("death scorch", &death_scorch, iso::GROUND_LIFT),
+        ("step flames", &step_flames, 0.0),
+        ("step ground", &step_ground, iso::GROUND_LIFT),
+    ] {
+        let quads = quads_of(world, handle);
+        assert!(!quads.is_empty(), "{label} should emit quads");
+        for (corners, _) in quads {
+            for corner in corners {
+                let world_pt = origin + Vec3::Y * lift + corner;
+                let depth = (world_pt - looked).dot(back);
+                assert!(
+                    depth <= max_depth,
+                    "{label} vertex unsqueezed: depth={depth} > max={max_depth}"
+                );
+            }
+        }
+    }
 }

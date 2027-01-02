@@ -144,11 +144,17 @@ fn mark(mut commands: Commands, pieces: Query<Entity, Added<Piece>>) {
     }
 }
 
+/// The lit torch item types (`TORCH_SMALL_ON`, `TORCH_LARGE_ON`, `0x428150`), which `0x5CDB60`
+/// handles first (in `torches`) and never passes on to weapon glows or unique effects.
+const TORCHES: [u32; 2] = [0x1600, 0x1601];
+
 /// The bonus slots of a weapon in hand, each its condition and its effect, in the order that
 /// `0x5CEA50` reads them: its own record's, then each socketed item's; a creature's of its arms,
-/// the hero's of its weapon set's half for that hand.
+/// the hero's of its weapon set's half for that hand (or the other half for a two-handed weapon)
+/// matching `item`.
 fn bonus_slots(
     hand: &crate::npcs::Wielded,
+    item: u32,
     holder: Entity,
     holders: &Query<&crate::npcs::Arms>,
     (sets, tables): (Option<&crate::sets::WeaponSets>, &crate::drops::Tables),
@@ -163,12 +169,14 @@ fn bonus_slots(
     match holders.get(holder) {
         Ok(arms) => arms
             .in_hand(hand.slot())
-            .map(|(item, values)| own(&tables.own_values(&tables.held_item(item, 1, values))))
+            .map(|(held, values)| own(&tables.own_values(&tables.held_item(held, 1, values))))
             .unwrap_or_default(),
         Err(_) => sets
             .and_then(|sets| {
                 let halves = sets.halves.get(sets.selected)?;
-                let dropped = halves[hand.half()].as_ref()?;
+                let dropped = [hand.half(), 1 - hand.half()]
+                    .into_iter()
+                    .find_map(|half| halves[half].as_ref().filter(|d| d.item == item))?;
                 let mut slots = own(&tables.own_values(dropped));
                 for socketed in &dropped.socketed {
                     slots.extend(own(&socketed.values));
@@ -223,18 +231,21 @@ fn seek(
         let item = piece.item();
         let style = || {
             let (wielded, holder, tables) = (wielded?, holder?, tables.as_deref()?);
-            named(GLOW_AT)?;
-            let slots = bonus_slots(wielded, holder.0, &holders, (sets.as_deref(), tables));
+            let slots = bonus_slots(wielded, item, holder.0, &holders, (sets.as_deref(), tables));
             rules::bonus_style(slots)
         };
-        let kind = if item == WORMS_SWORD {
+        let kind = if TORCHES.contains(&item) || crate::torches::lit(piece.model()) {
+            None
+        } else if item == WORMS_SWORD {
             Some(Kind::Worms {
                 line: worms_line(named),
                 worms: MagicWorms::default(),
             })
         } else if let Some(style) = style() {
-            Some(Kind::Glow {
-                at: named(GLOW_AT).unwrap_or(model),
+            // `0x5CDB60` takes the bonus-style branch before testing `weapon_gl01`, so a styled
+            // weapon lacking the bone makes nothing rather than falling through to whip/wings.
+            named(GLOW_AT).map(|at| Kind::Glow {
+                at,
                 glow: WeaponGlow::new(style),
             })
         } else if item == WHIP {
@@ -536,5 +547,110 @@ mod tests {
         app.add_systems(Update, (despawn, mark));
         app.update();
         assert!(app.world().get_entity(piece).is_err());
+    }
+
+    #[test]
+    fn bonus_slots_checks_other_half_and_requires_matching_item() {
+        // #7363: hero `bonus_slots` falls back to `1 - hand.half()` and requires
+        // `dropped.item == piece.item()`, so `SeraBFG` (3809) over a glowing set gets no glow.
+        use opensacred_rules::fight::{Bonus, ItemValues};
+
+        let mut glowing = ItemValues::default();
+        glowing.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 5, // style 1 (red)
+            value: 10,
+        };
+        let tables = crate::drops::Tables::of_items(&[(500, 5, 0), (3809, 5, 0)])
+            .with_record_values(&[(500, glowing)]);
+        let mut sets = crate::sets::WeaponSets::default();
+        // Glowing weapon sits in left half (0) while its Wielded model sits on right hand (half 1).
+        sets.halves[0][0] = Some(tables.held_item(500, 1, None));
+
+        let mut world = World::new();
+        let hero = world.spawn_empty().id();
+        let mut holders = world.query::<&crate::npcs::Arms>();
+        let holders_ref = holders.query(&world);
+        let right_hand = crate::npcs::Wielded::in_slot(13);
+        assert_eq!(right_hand.half(), 1);
+        assert_eq!(
+            rules::bonus_style(bonus_slots(
+                &right_hand,
+                500,
+                hero,
+                &holders_ref,
+                (Some(&sets), &tables)
+            )),
+            Some(1)
+        );
+        assert!(
+            bonus_slots(
+                &right_hand,
+                3809,
+                hero,
+                &holders_ref,
+                (Some(&sets), &tables)
+            )
+            .is_empty(),
+            "SeraBFG (3809) must not inherit bonus slots from hidden weapon set item 500"
+        );
+    }
+
+    #[test]
+    fn seek_skips_torches_and_blocks_whip_fallback_when_styled_lacks_glow_bone() {
+        // #7363 (`0x5CDB60`): torches (0x1600/0x1601) are skipped before glows; a styled weapon
+        // without `weapon_gl01` makes nothing rather than falling through to WHIP/WINGS.
+        use opensacred_rules::fight::{Bonus, ItemValues};
+
+        let mut styled = ItemValues::default();
+        styled.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 5, // style 1
+            value: 10,
+        };
+
+        let run_seek = |item: u32, bone_name: &str, in_set: bool| -> usize {
+            let mut app = App::new();
+            let tables = crate::drops::Tables::of_items(&[(item, 5, 0)]).with_record_values(&[(
+                item,
+                if in_set {
+                    styled
+                } else {
+                    ItemValues::default()
+                },
+            )]);
+            let mut sets = crate::sets::WeaponSets::default();
+            if in_set {
+                sets.halves[0][1] = Some(tables.held_item(item, 1, None));
+            }
+            app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+                .init_asset::<Mesh>()
+                .init_asset::<Effect>()
+                .init_resource::<Looks>()
+                .insert_resource(tables)
+                .insert_resource(sets)
+                .add_systems(Update, seek);
+            let hero = app.world_mut().spawn_empty().id();
+            let weapon = app
+                .world_mut()
+                .spawn((
+                    Piece::in_hand(item),
+                    Unsought,
+                    crate::npcs::Wielded::in_slot(13),
+                    crate::models::OrderedWith(hero),
+                ))
+                .id();
+            app.world_mut()
+                .spawn((Name::new(bone_name.to_owned()), ChildOf(weapon)));
+            app.update();
+            app.world_mut().query::<&Shown>().iter(app.world()).count()
+        };
+        // Torches with styled bonus + `weapon_gl01` must make nothing.
+        assert_eq!(run_seek(0x1600, GLOW_AT, true), 0);
+        assert_eq!(run_seek(0x1601, GLOW_AT, true), 0);
+        // Styled WHIP with `weapon_fx01` but NO `weapon_gl01` must make nothing (no WHIP fallback).
+        assert_eq!(run_seek(WHIP, FX01, true), 0);
+        // Unstyled WHIP with `weapon_fx01` still makes its whip effect.
+        assert_eq!(run_seek(WHIP, FX01, false), 1);
     }
 }

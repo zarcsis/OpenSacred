@@ -86,18 +86,27 @@ fn wield(
             continue;
         }
         // A creature's of its arms, its type's record's where the item maker gave it none; the
-        // hero's, which has none, of its set's half for that hand, else the other half's, where a
-        // weapon of both hands lies in one half and its model in the other hand.
+        // hero's, which has none, of its set's half for that hand (or the other half for a
+        // two-handed weapon) whose item matches the wielded piece, else the piece's own record
+        // (such as `SeraBFG` 3809 wielded over a hidden weapon set).
         let values = match holders.get(holder.0) {
             Ok(arms) => arms
                 .in_hand(hand.slot())
                 .map(|(item, values)| tables.own_values(&tables.held_item(item, 1, values))),
-            Err(_) => sets.as_ref().and_then(|sets| {
-                let halves = sets.halves.get(sets.selected)?;
-                let [this, other] = [hand.half(), 1 - hand.half()]
-                    .map(|half| halves[half].as_ref().map(|dropped| tables.values(dropped)));
-                this.or(other)
-            }),
+            Err(_) => {
+                let from_set = sets.as_ref().and_then(|sets| {
+                    let halves = sets.halves.get(sets.selected)?;
+                    [hand.half(), 1 - hand.half()].into_iter().find_map(|half| {
+                        let dropped = halves[half].as_ref()?;
+                        piece
+                            .is_none_or(|piece| dropped.item == piece.item())
+                            .then(|| tables.values(dropped))
+                    })
+                });
+                from_set.or_else(|| {
+                    piece.map(|piece| tables.own_values(&tables.held_item(piece.item(), 1, None)))
+                })
+            }
         };
         if let Some((element, share)) =
             values.and_then(|v| rules.0.weapon_element(v.damage.map(|[_, most]| most)))
@@ -362,5 +371,51 @@ impl Plugin for ArrowElementsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use opensacred_rules::arrows::Element;
+    use opensacred_rules::fight::{ItemValues, Rules};
+
+    use super::*;
+
+    #[test]
+    fn wield_uses_piece_own_record_when_weapon_set_holds_different_item() {
+        // #7363: wielding `SeraBFG` (3809) over a fire weapon set must read 3809's own magic
+        // record instead of the hidden fire weapon in `WeaponSets`.
+        let fire_sword = ItemValues {
+            damage: [[10.0, 20.0], [500.0, 600.0], [0.0; 2], [0.0; 2]],
+            ..ItemValues::default()
+        };
+        let sera_bfg = ItemValues {
+            damage: [[10.0, 20.0], [0.0; 2], [500.0, 600.0], [0.0; 2]],
+            ..ItemValues::default()
+        };
+        let tables = crate::drops::Tables::of_items(&[(100, 5, 0), (3809, 5, 0)])
+            .with_record_values(&[(100, fire_sword), (3809, sera_bfg)]);
+        let mut sets = crate::sets::WeaponSets::default();
+        sets.halves[0][1] = Some(tables.held_item(100, 1, None));
+
+        let mut app = App::new();
+        app.insert_resource(tables)
+            .insert_resource(sets)
+            .insert_resource(crate::fight::Rules(Rules::default()))
+            .add_systems(Update, wield);
+
+        let hero = app.world_mut().spawn_empty().id();
+        let bfg = app
+            .world_mut()
+            .spawn((
+                crate::npcs::Wielded::in_slot(13),
+                crate::models::OrderedWith(hero),
+                crate::npcs::Piece::in_hand(3809),
+            ))
+            .id();
+        app.update();
+
+        let elemental = app.world().get::<Elemental>(bfg).expect("bfg elemental");
+        assert_eq!(elemental.element, Element::Magic);
     }
 }

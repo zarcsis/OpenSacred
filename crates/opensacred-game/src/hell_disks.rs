@@ -149,6 +149,7 @@ fn show(
                 .spawn((
                     model_looks::scene(&assets, model),
                     Transform::from_translation(place.translation)
+                        .with_rotation(iso::model_turn(0.0))
                         .with_scale(Vec3::splat(particles::HELL_DISK_SCALE * iso::MODEL_SCALE)),
                     model_looks::Ordered::default(),
                     // Hidden until `dress` has dressed it and started its clip (#4090).
@@ -338,7 +339,7 @@ fn ground_of(heights: &crate::terrain::Heights, at: Vec3) -> f32 {
 )]
 fn fly(
     mut commands: Commands,
-    (time, heights): (Res<Time>, Res<crate::terrain::Heights>),
+    (time, heights, orders): (Res<Time>, Res<crate::terrain::Heights>, crate::fx::Orders),
     mut shown: Query<(Entity, &mut Shown)>,
     disks: Query<&Transform, With<crate::spells::HellDisk>>,
     (mut transforms, mut planes): (
@@ -405,8 +406,10 @@ fn fly(
             (Vec2::ZERO, 1.0),
             particles::HELL_DISK_GLOW_COLOUR,
         );
-        for (mesh, quads) in look.meshes.iter().zip([trail, glow]) {
+        let order = orders.at(look.place);
+        for (mesh, mut quads) in look.meshes.iter().zip([trail, glow]) {
             if let Some(mut mesh) = meshes.get_mut(mesh) {
+                quads.in_order(order, Vec3::ZERO);
                 quads.into_mesh(&mut mesh);
             }
         }
@@ -474,6 +477,11 @@ mod tests {
             app.world()
                 .get::<crate::shadows::AtEveryDetail>(model)
                 .is_some()
+        );
+        // #7357: hell disk model spawns with `iso::model_turn(0.0)`, not identity rotation.
+        assert_eq!(
+            app.world().get::<Transform>(model).unwrap().rotation,
+            iso::model_turn(0.0)
         );
     }
 
@@ -552,5 +560,73 @@ mod tests {
             copies,
             vec![(Some(RenderLayers::layer(iso::UNTINTED)), true)]
         );
+    }
+
+    #[test]
+    fn fly_orders_trail_and_glow_in_order() {
+        // #7353: `hell_disks::fly` must call `quads.in_order(orders.at(look.place), Vec3::ZERO)`.
+        let back = -iso::forward();
+        let looked = iso::ground(10.0, 10.0);
+        let place = iso::ground(22.7, 13.6) + Vec3::Y * 80.0;
+        let mut app = crate::fx::tests::looks_app();
+        app.init_resource::<Dice>()
+            .init_resource::<Looks>()
+            .init_resource::<crate::terrain::Heights>()
+            .init_asset::<ModelMaterial>();
+        let world = app.world_mut();
+        world.spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(looked - iso::forward() * iso::DISTANCE),
+        ));
+        let trail = world.resource_mut::<Assets<Mesh>>().add(empty());
+        let glow = world.resource_mut::<Assets<Mesh>>().add(empty());
+        let disk = world
+            .spawn((crate::spells::HellDisk, Transform::from_translation(place)))
+            .id();
+        let lamp = world.spawn(Transform::from_translation(place)).id();
+        let mut look = HellDisk::new();
+        look.system.particles.push(particles::Particle {
+            place: models(place),
+            velocity: [0.0; 3],
+            buoyancy: 0.0,
+            size: 12.0,
+            life: 200.0,
+            angle: 0.0,
+            spin: 0.0,
+            layer: 0,
+            frame: 0,
+            colour: [1.0; 3],
+        });
+        world.spawn((
+            Transform::IDENTITY,
+            Shown {
+                disk: Some(disk),
+                look,
+                model: None,
+                place,
+                lamp,
+                meshes: [trail.clone(), glow.clone()],
+                materials: None,
+                playing: true,
+                visible: true,
+            },
+        ));
+        crate::fx::tests::tick(world, 0.05);
+        world.run_system_cached(fly).unwrap();
+
+        let max_depth = (place.with_y(0.0) - looked).dot(back) + 10.0;
+        for (label, handle) in [("trail", &trail), ("glow", &glow)] {
+            let quads = crate::fx::tests::quads_of(world, handle);
+            assert!(!quads.is_empty(), "{label} should emit quads");
+            for (corners, _) in quads {
+                for corner in corners {
+                    let depth = (corner - looked).dot(back);
+                    assert!(
+                        depth <= max_depth,
+                        "hell disk {label} unsqueezed: depth={depth} > max={max_depth}"
+                    );
+                }
+            }
+        }
     }
 }

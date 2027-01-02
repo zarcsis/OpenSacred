@@ -13,7 +13,7 @@ use super::*;
 #[serde(rename = "SpellMineSign")]
 pub(crate) struct MineSign {
     #[serde(with = "crate::names::required")]
-    pub(super) caster: Entity,
+    pub(crate) caster: Entity,
     pub(super) left: u32,
     pub(super) total: u32,
     pub(super) cooldown: f32,
@@ -32,6 +32,19 @@ impl MineSign {
         let share = share as f32;
         share
     }
+
+    /// A minimal [`MineSign`] for cross-module unit tests.
+    #[cfg(test)]
+    pub(crate) fn for_test(caster: Entity) -> Self {
+        Self {
+            caster,
+            left: 3,
+            total: 5,
+            cooldown: 1.0,
+            damages: [0.0; 4],
+            level: None,
+        }
+    }
 }
 
 /// A mine lying where the sign laid it: its caster, its damages, its level and its time left;
@@ -44,6 +57,19 @@ pub(crate) struct Mine {
     pub(super) damages: [f32; 4],
     pub(super) level: Level,
     pub(super) left: f32,
+}
+
+#[cfg(test)]
+impl Mine {
+    /// A minimal [`Mine`] for cross-module unit tests.
+    pub(crate) fn for_test(caster: Entity) -> Self {
+        Self {
+            caster,
+            damages: [0.0; 4],
+            level: None,
+            left: 10.0,
+        }
+    }
 }
 
 /// Takes the mines' lock off `caster` as its sign goes (`sdk_DESTROY`, `0x5FBDB0` at
@@ -91,10 +117,7 @@ pub(super) fn mine(
         ),
         (Without<Body>, Without<Dies>),
     >,
-    (mut sounds, mut points): (
-        MessageWriter<crate::sfx::Play>,
-        MessageWriter<crate::sfx::PlayAt>,
-    ),
+    mut points: MessageWriter<crate::sfx::PlayAt>,
 ) {
     let dt = time.delta_secs();
     let laid: Vec<(Vec3, Level)> = mines
@@ -127,10 +150,11 @@ pub(super) fn mine(
             Transform::from_translation(here),
             DespawnOnExit(AppState::InGame),
         ));
-        sounds.write(crate::sfx::Play {
+        points.write(crate::sfx::PlayAt {
             sound: crate::sfx::Of::Id(MINE_LAID),
-            at: Some(entity),
+            point: here,
             rate: (0.45, crate::sfx::Roll::Share(0.1)),
+            factor: 1.0,
         });
         sign.left = sign.left.saturating_sub(1);
         sign.cooldown = BEAT;

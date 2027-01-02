@@ -137,8 +137,9 @@ fn make(
     }
 }
 
-/// Runs each ring a frame on (`0x7AB590`, `0x7AB680`): its lines standing on their feet at an
-/// eighth of their size, in the ramp's colour; it goes with its last line.
+/// Runs each ring a frame on (`0x7AB590`, `0x7AB680`): its lines standing on their feet, an
+/// eighth of their size to each side and twice their size tall, in the ramp's colour; it goes
+/// with its last line.
 fn run(
     mut commands: Commands,
     time: Res<Time>,
@@ -157,11 +158,14 @@ fn run(
         }
         let mut quads = Quads::default();
         for line in &ring.system.particles {
-            quads.push_footed(
+            quads.push_ray(
                 bolt_looks::world(line.place),
-                line.size * particles::REANIMATE_SIZE * s,
+                (
+                    line.size * particles::REANIMATE_SIZE * s,
+                    2.0 * line.size * s,
+                    0.0,
+                ),
                 0.0,
-                (Vec2::ZERO, 1.0),
                 ramp.at(line.life),
             );
         }
@@ -188,5 +192,62 @@ impl Plugin for ReanimationsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fx::tests::{looks_app, quads_of, tick};
+
+    #[test]
+    fn run_draws_lines_quarter_size_wide_and_double_size_tall() {
+        // #7357 (`0x7AB680`): each reanimation line is `0.25 * size * s` wide (`±0.125 * size * s`)
+        // and `2.0 * size * s` tall, not scaled 8x shorter by `push_footed`.
+        let mut app = looks_app();
+        app.init_resource::<Dice>();
+        let world = app.world_mut();
+        let mesh = world.resource_mut::<Assets<Mesh>>().add(empty());
+        let mut ring = Reanimate::new();
+        // Advance past emission so only our seeded particle is drawn.
+        ring.system.clock = 10.0;
+        ring.system.particles.push(particles::Particle {
+            place: [0.0; 3],
+            velocity: [0.0; 3],
+            buoyancy: 0.0,
+            size: 10.0,
+            life: 200.0,
+            angle: 0.0,
+            spin: 0.0,
+            layer: 0,
+            frame: 0,
+            colour: [1.0; 3],
+        });
+        world.spawn((
+            Ring {
+                ring,
+                mesh: mesh.clone(),
+            },
+            GlobalTransform::IDENTITY,
+        ));
+
+        tick(world, 0.0);
+        world.run_system_cached(run).unwrap();
+        let quads = quads_of(world, &mesh);
+        assert!(!quads.is_empty());
+        let (corners, _) = quads[0];
+        let s = iso::MODEL_SCALE;
+        let width = (corners[1] - corners[0]).length();
+        let height = (corners[3] - corners[0]).length();
+        assert!(
+            (width - 0.25 * 10.0 * s).abs() < 1e-3,
+            "expected width {}, got {width}",
+            0.25 * 10.0 * s
+        );
+        assert!(
+            (height - 2.0 * 10.0 * s).abs() < 1e-3,
+            "expected height {}, got {height}",
+            2.0 * 10.0 * s
+        );
     }
 }

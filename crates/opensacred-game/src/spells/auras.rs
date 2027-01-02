@@ -12,11 +12,11 @@ use super::*;
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[component(on_insert = Aura::marked)]
 #[serde(rename = "SpellAura")]
-pub(super) struct Aura {
+pub(crate) struct Aura {
     #[serde(with = "crate::names::required")]
     pub(super) caster: Entity,
     #[serde(with = "crate::names::optional")]
-    pub(super) follows: Option<Entity>,
+    pub(crate) follows: Option<Entity>,
     pub(super) reach: f32,
     /// Its area's classes, which a save keeps by its key ([`SpellObject::Aura`]).
     #[serde(skip)]
@@ -48,6 +48,24 @@ impl Aura {
                 .commands()
                 .entity(context.entity)
                 .insert(crate::sectors::EndsIdle);
+        }
+    }
+
+    /// A minimal [`Aura`] following `bearer` for cross-module unit tests.
+    #[cfg(test)]
+    pub(crate) fn for_test_following(bearer: Entity) -> Self {
+        Self {
+            caster: bearer,
+            follows: Some(bearer),
+            reach: 0.0,
+            classes: &[],
+            damages: None,
+            gives: Vec::new(),
+            key: spells::CHOIR,
+            level: None,
+            left: 5.0,
+            cooldown: 0.0,
+            strikes: Strikes::Bearer,
         }
     }
 }

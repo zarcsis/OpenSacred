@@ -226,18 +226,17 @@ fn run(
             );
         }
         let mut scorch = Quads::default();
-        let (sin, cos) = blast.scorch_turn.sin_cos();
         let half = particles::EXPLOSION_SCORCH_HALF * s;
-        let (a, b) = (
-            (across * cos + down * sin) * half,
-            (down * cos - across * sin) * half,
-        );
+        let corner = |x: f32, y: f32| {
+            let [x, y] = particles::flat_turn([x, y], blast.scorch_turn);
+            ground + across * x + down * y
+        };
         scorch.push_corners(
             [
-                ground - a - b,
-                ground + a - b,
-                ground + a + b,
-                ground - a + b,
+                corner(-half, -half),
+                corner(half, -half),
+                corner(half, half),
+                corner(-half, half),
             ],
             [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y],
             [1.0, 1.0, 1.0, blast.fade],
@@ -278,5 +277,48 @@ impl Plugin for ExplosionsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fx::tests::{looks_app, quads_of, tick};
+
+    #[test]
+    fn run_turns_scorch_with_flat_turn() {
+        // #7357: `explosions::run` turns its scorch quad by `particles::flat_turn`, matching the
+        // original's matrix sign rather than its inverse.
+        let mut app = looks_app();
+        app.init_resource::<Dice>();
+        let world = app.world_mut();
+        let parts: [Handle<Mesh>; 3] =
+            std::array::from_fn(|_| world.resource_mut::<Assets<Mesh>>().add(empty()));
+        let mut blast = Explosion::new(false, &mut Rng::of(1, 2, 3));
+        blast.scorch_turn = std::f32::consts::FRAC_PI_2;
+        world.spawn((
+            Blast {
+                blast,
+                meshes: parts.clone(),
+            },
+            GlobalTransform::IDENTITY,
+        ));
+
+        tick(world, 0.0);
+        world.run_system_cached(run).unwrap();
+        let [(corners, _)] = quads_of(world, &parts[1])
+            .try_into()
+            .expect("one scorch quad");
+        let (across, down) = iso::fx_axes();
+        let half = particles::EXPLOSION_SCORCH_HALF * iso::MODEL_SCALE;
+        let ground = Vec3::Y * crate::iso::GROUND_LIFT;
+        // Corner 1 is `[+half, -half]`; `flat_turn([+half, -half], pi/2) == [-half, -half]`.
+        let [rx, ry] = particles::flat_turn([half, -half], std::f32::consts::FRAC_PI_2);
+        let expected = ground + across * rx + down * ry;
+        assert!(
+            corners[1].distance(expected) < 1e-3,
+            "expected corner[1] at {expected}, got {}",
+            corners[1]
+        );
     }
 }

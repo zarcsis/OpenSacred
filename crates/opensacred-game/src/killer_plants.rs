@@ -123,7 +123,7 @@ fn grow(
 /// thorn, and its glow flat on the ground, of the half side its rise gives it.
 fn run(
     time: Res<Time>,
-    mut plants: Query<(Entity, &mut Plant, &GlobalTransform)>,
+    mut plants: Query<(&mut Plant, &GlobalTransform)>,
     mut meshes: ResMut<Assets<Mesh>>,
     orders: crate::fx::Orders,
 ) {
@@ -131,9 +131,10 @@ fn run(
     let s = iso::MODEL_SCALE;
     let (across, down) = iso::fx_axes();
     let lift = Vec3::Y * crate::iso::GROUND_LIFT;
-    for (entity, mut plant, place) in &mut plants {
-        // At the plant's place in the drawing order (#3458).
-        let (order, origin) = (orders.borne_by(entity), place.translation());
+    for (mut plant, place) in &mut plants {
+        // At the plant's place in the drawing order (#2188).
+        let origin = place.translation();
+        let order = orders.at(origin);
         let Plant { plant, dots, glow } = &mut *plant;
         plant.update(dt);
         let colour = plant.colour;
@@ -183,5 +184,53 @@ impl Plugin for KillerPlantsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fx::tests::{looks_app, quads_of, tick};
+
+    #[test]
+    fn run_orders_plant_quads_by_cell_at_origin() {
+        // #7353: `Thorn` carries no `Ordered`, so `killer_plants::run` must call `orders.at`
+        // instead of `orders.borne_by(entity)` (which always returned `None`).
+        let back = -iso::forward();
+        let looked = iso::ground(10.0, 10.0);
+        let origin = iso::ground(22.7, 13.6);
+        let mut app = looks_app();
+        let world = app.world_mut();
+        world.spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(looked - iso::forward() * iso::DISTANCE),
+        ));
+        let dots = world.resource_mut::<Assets<Mesh>>().add(empty());
+        let glow = world.resource_mut::<Assets<Mesh>>().add(empty());
+        let mut dice = crate::seed::dice(0x799);
+        world.spawn((
+            Plant {
+                plant: KillerPlant::new(5.0, true, &mut dice),
+                dots: dots.clone(),
+                glow: glow.clone(),
+            },
+            GlobalTransform::from_translation(origin),
+        ));
+        tick(world, 0.25);
+        world.run_system_cached(run).unwrap();
+
+        let dot_quads = quads_of(world, &dots);
+        assert!(!dot_quads.is_empty());
+        let max_depth = (origin - looked).dot(back) + 5.0;
+        // High dots would sit far nearer than `origin` if `in_order` received `None`.
+        for (corners, _) in dot_quads {
+            for corner in corners {
+                let depth = (origin + corner - looked).dot(back);
+                assert!(
+                    depth <= max_depth,
+                    "killer plant dot unsqueezed: depth={depth} > max={max_depth}"
+                );
+            }
+        }
     }
 }

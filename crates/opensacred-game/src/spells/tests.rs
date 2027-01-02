@@ -1960,6 +1960,7 @@ fn a_creatures_objects_end_at_once_with_their_caster_gone_and_the_heros_go_on() 
         .add_message::<fight::Hit>()
         .add_message::<fight::Gift>()
         .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
         .add_systems(Update, (strike, disk, spiral));
     let health = Health {
         current: 50,
@@ -2070,6 +2071,7 @@ fn a_meteor_falls_on_with_its_caster_gone_and_strikes_none() {
         .init_resource::<Struck>()
         .add_message::<fight::Hit>()
         .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
         .add_systems(Update, (meteor, collect).chain());
     let health = Health {
         current: 50,
@@ -2651,7 +2653,7 @@ fn a_confusion_gives_each_hostile_in_its_reach_the_effect_14_or_13_of_its_caster
     }
     // One that comes within its reach waits for its next second.
     let late = app.world_mut().spawn(foe_of_level(x(60.0), 4)).id();
-    for _ in 0..5 {
+    for _ in 0..6 {
         app.update();
     }
     assert!(confused(&app, late).is_empty());
@@ -4034,6 +4036,7 @@ fn dead_npc_caster_with_stashed_mind_keeps_aura_meteor_spiral_disk_blast_and_cha
         .add_message::<fight::Hit>()
         .add_message::<fight::Gift>()
         .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
         .add_systems(
             Update,
             (
@@ -4753,5 +4756,459 @@ fn killed_changeling_animal_does_not_burst_change_back_sparks() {
         puff_origins,
         vec![live_pos],
         "only the living expired animal should burst change-back sparks"
+    );
+}
+
+#[test]
+fn skull_acquires_target_in_2d_xz_and_curses_on_timeout_and_wall_frames() {
+    // #7365: `spells::skulls` measures `nearest` in 2D XZ (`300 < 316.2` even at `y = 200`, where
+    // 3D is `360.6 > 316.2`) and curses touched foes before despawning on timeout or wall frames.
+    let mut app = App::new();
+    // Cell (3, 0) blocked (`0x41`), rest walkable (`0x40`).
+    app.init_resource::<Time>()
+        .insert_resource(crate::terrain::Heights::row(&[
+            0x40, 0x40, 0x40, 0x41, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40,
+        ]))
+        .insert_resource(Dice(crate::seed::dice(1)))
+        .add_systems(Update, skulls::skulls);
+
+    let hero = app
+        .world_mut()
+        .spawn((Body::standing(), Transform::IDENTITY))
+        .id();
+    let health = Health {
+        current: 100,
+        most: 100,
+        level: 1,
+    };
+
+    // 1. 2D XZ acquisition at `y = 200` with foe 300 XZ away at `y = 0` (far from cases 2 & 3).
+    let skull_hi_pos = crate::iso::ground(10.5, 0.5) + Vec3::Y * 200.0;
+    let foe_xz_pos = skull_hi_pos.with_y(0.0) + Vec3::X * 300.0;
+    let foe_xz = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(foe_xz_pos),
+            InTheWay::of(0, 0, None),
+            ai::Mind::new(foe_xz_pos, 0x1, (true, false), None, [70.0, 180.0], (76, 5)),
+            health,
+        ))
+        .id();
+    let skull_hi = app
+        .world_mut()
+        .spawn((
+            Skull {
+                caster: hero,
+                target: None,
+                direction: Vec3::X,
+                curse: 10.0,
+                bleeds: 5.0,
+                level: None,
+                left: 5.0,
+            },
+            Transform::from_translation(skull_hi_pos),
+        ))
+        .id();
+
+    // 2. Timeout frame (`left = 0.05`, `dt = 0.05`) stepping onto an uncursed foe.
+    let timeout_foe_pos = crate::iso::ground(1.5, 0.5);
+    let timeout_foe = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(timeout_foe_pos),
+            InTheWay::of(0, 0, None),
+            ai::Mind::new(
+                timeout_foe_pos,
+                0x1,
+                (true, false),
+                None,
+                [70.0, 180.0],
+                (76, 5),
+            ),
+            health,
+        ))
+        .id();
+    let skull_timeout = app
+        .world_mut()
+        .spawn((
+            Skull {
+                caster: hero,
+                target: Some(timeout_foe),
+                direction: Vec3::X,
+                curse: 10.0,
+                bleeds: 5.0,
+                level: None,
+                left: 0.05,
+            },
+            Transform::from_translation(timeout_foe_pos - Vec3::X * 5.0),
+        ))
+        .id();
+
+    // 3. Wall frame stepping from cell 2 into blocked cell 3 where a foe stands.
+    let wall_foe_pos = crate::iso::ground(3.05, 0.5);
+    let wall_foe = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(wall_foe_pos),
+            InTheWay::of(0, 0, None),
+            ai::Mind::new(
+                wall_foe_pos,
+                0x1,
+                (true, false),
+                None,
+                [70.0, 180.0],
+                (76, 5),
+            ),
+            health,
+        ))
+        .id();
+    let skull_wall = app
+        .world_mut()
+        .spawn((
+            Skull {
+                caster: hero,
+                target: Some(wall_foe),
+                direction: Vec3::X,
+                curse: 10.0,
+                bleeds: 5.0,
+                level: None,
+                left: 5.0,
+            },
+            Transform::from_translation(crate::iso::ground(2.95, 0.5)),
+        ))
+        .id();
+
+    app.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(std::time::Duration::from_secs_f32(0.05));
+    app.update();
+
+    assert_eq!(
+        app.world().get::<Skull>(skull_hi).unwrap().target,
+        Some(foe_xz)
+    );
+    assert!(app.world().get_entity(skull_timeout).is_err());
+    assert!(app.world().get_entity(skull_wall).is_err());
+    assert!(
+        app.world()
+            .get::<Effects>(timeout_foe)
+            .is_some_and(|e| e.holds_any(&[1033])),
+        "skull must curse foe on its timeout frame"
+    );
+    assert!(
+        app.world()
+            .get::<Effects>(wall_foe)
+            .is_some_and(|e| e.holds_any(&[1033])),
+        "skull must curse foe on its wall frame"
+    );
+}
+
+#[test]
+fn disk_strikes_on_timeout_frame_before_despawning() {
+    // #7365: both hero and creature disks must move and strike on their timeout frame (`left <= 0`)
+    // before despawning.
+    let mut app = App::new();
+    app.init_resource::<Time>()
+        .insert_resource(crate::terrain::Heights::row(&[0x40; 8]))
+        .insert_resource(Dice(crate::seed::dice(1)))
+        .add_message::<fight::Hit>()
+        .add_systems(Update, disks::disk);
+
+    let origin = crate::iso::ground(1.5, 0.5);
+    let hero = app
+        .world_mut()
+        .spawn((
+            Body::standing(),
+            Transform::from_translation(origin),
+            GlobalTransform::from_translation(origin),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    let foe_at = origin + Vec3::X * 10.0;
+    let foe = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(foe_at),
+            GlobalTransform::from_translation(foe_at),
+            InTheWay::of(0, 0, None),
+            ai::Mind::new(foe_at, 0x1, (true, false), None, [70.0, 180.0], (76, 5)),
+            Health {
+                current: 100,
+                most: 100,
+                level: 5,
+            },
+        ))
+        .id();
+    let hero_disk = app
+        .world_mut()
+        .spawn((
+            Disk {
+                caster: hero,
+                target: Some(foe),
+                last: None,
+                damages: [0.0, 15.0, 0.0, 0.0],
+                level: None,
+                left: 0.05,
+                cooldown: 0.0,
+                speed: spells::PURGATORY_SPEED,
+                reach: spells::DISK_REACH,
+                all: true,
+                flight: disks::Flight::Homes,
+            },
+            Transform::from_translation(origin),
+        ))
+        .id();
+    let creature_disk = app
+        .world_mut()
+        .spawn((
+            Disk {
+                caster: foe,
+                target: Some(hero),
+                last: None,
+                damages: [0.0, 15.0, 0.0, 0.0],
+                level: None,
+                left: 0.05,
+                cooldown: 0.0,
+                speed: spells::PURGATORY_SPEED,
+                reach: spells::DISK_REACH,
+                all: true,
+                flight: disks::Flight::Homes,
+            },
+            Transform::from_translation(foe_at),
+        ))
+        .id();
+
+    app.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(std::time::Duration::from_secs_f32(0.05));
+    app.update();
+
+    assert!(app.world().get_entity(hero_disk).is_err());
+    assert!(app.world().get_entity(creature_disk).is_err());
+    let hits: Vec<Entity> = app
+        .world_mut()
+        .resource_mut::<Messages<fight::Hit>>()
+        .drain()
+        .map(|h| h.target)
+        .collect();
+    assert!(
+        hits.contains(&foe),
+        "hero disk must strike foe on timeout frame"
+    );
+    assert!(
+        hits.contains(&hero),
+        "creature disk must strike hero on timeout frame"
+    );
+}
+
+#[test]
+fn chain_leaps_from_fixed_impact_when_last_target_moves_or_despawns() {
+    // #7367: `spells::chains` must measure leaps from fixed `chain.impact` so a despawned or moved
+    // `chain.last` during the 0.2 s wait neither aborts the chain nor shifts its search origin.
+    let mut app = chains(ground(None));
+    let hero_pos = Vec3::ZERO;
+    let hero = app
+        .world_mut()
+        .spawn((
+            Body::standing(),
+            GlobalTransform::from_translation(hero_pos),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    let impact = Vec3::new(80.0, 20.0, 0.0);
+    let next_pos = Vec3::new(120.0, 0.0, 0.0);
+    let next_foe = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::from_translation(next_pos),
+            InTheWay {
+                stands: ways::InTheWay {
+                    stops: true,
+                    hostile: true,
+                    creature: true,
+                },
+                level: None,
+            },
+            ai::Mind::new(next_pos, 0x1, (true, false), None, [70.0, 180.0], (76, 5)),
+            Health {
+                current: 100,
+                most: 100,
+                level: 5,
+            },
+        ))
+        .id();
+
+    // Case 1: `last` despawned during the 0.2 s wait.
+    let gone_last = app
+        .world_mut()
+        .spawn(GlobalTransform::from_translation(impact))
+        .id();
+    app.world_mut().spawn(Chain {
+        caster: hero,
+        last: gone_last,
+        impact: Some(impact),
+        first: None,
+        left: 2,
+        leaps: spells::CHAIN_LEAPS,
+        damages: [0.0, 0.0, 0.0, 25.0],
+        level: None,
+    });
+    app.world_mut().despawn(gone_last);
+
+    // Case 2: `last` moved far away (> CHAIN_LOOKS) while `impact` stays near `next_foe`.
+    let moved_last = app
+        .world_mut()
+        .spawn(GlobalTransform::from_translation(Vec3::new(
+            5_000.0, 0.0, 0.0,
+        )))
+        .id();
+    app.world_mut().spawn(Chain {
+        caster: hero,
+        last: moved_last,
+        impact: Some(impact),
+        first: None,
+        left: 2,
+        leaps: spells::CHAIN_LEAPS,
+        damages: [0.0, 0.0, 0.0, 25.0],
+        level: None,
+    });
+
+    for _ in 0..6 {
+        app.update();
+    }
+
+    let hits = &app.world().resource::<Struck>().0;
+    assert_eq!(
+        *hits,
+        vec![next_foe, next_foe],
+        "both despawned-last and moved-last chains must leap from fixed `chain.impact`"
+    );
+}
+
+#[test]
+fn last_mine_plays_mine_laid_sound_even_when_sign_despawns() {
+    // #7368: laying the last mine (`left == 1`) despawns `MineSign`, so `MINE_LAID` (2110) must be
+    // emitted as `sfx::PlayAt` at `here` so `sfx::plays` does not drop it after despawn.
+    let mut app = App::new();
+    app.init_resource::<Time>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_systems(Update, mines::mine);
+
+    let here = Vec3::new(40.0, 0.0, 20.0);
+    let dwarf = app
+        .world_mut()
+        .spawn((Body::standing(), GlobalTransform::from_translation(here)))
+        .id();
+    let sign = app
+        .world_mut()
+        .spawn((
+            MineSign {
+                caster: dwarf,
+                left: 1,
+                total: 3,
+                cooldown: 0.0,
+                damages: [0.0, 10.0, 0.0, 0.0],
+                level: None,
+            },
+            Transform::from_translation(here),
+        ))
+        .id();
+
+    app.update();
+
+    assert!(
+        app.world().get_entity(sign).is_err(),
+        "sign must despawn after laying its last mine"
+    );
+    let played: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<crate::sfx::PlayAt>>()
+        .drain()
+        .collect();
+    assert_eq!(played.len(), 1);
+    assert_eq!(played[0].sound, crate::sfx::Of::Id(mines::MINE_LAID));
+    assert_eq!(played[0].point, here);
+}
+
+#[test]
+fn meteor_with_zero_wait_plays_fall_sound_once() {
+    // #7368: a meteor spawned with `wait == 0.0` (`lands == METEOR_FALLS`, `Visibility::Hidden`)
+    // must emit `METEOR_SOUNDS` once on its first fall frame and never replay on later frames.
+    let mut app = App::new();
+    app.init_resource::<Time>()
+        .insert_resource(Dice(crate::seed::dice(1)))
+        .add_message::<fight::Hit>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_systems(Update, meteors::meteor);
+
+    let caster = app
+        .world_mut()
+        .spawn((
+            Body::standing(),
+            GlobalTransform::IDENTITY,
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    let at = Vec3::new(100.0, 0.0, 50.0);
+    let entity = app
+        .world_mut()
+        .spawn((
+            Meteor {
+                caster,
+                at,
+                damages: [0.0, 20.0, 0.0, 0.0],
+                level: None,
+                lands: spells::METEOR_FALLS,
+            },
+            Transform::from_translation(at + Vec3::Y * 500.0),
+            Visibility::Hidden,
+        ))
+        .id();
+
+    app.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(std::time::Duration::from_secs_f32(0.05));
+    app.update();
+
+    let first: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<crate::sfx::PlayAt>>()
+        .drain()
+        .collect();
+    assert_eq!(first.len(), 1, "wait == 0.0 meteor must play fall sound");
+    assert!(matches!(
+        first[0].sound,
+        crate::sfx::Of::Id(id) if meteors::METEOR_SOUNDS.contains(&id)
+    ));
+    assert_eq!(first[0].point, at);
+    assert_eq!(
+        *app.world().get::<Visibility>(entity).unwrap(),
+        Visibility::Inherited
+    );
+
+    // Second frame must not replay the sound.
+    app.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(std::time::Duration::from_secs_f32(0.05));
+    app.update();
+    assert!(
+        app.world_mut()
+            .resource_mut::<Messages<crate::sfx::PlayAt>>()
+            .drain()
+            .next()
+            .is_none(),
+        "fall sound must not replay on subsequent frames"
     );
 }
