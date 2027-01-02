@@ -892,6 +892,81 @@ fn stand_in_id(home: Spot) -> u32 {
 }
 
 /// The game's generator for the creatures' chances, and the real time at the first run of the
+/// Per-sector living creature and hero lists (`0x5FEAF0`, `0x5FCB70`), maintained in the
+/// original's sector-list order: tail-append on spawn or sector entry, swap-remove on sector
+/// exit or removal, and ascending-id rebuild with the hero first when populated fresh
+/// (`0x602D10`).
+#[derive(Resource, Default, Debug)]
+pub(crate) struct SectorLists {
+    /// Living entities in each `(sector_x, sector_y)`, scanned forward `0..len` (`0x5433F2`–`0x54361A`).
+    by_sector: std::collections::HashMap<(i32, i32), Vec<Entity>>,
+    /// Each tracked entity's current sector.
+    of_entity: std::collections::HashMap<Entity, (i32, i32)>,
+}
+
+impl SectorLists {
+    /// Synchronizes tracked sector membership with `hero` and living `creatures`: entities that
+    /// disappeared or changed sector are swap-removed from their prior sector (`0x5FCB70`), and
+    /// newly present or entering entities are appended to their new sector's tail (hero first,
+    /// then ascending `Entity` when entering together on the same tick, matching `0x602D10`).
+    fn sync(
+        &mut self,
+        hero: (Entity, (i32, i32)),
+        creatures: impl IntoIterator<Item = (Entity, (i32, i32))>,
+    ) {
+        let mut current = std::collections::HashMap::new();
+        current.insert(hero.0, hero.1);
+        for (entity, sector) in creatures {
+            current.insert(entity, sector);
+        }
+        let mut leaving: Vec<(Entity, (i32, i32))> = self
+            .of_entity
+            .iter()
+            .filter_map(|(&entity, &old)| {
+                (current.get(&entity) != Some(&old)).then_some((entity, old))
+            })
+            .collect();
+        leaving.sort_unstable_by_key(|&(entity, _)| entity);
+        for (entity, old) in leaving {
+            self.of_entity.remove(&entity);
+            if let Some(list) = self.by_sector.get_mut(&old) {
+                if let Some(pos) = list.iter().position(|&entry| entry == entity) {
+                    list.swap_remove(pos);
+                }
+                if list.is_empty() {
+                    self.by_sector.remove(&old);
+                }
+            }
+        }
+        let mut entering: Vec<(Entity, (i32, i32))> = current
+            .into_iter()
+            .filter(|(entity, _)| !self.of_entity.contains_key(entity))
+            .collect();
+        entering.sort_unstable_by_key(|&(entity, _)| (entity != hero.0, entity));
+        for (entity, sector) in entering {
+            self.by_sector.entry(sector).or_default().push(entity);
+            self.of_entity.insert(entity, sector);
+        }
+    }
+
+    /// Living entities currently in `sector`, in sector-list order (`0x5FEAF0`).
+    pub(crate) fn entries(&self, sector: (i32, i32)) -> &[Entity] {
+        self.by_sector.get(&sector).map_or(&[], Vec::as_slice)
+    }
+
+    /// Drops all tracked sector membership on game exit.
+    fn clear(&mut self) {
+        self.by_sector.clear();
+        self.of_entity.clear();
+    }
+}
+
+/// The integer `(sector_x, sector_y)` of world point `p` (64 × 64 cells per sector).
+fn sector_coords(p: Vec3) -> (i32, i32) {
+    let (cx, cy) = paths::cell_of(p.x, p.z);
+    (cx.div_euclid(64), cy.div_euclid(64))
+}
+
 /// specials in a run of the game (`0xAB80B4`; `0x4D4EC0`–`0x4D4EF1`, docs/re/ai.md, "The casters'
 /// deadline").
 #[derive(Resource)]
@@ -1424,7 +1499,11 @@ pub(crate) fn unseen_hero(
 fn think(
     mut commands: Commands,
     tick: Res<crate::frame::WorldTick>,
-    mut minds: ResMut<Minds>,
+    (mut minds, mut sectors, mut local_sectors): (
+        ResMut<Minds>,
+        Option<ResMut<SectorLists>>,
+        Local<SectorLists>,
+    ),
     nearest: Res<Nearest>,
     (heights, dungeons, lists, crowd): (
         Res<Heights>,
@@ -1437,6 +1516,7 @@ fn think(
     mut doors: Doors,
     hero: Query<
         (
+            Entity,
             &Transform,
             Option<&crate::hero::Size>,
             Option<&crate::spells::Unseen>,
@@ -1504,6 +1584,7 @@ fn think(
     ),
 ) {
     let Some((
+        the_hero,
         hero,
         size,
         unseen,
@@ -1575,9 +1656,21 @@ fn think(
     let dt = tick.seconds.unwrap_or_default();
     let minds = &mut *minds;
     let look = nearest.looked;
-    let side = crate::iso::CELL * 64.0;
-    let sector = |p: Vec3| ((p.x / side).floor(), (p.z / side).floor());
-    let (sx, sy) = sector(hero);
+    let (sx, sy) = sector_coords(hero);
+    // Keep per-sector object lists in original FIFO-append / swap-remove order (`0x5FEAF0`,
+    // `0x5FCB70`) so `0x542B20`'s sector look weighs creatures and the hero in that list's order.
+    let sector_lists: &mut SectorLists = match sectors.as_deref_mut() {
+        Some(lists) => lists,
+        None => &mut local_sectors,
+    };
+    sector_lists.sync(
+        (the_hero, (sx, sy)),
+        others
+            .iter()
+            .map(|other| (other.entity, sector_coords(other.at))),
+    );
+    let other_by_entity: std::collections::HashMap<Entity, &Other> =
+        others.iter().map(|other| (other.entity, other)).collect();
     let hero_moves = nearest.hero_moves;
     // The steps taken this tick: a creature, its target, and its group's step to share; the
     // groups whose alarm goes, each with its raiser and the raiser's target, a creature or the
@@ -1618,47 +1711,45 @@ fn think(
             continue;
         }
         let here = transform.translation;
-        let (x, y) = sector(here);
-        // The living creatures of its sector hostile to it, the sides turned over by either
-        // turning the answer, which an idle hostile creature weighs for its foe, and whether it
-        // takes each on by its level.
-        let candidates: Vec<&Other> = if (mind.hostile() || mind.turned) && !mind.fighting() {
-            others
-                .iter()
-                .filter(|other| {
-                    other.entity != entity && sector(other.at) == (x, y) && other.hated_by(&mind)
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let (x, y) = sector_coords(here);
         let takes_on = |other: &Other| {
             crate::fight::takes_on(on_bronze(mind.level), other.level, balance.experience)
         };
         let hero_takes_on =
             crate::fight::takes_on(on_bronze(mind.level), experience.level, balance.experience);
-        let mut foes: Vec<Foe> = candidates
-            .iter()
-            .map(|other| looked(other, takes_on(other)))
-            .collect();
-        // The hero is weighed as any creature of the sector (`0x5433F2`–`0x54361A`; docs/re/ai.md,
-        // "Foes among the creatures").
-        if (mind.hostile() || mind.turned)
-            && !mind.fighting()
-            && !fallen
-            && (sx, sy) == (x, y)
-            && (minds::hostile(mind.side, mind.creature, 1, hero_creature) != mind.turned)
-        {
-            foes.push(Foe {
-                at: spot(hero),
-                takes_on: hero_takes_on,
-                size: hero_size,
-                creature: hero_creature,
-                side: 1,
-                fights: hero_fights,
-                marked: false,
-                hero: true,
-            });
+        // The living creatures and hero of its sector hostile to it, scanned in the sector list's
+        // forward order (`0x5FEAF0`, `0x5433F2`–`0x54361A`; docs/re/ai.md, "Foes among the
+        // creatures"). `entries` aligns 1-to-1 with `foes` (`None` at the hero's slot).
+        let mut entries: Vec<Option<&Other>> = Vec::new();
+        let mut foes: Vec<Foe> = Vec::new();
+        if (mind.hostile() || mind.turned) && !mind.fighting() {
+            let hero_hostile = !fallen
+                && (minds::hostile(mind.side, mind.creature, 1, hero_creature) != mind.turned);
+            for &listed in sector_lists.entries((x, y)) {
+                if listed == entity {
+                    continue;
+                }
+                if listed == the_hero {
+                    if hero_hostile {
+                        entries.push(None);
+                        foes.push(Foe {
+                            at: spot(hero),
+                            takes_on: hero_takes_on,
+                            size: hero_size,
+                            creature: hero_creature,
+                            side: 1,
+                            fights: hero_fights,
+                            marked: false,
+                            hero: true,
+                        });
+                    }
+                } else if let Some(&other) = other_by_entity.get(&listed)
+                    && other.hated_by(&mind)
+                {
+                    entries.push(Some(other));
+                    foes.push(looked(other, takes_on(other)));
+                }
+            }
         }
         // The hero's hostiles but itself, as foes and as the Underworld's pairs see them, and its
         // own distance from the hero, where it is in the list, else the first's.
@@ -1693,7 +1784,7 @@ fn think(
         // the effect 13 sees it, takes it for its target and stands in its melee (`pursue`).
         let senses = Senses {
             dt,
-            seen: look && (x - sx).abs() <= 1.0 && (y - sy).abs() <= 1.0 && !unseen,
+            seen: look && x.abs_diff(sx) <= 1 && y.abs_diff(sy) <= 1 && !unseen,
             here: spot(here),
             hero: spot(hero),
             hero_moves,
@@ -1804,13 +1895,11 @@ fn think(
             commands.entity(entity).remove::<Walk>();
         }
         if thought.attacks {
-            // A fighter, else one of the hero's hostiles, its index after the fighters' (and the
-            // hero entry in `foes`, which `picks_foe` returns as `None`).
-            let picked = thought.foe.and_then(|index| {
-                candidates
-                    .get(index)
-                    .or_else(|| hostiles.get(index.checked_sub(foes.len())?))
-                    .copied()
+            // A sector-list foe (`entries`, aligned 1-to-1 with `foes`), else one of the hero's
+            // hostiles (`hostiles`, indexed after `foes.len()`).
+            let picked = thought.foe.and_then(|index| match entries.get(index) {
+                Some(&slot) => slot,
+                None => hostiles.get(index.checked_sub(foes.len())?).copied(),
             });
             mind.foe = picked.map(|other| other.entity);
             match picked {
@@ -3196,6 +3285,7 @@ fn struck_answers() -> bevy::ecs::schedule::ScheduleConfigs<bevy::ecs::system::S
 impl Plugin for AiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Minds>()
+            .init_resource::<SectorLists>()
             .init_resource::<Alarmings>()
             .init_resource::<Daemon>()
             .init_resource::<FightRules>()
@@ -3251,7 +3341,10 @@ impl Plugin for AiPlugin {
             )
             .add_systems(
                 OnExit(crate::game::AppState::InGame),
-                |mut alarmings: ResMut<Alarmings>| alarmings.0.clear(),
+                |mut alarmings: ResMut<Alarmings>, mut sectors: ResMut<SectorLists>| {
+                    alarmings.0.clear();
+                    sectors.clear();
+                },
             );
     }
 }

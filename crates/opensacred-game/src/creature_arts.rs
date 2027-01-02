@@ -157,67 +157,120 @@ impl crate::doings::Saves for Makes {
     }
 }
 
-/// Starts each order: the class's slot of the art for what the creature holds, played once; a
-/// bow art with a ranged weapon in hand its shot of the art's own arrows ([`bow_shot`]); an art
-/// the game cannot make so (another art with a bow, a type of no executor, a boon that takes
-/// effects off or gives them as it starts) is dropped. A boon's clip plays at its action's rate
-/// where that is fixed, the BFG's charge showing at the creature's hand as it starts.
+/// Marks a creature holding [`Ordered`] that is walking or stepping back to reach its art's
+/// distance (`0x4FD0F0` sub-state 1, [`start`]); cleared automatically whenever [`Ordered`] ends.
+#[derive(Component, Debug, Default)]
+struct OnTheWay;
+
+/// Starts each order (`0x4FD0F0`): an art with a non-zero record distance (such as `130`, the two
+/// creatures' reach) walks or steps back until within reach before executing (`0x4FE630`,
+/// `0x4FDB3F`, `0x4FDB8A`, `0x4FDE34`, `0x4FD87A`; docs/re/arts.md, "The order's distance"), then
+/// plays the class's slot of the art for what the creature holds once; a bow art with a ranged
+/// weapon in hand takes distance 0 and shoots its own arrows ([`bow_shot`]); an art the game
+/// cannot make so (another art with a bow, a type of no executor, a boon that takes effects off
+/// or gives them as it starts) is dropped. A boon's clip plays at its action's rate where that is
+/// fixed, the BFG's charge showing at the creature's hand as it starts.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's query takes its components one by one"
 )]
 fn start(
     mut commands: Commands,
-    mut ordered: Query<
-        (
-            Entity,
-            &Ordered,
-            &mut Mind,
-            Option<&fight::Ranked>,
-            Option<&npcs::Arms>,
-            Option<&mut Transform>,
-        ),
-        Without<npcs::Dies>,
-    >,
-    places: Query<&GlobalTransform>,
-    (arts_tables, rules, mut dice, mut lines, mut made): (
+    mut minds: ParamSet<(
+        Query<
+            (
+                Entity,
+                &Ordered,
+                &mut Mind,
+                Option<&fight::Ranked>,
+                Option<&npcs::Arms>,
+                Option<&mut Transform>,
+                Option<&GlobalTransform>,
+                Option<&crate::crowd::InTheWay>,
+                Option<&mut npcs::Walk>,
+                Has<OnTheWay>,
+                Has<crate::riding::Seat>,
+            ),
+            Without<npcs::Dies>,
+        >,
+        Query<&Mind>,
+    )>,
+    targets: Query<(
+        &GlobalTransform,
+        Option<&crate::hero::Size>,
+        Option<&crate::hero::Body>,
+        Option<&crate::crowd::InTheWay>,
+        Option<&npcs::Stashed>,
+    )>,
+    (arts_tables, rules, heights, tick): (
         Option<Res<crate::arts::HeroArts>>,
         Res<fight::Rules>,
+        Option<Res<crate::terrain::Heights>>,
+        Option<Res<crate::frame::WorldTick>>,
+    ),
+    (mut dice, mut lines, mut made): (
         ResMut<ClipDice>,
         MessageWriter<crate::voices::Speak>,
         MessageWriter<crate::events::Made>,
     ),
 ) {
-    for (entity, order, mut mind, rank, arms, transform) in &mut ordered {
-        // Not followed (#7471): creature weapon arts of record distance 130 walk within reach before starting.
-        commands.entity(entity).remove::<Ordered>();
+    let target_ids: Vec<Entity> = minds
+        .p0()
+        .iter()
+        .map(|(_, order, ..)| order.target)
+        .collect();
+    if target_ids.is_empty() {
+        return;
+    }
+    let mind_sizes: std::collections::HashMap<Entity, u32> = target_ids
+        .into_iter()
+        .filter_map(|target| Some((target, minds.p1().get(target).ok()?.size())))
+        .collect();
+    for (
+        entity,
+        order,
+        mut mind,
+        rank,
+        arms,
+        transform,
+        here_at,
+        maker_way,
+        walk,
+        on_the_way,
+        riding,
+    ) in &mut minds.p0()
+    {
         let (Some(kind), Some(style)) = (casts::executor(mind.creature), arts::style(order.art))
         else {
+            commands.entity(entity).remove::<(Ordered, OnTheWay)>();
             continue;
         };
-        // With a ranged weapon in hand a bow art is a shot of the art's own arrows, the
-        // action 5 with the projectile `+0x18E` (`0x4DCB80`): a dryad's far art
-        // (docs/re/fight.md, "The shots' chain", #4930).
+        let record = arts_tables.as_deref().and_then(|tables| {
+            tables
+                .tables
+                .weapon_arts
+                .iter()
+                .find(|record| record.id == order.art)
+        });
+        // With a ranged weapon in hand a bow art takes distance 0 (`0x4FD0F0`) and is a shot of
+        // the art's own arrows, the action 5 with the projectile `+0x18E` (`0x4DCB80`): a dryad's
+        // far art (docs/re/fight.md, "The shots' chain", #4930).
         if arms.is_some_and(npcs::Arms::ranged)
-            && let Some(record) = arts_tables.as_deref().and_then(|tables| {
-                tables
-                    .tables
-                    .weapon_arts
-                    .iter()
-                    .find(|record| record.id == order.art)
-            })
+            && let Some(record) = record
         {
             let rank = rank.map_or(fight::Rank::Common, |rank| rank.0);
             let level = rules.creature_spell_level(mind.level, rank);
             if let Some(special) = bow_shot(record, level) {
-                let (here, there) = (places.get(entity), places.get(order.target));
-                let d = match (here, there) {
-                    (Ok(here), Ok(there)) => {
+                let target_tf = targets.get(order.target).ok().map(|(tf, ..)| tf);
+                let d = match (here_at, target_tf) {
+                    (Some(here), Some(there)) => {
                         (there.translation() - here.translation()).xz().length()
                     }
                     _ => 0.0,
                 };
-                if let (Some(mut transform), Ok(here), Ok(there)) = (transform, here, there) {
+                if let (Some(mut transform), Some(here), Some(there)) =
+                    (transform, here_at, target_tf)
+                {
                     transform.rotation =
                         crate::hero::facing(there.translation() - here.translation());
                 }
@@ -244,7 +297,7 @@ fn start(
                 });
                 commands
                     .entity(entity)
-                    .remove::<(npcs::Walk, npcs::Strikes)>()
+                    .remove::<(Ordered, OnTheWay, npcs::Walk, npcs::Strikes)>()
                     .insert(
                         npcs::Strikes::shot(order.target, dice.0.below(SHOT_CLIPS), chain)
                             .special(special),
@@ -252,6 +305,127 @@ fn start(
                 continue;
             }
         }
+        // Weapon arts with a non-zero record distance (notably 130, the two creatures' reach)
+        // walk to or step back from their target before executing (`0x4FD0F0`; docs/re/arts.md,
+        // "The order's distance"). A despawned target executes at once (`0x4FDE34`).
+        if let Some(record) = record
+            && let distance = arts::order_distance(order.art, record.distance)
+            && distance != 0
+            && let (
+                Some(here_tf),
+                Ok((target_tf, target_hero_size, target_body, target_way, target_stashed)),
+            ) = (here_at, targets.get(order.target))
+        {
+            let target_size = mind_sizes
+                .get(&order.target)
+                .copied()
+                .or(target_hero_size.map(|size| size.0))
+                .unwrap_or(minds::SIZE);
+            let reach = f32::from(
+                u16::try_from(minds::reach(mind.size(), target_size)).unwrap_or(u16::MAX),
+            );
+            let Some((at, within)) = arts::made_from(distance, reach) else {
+                commands.entity(entity).remove::<(Ordered, OnTheWay)>();
+                continue;
+            };
+            let within = if riding { arts::RIDER_WITHIN } else { within };
+            let here = here_tf.translation();
+            let target_pos = target_tf.translation();
+            let d = (target_pos - here).xz().length();
+            let maker_level = maker_way.and_then(|way| way.level);
+            let target_level = target_body
+                .map(crate::hero::Body::level)
+                .unwrap_or_else(|| {
+                    target_way
+                        .and_then(|way| way.level)
+                        .or_else(|| target_stashed.and_then(|stashed| stashed.way.level))
+                });
+            let reach_step = if !on_the_way {
+                if at <= 0.0 {
+                    arts::Reach::Make
+                } else if maker_level != target_level {
+                    arts::Reach::Approach
+                } else {
+                    arts::at_order(at, within, d)
+                }
+            } else if walk.is_none() {
+                // Its walk ended or stopped short: make the art where it stands (`0x4FD87A`).
+                arts::Reach::Make
+            } else if tick.as_deref().is_none_or(|tick| tick.seconds.is_some()) {
+                arts::on_the_way(at, d)
+            } else {
+                continue;
+            };
+            match reach_step {
+                arts::Reach::Make => {}
+                arts::Reach::Approach => {
+                    if on_the_way
+                        && let Some(mut walk) = walk
+                        && !walk.is_backwards()
+                    {
+                        walk.aim(target_pos, target_level, at);
+                    } else {
+                        let step = if mind.class == 5 {
+                            npcs::Walk::to(target_pos, maker_level, mind.speed)
+                        } else {
+                            npcs::Walk::run(target_pos, maker_level, mind.run)
+                        };
+                        commands.entity(entity).insert((
+                            step.onto(target_level).within(at).tracking(order.target),
+                            OnTheWay,
+                        ));
+                    }
+                    continue;
+                }
+                arts::Reach::StepBack => {
+                    // The first point it may stand on with a straight walkable line (`0x4EBC40`,
+                    // `0x4FCC80`).
+                    let tries = if on_the_way {
+                        arts::step_back_again([here.x, here.z], [target_pos.x, target_pos.z], at)
+                    } else {
+                        arts::step_back_points([here.x, here.z], [target_pos.x, target_pos.z], at)
+                    };
+                    let point = tries
+                        .into_iter()
+                        .map(|[x, z]| Vec3::new(x, here.y, z))
+                        .find(|point| {
+                            heights.as_deref().is_none_or(|heights| {
+                                heights.walkable_on(
+                                    crate::paths::cell_of(point.x, point.z),
+                                    target_level,
+                                ) && crate::paths::straight(here.xz(), point.xz(), |cell| {
+                                    heights
+                                        .straight_level(cell, target_level)
+                                        .is_some_and(|at| heights.walkable_on(cell, at))
+                                })
+                            })
+                        });
+                    match point {
+                        Some(point) => {
+                            let step = if mind.class == 5 {
+                                npcs::Walk::to(point, maker_level, mind.speed)
+                            } else {
+                                npcs::Walk::run(point, maker_level, mind.run)
+                            };
+                            let step = step.onto(target_level).within(0.0);
+                            let step = if riding { step } else { step.backwards() };
+                            commands.entity(entity).insert((step, OnTheWay));
+                        }
+                        None if !on_the_way => {
+                            // No point to step back to at the order: stop without making
+                            // (`0x54E6D0`).
+                            mind.stop();
+                            commands
+                                .entity(entity)
+                                .remove::<(Ordered, OnTheWay, npcs::Walk)>();
+                        }
+                        None => {}
+                    }
+                    continue;
+                }
+            }
+        }
+        commands.entity(entity).remove::<(Ordered, OnTheWay)>();
         let class = arms.map_or(0, npcs::Arms::class);
         let Some(action) = arts::action(kind, style, class) else {
             continue;
@@ -267,13 +441,6 @@ fn start(
             .unwrap_or(slot);
         let rank = rank.map_or(fight::Rank::Common, |rank| rank.0);
         let level = rules.creature_spell_level(mind.level, rank);
-        let record = arts_tables.as_deref().and_then(|tables| {
-            tables
-                .tables
-                .weapon_arts
-                .iter()
-                .find(|record| record.id == order.art)
-        });
         let factor = record.map_or(1.0, |record| {
             arts::held_factor(arts::factor(record, level), class == 8)
         });
@@ -316,8 +483,8 @@ fn start(
         // Its executor turns it to its target at once as the art starts, on foot, the type 701's
         // `Attacke` off it (docs/re/arts.md, "The maker's turn"), one made on itself to its
         // order's target (docs/decisions/arts.md, "Self-made arts keep the maker's facing").
-        if let (Some(mut transform), Ok(here), Ok(there)) =
-            (transform, places.get(entity), places.get(order.target))
+        if let (Some(mut transform), Some(here), Ok((there, ..))) =
+            (transform, here_at, targets.get(order.target))
             && let Some(rotation) = turned(
                 here.translation(),
                 there.translation(),
@@ -1392,6 +1559,11 @@ impl Plugin for CreatureArtsPlugin {
             .insert_resource(DaggerDice(crate::seed::dice(2575)))
             .insert_resource(ClipDice(crate::seed::dice(3428)))
             .insert_resource(KickDice(crate::seed::dice(4600)))
+            .add_observer(|trigger: On<Remove<Ordered>>, mut commands: Commands| {
+                if let Ok(mut entity) = commands.get_entity(trigger.entity) {
+                    entity.try_remove::<OnTheWay>();
+                }
+            })
             .add_systems(
                 Update,
                 (at_range, start, strike, kick, give, end)
@@ -2572,5 +2744,296 @@ mod tests {
         };
         assert_eq!(run_kick(None), 1);
         assert_eq!(run_kick(Some((0, 0, 1))), 0);
+    }
+
+    #[test]
+    fn distance_130_creature_weapon_arts_walk_within_reach_before_starting() {
+        // #7471 (`0x4FD0F0`, docs/re/arts.md, "The order's distance"): distance-130 creature
+        // weapon arts walk to or step back from their target until within reach (`at ± 10` at the
+        // order on the same floor, `[at - 35, at + 30]` on world ticks while walking, or when the
+        // walk ends), while bow arts with a ranged weapon take distance 0 and shoot at once.
+        let art = |id, distance| opensacred_data::tables::WeaponArt {
+            id,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [4.0, 0.5],
+            distance,
+            launch: 1,
+            factor: [0.75, 0.05],
+            value_58: [0.7, 0.05],
+            value_60: [0, 0],
+            value_68: [0, 0],
+            classes: 16,
+            flags: 0,
+        };
+        let open_sector = |walkable: bool| {
+            let cell = opensacred_data::world::Cell {
+                tile: 0,
+                overlays: Vec::new(),
+                heights: [0; 4],
+                light: [255; 4],
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: if walkable { 0x40 } else { 0x41 },
+            };
+            let mut heights = crate::terrain::Heights::default();
+            heights.add(&opensacred_data::world::Sector {
+                x: 0,
+                y: 0,
+                id: 0,
+                liquids: [0; 2],
+                cells: vec![cell; opensacred_data::world::SIDE * opensacred_data::world::SIDE],
+                statics: Vec::new(),
+                layers: Vec::new(),
+                buildings: Vec::new(),
+            });
+            heights
+        };
+        let make_app = |walkable: bool| {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(crate::arts::HeroArts {
+                    tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                        spells: Vec::new(),
+                        weapon_arts: vec![
+                            art(1001, 130),
+                            art(1059, 130),
+                            art(1062, 130),
+                            art(1067, 130),
+                        ],
+                    }),
+                    ..default()
+                })
+                .init_resource::<fight::Rules>()
+                .insert_resource(open_sector(walkable))
+                .init_resource::<crate::frame::WorldTick>()
+                .insert_resource(ClipDice(crate::spawning::Rng::of(1, 2, 3)))
+                .add_message::<crate::voices::Speak>()
+                .add_message::<crate::events::Made>()
+                .add_observer(|trigger: On<Remove<Ordered>>, mut commands: Commands| {
+                    if let Ok(mut entity) = commands.get_entity(trigger.entity) {
+                        entity.try_remove::<OnTheWay>();
+                    }
+                })
+                .add_systems(Update, start);
+            app.world_mut()
+                .resource_mut::<crate::frame::WorldTick>()
+                .seconds = Some(0.1);
+            app
+        };
+
+        // 1. Dark Elf 133 ordered `1067` (distance 130) at target (`size = 100`) 400 away: walks
+        //    first, waits outside `[reach - 35, reach + 30]` and off-tick, then executes once a
+        //    tick finds it at `d <= reach + 30`.
+        let mut app = make_app(true);
+        let origin = Vec3::new(1000.0, 0.0, 1000.0);
+        let target = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(origin + Vec3::X * 400.0),
+                crate::hero::Body::standing(),
+                crate::hero::Size(100),
+            ))
+            .id();
+        let mut elf_mind = Mind::new(origin, 0x1, (false, false), None, [70.0, 180.0], (133, 2));
+        elf_mind.level = 10;
+        let elf_reach = f32::from(u16::try_from(minds::reach(elf_mind.size(), 100)).unwrap());
+        assert!(elf_mind.send_at_hero());
+        let elf = app
+            .world_mut()
+            .spawn((
+                Ordered { art: 1067, target },
+                elf_mind,
+                Transform::from_translation(origin),
+                GlobalTransform::from_translation(origin),
+                crate::crowd::InTheWay::of(0, 0, None),
+            ))
+            .id();
+        app.update();
+        assert!(app.world().get::<Makes>(elf).is_none());
+        assert!(app.world().get::<Ordered>(elf).is_some());
+        assert!(app.world().get::<OnTheWay>(elf).is_some());
+        let walk = app
+            .world()
+            .get::<npcs::Walk>(elf)
+            .expect("must walk toward target");
+        assert!(walk.runs() && !walk.is_backwards());
+        assert_eq!(walk.tracks(), Some(target));
+        assert!((walk.within_distance() - elf_reach).abs() < 1e-3);
+
+        // Still outside `reach + 30` on a world tick -> keeps walking.
+        *app.world_mut().get_mut::<GlobalTransform>(elf).unwrap() =
+            GlobalTransform::from_translation(origin + Vec3::X * (400.0 - (elf_reach + 50.0)));
+        app.update();
+        assert!(app.world().get::<Makes>(elf).is_none());
+        assert!(app.world().get::<Ordered>(elf).is_some());
+
+        // Inside `reach + 30` (`d = reach + 25`) on a non-tick frame -> waits for WorldTick.
+        *app.world_mut().get_mut::<GlobalTransform>(elf).unwrap() =
+            GlobalTransform::from_translation(origin + Vec3::X * (400.0 - (elf_reach + 25.0)));
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = None;
+        app.update();
+        assert!(app.world().get::<Makes>(elf).is_none());
+
+        // On WorldTick at `d = reach + 25 <= reach + 30` -> executes `1067` and clears
+        // `Ordered`/`OnTheWay`/`Walk`.
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        app.update();
+        assert_eq!(app.world().get::<Makes>(elf).map(Makes::art), Some(1067));
+        assert!(app.world().get::<Ordered>(elf).is_none());
+        assert!(app.world().get::<OnTheWay>(elf).is_none());
+        assert!(app.world().get::<npcs::Walk>(elf).is_none());
+
+        // 2. Type 701 too near (`d = 20 < reach - 10`): steps back backwards (`0x4FE630`),
+        //    and when its walk ends executes `1001` where it stands (`0x4FD87A`).
+        let near_target = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(origin + Vec3::X * 20.0),
+                crate::hero::Body::standing(),
+                crate::hero::Size(100),
+            ))
+            .id();
+        let mut m701 = Mind::new(origin, 0x1, (false, false), None, [70.0, 180.0], (701, 2));
+        assert!(m701.send_at_hero());
+        let fighter = app
+            .world_mut()
+            .spawn((
+                Ordered {
+                    art: 1001,
+                    target: near_target,
+                },
+                m701,
+                Transform::from_translation(origin),
+                GlobalTransform::from_translation(origin),
+                crate::crowd::InTheWay::of(0, 0, None),
+            ))
+            .id();
+        app.update();
+        assert!(app.world().get::<Makes>(fighter).is_none());
+        let step_back = app
+            .world()
+            .get::<npcs::Walk>(fighter)
+            .expect("must step back");
+        assert!(step_back.is_backwards());
+        assert_eq!(step_back.within_distance(), 0.0);
+        // Walk finishes -> executes where it stands (`0x4FD87A`).
+        app.world_mut().entity_mut(fighter).remove::<npcs::Walk>();
+        app.update();
+        assert_eq!(
+            app.world().get::<Makes>(fighter).map(Makes::art),
+            Some(1001)
+        );
+        assert!(app.world().get::<Ordered>(fighter).is_none());
+        assert!(app.world().get::<OnTheWay>(fighter).is_none());
+
+        // 3. Same floor within `reach ± 10` makes `1059` at once; different floor walks instead.
+        let golem_mind = Mind::new(origin, 0x1, (false, false), None, [70.0, 180.0], (204, 2));
+        let golem_reach = f32::from(u16::try_from(minds::reach(golem_mind.size(), 100)).unwrap());
+        let golem_target = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(origin + Vec3::X * (golem_reach + 5.0)),
+                crate::hero::Body::standing(),
+                crate::hero::Size(100),
+            ))
+            .id();
+        let golem_same = app
+            .world_mut()
+            .spawn((
+                Ordered {
+                    art: 1059,
+                    target: golem_target,
+                },
+                golem_mind.clone(),
+                Transform::from_translation(origin),
+                GlobalTransform::from_translation(origin),
+                crate::crowd::InTheWay::of(0, 0, None),
+            ))
+            .id();
+        let upstairs_target = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(origin + Vec3::X * (golem_reach + 5.0)),
+                crate::hero::Body::standing_on(Some((0, 0, 1))),
+                crate::hero::Size(100),
+            ))
+            .id();
+        let golem_floor = app
+            .world_mut()
+            .spawn((
+                Ordered {
+                    art: 1059,
+                    target: upstairs_target,
+                },
+                golem_mind,
+                Transform::from_translation(origin),
+                GlobalTransform::from_translation(origin),
+                crate::crowd::InTheWay::of(0, 0, None),
+            ))
+            .id();
+        // 4. Dryad with bow ordered `1062` (distance 130) shoots at once (`D = 0`).
+        let dryad = app
+            .world_mut()
+            .spawn((
+                Ordered { art: 1062, target },
+                Mind::new(origin, 0x1, (false, false), None, [70.0, 180.0], (218, 2)),
+                npcs::Arms::holding_bow(1732),
+                Transform::from_translation(origin),
+                GlobalTransform::from_translation(origin),
+                crate::crowd::InTheWay::of(0, 0, None),
+            ))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<Makes>(golem_same).map(Makes::art),
+            Some(1059)
+        );
+        assert!(app.world().get::<Makes>(golem_floor).is_none());
+        assert!(app.world().get::<npcs::Walk>(golem_floor).is_some());
+        assert!(app.world().get::<npcs::Strikes>(dryad).is_some());
+        assert!(app.world().get::<npcs::Walk>(dryad).is_none());
+
+        // 5. No walkable step-back point at the order: stops the creature (`0x54E6D0`) without
+        //    making the art or walking.
+        let mut blocked_app = make_app(false);
+        let blk_target = blocked_app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(origin + Vec3::X * 20.0),
+                crate::hero::Body::standing(),
+                crate::hero::Size(100),
+            ))
+            .id();
+        let mut trapped_mind =
+            Mind::new(origin, 0x1, (false, false), None, [70.0, 180.0], (701, 2));
+        assert!(trapped_mind.send_at_hero());
+        let trapped = blocked_app
+            .world_mut()
+            .spawn((
+                Ordered {
+                    art: 1001,
+                    target: blk_target,
+                },
+                trapped_mind,
+                Transform::from_translation(origin),
+                GlobalTransform::from_translation(origin),
+                crate::crowd::InTheWay::of(0, 0, None),
+            ))
+            .id();
+        blocked_app.update();
+        assert!(blocked_app.world().get::<Makes>(trapped).is_none());
+        assert!(blocked_app.world().get::<Ordered>(trapped).is_none());
+        assert!(blocked_app.world().get::<npcs::Walk>(trapped).is_none());
+        assert!(!blocked_app.world().get::<Mind>(trapped).unwrap().fighting());
     }
 }
