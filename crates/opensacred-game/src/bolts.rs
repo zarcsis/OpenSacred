@@ -795,7 +795,7 @@ fn fly(
         mut ends,
         mut pops,
         experience,
-        (holdings, mut dice, rules, minds),
+        (holdings, mut dice, rules, minds, stashed),
     ): (
         MessageWriter<fight::Hit>,
         Query<&fight::Ranked>,
@@ -814,7 +814,8 @@ fn fly(
             )>,
             ResMut<Dice>,
             Option<Res<fight::Rules>>,
-            Query<(&ai::Mind, &Transform), Without<Flying>>,
+            Query<&ai::Mind, Without<Flying>>,
+            Query<&crate::npcs::Stashed>,
         ),
     ),
     mut flying: Query<(
@@ -866,9 +867,15 @@ fn fly(
             }
             continue;
         }
+        let shooter_mind = |shooter: Entity| {
+            minds
+                .get(shooter)
+                .ok()
+                .or_else(|| stashed.get(shooter).ok().map(|s| &s.mind))
+        };
         if !fight::caster_here((
             shooters.contains(bolt.shooter),
-            minds.get(bolt.shooter).ok().map(|(mind, _)| &mind.thinks),
+            shooter_mind(bolt.shooter).map(|mind| &mind.thinks),
         )) {
             debug!(
                 "bolts: {entity}'s shooter {} is gone, and it ends",
@@ -943,11 +950,7 @@ fn fly(
         // the hero and its followers among them (`0x5AB490`).
         let (by, flies_on) = (bolt.shooter, bolt.level);
         let foes = |reach: f32, at: Vec2| {
-            let shooter = (
-                by,
-                shooters.contains(by),
-                minds.get(by).ok().map(|(mind, _)| mind),
-            );
+            let shooter = (by, shooters.contains(by), shooter_mind(by));
             fight::object_foes(
                 shooter,
                 heroes
@@ -2074,6 +2077,65 @@ mod tests {
         assert_eq!(
             hits[0].fixed,
             Some([0.0, 0.0, (40.0 * factor).trunc(), 0.0])
+        );
+    }
+
+    #[test]
+    fn dead_npc_caster_keeps_fireball_flying_and_striking_until_corpse_despawns() {
+        // #7545 (`0x5AB4ED`–`0x5AB508`): an NPC mage dying moves its `Mind` into `Stashed`; its
+        // in-flight fireball must keep flying and striking until the corpse entity is despawned.
+        let course = lookless(Course::fireball(1, false));
+        let centre = paths::centre((0, 0));
+        let mut mage_mind = ai::Mind::new(
+            Vec3::new(centre.x, 0.0, centre.y),
+            0x1,
+            (true, false),
+            None,
+            [70.0, 180.0],
+            (127, 8),
+        );
+        mage_mind.side = 2;
+        let dead_mage = |world: &mut World| {
+            world
+                .spawn((
+                    Transform::from_xyz(centre.x, 0.0, centre.y),
+                    Dies::default(),
+                    crate::npcs::Stashed {
+                        mind: mage_mind.clone(),
+                        way: InTheWay::of(0, 0, None),
+                        lain: 0.0,
+                    },
+                ))
+                .id()
+        };
+        let mut world = stepped(
+            &[0x40; 8],
+            course,
+            (0.0, 0.05),
+            Vec2::X,
+            dead_mage,
+            |world| {
+                // Place hero ahead in the fireball's path so it strikes after the first step.
+                let ahead = centre + Vec2::X * 40.0;
+                world.spawn((
+                    Transform::from_xyz(ahead.x, 0.0, ahead.y),
+                    Body::standing(),
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 8,
+                    },
+                ));
+            },
+        );
+        let hits: Vec<_> = world
+            .resource_mut::<Messages<fight::Hit>>()
+            .drain()
+            .collect();
+        assert_eq!(
+            hits.len(),
+            1,
+            "dead NPC caster's fireball must keep flying and strike the hero"
         );
     }
 }

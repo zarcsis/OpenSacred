@@ -792,7 +792,7 @@ pub(super) const POISON_VALUE_SHARE: f32 = 0.1;
 /// by more than a roll of 1 to 100
 /// (`rand() % 100 + 1`, drawn only then), its whole value `⌊5·p/q⌋`, its value a tenth of the
 /// poison let through, `p/q` seconds, and `⌊p/q⌋` gathered toward its first strike (the adder's
-/// key, `+0x1C`, `0x582D50`'s fifth argument, 0xEFFF from 0x10000), each taken as the x87 unit
+/// key, `+0x1C`, `0x582D50`'s fifth argument, clamped by [`clamp_key`]), each taken as the x87 unit
 /// takes them. None where `p` is not above `q`, nor against a resistance of 0, where the share is
 /// infinite and its integers indefinite (docs/decisions/fight.md, "No poison against no
 /// resistance"). Hits with second word (`Word`) 17 (poison) or 18 (Daemon burn 62) give none: the
@@ -812,7 +812,7 @@ pub fn poisons(landed: &Landed, rng: &mut impl Dice) -> Option<Poison> {
         whole: i32::try_from(whole_f64(f64::from(share) * POISON_WHOLE)).unwrap_or(i32::MAX),
         value: stored(f64::from(through) * f64::from(POISON_VALUE_SHARE)),
         seconds: share,
-        gathered: if key < 0x1_0000 { key } else { 0xEFFF },
+        gathered: clamp_key(key),
     })
 }
 
@@ -840,7 +840,7 @@ pub struct Spared {
     pub value: f32,
     /// Duration in seconds (`r`, or `min(0.5·r + 10, 20)` above 10; `0x56E087`–`0x56E158`).
     pub seconds: f32,
-    /// Initial tick accumulator `⌊r⌋` (`0x56E087`–`0x56E158`), `0xEFFF` from `0x10000`
+    /// Initial tick accumulator `⌊r⌋` (`0x56E087`–`0x56E158`), clamped by [`clamp_key`]
     /// (`0x582D6F`–`0x582D91`).
     pub gathered: u32,
 }
@@ -851,7 +851,7 @@ pub struct Spared {
 /// caller's to skip): where pre-resistance fire `f` strictly exceeds fire resistance `r`, let
 /// `share = f / r`; `seconds` is `share` up to [`SPARED_KNEE`], else
 /// `(share · 0.5 + 10.0).min(20.0)`; `value` is `fire_after_res · 0.1`; `whole` is `⌊5·share⌋`;
-/// `gathered` is `⌊share⌋` (`0xEFFF` from `0x10000`). Against non-positive resistance, caps at
+/// `gathered` is `clamp_key(⌊share⌋)` ([`clamp_key`]). Against non-positive resistance, caps at
 /// [`SPARED_MOST`], `u16::MAX`, and `0xEFFF`.
 pub fn spared_by_fire(landed: &Landed) -> Option<Spared> {
     let (fire, resistance, through) = (
@@ -883,7 +883,7 @@ pub fn spared_by_fire(landed: &Landed) -> Option<Spared> {
         whole: i32::from(u16::try_from(whole_f64(share * SPARED_WHOLE)).unwrap_or(u16::MAX)),
         value,
         seconds,
-        gathered: if key < 0x1_0000 { key } else { 0xEFFF },
+        gathered: clamp_key(key),
     })
 }
 
@@ -1442,6 +1442,9 @@ mod tests {
         assert_eq!(exact_cap.gathered, 0xEFFF);
         let below_cap = spared_by_fire(&landed(65_535.0, 1.0, 100.0)).expect("65535");
         assert_eq!(below_cap.gathered, 65_535);
+        // Saturated `u32::MAX` (`0xFFFFFFFF`) maps to `0xFFFF` via `clamp_key` (`0x582D6F`).
+        let max_key = spared_by_fire(&landed(5.0e9, 1.0, 100.0)).expect("u32::MAX");
+        assert_eq!(max_key.gathered, 0xFFFF);
         // Non-positive resistance caps cleanly at 20 s, 0xFFFF, 0xEFFF with `through * 0.1`.
         let zero_res = spared_by_fire(&landed(5.0, 0.0, 5.0)).expect("zero res");
         assert_eq!(

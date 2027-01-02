@@ -98,9 +98,10 @@ pub(super) fn spiral(
         ),
         (Without<Body>, Without<Flame>, Without<Dies>),
     >,
-    (heroes, minds): (
+    (heroes, minds, stashed): (
         Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
         Query<&ai::Mind>,
+        Query<&crate::npcs::Stashed>,
     ),
     mut hits: MessageWriter<fight::Hit>,
 ) {
@@ -108,9 +109,13 @@ pub(super) fn spiral(
     for (entity, mut flame, mut transform) in &mut flames {
         let before = flame.left;
         flame.left -= dt;
+        let caster_mind = minds
+            .get(flame.caster)
+            .ok()
+            .or_else(|| stashed.get(flame.caster).ok().map(|s| &s.mind));
         let caster = (
             heroes.contains(flame.caster),
-            minds.get(flame.caster).ok().map(|mind| &mind.thinks),
+            caster_mind.map(|mind| &mind.thinks),
         );
         if flame.left <= -opensacred_rules::particles::FIRE_CIRCLE_LIVES
             || !fight::caster_here(caster)
@@ -136,11 +141,7 @@ pub(super) fn spiral(
         transform.translation = place.with_y(transform.translation.y);
         flame.cooldown = (flame.cooldown - dt).max(0.0);
         if flame.cooldown <= 0.0 {
-            let caster = (
-                flame.caster,
-                heroes.contains(flame.caster),
-                minds.get(flame.caster).ok(),
-            );
+            let caster = (flame.caster, heroes.contains(flame.caster), caster_mind);
             let struck: Vec<Entity> = fight::object_foes(
                 caster,
                 heroes

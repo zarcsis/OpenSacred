@@ -1,5 +1,5 @@
 //! The effects' adder (`0x582D50`; docs/re/arts.md, "The effects"): [`TimedEffect`] over an
-//! entry of a creature's list of timed effects, and its cases by the effect's id
+//! entry of a creature's list of timed effects, [`clamp_key`], and its cases by the effect's id
 //! ([`takes_effect`], [`add_effect`], [`add_poison`], [`add_wound`], [`add_spare`],
 //! [`add_alone`], [`add_knock_out`], [`last_keyed`]).
 
@@ -33,10 +33,61 @@ pub trait TimedEffect {
     fn source_mut(&mut self) -> &mut Option<Self::Source>;
 }
 
-/// Whether the adder appends `effect` for `seconds` (`0x582D50`): where one of its id held alone
-/// holds, it renews that one's seconds to `seconds` or is refused ([`alone`]), and where none
-/// holds a 40 of less than a second is refused ([`refused_first`]).
+/// Clamps an effect's key (`Effect::art`, `+0x1C`) as the adder `0x582D50` does
+/// (`0x582D6F`–`0x582D91`; docs/re/arts.md, "The effects"): unchanged below `0x10000`, `0xFFFF`
+/// for `u32::MAX` (`0xFFFFFFFF`), and `0xEFFF` for any other value from `0x10000` up.
+pub fn clamp_key(art: u32) -> u32 {
+    if art < 0x1_0000 {
+        art
+    } else if art == u32::MAX {
+        0xFFFF
+    } else {
+        0xEFFF
+    }
+}
+
+/// Normalizes `effect` as the adder `0x582D50` does on entry: clamps its key ([`clamp_key`],
+/// `0x582D6F`–`0x582D91`) and holds an effect [`effects::TURNS`] (`53`)'s value in `0.0..=1.0`.
+fn normalize_effect(mut effect: Effect) -> Effect {
+    effect.art = clamp_key(effect.art);
+    if effect.id == effects::TURNS {
+        effect.value = effect.value.clamp(0.0, 1.0);
+    }
+    effect
+}
+
+/// Whether the adder appends `effect` for `seconds` (`0x582D50`):
+/// - effect [`effects::TURNS`] (`53`) replaces any existing `53` in place with its seconds, value
+///   (clamped to `0.0..=1.0`), whole value, kinds and clamped key;
+/// - effects [`effects::ATTACK`] (`1`) and [`effects::DAMAGE`] (`3`) keyed by
+///   [`crate::arts::DAEMON_FORM`] (`0x4321`) merge into an existing matching entry by taking the
+///   larger seconds and larger value;
+/// - where one of an id held alone holds, it renews that one's seconds to `seconds` or is refused
+///   ([`alone`]);
+/// - where none holds, a `40` of less than a second is refused ([`refused_first`]).
 pub fn takes_effect<E: TimedEffect>(list: &mut [E], effect: Effect, seconds: f32) -> bool {
+    let effect = normalize_effect(effect);
+    if effect.id == effects::TURNS {
+        if let Some(held) = list
+            .iter_mut()
+            .find(|timed| timed.effect().id == effects::TURNS)
+        {
+            *held.effect_mut() = effect;
+            *held.left_mut() = seconds;
+            return false;
+        }
+        return true;
+    }
+    if effect.art == crate::arts::DAEMON_FORM
+        && matches!(effect.id, effects::ATTACK | effects::DAMAGE)
+        && let Some(held) = list.iter_mut().find(|timed| {
+            timed.effect().id == effect.id && timed.effect().art == crate::arts::DAEMON_FORM
+        })
+    {
+        *held.left_mut() = held.left().max(seconds);
+        held.effect_mut().value = held.effect().value.max(effect.value);
+        return false;
+    }
     let held = list.iter_mut().find(|timed| timed.effect().id == effect.id);
     match (alone(effect.id), held) {
         (Some(Alone::Renewed), Some(held)) => {
@@ -49,14 +100,16 @@ pub fn takes_effect<E: TimedEffect>(list: &mut [E], effect: Effect, seconds: f32
     }
 }
 
-/// Adds `effect` from `source` for `seconds` at the list's end (`0x582D50`), held alone as
-/// [`takes_effect`] holds it; whether a new entry was appended.
+/// Adds `effect` from `source` for `seconds` at the list's end (`0x582D50`), clamping its key
+/// ([`clamp_key`]) and effect `53`'s value (`0.0..=1.0`) and holding singletons/merges as
+/// [`takes_effect`] does; whether a new entry was appended.
 pub fn add_effect<E: TimedEffect>(
     list: &mut Vec<E>,
     effect: Effect,
     seconds: f32,
     source: Option<E::Source>,
 ) -> bool {
+    let effect = normalize_effect(effect);
     if takes_effect(list, effect, seconds) {
         list.push(E::new(effect, seconds, source));
         true
@@ -83,7 +136,7 @@ pub fn add_poison<E: TimedEffect>(
         list.push(E::new(
             Effect {
                 whole: poison.whole,
-                art: poison.gathered,
+                art: clamp_key(poison.gathered),
                 ..Effect::new(effects::SLOWS, poison.value)
             },
             poison.seconds,
@@ -141,7 +194,7 @@ pub fn add_spare<E: TimedEffect>(list: &mut Vec<E>, spare: Spared, source: E::So
         list.push(E::new(
             Effect {
                 whole: spare.whole,
-                art: spare.gathered,
+                art: clamp_key(spare.gathered),
                 ..Effect::new(SPARED_BY_FIRE, spare.value)
             },
             spare.seconds,
@@ -182,6 +235,7 @@ pub fn add_alone<E: TimedEffect>(list: &mut Vec<E>, effect: Effect, seconds: f32
 /// where that is the larger, its value the larger of the two; else at the list's end. The art
 /// that its butterflies then take (`0x584528`): the one that holds, else `effect`'s.
 pub fn add_knock_out<E: TimedEffect>(list: &mut Vec<E>, effect: Effect, seconds: f32) -> u32 {
+    let effect = normalize_effect(effect);
     let held = list.iter_mut().find(|timed| timed.effect().id == effect.id);
     let Some(timed) = held else {
         add_effect(list, effect, seconds, None);
@@ -501,5 +555,219 @@ mod tests {
         assert_eq!(last_keyed(&list, 1, 20), Some(2));
         assert_eq!(last_keyed(&list, 1, 99), None);
         assert_eq!(last_keyed(&list, 99, 10), None);
+    }
+
+    #[test]
+    fn clamp_key_preserves_low_maps_u32_max_to_ffff_and_other_high_to_efff() {
+        assert_eq!(clamp_key(0), 0);
+        assert_eq!(clamp_key(0x4321), 0x4321);
+        assert_eq!(clamp_key(0xFFFF), 0xFFFF);
+        assert_eq!(clamp_key(0x1_0000), 0xEFFF);
+        assert_eq!(clamp_key(0x12345), 0xEFFF);
+        assert_eq!(clamp_key(u32::MAX - 1), 0xEFFF);
+        assert_eq!(clamp_key(u32::MAX), 0xFFFF);
+    }
+
+    #[test]
+    fn add_effect_refuses_duplicate_41_replaces_clamped_53_and_merges_daemon_form_1_and_3() {
+        let mut list: Vec<Entry> = Vec::new();
+        // Effect 41 (TENTACLED) is refused when one already holds.
+        assert_eq!(alone(crate::spells::TENTACLED), Some(Alone::Refused));
+        assert!(add_effect(
+            &mut list,
+            Effect {
+                whole: 5,
+                art: u32::MAX,
+                ..Effect::new(crate::spells::TENTACLED, 1.0)
+            },
+            30.0,
+            None,
+        ));
+        assert_eq!(list[0].effect.art, 0xFFFF);
+        assert!(!add_effect(
+            &mut list,
+            Effect {
+                whole: 9,
+                ..Effect::new(crate::spells::TENTACLED, 2.0)
+            },
+            60.0,
+            None,
+        ));
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].effect.whole, list[0].left), (5, 30.0));
+
+        // Effect 53 (TURNS) clamps value to 0.0..=1.0 on first add and replaces in place on second.
+        assert!(add_effect(
+            &mut list,
+            Effect {
+                whole: 3,
+                art: 0x1_0000,
+                level: 0x100,
+                ..Effect::new(effects::TURNS, 1.5)
+            },
+            20.0,
+            None,
+        ));
+        assert_eq!(list.len(), 2);
+        assert_eq!(
+            (
+                list[1].effect.whole,
+                list[1].effect.value,
+                list[1].effect.art,
+                list[1].effect.level,
+                list[1].left,
+            ),
+            (3, 1.0, 0xEFFF, 0x100, 20.0)
+        );
+        assert!(!add_effect(
+            &mut list,
+            Effect {
+                whole: 7,
+                art: u32::MAX,
+                level: 0x200,
+                ..Effect::new(effects::TURNS, -0.25)
+            },
+            45.0,
+            None,
+        ));
+        assert_eq!(list.len(), 2);
+        assert_eq!(
+            (
+                list[1].effect.whole,
+                list[1].effect.value,
+                list[1].effect.art,
+                list[1].effect.level,
+                list[1].left,
+            ),
+            (7, 0.0, 0xFFFF, 0x200, 45.0)
+        );
+        assert!(!add_effect(
+            &mut list,
+            Effect {
+                whole: 10,
+                art: crate::arts::DAEMON_FORM,
+                level: 0x300,
+                ..Effect::new(effects::TURNS, 0.871)
+            },
+            54.0,
+            None,
+        ));
+        assert_eq!(list.len(), 2);
+        assert_eq!(
+            (
+                list[1].effect.whole,
+                list[1].effect.value,
+                list[1].effect.art,
+                list[1].effect.level,
+                list[1].left,
+            ),
+            (10, 0.871, crate::arts::DAEMON_FORM, 0x300, 54.0)
+        );
+
+        // Effects 1 and 3 keyed by 0x4321 merge with max(left) and max(value), leaving other keys
+        // and effect 2 untouched.
+        assert!(add_effect(
+            &mut list,
+            Effect {
+                art: 1015,
+                ..Effect::new(effects::ATTACK, 0.9)
+            },
+            100.0,
+            None,
+        ));
+        for id in [effects::ATTACK, effects::DAMAGE] {
+            let before = list.len();
+            assert!(add_effect(
+                &mut list,
+                Effect {
+                    art: crate::arts::DAEMON_FORM,
+                    ..Effect::new(id, 0.2)
+                },
+                30.0,
+                None,
+            ));
+            assert_eq!(list.len(), before + 1);
+            // Larger seconds, smaller value -> takes new seconds, keeps old value.
+            assert!(!add_effect(
+                &mut list,
+                Effect {
+                    art: crate::arts::DAEMON_FORM,
+                    ..Effect::new(id, 0.1)
+                },
+                45.0,
+                None,
+            ));
+            assert_eq!(list.len(), before + 1);
+            assert_eq!((list[before].effect.value, list[before].left), (0.2, 45.0));
+            // Smaller seconds, larger value -> keeps old seconds, takes new value.
+            assert!(!add_effect(
+                &mut list,
+                Effect {
+                    art: crate::arts::DAEMON_FORM,
+                    ..Effect::new(id, 0.6)
+                },
+                10.0,
+                None,
+            ));
+            assert_eq!(list.len(), before + 1);
+            assert_eq!((list[before].effect.value, list[before].left), (0.6, 45.0));
+        }
+        // Other 0x4321-keyed effects (e.g. effect 2) still stack normally.
+        let before_def = list.len();
+        assert!(add_effect(
+            &mut list,
+            Effect {
+                art: crate::arts::DAEMON_FORM,
+                ..Effect::new(effects::DEFENCE, 0.15)
+            },
+            30.0,
+            None,
+        ));
+        assert!(add_effect(
+            &mut list,
+            Effect {
+                art: crate::arts::DAEMON_FORM,
+                ..Effect::new(effects::DEFENCE, 0.25)
+            },
+            30.0,
+            None,
+        ));
+        assert_eq!(list.len(), before_def + 2);
+        // Key clamp also applies on poison, spare, and knockout adders.
+        let mut special: Vec<Entry> = Vec::new();
+        assert!(add_poison(
+            &mut special,
+            Poison {
+                whole: 5,
+                value: 1.0,
+                seconds: 2.0,
+                gathered: u32::MAX,
+            },
+            Some(1),
+        ));
+        assert_eq!(special[0].effect.art, 0xFFFF);
+        assert!(add_spare(
+            &mut special,
+            Spared {
+                whole: 5,
+                value: 1.0,
+                seconds: 2.0,
+                gathered: u32::MAX,
+            },
+            1,
+        ));
+        assert_eq!(special[1].effect.art, 0xFFFF);
+        assert_eq!(
+            add_knock_out(
+                &mut special,
+                Effect {
+                    art: u32::MAX,
+                    ..Effect::new(effects::KNOCKOUT, 10.0)
+                },
+                10.0,
+            ),
+            0xFFFF
+        );
+        assert_eq!(special[2].effect.art, 0xFFFF);
     }
 }

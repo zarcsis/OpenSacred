@@ -147,13 +147,23 @@ pub(super) fn hold(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
 /// A creature's heal of its friend as its cast acts.
 pub(super) fn heal(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     let Acts {
-        commands, healths, ..
+        commands,
+        healths,
+        rules,
+        ..
     } = acts;
-    let Caster { entity, cast, .. } = *caster;
+    let Caster {
+        entity,
+        cast,
+        mind,
+        arms,
+        ..
+    } = *caster;
     let Spelled { record, level, .. } = *spelled;
-    // Its friend's health by the record's value 0 at its level (`0x523A36`, `0x5B53A3`; no magic
-    // lore for a creature, **hypothesis**).
-    let health = spells::healing(record, level, 0.0);
+    // Its friend's health by the record's value 0 at its level, scaled by its magic lore
+    // (`0x523A36`, `0x5B53A3`).
+    let lore = crate::fight::caster_lore((false, arms, mind.level), None, rules);
+    let health = spells::healing(record, level, lore);
     if let Ok(mut friend) = healths.get_mut(cast.target) {
         friend.current = friend.current.saturating_add(health).min(friend.most);
         info!(

@@ -865,6 +865,26 @@ fn a_poison_passing_its_resistance_by_more_than_99_poisons_at_once() {
     assert_eq!(poisons(&landed(40.0, 40.0, 20.0), &mut rng), None);
     assert_eq!(poisons(&landed(10.0, 40.0, 2.0), &mut rng), None);
     assert_eq!(poisons(&landed(10.0, 0.0, 10.0), &mut rng), None);
+    // Key clamp boundaries (`0x582D6F`–`0x582D91`): `0xFFFF` stays `0xFFFF`, `0x10000` maps to
+    // `0xEFFF`, and saturated `u32::MAX` (`0xFFFFFFFF`) maps to `0xFFFF`.
+    assert_eq!(
+        poisons(&landed(65_535.0, 1.0, 10.0), &mut rng)
+            .expect("65535")
+            .gathered,
+        0xFFFF
+    );
+    assert_eq!(
+        poisons(&landed(65_536.0, 1.0, 10.0), &mut rng)
+            .expect("65536")
+            .gathered,
+        0xEFFF
+    );
+    assert_eq!(
+        poisons(&landed(5.0e9, 1.0, 10.0), &mut rng)
+            .expect("u32::MAX")
+            .gathered,
+        0xFFFF
+    );
 }
 
 #[test]

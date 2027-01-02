@@ -104,18 +104,20 @@ pub(super) const BALL_SIZE: f32 = 20.0;
 pub(super) const BALL_HAND: &str = "Bip01 R Hand";
 
 /// Heals `whom`, of its `health`, by a ball's spell 7 `record` at a quarter of its `caster`'s
-/// level, no magic lore, with its sight and its cures (`0x5A7336`); none without the record.
+/// level with its magic lore `lore`, with its sight and its cures (`0x5A7336`); none without the
+/// record.
 pub(super) fn ball_heals(
     commands: &mut Commands,
     (whom, health): (Entity, &mut crate::fight::Health),
     record: Option<&opensacred_data::tables::Spell>,
     caster: &Mind,
+    lore: f32,
 ) {
     let Some(record) = record else {
         return;
     };
     let level = opensacred_rules::particles::ball_heal_level(caster.level);
-    let heals = spells::healing(record, level, 0.0);
+    let heals = spells::healing(record, level, lore);
     health.current = health.current.saturating_add(heals).min(health.most);
     debug!("creature_casts: a ball heals {whom} by {heals}");
     crate::healings::heal(commands, whom, false);
@@ -131,16 +133,29 @@ pub(super) fn ball_heals(
 )]
 pub(super) fn throw(
     mut commands: Commands,
-    (time, heights, arts): (Res<Time>, Res<Heights>, Option<Res<crate::arts::HeroArts>>),
+    (time, heights, arts, rules): (
+        Res<Time>,
+        Res<Heights>,
+        Option<Res<crate::arts::HeroArts>>,
+        Option<Res<crate::fight::Rules>>,
+    ),
     mut balls: Query<(Entity, &mut Ball, &mut Transform)>,
     mut heroes: Query<(Entity, &GlobalTransform, &Body, &mut crate::fight::Health), Without<Dies>>,
-    (mut creatures, sizes, minds): (
+    (mut creatures, sizes, minds, stashed, arms): (
         Query<
-            (Entity, &GlobalTransform, &mut crate::fight::Health, &Mind),
+            (
+                Entity,
+                &GlobalTransform,
+                Option<&InTheWay>,
+                &mut crate::fight::Health,
+                &Mind,
+            ),
             (Without<Body>, Without<Dies>),
         >,
         Query<&crate::arrows::Size>,
         Query<&Mind>,
+        Query<&crate::npcs::Stashed>,
+        Query<&crate::npcs::Arms>,
     ),
     mut hits: MessageWriter<crate::fight::Hit>,
 ) {
@@ -168,7 +183,21 @@ pub(super) fn throw(
         if s < 1.0 {
             continue;
         }
-        let caster = minds.get(ball.caster).ok().cloned();
+        let caster = minds
+            .get(ball.caster)
+            .ok()
+            .or_else(|| stashed.get(ball.caster).ok().map(|s| &s.mind))
+            .cloned();
+        let lore = caster
+            .as_ref()
+            .zip(rules.as_deref())
+            .map_or(0.0, |(caster, rules)| {
+                crate::fight::caster_lore(
+                    (false, arms.get(ball.caster).ok(), caster.level),
+                    None,
+                    rules,
+                )
+            });
         let mut gathered = false;
         for (hero, at, body, mut health) in &mut heroes {
             // The hero gathered, struck where its caster is hostile to her, or gone, else healed.
@@ -183,7 +212,7 @@ pub(super) fn throw(
                 );
                 gathered = true;
                 if let Some(caster) = caster.as_ref().filter(|caster| !caster.hostile()) {
-                    ball_heals(&mut commands, (hero, &mut health), heal, caster);
+                    ball_heals(&mut commands, (hero, &mut health), heal, caster, lore);
                     continue;
                 }
                 crate::goblin_impacts::spawn(&mut commands, at.translation(), GoblinLanding::Hit);
@@ -202,16 +231,19 @@ pub(super) fn throw(
                 });
             }
         }
-        // Each creature alive within its size and the creature's (`0x5AB8E0`) hostile to its
-        // caster struck, its impact under it (`0x5AED3E`), and each not hostile healed by the
-        // spell 7 at a quarter of the caster's level, no magic lore (`0x5A7336`); landing on
-        // none, its ring at its place and its caster's creature summoned there once the ring's
-        // turn passes π (`0x5A7531`, `0x774730`).
-        for (creature, at, mut health, mind) in &mut creatures {
+        // Each creature alive on the ball's floor (excluding its caster) within its size and the
+        // creature's (`0x5AB8E0`) hostile to its caster struck, its impact under it (`0x5AED3E`),
+        // and each not hostile healed by the spell 7 at a quarter of the caster's level with its
+        // magic lore (`0x5A7336`); landing on none, its ring at its place and its caster's
+        // creature summoned there once the ring's turn passes π (`0x5A7531`, `0x774730`).
+        for (creature, at, way, mut health, mind) in &mut creatures {
             let size = sizes
                 .get(creature)
                 .map_or(opensacred_rules::arrows::size(0), |size| size.0);
-            if health.current == 0
+            if creature == ball.caster
+                || way.is_some_and(|way| !way.creature)
+                || way.and_then(|way| way.level) != ball.level
+                || health.current == 0
                 || (at.translation().xz() - ball.to.xz()).length() >= BALL_SIZE + size
             {
                 continue;
@@ -241,7 +273,7 @@ pub(super) fn throw(
                 });
                 continue;
             }
-            ball_heals(&mut commands, (creature, &mut health), heal, caster);
+            ball_heals(&mut commands, (creature, &mut health), heal, caster, lore);
         }
         if !gathered && let Some(mind) = caster.as_ref() {
             let landing = GoblinLanding::missed_by(mind.creature);

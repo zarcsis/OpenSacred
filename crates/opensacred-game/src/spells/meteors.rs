@@ -86,9 +86,10 @@ pub(super) fn meteor(
         ),
         (Without<Body>, Without<Meteor>, Without<Dies>),
     >,
-    (heroes, minds): (
+    (heroes, minds, stashed): (
         Query<(Entity, &GlobalTransform, &Body, &Health), (Without<Meteor>, Without<Dies>)>,
         Query<&ai::Mind>,
+        Query<&crate::npcs::Stashed>,
     ),
     (mut hits, mut sounds, mut dice): (
         MessageWriter<fight::Hit>,
@@ -118,9 +119,13 @@ pub(super) fn meteor(
                 meteor.at + Vec3::Y * (meteor.lands / spells::METEOR_FALLS * 500.0);
             continue;
         }
+        let caster_mind = minds
+            .get(meteor.caster)
+            .ok()
+            .or_else(|| stashed.get(meteor.caster).ok().map(|s| &s.mind));
         if !fight::caster_here((
             heroes.contains(meteor.caster),
-            minds.get(meteor.caster).ok().map(|mind| &mind.thinks),
+            caster_mind.map(|mind| &mind.thinks),
         )) {
             commands.entity(entity).despawn();
             continue;
@@ -128,11 +133,7 @@ pub(super) fn meteor(
         // Its caster's foes: the hero's the creatures hostile to the hero, a creature's (#1852)
         // the hero and its followers among them.
         let centre = meteor.at.xz();
-        let caster = (
-            meteor.caster,
-            heroes.contains(meteor.caster),
-            minds.get(meteor.caster).ok(),
-        );
+        let caster = (meteor.caster, heroes.contains(meteor.caster), caster_mind);
         let struck: Vec<Entity> = fight::object_foes(
             caster,
             heroes

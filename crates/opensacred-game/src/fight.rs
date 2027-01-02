@@ -608,6 +608,7 @@ type StrikerData = (
     &'static Combat,
     Has<Body>,
     Option<&'static crate::ai::Mind>,
+    Option<&'static crate::npcs::Stashed>,
     &'static GlobalTransform,
     (
         Option<&'static Ranked>,
@@ -1033,7 +1034,15 @@ fn apply_hit(
 ) -> u32 {
     let (attacker_health, guards) = before_hit(hit, targets, guarding, followers, in_frame);
     let (
-        Ok((combat, hero, mind, from, (ranked, follower, holding, arms, saddle), (making, makes))),
+        Ok((
+            combat,
+            hero,
+            mind,
+            stashed,
+            from,
+            (ranked, follower, holding, arms, saddle),
+            (making, makes),
+        )),
         Ok((
             mut health,
             defender,
@@ -1063,6 +1072,7 @@ fn apply_hit(
     if health.current == 0 {
         return 0;
     }
+    let mind = mind.or_else(|| stashed.map(|stashed| &stashed.mind));
     let strike = Strike {
         hit,
         striker: Striker {
@@ -3010,7 +3020,7 @@ fn death(
                 .map_or(0.0, |holding| holding.0.sets.experience()),
         ),
         Bonus::Master => (
-            heros_follower.and_then(|(_, _, _, _, (_, _, holding, ..), _)| holding),
+            heros_follower.and_then(|(_, _, _, _, _, (_, _, holding, ..), _)| holding),
             heros_follower.map_or([0.0; 6], |(combat, ..)| combat.0.attributes),
             0.0,
         ),
@@ -4522,7 +4532,7 @@ fn magic_defence(
 
 /// The magic lore of a spell's caster of the level `level`: the hero's skills' (`hero`), else its
 /// arms' skill at its level.
-fn caster_lore(
+pub(crate) fn caster_lore(
     (hero, arms, level): (bool, Option<&crate::npcs::Arms>, u32),
     hero_arts: Option<&crate::arts::HeroArts>,
     rules: &Rules,
@@ -4564,7 +4574,7 @@ fn turned_aside(
         .list()
         .into_iter()
         .find(|effect| effect.id == opensacred_rules::spells::TURNS_SPELLS)?;
-    let chance = opensacred_rules::arrows::deflection_chance(turns.level, turns.art, level);
+    let chance = opensacred_rules::spells::spell_deflection_chance(turns.level, level);
     let roll = dice.0.unit();
     (roll <= chance).then(|| {
         debug!(
@@ -4598,13 +4608,15 @@ pub(crate) struct Wards<'w, 's> {
     hero_arts: Option<Res<'w, crate::arts::HeroArts>>,
     /// The effects held, a target's `0x1A` among them.
     effects: Query<'w, 's, &'static crate::effects::Effects>,
-    /// The casters: whether the hero, a creature's mind and arms.
+    /// The casters: whether the hero, a creature's mind (or stashed mind while its corpse still
+    /// lies in the world) and arms.
     casters: Query<
         'w,
         's,
         (
             Has<Body>,
             Option<&'static crate::ai::Mind>,
+            Option<&'static crate::npcs::Stashed>,
             Option<&'static crate::npcs::Arms>,
         ),
     >,
@@ -4638,7 +4650,11 @@ impl Wards<'_, '_> {
             .targets
             .get(target)
             .unwrap_or((false, None, None, None, None));
-        let (hero, mind, caster_arms) = self.casters.get(caster).unwrap_or((false, None, None));
+        let (hero, mind, stashed, caster_arms) = self
+            .casters
+            .get(caster)
+            .unwrap_or((false, None, None, None));
+        let mind = mind.or_else(|| stashed.map(|stashed| &stashed.mind));
         let hero_level = self
             .experience
             .as_ref()

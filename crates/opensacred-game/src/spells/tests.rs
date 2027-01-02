@@ -3932,3 +3932,342 @@ fn confusions_stop_casting_makes_and_mind_state() {
         "confusions must reset AI fighting state via mind.stopped()"
     );
 }
+
+#[test]
+fn share_turned_filters_by_bearers_floor_and_hostility_to_bearer() {
+    // #7544 (`0x561860`): `share_turned` gathers only living targets hostile to `bearer` on
+    // `bearer`'s floor within `SHARED_WITHIN`.
+    let floor1 = Some((0, 0, 1));
+    let mut world = World::new();
+    world.init_resource::<Messages<fight::Hit>>();
+
+    let mk_mind = |side: u8, turned: bool| {
+        let mut m = ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [70.0, 180.0], (76, 5));
+        m.side = side;
+        m.turned = turned;
+        m
+    };
+    let hp = Health {
+        current: 50,
+        most: 50,
+        level: 5,
+    };
+    let near = GlobalTransform::from_translation(Vec3::new(30.0, 0.0, 0.0));
+
+    // Case 1: hero bearer on floor 1 -> hits hostile foe on floor 1, skips hostile on ground and
+    // peaceful NPC on floor 1.
+    let hero = world
+        .spawn((GlobalTransform::IDENTITY, Body::standing_on(floor1), hp))
+        .id();
+    let foe_f1 = world
+        .spawn((near, InTheWay::of(0, 0, floor1), mk_mind(2, false), hp))
+        .id();
+    let foe_ground = world
+        .spawn((near, InTheWay::of(0, 0, None), mk_mind(2, false), hp))
+        .id();
+    let ally_f1 = world
+        .spawn((near, InTheWay::of(0, 0, floor1), mk_mind(3, false), hp))
+        .id();
+    share_turned(&mut world, hero, [40.0, 0.0, 0.0, 0.0], 1.0);
+    let hits: Vec<Entity> = world
+        .resource_mut::<Messages<fight::Hit>>()
+        .drain()
+        .map(|h| h.target)
+        .collect();
+    assert_eq!(hits, vec![foe_f1]);
+    assert!(!hits.contains(&foe_ground) && !hits.contains(&ally_f1));
+
+    // Case 2: hostile NPC bearer (side 2) on floor 1 -> hits hero on floor 1, peaceful townsfolk
+    // on floor 1, and turned fellow monster on floor 1; skips unturned fellow monster and ground
+    // targets.
+    let npc_bearer = world
+        .spawn((
+            GlobalTransform::IDENTITY,
+            InTheWay::of(0, 0, floor1),
+            mk_mind(2, false),
+            hp,
+        ))
+        .id();
+    let turned_monster_f1 = world
+        .spawn((near, InTheWay::of(0, 0, floor1), mk_mind(2, true), hp))
+        .id();
+    let townsfolk_ground = world
+        .spawn((near, InTheWay::of(0, 0, None), mk_mind(3, false), hp))
+        .id();
+    share_turned(&mut world, npc_bearer, [60.0, 0.0, 0.0, 0.0], 1.0);
+    let npc_hits: Vec<Entity> = world
+        .resource_mut::<Messages<fight::Hit>>()
+        .drain()
+        .map(|h| h.target)
+        .collect();
+    assert!(npc_hits.contains(&hero), "must hit hero on same floor");
+    assert!(
+        npc_hits.contains(&ally_f1),
+        "must hit townsfolk on same floor"
+    );
+    assert!(
+        npc_hits.contains(&turned_monster_f1),
+        "must hit turned former ally on same floor"
+    );
+    assert!(
+        !npc_hits.contains(&foe_f1),
+        "must spare unturned fellow monster"
+    );
+    assert!(
+        !npc_hits.contains(&townsfolk_ground),
+        "must skip townsfolk on another floor"
+    );
+    assert_eq!(npc_hits.len(), 3);
+}
+
+#[test]
+fn dead_npc_caster_with_stashed_mind_keeps_aura_meteor_spiral_disk_blast_and_chain_striking() {
+    // #7545 (`0x5AB4ED`–`0x5AB508`): when an NPC dies and its `Mind` moves to `Stashed`, active
+    // spell objects keep striking until the corpse entity despawns.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            50,
+        )))
+        .insert_resource(ground(None))
+        .insert_resource(Dice(crate::seed::dice(1)))
+        .add_message::<fight::Hit>()
+        .add_message::<fight::Gift>()
+        .add_message::<crate::sfx::Play>()
+        .add_systems(
+            Update,
+            (
+                auras::strike,
+                meteors::meteor,
+                spirals::spiral,
+                disks::disk,
+                blasts::blasts,
+                chains::chain,
+            ),
+        );
+
+    let origin = cell_middle(1.0, 1.0);
+    let mut caster_mind = ai::Mind::new(origin, 0x1, (true, false), None, [70.0, 180.0], (127, 10));
+    caster_mind.side = 2;
+    let dead_caster = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(origin),
+            GlobalTransform::from_translation(origin),
+            Dies::default(),
+            crate::npcs::Stashed {
+                mind: caster_mind,
+                way: InTheWay::of(0, 0, None),
+                lain: 0.0,
+            },
+        ))
+        .id();
+    let hero = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(origin),
+            GlobalTransform::from_translation(origin),
+            Body::standing(),
+            Health {
+                current: 100,
+                most: 100,
+                level: 10,
+            },
+        ))
+        .id();
+
+    let aura = app
+        .world_mut()
+        .spawn((
+            Aura {
+                caster: dead_caster,
+                follows: None,
+                reach: 120.0,
+                classes: &[],
+                damages: Some([0.0, 10.0, 0.0, 0.0]),
+                gives: Vec::new(),
+                key: 0,
+                level: None,
+                left: 5.0,
+                cooldown: 0.0,
+                strikes: auras::Strikes::About,
+            },
+            Transform::from_translation(origin),
+        ))
+        .id();
+    app.world_mut().spawn((
+        Meteor {
+            caster: dead_caster,
+            at: origin,
+            damages: [0.0, 12.0, 0.0, 0.0],
+            level: None,
+            lands: 0.01,
+        },
+        Transform::from_translation(origin),
+        Visibility::Hidden,
+    ));
+    let spiral = app
+        .world_mut()
+        .spawn((
+            spirals::Flame {
+                caster: dead_caster,
+                centre: origin,
+                index: 0,
+                angle: 0.0,
+                grows: 0.0,
+                damages: [0.0, 14.0, 0.0, 0.0],
+                level: None,
+                left: 5.0,
+                cooldown: 0.0,
+                stopped: false,
+            },
+            Transform::from_translation(origin),
+        ))
+        .id();
+    let disk = app
+        .world_mut()
+        .spawn((
+            Disk {
+                caster: dead_caster,
+                target: Some(hero),
+                last: None,
+                damages: [0.0, 16.0, 0.0, 0.0],
+                level: None,
+                left: 5.0,
+                cooldown: 0.0,
+                speed: 200.0,
+                reach: 80.0,
+                all: false,
+                flight: disks::Flight::Homes,
+            },
+            Transform::from_translation(origin),
+        ))
+        .id();
+    app.world_mut().spawn((
+        blasts::Blast::new(dead_caster, [0.0, 18.0, 0.0, 0.0], 1.0, None),
+        Transform::from_translation(origin),
+    ));
+    app.world_mut().spawn(Chain {
+        caster: dead_caster,
+        last: dead_caster,
+        first: None,
+        impact: None,
+        damages: [0.0, 0.0, 20.0, 0.0],
+        level: None,
+        left: 1,
+        leaps: 0.0,
+    });
+
+    // Advance one tick so every object runs while the dead caster still has `Stashed`.
+    app.update();
+    app.update();
+    let hits: Vec<[f32; 4]> = app
+        .world_mut()
+        .resource_mut::<Messages<fight::Hit>>()
+        .drain()
+        .filter(|h| h.attacker == dead_caster && h.target == hero)
+        .filter_map(|h| h.fixed)
+        .collect();
+    for expected in [10.0, 12.0, 14.0, 16.0, 18.0] {
+        assert!(
+            hits.iter().any(|d| d[1] == expected),
+            "expected fire hit {expected} from dead caster's spell object, got {hits:?}"
+        );
+    }
+    assert!(
+        hits.iter().any(|d| d[2] == 20.0),
+        "expected magic hit 20 from dead caster's chain lightning, got {hits:?}"
+    );
+    assert!(app.world().get::<Aura>(aura).is_some());
+    assert!(app.world().get::<spirals::Flame>(spiral).is_some());
+    assert!(app.world().get::<Disk>(disk).is_some());
+
+    // Despawning the corpse entity ends the persistent spell objects on the next tick.
+    app.world_mut().entity_mut(dead_caster).despawn();
+    app.update();
+    assert!(app.world().get::<Aura>(aura).is_none());
+    assert!(app.world().get::<spirals::Flame>(spiral).is_none());
+    assert!(app.world().get::<Disk>(disk).is_none());
+}
+
+#[test]
+fn chain_lightning_uses_hates_and_strikes_effect_14_turned_former_ally() {
+    // #7546 (`0x4238C6`): `spells::chains` must check `hates` so an NPC caster's chain lightning
+    // leaps to a former ally turned by effect 14.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            50,
+        )))
+        .insert_resource(ground(None))
+        .add_message::<fight::Hit>()
+        .add_systems(Update, chains::chain);
+
+    let origin = cell_middle(1.0, 1.0);
+    let mut caster_mind = ai::Mind::new(origin, 0x1, (true, false), None, [70.0, 180.0], (127, 5));
+    caster_mind.side = 2;
+    let caster = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(origin),
+            GlobalTransform::from_translation(origin),
+            InTheWay::of(0, 0, None),
+            caster_mind,
+            Health {
+                current: 50,
+                most: 50,
+                level: 5,
+            },
+        ))
+        .id();
+    let mut ally_mind = ai::Mind::new(origin, 0x1, (true, false), None, [70.0, 180.0], (76, 5));
+    ally_mind.side = 2;
+    let unturned = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(origin + Vec3::X * 20.0),
+            GlobalTransform::from_translation(origin + Vec3::X * 20.0),
+            InTheWay::of(0, 0, None),
+            ally_mind.clone(),
+            Health {
+                current: 50,
+                most: 50,
+                level: 5,
+            },
+        ))
+        .id();
+    ally_mind.turned = true;
+    let turned = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(origin + Vec3::X * 40.0),
+            GlobalTransform::from_translation(origin + Vec3::X * 40.0),
+            InTheWay::of(0, 0, None),
+            ally_mind,
+            Health {
+                current: 50,
+                most: 50,
+                level: 5,
+            },
+        ))
+        .id();
+    app.world_mut().spawn(Chain {
+        caster,
+        last: caster,
+        first: None,
+        impact: None,
+        damages: [0.0, 0.0, 15.0, 0.0],
+        level: None,
+        left: 1,
+        leaps: 0.0,
+    });
+    app.update();
+    let hits: Vec<Entity> = app
+        .world_mut()
+        .resource_mut::<Messages<fight::Hit>>()
+        .drain()
+        .map(|h| h.target)
+        .collect();
+    assert_eq!(hits, vec![turned]);
+    assert!(!hits.contains(&unturned));
+}

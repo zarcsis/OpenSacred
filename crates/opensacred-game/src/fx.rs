@@ -2063,10 +2063,15 @@ fn scorch(
     time: Res<Time>,
     mut hits: MessageWriter<crate::fight::Hit>,
     mut fires: Query<(Entity, &mut StepFire, &Transform)>,
-    (casters, bodies, minds): (
-        Query<(&crate::fight::Combat, Option<&crate::ai::Mind>)>,
+    (casters, bodies, minds, stashed): (
+        Query<(
+            &crate::fight::Combat,
+            Option<&crate::ai::Mind>,
+            Option<&crate::npcs::Stashed>,
+        )>,
         Query<(), With<crate::hero::Body>>,
         Query<&crate::ai::Mind>,
+        Query<&crate::npcs::Stashed>,
     ),
     heroes: Query<
         (
@@ -2100,7 +2105,11 @@ fn scorch(
         };
         let here = (
             bodies.contains(caster),
-            minds.get(caster).ok().map(|mind| &mind.thinks),
+            minds
+                .get(caster)
+                .ok()
+                .or_else(|| stashed.get(caster).ok().map(|s| &s.mind))
+                .map(|mind| &mind.thinks),
         );
         if !crate::fight::caster_here(here) {
             debug!("fx: the small fire {entity} goes out with its caster {caster}");
@@ -2110,9 +2119,10 @@ fn scorch(
         if step.cooldown > 0.0 {
             continue;
         }
-        let Ok((combat, caster_mind)) = casters.get(caster) else {
+        let Ok((combat, caster_mind, caster_stashed)) = casters.get(caster) else {
             continue;
         };
+        let caster_mind = caster_mind.or_else(|| caster_stashed.map(|s| &s.mind));
         let combat = &combat.0;
         let damages = opensacred_rules::fight::small_fire_damages(
             combat.attributes[0],
@@ -2126,7 +2136,7 @@ fn scorch(
             (place.translation.xz() - here).length() < reach
         };
         let hostile = |mind: &crate::ai::Mind| match caster_mind {
-            Some(caster) => caster.hostile_to(mind),
+            Some(caster) => caster.hates(mind),
             None => mind.hostile(),
         };
         let creatures = creatures

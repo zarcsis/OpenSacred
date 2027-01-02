@@ -75,8 +75,9 @@ pub(super) fn chain(
         (Without<Body>, Without<Dies>),
     >,
     heroes: Query<(Entity, &GlobalTransform, &Body, &Health)>,
-    (minds, places, ends): (
+    (minds, stashed, places, ends): (
         Query<&ai::Mind>,
+        Query<&crate::npcs::Stashed>,
         Query<&GlobalTransform>,
         crate::chain_bolts::Ends,
     ),
@@ -104,7 +105,10 @@ pub(super) fn chain(
             continue;
         }
         let by_hero = heroes.contains(chain.caster);
-        let caster = minds.get(chain.caster).ok();
+        let caster = minds
+            .get(chain.caster)
+            .ok()
+            .or_else(|| stashed.get(chain.caster).ok().map(|s| &s.mind));
         if !by_hero && caster.is_none() {
             commands.entity(entity).despawn();
             continue;
@@ -118,7 +122,7 @@ pub(super) fn chain(
                     && way.creature
                     && way.level == chain.level
                     && health.current > 0
-                    && caster.map_or_else(|| mind.hostile(), |caster| caster.hostile_to(mind))
+                    && caster.map_or_else(|| mind.hostile(), |caster| caster.hates(mind))
             })
             .map(|(target, at, ..)| (target, distance(at)));
         let hero = heroes

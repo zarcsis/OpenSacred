@@ -1577,3 +1577,115 @@ fn hero_step_fire_on_floor_1_gets_layered_and_hides_under_closed_roof() {
     assert_eq!(*layered, expected);
     assert_eq!(*visibility, Visibility::Hidden);
 }
+
+#[test]
+fn scorch_keeps_dead_npc_casters_fire_burning_and_strikes_turned_former_ally() {
+    // #7545 + #7546: `fx::scorch` consults `Stashed` for a dead NPC caster and uses `hates` so an
+    // effect-14 turned former ally is struck.
+    let mut world = World::new();
+    world.init_resource::<Time>();
+    world.init_resource::<Messages<crate::fight::Hit>>();
+
+    let combat = crate::fight::Combat(opensacred_rules::fight::Combat {
+        attack: 0.0,
+        defence: 0.0,
+        damage: [[0.0; 2]; 4],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        base_multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [100.0, 0.0, 50.0, 0.0, 0.0, 0.0],
+        attribute_blue: 0,
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+        attack_base: 0.0,
+        defence_base: 0.0,
+    });
+    let mut caster_mind = crate::ai::Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (127, 5),
+    );
+    caster_mind.side = 2;
+    let dead_caster = world
+        .spawn((
+            combat,
+            crate::npcs::Dies::default(),
+            crate::npcs::Stashed {
+                mind: caster_mind,
+                way: crate::crowd::InTheWay::of(0, 0, None),
+                lain: 0.0,
+            },
+        ))
+        .id();
+    let mut ally_mind =
+        crate::ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [70.0, 180.0], (76, 5));
+    ally_mind.side = 2;
+    let unturned = world
+        .spawn((
+            Transform::default(),
+            crate::crowd::InTheWay::of(0, 0, None),
+            ally_mind.clone(),
+            crate::fight::Health {
+                current: 50,
+                most: 50,
+                level: 5,
+            },
+        ))
+        .id();
+    ally_mind.turned = true;
+    let turned = world
+        .spawn((
+            Transform::default(),
+            crate::crowd::InTheWay::of(0, 0, None),
+            ally_mind,
+            crate::fight::Health {
+                current: 50,
+                most: 50,
+                level: 5,
+            },
+        ))
+        .id();
+    let fire = world
+        .spawn((
+            Transform::default(),
+            StepFire {
+                fire: Arc::new(small_fire()),
+                system: System::new(1),
+                dice: Rng::of(1, 2, 3),
+                meshes: Vec::new(),
+                ground: None,
+                top_detail: false,
+                level: None,
+                caster: Some(dead_caster),
+                object: None,
+                cooldown: 0.0,
+            },
+        ))
+        .id();
+
+    world.run_system_cached(scorch).unwrap();
+    assert!(
+        world.get::<StepFire>(fire).is_some(),
+        "dead caster's fire must survive while Stashed exists"
+    );
+    let hits: Vec<Entity> = world
+        .resource_mut::<Messages<crate::fight::Hit>>()
+        .drain()
+        .map(|h| h.target)
+        .collect();
+    assert_eq!(hits, vec![turned]);
+    assert!(!hits.contains(&unturned));
+
+    world.entity_mut(dead_caster).despawn();
+    world.run_system_cached(scorch).unwrap();
+    assert!(world.get::<StepFire>(fire).is_none());
+}
