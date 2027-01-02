@@ -808,7 +808,8 @@ fn tracked_come_on_and_backwards_walk_evaluate_live_target_distance() {
         .spawn(Transform::from_translation(start + Vec3::X * 250.0))
         .id();
     // 1. Forward `ComesOn` with stale `walk.target` 250 units away, `within = 90`: moving
-    // `target` to 80 units stops the walk immediately.
+    // `target` to 80 units marks `Walk` arrived between ticks (holding `+0x150 = 1, +0x152 = 2`
+    // and freezing movement) and removes `Walk` at the next tick (`0x5987E8`–`0x5989C1`).
     let chaser = app
         .world_mut()
         .spawn((
@@ -829,6 +830,29 @@ fn tracked_come_on_and_backwards_walk_evaluate_live_target_distance() {
         .unwrap()
         .translation = start + Vec3::X * 80.0;
     app.update();
+    let arrived_walk = app
+        .world()
+        .get::<Walk>(chaser)
+        .expect("mode-15 arrival holds Walk until next tick");
+    assert!(arrived_walk.is_arrived());
+    let stopped_at = app.world().get::<Transform>(chaser).unwrap().translation;
+    // Still frozen on the next non-tick frame, then removed once the world tick fires.
+    app.update();
+    assert_eq!(
+        app.world().get::<Transform>(chaser).unwrap().translation,
+        stopped_at
+    );
+    assert!(
+        app.world()
+            .get::<Walk>(chaser)
+            .is_some_and(Walk::is_arrived)
+    );
+    for _ in 0..10 {
+        app.update();
+        if app.world().get::<Walk>(chaser).is_none() {
+            break;
+        }
+    }
     assert!(app.world().get::<Walk>(chaser).is_none());
 
     // 2. Backwards mode 15 walk starting at live distance 60 < R (90) toward a far mirrored
@@ -2389,5 +2413,109 @@ fn horse_exits_building_onto_ground_while_refusing_entrance_from_ground() {
             .unwrap()
             .layer,
         0
+    );
+}
+
+#[test]
+fn mode_15_tracked_arrival_keeps_gait_clip_until_next_tick() {
+    // #7315 (`0x5987E8`–`0x5989C1`, `0x4F7136`): stepping a mode-15 tracked walk within `R`
+    // between ticks keeps `Walk` marked arrived with the run clip still playing (not `stand()`)
+    // until the next world tick, when `walk` removes `Walk` and transitions to `idle`.
+    let mut heights = Heights::default();
+    heights.add(&grass(0, 0));
+    let mut app = App::new();
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(16),
+        ))
+        .insert_resource(heights)
+        .init_resource::<crowd::Crowd>()
+        .init_resource::<hero::GameSpeed>()
+        .init_resource::<WorldTick>()
+        .add_systems(Update, walk);
+
+    let mut graph = AnimationGraph::new();
+    let idle = graph.add_clip(Handle::default(), 1.0, graph.root);
+    let run = graph.add_clip(Handle::default(), 1.0, graph.root);
+    let mut player = AnimationPlayer::default();
+    let mut transitions = AnimationTransitions::new();
+    transitions.play(&mut player, run, Duration::ZERO).repeat();
+    let player_ent = app.world_mut().spawn((player, transitions)).id();
+    let clips = Clips {
+        graph: Handle::default(),
+        idle,
+        walk: None,
+        run: Some(run),
+        fly: None,
+        stance: None,
+        idle_again: idle,
+        stance_again: None,
+        talk: None,
+        fun: [None; 4],
+        attacks: Vec::new(),
+        dying: Vec::new(),
+        scripted: HashMap::new(),
+        layered: None,
+    };
+
+    let start = Vec3::new(500.0, 0.0, 500.0);
+    let target = app
+        .world_mut()
+        .spawn(Transform::from_translation(start + Vec3::X * 92.0))
+        .id();
+    let npc = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(start),
+            Walk::run(start + Vec3::X * 250.0, None, 200.0)
+                .within(90.0)
+                .coming_on()
+                .tracking(target),
+            buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+            crowd::InTheWay::of(0, 0, None),
+            Npc {
+                graph: Some(clips),
+                player: Some(player_ent),
+                ..walker()
+            },
+        ))
+        .id();
+
+    // Non-tick frames: frame 1 (`dt = 0`), frame 2 advances from 92 -> < 90, frame 3 observes
+    // `d < 90` and marks `Walk` arrived while keeping `run` playing (not `stand()`).
+    app.world_mut().resource_mut::<WorldTick>().seconds = None;
+    app.update();
+    app.update();
+    app.update();
+    let w = app
+        .world()
+        .get::<Walk>(npc)
+        .expect("Walk must stay present between ticks");
+    assert!(
+        w.is_arrived(),
+        "Walk must be marked arrived on mode-15 stop"
+    );
+    assert_eq!(
+        app.world()
+            .get::<AnimationTransitions>(player_ent)
+            .and_then(AnimationTransitions::get_main_animation),
+        Some(run),
+        "gait clip must keep playing until next tick"
+    );
+
+    // Next world tick: `walk` removes `Walk` and calls `stand()` -> `idle`.
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.update();
+    assert!(app.world().get::<Walk>(npc).is_none());
+    assert_eq!(
+        app.world()
+            .get::<AnimationTransitions>(player_ent)
+            .and_then(AnimationTransitions::get_main_animation),
+        Some(idle),
+        "stand() must play idle once next tick ends the arrived walk"
     );
 }

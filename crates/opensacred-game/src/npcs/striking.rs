@@ -485,6 +485,7 @@ pub(super) fn strike(
             Has<Dies>,
             Option<&crate::crowd::InTheWay>,
             Option<&hero::Body>,
+            Has<crate::spells::Unseen>,
         ),
     )>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
@@ -508,6 +509,10 @@ pub(super) fn strike(
         MessageWriter<crate::sfx::Blow>,
         MessageWriter<crate::sfx::Gunfire>,
         MessageWriter<crate::voices::Speak>,
+    ),
+    (crowd, lists): (
+        Option<Res<crate::crowd::Crowd>>,
+        Option<Res<crate::groups::Lists>>,
     ),
     sight: crate::attack::GunSight,
 ) {
@@ -710,7 +715,7 @@ pub(super) fn strike(
                 if gun {
                     let attacker_level = way.and_then(|way| way.level);
                     let target_info = places.get(strikes.target).ok().and_then(
-                        |(target, _, _, (health, dead, target_way, body))| {
+                        |(target, _, _, (health, dead, target_way, body, _))| {
                             if dead || health.is_some_and(|health| health.current == 0) {
                                 return None;
                             }
@@ -827,7 +832,7 @@ pub(super) fn strike(
             // Skip both swing sound and hit if the target is dead or on another floor
             // (`0x4EA3F0`, `0x4EA48A`, `0x4EA6FD`).
             let reaches = places.get(strikes.target).is_ok_and(
-                |(target, hero, other, (health, dead, target_way, body))| {
+                |(target, hero, other, (health, dead, target_way, body, _))| {
                     if dead || health.is_some_and(|health| health.current == 0) {
                         return false;
                     }
@@ -886,9 +891,77 @@ pub(super) fn strike(
                 opensacred_rules::arts::Bolt::ends_after,
             )
         });
-        // Not followed (#7317): unmarked NPCs chain early when <= 0.3 s of a single-loop strike
-        // clip remains (0x4E74F1–0x4E7628).
-        if opensacred_rules::minds::strike_ends(ends_after, strikes.after, active.is_finished()) {
+        // Unmarked NPCs (`+0x200` bit `0x40` clear, `+0x25F == 0`) with `0x4DB8A0` true enter the
+        // early chain/end branch once `<= 0.3 s` of a single-loop strike clip remains
+        // (`0x4E7494`–`0x4E7628`; docs/re/fight.md, "The strike's end and its chain").
+        const UNMARKED_CHAIN_LEFT: f32 = 0.3;
+        let left = (length - active.seek_time()).max(0.0) / active.speed().max(0.001);
+        let early_end = !shot
+            && !active.is_finished()
+            && strikes.struck >= 1
+            && left <= UNMARKED_CHAIN_LEFT
+            && mind.is_some_and(|mind| {
+                if mind.class == minds::HEROES_CLASS || mind.mark() != 0 {
+                    return false;
+                }
+                let attacker_level = way.and_then(|way| way.level);
+                let straight_to = |to: Vec3| {
+                    sight.3.as_deref().is_none_or(|heights| {
+                        let floor = heights.floor_number(attacker_level);
+                        paths::straight(at.translation().xz(), to.xz(), |cell| {
+                            heights.line_level(cell, floor).is_some_and(|level| {
+                                heights.walkable_on(cell, level)
+                                    && crowd
+                                        .as_deref()
+                                        .is_none_or(|crowd| !crowd.stops_object(cell, level))
+                            })
+                        })
+                    })
+                };
+                places.get(strikes.target).ok().is_some_and(
+                    |(target_at, _, other, (health, dead, _, _, unseen))| {
+                        let alive = !dead && health.is_none_or(|health| health.current > 0);
+                        match other {
+                            Some(other) => {
+                                mind.hates(other)
+                                    && ((alive
+                                        && other.hates(mind)
+                                        && straight_to(target_at.translation()))
+                                        || other.group.zip(lists.as_deref()).is_some_and(
+                                            |(group, lists)| {
+                                                lists.members(group).iter().any(|&member| {
+                                                    member != entity
+                                                    && places.get(member).ok().is_some_and(
+                                                        |(mate_at, _, mate_mind, (mh, md, ..))| {
+                                                            !md && mh.is_none_or(|h| h.current > 0)
+                                                                && mate_mind.is_some_and(|mate| {
+                                                                    mate.hates(mind)
+                                                                })
+                                                                && straight_to(
+                                                                    mate_at.translation(),
+                                                                )
+                                                        },
+                                                    )
+                                                })
+                                            },
+                                        ))
+                            }
+                            None => {
+                                alive
+                                    && !unseen
+                                    && mind.hostile()
+                                    && !mind.turned
+                                    && straight_to(target_at.translation())
+                            }
+                        }
+                    },
+                )
+            });
+        if opensacred_rules::minds::strike_ends(
+            ends_after,
+            strikes.after,
+            active.is_finished() || early_end,
+        ) {
             let mut ended = commands.entity(entity);
             ended.remove::<Strikes>();
             if shot {

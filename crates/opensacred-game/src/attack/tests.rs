@@ -1936,3 +1936,56 @@ fn bolt_shot_cuts_short_immediately_when_effects_16_and_17_both_end() {
         "play_out must immediately clear over bolt Striking without effects 16/17"
     );
 }
+
+#[test]
+fn hero_unchained_melee_strike_checks_0x4fcc80_and_aborts_when_blocked() {
+    // #7318 (`0x4E4EC2` -> `0x4E64DD`): hero unchained melee strike start checks `0x4FCC80` and
+    // aborts without inserting `Striking` or speaking when a wall blocks the straight line.
+    let run = |blocked: bool, held: bool| {
+        let (mut app, hero, foe, _) = ordered_at(100.0);
+        // Place hero at cell (2, 5) and foe at cell (4, 5) across `walled()`'s column 3 (`~107`
+        // units, inside the hero's melee band), or both at (4, 5) / (6, 5) on open ground.
+        let (hero_at, foe_at) = if blocked {
+            (at_cell(2.0, 5.0), at_cell(4.0, 5.0))
+        } else {
+            (at_cell(4.0, 5.0), at_cell(6.0, 5.0))
+        };
+        app.insert_resource(walled());
+        app.world_mut()
+            .get_mut::<Transform>(hero)
+            .unwrap()
+            .translation = hero_at;
+        *app.world_mut().get_mut::<GlobalTransform>(foe).unwrap() =
+            GlobalTransform::from_translation(foe_at);
+        let mut attack = app.world_mut().get_mut::<Attack>(hero).unwrap();
+        attack.held = held;
+        attack.asked = false;
+        attack.phase = Phase::InBand;
+
+        app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+        app.update();
+
+        let world = app.world();
+        let striking = world.get::<Striking>(hero).is_some();
+        let phase = world.get::<Attack>(hero).map(|a| a.phase);
+        let spoke = !world
+            .resource::<Messages<crate::voices::Speak>>()
+            .is_empty();
+        (striking, phase, spoke)
+    };
+    assert_eq!(
+        run(true, false),
+        (false, None, false),
+        "blocked unchained unheld click must abort and end Attack with no Striking or Speak"
+    );
+    assert_eq!(
+        run(true, true),
+        (false, Some(Phase::Deciding), false),
+        "blocked unchained held attack must abort to Phase::Deciding with no Striking or Speak"
+    );
+    assert_eq!(
+        run(false, false),
+        (true, Some(Phase::Deciding), true),
+        "clear terrain must start Striking and Speak normally"
+    );
+}

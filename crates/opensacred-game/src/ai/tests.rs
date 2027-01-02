@@ -2276,8 +2276,45 @@ fn a_boss_minimummy_whose_blink_is_refused_strikes_hand_to_hand() {
     };
     // On a field it blinks away, out of its fight, striking nothing.
     assert_eq!(blinks(open_field()), (true, false, false));
-    // Where no ground is loaded, its blink refused, it strikes in its fight.
-    assert_eq!(blinks(Heights::default()), (false, true, true));
+    // Where the blink destination is unwalkable (`0x41`) while the melee cells between hero and
+    // mummy stay walkable (`0x40`), its blink is refused and it strikes in its fight.
+    let mut boxed = {
+        use opensacred_data::world::{Cell, SIDE, Sector};
+        let mut cells = vec![
+            Cell {
+                tile: 0,
+                overlays: Vec::new(),
+                heights: [0; 4],
+                light: [255; 4],
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: 0x41,
+            };
+            SIDE * SIDE
+        ];
+        for y in 3..=7 {
+            for x in 8..=15 {
+                cells[y * SIDE + x].ground = 0x40;
+            }
+        }
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        heights
+    };
+    let _ = &mut boxed;
+    assert_eq!(blinks(boxed), (false, true, true));
+    // With no loaded ground, both blink and unchained `0x4FCC80` melee strike start are refused.
+    assert_eq!(blinks(Heights::default()), (false, true, false));
 }
 
 #[test]
@@ -3726,6 +3763,213 @@ fn walking_npc_opening_door_stops_immediately_on_floor_mismatch() {
     assert_eq!(
         app.world().get::<Mind>(floor_one).unwrap().opening,
         Some(door)
+    );
+}
+
+#[test]
+fn unchained_npc_melee_strike_checks_0x4fcc80_and_aborts_to_strike_ended_when_blocked() {
+    // #7318 (`0x4E4EC2` -> `0x4E64DD`): unchained NPC melee strike start checks `0x4FCC80` and
+    // aborts to sub-state 2 (`StrikeEnded`, no `Strikes`, no `Speak`) when blocked, whereas a
+    // chained strike (`mind.chains == true`) skips `0x4E4EC2` and starts `Strikes::at`.
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    let make_heights = || {
+        let mut cells = vec![
+            Cell {
+                tile: 0,
+                overlays: Vec::new(),
+                heights: [0; 4],
+                light: [255; 4],
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: 0x40,
+            };
+            SIDE * SIDE
+        ];
+        for y in 0..SIDE {
+            cells[y * SIDE + 11].ground = 0x41;
+        }
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        heights
+    };
+
+    let run = |chained: bool| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::voices::Speak>()
+            .add_message::<Push>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::sfx::Blow>()
+            .add_message::<SwoopPassed>()
+            .add_message::<crate::fight::DecidesAtRange>()
+            .init_resource::<Minds>()
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .insert_resource(make_heights())
+            .add_systems(Update, pursue);
+        let hero_at = at_cell(10.0, 10.0);
+        // `2.4` cells (~129 units) across wall column `x = 11`: inside goblin's `[115, 145]` band.
+        let npc_at = at_cell(12.4, 10.0);
+        app.world_mut()
+            .spawn((Transform::from_translation(hero_at), Body::standing()));
+        let mut mind = Mind::new(npc_at, 0x1, (false, false), None, [70.0, 180.0], (76, 2));
+        mind.side = 2;
+        assert!(mind.send_at_hero());
+        mind.chains = chained;
+        let npc = app
+            .world_mut()
+            .spawn((
+                mind,
+                Transform::from_translation(npc_at),
+                InTheWay::of(0, 0, None),
+                crate::buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                Walk::run(hero_at, None, 180.0).coming_on(),
+            ))
+            .id();
+        app.update();
+        let world = app.world();
+        let struck = world.get::<Strikes>(npc).is_some();
+        let ended = world.get::<crate::npcs::StrikeEnded>(npc).is_some();
+        let walked = world.get::<Walk>(npc).is_some();
+        let spoke = !world
+            .resource::<Messages<crate::voices::Speak>>()
+            .is_empty();
+        (struck, ended, walked, spoke)
+    };
+    assert_eq!(
+        run(false),
+        (false, true, false, false),
+        "blocked unchained strike must abort to StrikeEnded with no Strikes, Walk, or Speak"
+    );
+    assert_eq!(
+        run(true),
+        (true, false, false, false),
+        "chained strike skips 0x4E4EC2 and starts Strikes"
+    );
+}
+
+#[test]
+fn launch_2_non_friend_spell_refuses_cross_floor_from_spells_table() {
+    // #7327 (`0x51D840`): `ai::pursuit` reads `launch` from `tables/spells.ron` rather than
+    // hardcoding `casts::on_a_friend(spell)`, so a non-`on_a_friend` spell with `launch == 2`
+    // (such as druid spell 17) is refused across floors and allowed on the same floor.
+    let spell_rec = |id: u16, launch: u16| opensacred_data::tables::Spell {
+        id,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch,
+        regeneration: [0; 2],
+        effects: [[0; 2]; 13],
+        values: [[0; 2]; 3],
+        caps: [0; 3],
+        element: 0,
+        classes: 0,
+        flags: 0,
+    };
+    let run_spell_17 = |hero_level: crate::terrain::Level| -> bool {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::voices::Speak>()
+            .add_message::<Push>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::sfx::Blow>()
+            .add_message::<SwoopPassed>()
+            .add_message::<crate::fight::DecidesAtRange>()
+            .init_resource::<Minds>()
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .init_resource::<FightRules>()
+            .init_resource::<crate::fight::Experience>()
+            .init_resource::<crate::frame::WorldTick>()
+            .insert_resource(open_field())
+            .add_systems(Update, pursue);
+        let mut arts = crate::arts::HeroArts::new_game(
+            &crate::tables::Tables::new(std::path::Path::new("no assets")),
+            2,
+            &[],
+            Vec::new(),
+            None,
+        );
+        arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: (1..=72).map(|id| spell_rec(id, 2)).collect(),
+            weapon_arts: Vec::new(),
+        });
+        app.insert_resource(arts);
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        app.world_mut().spawn((
+            Transform::from_translation(at_cell(12.5, 10.5)),
+            Body::standing_on(hero_level),
+        ));
+        // Type 183 mage casting offensive spell (not in `casts::on_a_friend` / `on_itself`),
+        // configured with `launch == 2` in `tables/spells.ron`.
+        let mut mind = Mind::new(
+            at_cell(20.5, 10.5),
+            0x1,
+            (true, false),
+            None,
+            [70.0, 180.0],
+            (183, 2),
+        );
+        assert!(mind.send_at_hero());
+        let caster = app
+            .world_mut()
+            .spawn((
+                mind,
+                Transform::from_translation(at_cell(20.5, 10.5)),
+                InTheWay::of(0, 0, None),
+                crate::buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        for _ in 0..40 {
+            app.world_mut().entity_mut(caster).remove::<Walk>();
+            app.update();
+            if let Some(casting) = app.world().get::<crate::creature_casts::Casting>(caster) {
+                assert!(!opensacred_rules::casts::on_a_friend(casting.spell()));
+                return true;
+            }
+        }
+        false
+    };
+    assert!(
+        run_spell_17(None),
+        "launch-2 non-friend spell on the same floor should cast"
+    );
+    assert!(
+        !run_spell_17(Some((0, 0, 1))),
+        "launch-2 non-friend spell must be refused across floors via tables/spells.ron launch"
     );
 }
 

@@ -66,6 +66,10 @@ pub struct Walk {
     /// forward stops nearer than `within` (requiring `onto == level` when `onto` is set),
     /// backwards stops farther than `within`. A save keeps it not.
     pub(super) tracks: Option<Entity>,
+    /// Whether a mode-15 live-distance stop (`0x5987E8`–`0x5989C1`) has ended stepping while
+    /// leaving `Walk` (`+0x150 = 1, +0x152 = 2`) and its gait clip playing until the next tick.
+    /// A save keeps it not.
+    pub(super) arrived: bool,
 }
 
 /// A walk as a save keeps it (the original's creature's moving action, `+0x150` to `+0x1A3`,
@@ -136,6 +140,7 @@ impl crate::doings::Saves for Walk {
             steps_off: saved.steps_off,
             searched: false,
             tracks: None,
+            arrived: false,
         })
     }
 }
@@ -199,6 +204,7 @@ impl Walk {
             steps_off: false,
             searched: false,
             tracks: None,
+            arrived: false,
         }
     }
 
@@ -242,6 +248,12 @@ impl Walk {
     /// The live target entity whose distance ends this walk, if any.
     pub fn tracks(&self) -> Option<Entity> {
         self.tracks
+    }
+
+    /// Whether mode-15 live-distance arrival has stopped stepping (`+0x150 = 1, +0x152 = 2`)
+    /// until the next tick (`0x5987E8`–`0x5989C1`).
+    pub fn is_arrived(&self) -> bool {
+        self.arrived
     }
 
     /// Its target.
@@ -525,6 +537,25 @@ pub fn walk(
                 graphs.as_deref(),
                 factors.as_deref(),
             );
+            continue;
+        }
+        // Mode-15 tracked arrival (`0x5987E8`–`0x5989C1`) holds `+0x150 = 1, +0x152 = 2` with the
+        // gait clip playing until the next tick, when pursuit sees `walk.is_some()` before
+        // `0x4F4770` ends the walk (`0x4F7136`; docs/re/fight.md, "Where a creature that comes on
+        // stops").
+        if walk.arrived {
+            if tick.seconds.is_some() {
+                commands.entity(entity).remove::<Walk>();
+                if !walk.flies() {
+                    stand(
+                        npc,
+                        &mut players,
+                        speed.0,
+                        graphs.as_deref(),
+                        factors.as_deref(),
+                    );
+                }
+            }
             continue;
         }
         let mut here = transform.translation;
@@ -1024,20 +1055,25 @@ pub fn walk(
             .course
             .as_ref()
             .is_none_or(paths::Planned::is_unreachable);
-        let there = match walk.tracks.and_then(|e| tracked.get(&e).copied()) {
+        let (there, mode15_arrived) = match walk.tracks.and_then(|e| tracked.get(&e).copied()) {
             Some(live_target) if walk.backwards => {
                 let d = (live_target - here).xz().length();
-                (walk.within > 0.0 && d > walk.within) || left <= hero::ARRIVED
+                let by_distance = walk.within > 0.0 && d > walk.within;
+                (by_distance || left <= hero::ARRIVED, by_distance)
             }
             Some(live_target) => {
                 let d = (live_target - here).xz().length();
                 let on_floor = onto.is_none_or(|onto| onto == walk.level);
-                (walk.within > 0.0 && d < walk.within && on_floor)
-                    || (left <= hero::ARRIVED && (on_floor || unreachable))
+                let by_distance = walk.within > 0.0 && d < walk.within && on_floor;
+                (
+                    by_distance || (left <= hero::ARRIVED && (on_floor || unreachable)),
+                    by_distance,
+                )
             }
-            None => {
-                left <= walk.within && (onto.is_none_or(|onto| onto == walk.level) || unreachable)
-            }
+            None => (
+                left <= walk.within && (onto.is_none_or(|onto| onto == walk.level) || unreachable),
+                false,
+            ),
         };
         let stands = there || blocked || distance <= f32::EPSILON;
         // Its first step after a placement takes the mark, and onto such a cell is refused and
@@ -1049,6 +1085,12 @@ pub fn walk(
         }
         let refused = first && heights.refuses_placed(into, walk.level);
         if stands || refused {
+            // Mode-15 live-distance stop (`0x5987E8`–`0x5989C1`) holds `+0x150 = 1, +0x152 = 2`
+            // with the gait clip playing until the next tick.
+            if mode15_arrived && !refused {
+                walk.arrived = true;
+                continue;
+            }
             // A hero's follower keeps its place and its walk on closed-cell refusal (`0x596394`,
             // docs/re/movement.md, "The walk's step into a closed cell").
             if blocked && !there && !refused && hero_follower {
