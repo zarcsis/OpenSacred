@@ -2035,13 +2035,15 @@ impl Mind {
     /// Its special's order took its melee's decision in place of [`Self::pursue`]
     /// ([`Self::cast`]): a decision of the sub-state 6 that [`Self::decides_first`] left is spent,
     /// its dodge's bit flipped as the decision flips it before it asks the specials (`0x4E0CB0`,
-    /// `0x4E1393`). A decision of its stand under the special mode flips nothing and spends no
-    /// decision of the sub-state 6, which the decision after the stand takes (`0x4E4C72`;
-    /// docs/re/fight.md, "Melee: the AI's state 4", the guard's stand).
+    /// `0x4E1393`), and its shot chain is reset to 1.0 (`0x4E14EF`). A decision of its stand under
+    /// the special mode flips nothing, resets nothing, and spends no decision of the sub-state 6,
+    /// which the decision after the stand takes (`0x4E4C72`; docs/re/fight.md, "Melee: the AI's
+    /// state 4", the guard's stand).
     pub fn decides_special(&mut self) {
         if self.stood {
             return;
         }
+        self.shots.reset();
         if std::mem::take(&mut self.sixth) && self.flips_dodge() {
             self.dodge_bit = !self.dodge_bit;
         }
@@ -2086,7 +2088,8 @@ impl Mind {
             || self.is_swoop_mark()
             || (self.takes_bow && d > reach + TAKES_BOW_BEYOND)
             || (self.rides && self.creature == BLACK_RIDER)
-            || self.creature == casts::HUNTER
+            || self.charges_by_mark()
+            || self.charge != Charge::None
             || self.stepped
             || self.placing.is_some()
             || sight.walk.is_some_and(|walk| walk.comes_on);

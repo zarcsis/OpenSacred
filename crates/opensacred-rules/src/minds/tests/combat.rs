@@ -9,38 +9,33 @@ fn a_dryad_leaps_near_shoots_far_and_takes_its_bow_once_landed() {
         mind.stands = 0;
         mind.cast(sight, cast, || true, &mut Script::new(rolls))
     };
-    let to = at(400.0, 0.0);
-    let found = CastSight {
-        ranged_target: false,
-        leap: Some(to),
-        group: GroupSight::default(),
-        target_led: false,
-        target_idle: false,
-        ..hornets_cast(0, (0, false), false)
-    };
-    let none = hornets_cast(0, (0, false), false);
+    let cast = hornets_cast(0, (0, false), false);
     let mut dryad = fighting(218);
     let reach = reach_f32(dryad.size(), SIZE);
     let near = hornets_sight(2.0 * reach.floor() - 1.0, false);
     let far = hornets_sight(2.0 * reach.floor(), false);
-    // Near, in one decision of three, it leaps to the point found, or does nothing special.
+    // Near, in one decision of three, it rolls to leap (`Pursues::Leaps`), or does nothing special.
     assert_eq!(
-        decide(&mut dryad, &near, &found, vec![0]),
-        Some(Pursues::Leaps(to))
+        decide(&mut dryad, &near, &cast, vec![0]),
+        Some(Pursues::Leaps)
     );
     // Its melee taken up from its start at the leap's end, it stands none after it (#4659).
     assert!(!dryad.cast_ordered() && dryad.stands == 0);
-    assert_eq!(decide(&mut fighting(218), &near, &found, vec![1]), None);
-    assert_eq!(decide(&mut fighting(218), &near, &none, vec![0]), None);
+    assert_eq!(decide(&mut fighting(218), &near, &cast, vec![1]), None);
+    // Unmarked dryad does not leap or cast far arts.
+    let mut unmarked = fighting(218);
+    unmarked.unmark();
+    assert_eq!(decide(&mut unmarked, &near, &cast, vec![0]), None);
+    assert_eq!(decide(&mut unmarked, &far, &cast, vec![1, 0]), None);
     // Nothing while it does not fight, or while it strikes.
     let mut idle = fighting(218);
     idle.fighting = false;
-    assert_eq!(decide(&mut idle, &near, &found, vec![0]), None);
+    assert_eq!(decide(&mut idle, &near, &cast, vec![0]), None);
     let striking = Pursuit {
         striking: true,
         ..near
     };
-    assert_eq!(decide(&mut fighting(218), &striking, &found, vec![0]), None);
+    assert_eq!(decide(&mut fighting(218), &striking, &cast, vec![0]), None);
     // Far, in one of six: 1062 by a roll of 0 of 3, else 1004 or 1008 by a coin; none here
     // with a bow, which orders it at its decision at range.
     for (rolls, art) in [
@@ -49,15 +44,15 @@ fn a_dryad_leaps_near_shoots_far_and_takes_its_bow_once_landed() {
         (vec![1, 2, 1], 1008),
     ] {
         assert_eq!(
-            decide(&mut fighting(219), &far, &none, rolls),
+            decide(&mut fighting(219), &far, &cast, rolls),
             Some(Pursues::MakesArt { art }),
             "{art}"
         );
     }
-    assert_eq!(decide(&mut fighting(218), &far, &none, vec![0]), None);
+    assert_eq!(decide(&mut fighting(218), &far, &cast, vec![0]), None);
     let mut archer = fighting(218);
     archer.ranged = true;
-    assert_eq!(decide(&mut archer, &far, &none, vec![1]), None);
+    assert_eq!(decide(&mut archer, &far, &cast, vec![1]), None);
     // Landed (`0x210`): far, its bow of the two by one coin (#4400); with one, nothing; near,
     // `0x20E`.
     for (coin, bow) in [(0, 1732), (1, 1733)] {
@@ -66,7 +61,7 @@ fn a_dryad_leaps_near_shoots_far_and_takes_its_bow_once_landed() {
         landed.stands = 0;
         let mut rolls = Script::new(vec![coin]);
         assert_eq!(
-            landed.cast(&far, &none, || true, &mut rolls),
+            landed.cast(&far, &cast, || true, &mut rolls),
             Some(Pursues::TakesBow(bow))
         );
         assert_eq!(rolls.taken(), 1);
@@ -75,8 +70,8 @@ fn a_dryad_leaps_near_shoots_far_and_takes_its_bow_once_landed() {
     let mut landed = fighting(218);
     landed.phase = Some(casts::DRYAD_LANDED);
     landed.ranged = true;
-    assert_eq!(decide(&mut landed, &far, &none, vec![]), None);
-    assert_eq!(decide(&mut landed, &near, &none, vec![]), None);
+    assert_eq!(decide(&mut landed, &far, &cast, vec![]), None);
+    assert_eq!(decide(&mut landed, &near, &cast, vec![]), None);
     assert_eq!(landed.mark(), 0x20E);
 }
 
@@ -252,14 +247,15 @@ fn a_casters_deadline_passes_below_the_whole_seconds_of_the_moment() {
     skeleton.level = 10;
     skeleton.fighting = true;
     let sight = hornets_sight(270.0, false);
-    // No stone, its casting path, its cast by a roll of 2, its deadline's roll or its run's.
+    // No stone, its casting path (crowded & not nearest skips the 1-in-3 roll), its cast by a
+    // roll of 2, its deadline's roll or its run's.
     let mut decide = |now| {
         skeleton.cast_ends();
         let cast = CastSight {
             now,
             ..hornets_cast(0, (0, false), false)
         };
-        let decided = skeleton.cast(&sight, &cast, || true, &mut Script::new(vec![0, 1, 2, 0]));
+        let decided = skeleton.cast(&sight, &cast, || true, &mut Script::new(vec![0, 2, 0]));
         (decided, skeleton.cast_deadline)
     };
     assert!(matches!(decide(10.7), (Some(Pursues::Casts { .. }), 15.0)));
@@ -311,7 +307,7 @@ fn a_minimummy_blinks_throws_runs_or_strikes() {
     };
     assert_eq!(
         decide(&mut mummy, &walking, &boss, vec![]),
-        Some(Pursues::Faces)
+        Some(Pursues::Stays)
     );
     // A boss nearer than 1.5 reaches blinks to 3 reaches from the hero at its angle.
     let reach = reach_f32(mummy.size(), SIZE);
@@ -463,7 +459,7 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
         striker: None,
         group_non_striker: false,
         armed: false,
-        leap: None,
+        levelled: false,
         group: GroupSight::default(),
         target_led: false,
         target_idle: false,
@@ -562,7 +558,7 @@ fn the_god_and_anducar_fight_hand_to_hand_after_some_turns() {
         striker: None,
         group_non_striker: false,
         armed: false,
-        leap: None,
+        levelled: false,
         group: GroupSight::default(),
         target_led: false,
         target_idle: false,
@@ -663,7 +659,7 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
         striker: None,
         group_non_striker: false,
         armed: false,
-        leap: None,
+        levelled: false,
         group: GroupSight::default(),
         target_led: false,
         target_idle: false,
@@ -818,7 +814,7 @@ fn anducars_demon_beyond_400_stays_its_count_set() {
         striker: None,
         group_non_striker: false,
         armed: false,
-        leap: None,
+        levelled: false,
         group: GroupSight::default(),
         target_led: false,
         target_idle: false,

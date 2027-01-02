@@ -296,9 +296,15 @@ impl Mind {
         } = *senses;
         let mut thought = Thought::default();
         let distance = (here - hero).length();
-        // Its idle action, asked by the look below, or by its specials as they stopped it
-        // (docs/decisions/ai.md, "A Fetzer's idle action at its next thought").
-        let mut idle = std::mem::take(&mut self.idle_asked);
+        // Its idle action, asked by its specials as they stopped it (`0x4D9C19`, `0x4D9C20`;
+        // docs/decisions/ai.md, "A Fetzer's idle action at its next thought"): run before any
+        // in-sight wake can re-enter fighting and drop it.
+        if std::mem::take(&mut self.idle_asked) && !self.fighting {
+            self.run_timer_with(dt, (sliding, flight), striking, rng);
+            self.idle_acts(&mut thought, (here, hero), (walking, fellow_fights), rng);
+            return thought;
+        }
+        let mut idle = false;
         // The hero's look, of the hero's update before the creature's (`0x53918C`), which reaches
         // no creature in AI state 2 (`self.active`, #3073); its hostile branch takes creatures
         // hostile to the hero or turned by effect 14 (`0x5472FB`) and skips one whose strike or
@@ -449,7 +455,7 @@ impl Mind {
                     let takes_on = takes_on || spared || distance <= reach_f32(self.size(), size);
                     if !takes_on {
                         // Dormant again, in one case of three stepping about (`0x543E37`).
-                        idle = rng.below(3) == 0;
+                        idle |= rng.below(3) == 0;
                     } else if hero_held && picked.is_none() {
                         // Its target held: dormant again (`0x543E93`).
                     } else if distance >= ATTACKS_WITHIN {
@@ -887,7 +893,7 @@ impl Mind {
         rng: &mut impl Dice,
     ) -> Option<Option<Pursues>> {
         let (current, most) = sight.health?;
-        if !cast.elite
+        if !(cast.elite || cast.levelled)
             || most.saturating_sub(current) >= most / casts::KEEP_SHARE
             || !casts::KEEPS_BACK.contains(&self.mark())
         {
@@ -903,7 +909,8 @@ impl Mind {
             let to = sight.hero + (sight.here - sight.hero).unit() * casts::BAND_POINT;
             return Some(Some(self.walks_into_band(to)));
         }
-        if sight.walk.is_none() && rng.below(3) == 2 {
+        // Its roll of three is drawn before its test of a walk (`0x4D5077`–`0x4D5091`).
+        if rng.below(3) == 2 && sight.walk.is_none() {
             self.stands = casts::KEEP_STANDS;
             let degrees = f32::from(u16::try_from(rng.below(360)).unwrap_or(0));
             let (sin, cos) = degrees.to_radians().sin_cos();
