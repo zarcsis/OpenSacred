@@ -1891,3 +1891,48 @@ fn attack_aim_and_hero_steer_see_same_frame_deaf_state_on_1022_and_1030() {
     app.world_mut().entity_mut(hero).insert(crate::hero::Deaf);
     assert!(click_ground(&mut app));
 }
+
+#[test]
+fn bolt_shot_cuts_short_immediately_when_effects_16_and_17_both_end() {
+    // #7562 (`0x4DF24B`): when a hero is mid bolt shot (`145`/`164`), losing both effects 16 and
+    // 17 cuts `Striking` and `Attack` short immediately without firing further bolts, and
+    // `play_out` likewise removes an `over` bolt `Striking`.
+    let (mut app, hero, player, _) = shooting_at(300.0, &[RAILGUN]);
+    assert!(app.world().get::<Striking>(hero).is_some());
+    assert!(app.world().get::<Attack>(hero).is_some());
+
+    // Remove effect 17 before bolt release -> shot cuts short immediately, zero bolts fired.
+    *app.world_mut()
+        .get_mut::<crate::effects::Effects>(hero)
+        .unwrap() = crate::effects::Effects::default();
+    app.world_mut()
+        .get_mut::<AnimationPlayer>(player)
+        .unwrap()
+        .animation_mut(AnimationNodeIndex::new(6))
+        .unwrap()
+        .seek_to(0.6);
+    let fired = frame::<crate::bolts::Fire>(&mut app, true);
+    assert!(fired.is_empty(), "expired bolt shot must not fire bolts");
+    assert!(
+        app.world().get::<Striking>(hero).is_none(),
+        "expired bolt shot must remove Striking immediately"
+    );
+    assert!(
+        app.world().get::<Attack>(hero).is_none(),
+        "expired bolt shot must end Attack immediately"
+    );
+
+    // `play_out` also clears an `over` bolt `Striking` immediately once effects 16 & 17 are gone.
+    let (mut app, hero, _, _) = shooting_at(300.0, &[BFG]);
+    app.add_systems(Update, play_out);
+    app.world_mut().get_mut::<Striking>(hero).unwrap().over = true;
+    app.world_mut().entity_mut(hero).remove::<Attack>();
+    *app.world_mut()
+        .get_mut::<crate::effects::Effects>(hero)
+        .unwrap() = crate::effects::Effects::default();
+    frame::<crate::bolts::Fire>(&mut app, false);
+    assert!(
+        app.world().get::<Striking>(hero).is_none(),
+        "play_out must immediately clear over bolt Striking without effects 16/17"
+    );
+}

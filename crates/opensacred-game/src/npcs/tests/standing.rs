@@ -1525,6 +1525,14 @@ fn ended_plain_and_bolt_shots_blend_standing_clip_over_shot_end_blend() {
         strikes.after = bolt.map_or(opensacred_rules::minds::SHOT_ENDS_AFTER - 1, |b| {
             b.ends_after() - 1
         });
+        let mut effects = crate::effects::Effects::default();
+        if let Some(b) = bolt {
+            let id = match b {
+                opensacred_rules::arts::Bolt::Bfg => opensacred_rules::arts::BFG,
+                opensacred_rules::arts::Bolt::Railgun => opensacred_rules::arts::RAILGUN,
+            };
+            effects.add(opensacred_rules::fight::Effect::new(id, 1.0), 30.0);
+        }
         let npc = app
             .world_mut()
             .spawn((
@@ -1545,6 +1553,7 @@ fn ended_plain_and_bolt_shots_blend_standing_clip_over_shot_end_blend() {
                     stilled: None,
                 },
                 strikes,
+                effects,
                 GlobalTransform::default(),
             ))
             .id();
@@ -1724,9 +1733,14 @@ fn dying_and_stand_in_strikes_respect_motions_factors() {
     let mut bolt_strike = Strikes::shot(target, 0, 1.0);
     bolt_strike.bolt = Some(opensacred_rules::arts::Bolt::Bfg);
     bolt_strike.fires = Some(opensacred_rules::arts::Bolt::Bfg);
+    let mut bfg = crate::effects::Effects::default();
+    bfg.add(
+        opensacred_rules::fight::Effect::new(opensacred_rules::arts::BFG, 1.0),
+        30.0,
+    );
     let bolt_ent = app
         .world_mut()
-        .spawn((bolt_npc, bolt_strike, GlobalTransform::default()))
+        .spawn((bolt_npc, bolt_strike, bfg, GlobalTransform::default()))
         .id();
 
     app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
@@ -2142,5 +2156,131 @@ fn script_clips_holds_clip_acts_before_blend_in_falls_back_hardhit_point_and_sca
     assert!(
         app.world().get::<ClipActs>(caster).is_none(),
         "cast clip finishing before blended_in must not emit ClipActs"
+    );
+}
+
+#[test]
+fn npc_bolt_shot_cuts_short_to_standing_when_effects_16_and_17_expire() {
+    // #7562 (`0x4DF24B`): an NPC mid bolt shot with snapshotted `strikes.fires` must cut short
+    // and stand without firing extra bolts as soon as neither effect 16 nor 17 holds.
+    use bevy::asset::AssetApp;
+    use bevy::time::TimeUpdateStrategy;
+
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::prelude::MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        bevy::animation::AnimationPlugin,
+    ))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
+    .init_asset::<Gltf>()
+    .insert_resource(hero::GameSpeed(1.0))
+    .init_resource::<WorldTick>()
+    .init_resource::<crowd::Nearest>()
+    .init_resource::<crate::motions::Factors>()
+    .init_resource::<crate::motions::Releases>()
+    .insert_resource(bare_npcs())
+    .add_message::<fight::Hit>()
+    .add_message::<arrows::Loose>()
+    .add_message::<crate::bolts::Fire>()
+    .add_message::<crate::sfx::Blow>()
+    .add_message::<crate::sfx::Gunfire>()
+    .add_message::<crate::voices::Speak>()
+    .add_systems(Update, (strike, stance).chain());
+
+    let mut anim = AnimationClip::default();
+    anim.set_duration(2.0);
+    let handle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(anim);
+    let mut graph = AnimationGraph::new();
+    let idle = graph.add_clip(handle.clone(), 1.0, graph.root);
+    let shot_node = graph.add_clip(handle.clone(), 1.0, graph.root);
+    let graph_handle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationGraph>>()
+        .add(graph);
+    let mut player = AnimationPlayer::default();
+    let mut transitions = AnimationTransitions::new();
+    transitions.play(&mut player, shot_node, Duration::ZERO);
+    player.animation_mut(shot_node).unwrap().seek_to(1.2);
+    let player_ent = app
+        .world_mut()
+        .spawn((
+            player,
+            transitions,
+            AnimationGraphHandle(graph_handle.clone()),
+        ))
+        .id();
+    let clips = Clips {
+        graph: graph_handle,
+        idle,
+        walk: None,
+        run: None,
+        fly: None,
+        stance: None,
+        idle_again: idle,
+        stance_again: None,
+        talk: None,
+        fun: [None; 4],
+        attacks: vec![(shot_node, handle, [0.5, 0.4])],
+        dying: Vec::new(),
+        scripted: HashMap::new(),
+        layered: None,
+    };
+    let target = app.world_mut().spawn(GlobalTransform::default()).id();
+    let mut strikes = Strikes::shot(target, 0, 1.0)
+        .bolts(Some(opensacred_rules::arts::Bolt::Railgun))
+        .firing(Some(opensacred_rules::arts::Bolt::Railgun));
+    strikes.playing = Some((shot_node, 2.0, [0.5, 0.4]));
+    let npc = app
+        .world_mut()
+        .spawn((
+            Npc {
+                gltf: Handle::default(),
+                model: String::new(),
+                names: ClipNames::default(),
+                graph: Some(clips),
+                player: Some(player_ent),
+                hands_empty: true,
+                instrument: None,
+                hits: Hits {
+                    class: 0,
+                    share: 1.0,
+                },
+                pace: 1.0,
+                time: 1.0,
+                stilled: None,
+            },
+            strikes,
+            crate::effects::Effects::default(),
+            GlobalTransform::default(),
+        ))
+        .id();
+
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.update();
+
+    let fired: Vec<_> = app
+        .world_mut()
+        .resource_mut::<bevy::ecs::message::Messages<crate::bolts::Fire>>()
+        .drain()
+        .collect();
+    assert!(fired.is_empty(), "expired NPC bolt shot must fire no bolts");
+    assert!(
+        app.world().get::<Strikes>(npc).is_none(),
+        "expired NPC bolt shot must remove Strikes immediately"
+    );
+    assert!(
+        app.world().get::<ShotEnded>(npc).is_some(),
+        "expired NPC bolt shot must mark ShotEnded"
+    );
+    assert_eq!(
+        app.world()
+            .get::<AnimationTransitions>(player_ent)
+            .and_then(AnimationTransitions::get_main_animation),
+        Some(idle),
+        "expired NPC bolt shot must transition immediately to standing clip"
     );
 }

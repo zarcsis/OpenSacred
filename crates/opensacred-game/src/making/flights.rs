@@ -60,15 +60,18 @@ pub(crate) fn leap(
     mut commands: Commands,
     time: Res<Time>,
     heights: Res<crate::terrain::Heights>,
-    mut leapers: Query<(
-        Entity,
-        &mut Transform,
-        Option<&Body>,
-        Option<&crate::crowd::InTheWay>,
-        &mut Leap,
-        Option<&mut crate::shadows::Plane>,
-        Has<crate::flight::Aloft>,
-    )>,
+    mut leapers: Query<
+        (
+            Entity,
+            &mut Transform,
+            Option<&Body>,
+            Option<&crate::crowd::InTheWay>,
+            &mut Leap,
+            Option<&mut crate::shadows::Plane>,
+            Has<crate::flight::Aloft>,
+        ),
+        Without<crate::npcs::Dies>,
+    >,
     mut sparks: MessageWriter<crate::hit_sparks::Spark>,
 ) {
     for (hero, mut transform, body, way, mut leap, plane, aloft) in &mut leapers {

@@ -2878,10 +2878,11 @@ pub fn fall(
         Option<Res<crate::scripts::HeroHome>>,
         Option<Res<crate::game::Difficulty>>,
     ),
-    (settings, gibs, mut dice): (
+    (settings, gibs, mut dice, heights): (
         Option<Res<crate::settings::Settings>>,
         Option<Res<crate::blood_fountains::Gibs>>,
         Option<ResMut<crate::npcs::DyingDice>>,
+        Option<Res<crate::terrain::Heights>>,
     ),
     mut bodies: Query<(
         Entity,
@@ -2893,6 +2894,9 @@ pub fn fall(
             Option<&mut crate::fight::Health>,
             Has<crate::fight::Downed>,
             Option<&crate::riding::Seat>,
+            Has<crate::making::Leap>,
+            Has<crate::flight::Aloft>,
+            Option<&crate::effects::Effects>,
         ),
     )>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
@@ -2905,12 +2909,38 @@ pub fn fall(
             factors.of_node(graphs.as_deref(), clips.graph(), node)
         })
     };
-    for (entity, mut transform, mut body, mut dies, fallen, (health, downed, seat)) in &mut bodies {
+    for (
+        entity,
+        mut transform,
+        mut body,
+        mut dies,
+        fallen,
+        (health, downed, seat, leaping, aloft, effects),
+    ) in &mut bodies
+    {
         let player = clips.player.and_then(|player| players.get_mut(player).ok());
         let Some(mut fallen) = fallen else {
-            // Not followed (#7563): death's first run does not remove Leap or ground a dying
-            // airborne hero or key-1094 bearer.
             body.stop();
+            // Death's first run removes `Leap` and grounds a dying airborne hero or key-1094
+            // bearer (`0x53E7C0`, `0x53E81F`–`0x53E862`; docs/re/arts.md, "The effects").
+            let airborne = leaping
+                || aloft
+                || effects
+                    .is_some_and(|effects| effects.holds_any(&[opensacred_rules::arts::FORM]));
+            if airborne {
+                if let Some(y) = heights.as_deref().and_then(|heights| {
+                    heights.standing(
+                        transform.translation.x,
+                        transform.translation.z,
+                        body.level(),
+                    )
+                }) {
+                    transform.translation.y = y;
+                }
+                commands
+                    .entity(entity)
+                    .remove::<(crate::shadows::Plane, crate::flight::Aloft)>();
+            }
             commands
                 .entity(entity)
                 .remove::<(
@@ -2918,6 +2948,7 @@ pub fn fall(
                     crate::attack::Striking,
                     crate::making::Making,
                     crate::making::Playing,
+                    crate::making::Leap,
                     crate::pickup::Picking,
                     crate::npcs::ScriptClip,
                 )>()

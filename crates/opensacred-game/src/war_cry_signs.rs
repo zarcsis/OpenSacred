@@ -92,18 +92,24 @@ pub(crate) fn show(commands: &mut Commands, bearer: Entity, seconds: f32) {
     commands.spawn((Unmade { bearer, seconds }, DespawnOnExit(AppState::InGame)));
 }
 
-/// Shares the war cry of the Dwarf `hero` standing at `at` with each of his followers, whatever
-/// its distance: its `effects` halved (`opensacred_rules::spells::war_cry_shared`), or where an
-/// effect keyed by the war cry holds on it, those it holds raised to the cry's whole values
-/// (`Effects::raise_keyed`, `0x516579`); and the sign on one near him
-/// (`opensacred_rules::spells::war_cry_signed`); `0x426610` admits every creature (#3431).
+/// Shares the war cry of the Dwarf `hero` standing at `at` with each of his followers when he has
+/// fewer than [`opensacred_rules::spells::WAR_CRY_MAX_FOLLOWERS`] (`0x5163BC`), whatever their
+/// distance, and with each other living player hero within 500 (`0x5166D4`, `0x5166DD`–`0x516726`):
+/// followers anew take half the second value (`opensacred_rules::spells::war_cry_shared`), other
+/// heroes anew take half of each value (`opensacred_rules::spells::war_cry_shared_hero`), bearers
+/// already holding an effect keyed by the war cry have theirs raised to the cry's whole values
+/// (`Effects::raise_keyed`, `0x516579`), and those within 500
+/// (`opensacred_rules::spells::war_cry_signed`) take the sign 1150; `0x426610` admits every
+/// creature (#3431).
 pub(crate) fn share(
     world: &mut World,
     (hero, at): (Entity, Vec3),
     effects: &[(opensacred_rules::fight::Effect, f32)],
 ) {
     let halved = opensacred_rules::spells::war_cry_shared(effects);
+    let hero_halved = opensacred_rules::spells::war_cry_shared_hero(effects);
     let seconds = halved.first().map_or(0.0, |&(_, seconds)| seconds);
+    let whole: Vec<_> = effects.iter().map(|&(effect, _)| effect).collect();
     let mut followers = world.query::<(Entity, &crate::followers::Follower, &GlobalTransform)>();
     let shared: Vec<(Entity, bool)> = followers
         .iter(world)
@@ -114,29 +120,65 @@ pub(crate) fn share(
             (entity, near)
         })
         .collect();
-    for (follower, near) in shared {
-        if let Ok(mut entity) = world.get_entity_mut(follower) {
+    if shared.len() < opensacred_rules::spells::WAR_CRY_MAX_FOLLOWERS {
+        for (follower, near) in shared {
+            if let Ok(mut entity) = world.get_entity_mut(follower) {
+                let mut entry = entity.entry::<crate::effects::Effects>().or_default();
+                let mut held = entry.get_mut();
+                if held.holds_any(&[WAR_CRY]) {
+                    held.raise_keyed(&whole, seconds);
+                } else {
+                    for &(effect, seconds) in &halved {
+                        held.add(effect, seconds);
+                    }
+                }
+            }
+            if near {
+                world.spawn((
+                    Unmade {
+                        bearer: follower,
+                        seconds,
+                    },
+                    DespawnOnExit(AppState::InGame),
+                ));
+            }
+            debug!("war cry signs: {follower} shares the war cry, the sign {near}");
+        }
+    }
+    let mut other_heroes = world.query_filtered::<(Entity, &GlobalTransform), (
+        With<crate::hero::Body>,
+        Without<crate::npcs::Dies>,
+    )>();
+    let near_heroes: Vec<Entity> = other_heroes
+        .iter(world)
+        .filter(|&(entity, place)| {
+            entity != hero
+                && opensacred_rules::spells::war_cry_signed(
+                    (place.translation() - at).xz().length(),
+                )
+        })
+        .map(|(entity, _)| entity)
+        .collect();
+    for other in near_heroes {
+        if let Ok(mut entity) = world.get_entity_mut(other) {
             let mut entry = entity.entry::<crate::effects::Effects>().or_default();
             let mut held = entry.get_mut();
             if held.holds_any(&[WAR_CRY]) {
-                let whole: Vec<_> = effects.iter().map(|&(effect, _)| effect).collect();
-                held.raise_keyed(&whole);
+                held.raise_keyed(&whole, seconds);
             } else {
-                for &(effect, seconds) in &halved {
+                for &(effect, seconds) in &hero_halved {
                     held.add(effect, seconds);
                 }
             }
         }
-        if near {
-            world.spawn((
-                Unmade {
-                    bearer: follower,
-                    seconds,
-                },
-                DespawnOnExit(AppState::InGame),
-            ));
-        }
-        debug!("war cry signs: {follower} shares the war cry, the sign {near}");
+        world.spawn((
+            Unmade {
+                bearer: other,
+                seconds,
+            },
+            DespawnOnExit(AppState::InGame),
+        ));
+        debug!("war cry signs: {other} shares the war cry as another player's hero");
     }
 }
 
@@ -349,5 +391,95 @@ mod tests {
             &[(keyed(1, 0.5), 40.0), (keyed(2, 0.6), 40.0)],
         );
         assert_eq!(held(&world), [(1, 0.5, 30.0), (2, 0.9, 30.0)]);
+    }
+
+    #[test]
+    fn war_cry_skips_followers_at_100_or_more_and_shares_half_with_other_heroes_within_500() {
+        // #7560 (`0x5163BC`, `0x5166D4`, `0x5166DD`–`0x516726`): followers are skipped entirely
+        // when count >= 100; other living player heroes within 500 take half of each value anew
+        // (and full values on renewal) plus sign 1150.
+        let keyed = |id, value| Effect {
+            art: u32::from(WAR_CRY),
+            ..Effect::new(id, value)
+        };
+        let cry = [(keyed(1, 0.4), 30.0), (keyed(2, 0.8), 30.0)];
+
+        // 100 followers -> NONE receive effects; other near hero still receives half of each!
+        let mut world = World::new();
+        let caster = world
+            .spawn((crate::hero::Body::standing(), GlobalTransform::default()))
+            .id();
+        let mut followers = Vec::new();
+        for _ in 0..opensacred_rules::spells::WAR_CRY_MAX_FOLLOWERS {
+            followers.push(
+                world
+                    .spawn((
+                        crate::followers::Follower::of(caster),
+                        GlobalTransform::from_translation(Vec3::new(100.0, 0.0, 0.0)),
+                    ))
+                    .id(),
+            );
+        }
+        let near_hero = world
+            .spawn((
+                crate::hero::Body::standing(),
+                GlobalTransform::from_translation(Vec3::new(400.0, 0.0, 0.0)),
+            ))
+            .id();
+        let far_hero = world
+            .spawn((
+                crate::hero::Body::standing(),
+                GlobalTransform::from_translation(Vec3::new(600.0, 0.0, 0.0)),
+            ))
+            .id();
+        let dead_hero = world
+            .spawn((
+                crate::hero::Body::standing(),
+                crate::npcs::Dies::default(),
+                GlobalTransform::from_translation(Vec3::new(100.0, 0.0, 0.0)),
+            ))
+            .id();
+
+        share(&mut world, (caster, Vec3::ZERO), &cry);
+        assert!(
+            followers.iter().all(|&f| world.get::<Effects>(f).is_none()),
+            "100 followers must all be skipped"
+        );
+        let near_held: Vec<_> = world
+            .get::<Effects>(near_hero)
+            .expect("near hero received war cry")
+            .timed()
+            .iter()
+            .map(|t| (t.effect.id, t.effect.value, t.left))
+            .collect();
+        assert_eq!(near_held, [(1, 0.2, 30.0), (2, 0.4, 30.0)]);
+        assert!(world.get::<Effects>(far_hero).is_none());
+        assert!(world.get::<Effects>(dead_hero).is_none());
+        assert!(world.get::<Effects>(caster).is_none());
+
+        // Second cry renews near hero to full values without resetting duration.
+        share(
+            &mut world,
+            (caster, Vec3::ZERO),
+            &[(keyed(1, 0.6), 45.0), (keyed(2, 1.0), 45.0)],
+        );
+        let renewed: Vec<_> = world
+            .get::<Effects>(near_hero)
+            .unwrap()
+            .timed()
+            .iter()
+            .map(|t| (t.effect.id, t.effect.value, t.left))
+            .collect();
+        assert_eq!(renewed, [(1, 0.6, 30.0), (2, 1.0, 30.0)]);
+
+        // Removing 1 follower drops count to 99 (< 100) -> followers now receive the cry.
+        world.despawn(followers.pop().unwrap());
+        share(&mut world, (caster, Vec3::ZERO), &cry);
+        assert!(
+            followers.iter().all(|&f| world
+                .get::<Effects>(f)
+                .is_some_and(|e| e.holds_any(&[WAR_CRY]))),
+            "99 followers must all receive the war cry"
+        );
     }
 }

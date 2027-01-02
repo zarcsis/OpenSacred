@@ -31,6 +31,7 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         hero,
         making,
         combat,
+        effects: held_effects,
         flight_times,
         clips,
         ref mut transform,
@@ -89,6 +90,7 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 ways,
             ),
         );
+        let mut regen_share = 1.0_f32;
         if let Some(boon) = boon {
             info!("making: {} gives {bearer} {:?}", making.art, boon.effects);
             // The soulcatcher's object 869 hangs at him for its effect's time,
@@ -121,13 +123,19 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 ));
             }
             // The Dwarf's war cry's sign 1150 on him for the boon's seconds
-            // (`0x51630A`; `war_cry_signs`), and its effects of half the second value
-            // each on each of his followers, the sign on those within 500.
-            // Not followed (#7560): 1089 omits renewal regen scaling by left/seconds, the < 100
-            // follower cap, and sharing half to network heroes within 500.
+            // (`0x51630A`; `war_cry_signs`), renewal scaling when 1089 already holds on him
+            // (`0x5162AE`, `0x5904E0`, `0x51682D`–`0x51688A`), and sharing to followers (< 100)
+            // and other player heroes within 500.
+            let war_cry_renews = making.art == arts::WAR_CRY
+                && held_effects.is_some_and(|effects| effects.holds_any(&[arts::WAR_CRY]));
             if making.art == arts::WAR_CRY
                 && let Some(&(_, seconds)) = boon.effects.first()
             {
+                if war_cry_renews {
+                    let whole: Vec<_> = boon.effects.iter().map(|&(effect, _)| effect).collect();
+                    regen_share = held_effects
+                        .map_or(0.0, |effects| effects.raise_keyed_share(&whole, seconds));
+                }
                 crate::war_cry_signs::show(commands, hero, seconds);
                 let effects = boon.effects.clone();
                 let at = transform.translation;
@@ -219,15 +227,22 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 .entry::<crate::effects::Effects>()
                 .or_default()
                 .and_modify(move |mut effects| {
-                    // Other Daemon forms cleared at order too (docs/decisions/arts.md,
-                    // "Daemon's form on a creature takes her other forms off at its order").
-                    effects.take_off(&boon.replaces);
-                    for (effect, seconds) in boon.effects {
-                        effects.add(effect, seconds);
+                    if war_cry_renews {
+                        let whole: Vec<_> =
+                            boon.effects.iter().map(|&(effect, _)| effect).collect();
+                        let seconds = boon.effects.first().map_or(0.0, |&(_, seconds)| seconds);
+                        effects.raise_keyed(&whole, seconds);
+                    } else {
+                        // Other Daemon forms cleared at order too (docs/decisions/arts.md,
+                        // "Daemon's form on a creature takes her other forms off at its order").
+                        effects.take_off(&boon.replaces);
+                        for (effect, seconds) in boon.effects {
+                            effects.add(effect, seconds);
+                        }
                     }
                 });
         }
-        arts.start(making.art);
+        arts.start_with(making.art, regen_share, Some(making.art));
         if ends {
             // The Daemon's 1094 cuts its clip at its point with her form's stance,
             // blended in over its blend at the rate 1.0, so 0.2 s (its second run's

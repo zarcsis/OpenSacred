@@ -1,14 +1,28 @@
 //! The Dwarf's spells (docs/re/arts.md, "The Dwarf's"): his war cry's signs to his
-//! followers ([`war_cry_shared`], [`war_cry_signed`]), the greed's, the burrowing's and the steel's
-//! effects ([`GREEDY`], [`treasure`]), the mines ([`MINES_APART`]) and his own effects ([`dwarfs`]).
+//! followers and nearby heroes ([`war_cry_shared`], [`war_cry_shared_hero`], [`war_cry_signed`],
+//! [`war_cry_renewal_share`], [`WAR_CRY_MAX_FOLLOWERS`]), the greed's, the burrowing's and the
+//! steel's effects ([`GREEDY`], [`treasure`]), the mines ([`MINES_APART`]) and his own effects
+//! ([`dwarfs`]).
 
 use super::*;
 
-/// How far from the Dwarf a follower takes his war cry's sign too (`0x5165E4`).
+/// How far from the Dwarf a follower or another player's hero takes his war cry's sign too
+/// (`0x5165E4`).
 pub const WAR_CRY_SIGN_WITHIN: f32 = 500.0;
 
-/// The part of the war cry's second value that a follower takes (the float `0x890670`).
+/// Exclusive follower-count cap for sharing the Dwarf's war cry (`0x5163BC`: `< 100`; at `100`
+/// or more, no follower receives the cry; docs/re/arts.md, "The Dwarf's").
+pub const WAR_CRY_MAX_FOLLOWERS: usize = 100;
+
+/// The part of the war cry's value that a follower or nearby hero takes (the float `0x890670`).
 const WAR_CRY_SHARED: f32 = 0.5;
+
+/// Floor below which `0x5904E0` substitutes [`WAR_CRY_TINY_FALLBACK`] for the war cry's seconds
+/// (the float `0x890C9C`; docs/re/arts.md, "The Dwarf's").
+const WAR_CRY_TINY_SECONDS: f32 = 1.2e-7;
+
+/// Denominator used by `0x5904E0` when the war cry's seconds are below [`WAR_CRY_TINY_SECONDS`].
+const WAR_CRY_TINY_FALLBACK: f32 = 0.5;
 
 /// The Dwarf's war cry's `effects` as a follower takes them anew: each at half the second's
 /// value, for as long and keyed alike (`0x5163BC` to `0x5165E4`, the values `0x516582`–
@@ -29,6 +43,41 @@ pub fn war_cry_shared(effects: &[(Effect, f32)]) -> Vec<(Effect, f32)> {
             )
         })
         .collect()
+}
+
+/// The Dwarf's war cry's `effects` as another player's hero within [`WAR_CRY_SIGN_WITHIN`] takes
+/// them anew (`0x5166DD`–`0x516726`; docs/re/arts.md, "The Dwarf's"): half of each effect's own
+/// value, for as long and keyed alike.
+pub fn war_cry_shared_hero(effects: &[(Effect, f32)]) -> Vec<(Effect, f32)> {
+    effects
+        .iter()
+        .map(|&(effect, seconds)| {
+            (
+                Effect {
+                    value: effect.value * WAR_CRY_SHARED,
+                    ..effect
+                },
+                seconds,
+            )
+        })
+        .collect()
+}
+
+/// Regeneration share returned by `0x5904E0` and clamped by `0x51682D`–`0x51688A`
+/// (docs/re/arts.md, "The Dwarf's"): `0.0` when no held effect's value was raised, else
+/// `left / denom` clamped to `0.0..=1.0`, where `left` is the remaining seconds of the last
+/// raised effect and `denom` is [`WAR_CRY_TINY_FALLBACK`] when `seconds < WAR_CRY_TINY_SECONDS`,
+/// else `seconds`.
+pub fn war_cry_renewal_share(raised_left: Option<f32>, seconds: f32) -> f32 {
+    let Some(left) = raised_left else {
+        return 0.0;
+    };
+    let denom = if seconds < WAR_CRY_TINY_SECONDS {
+        WAR_CRY_TINY_FALLBACK
+    } else {
+        seconds
+    };
+    (left / denom).clamp(0.0, 1.0)
 }
 
 /// Whether a follower `distance` from the Dwarf on the ground takes his war cry's sign as well

@@ -2713,3 +2713,65 @@ fn daemon_1091_resets_stale_stance_flies_to_dead_target_and_non_daemon_1101_uses
     assert_eq!(poison_for(9), arts::ring_poison(&ring_rec, 1, 3.0));
     assert_eq!(poison_for(2), arts::ring_poison(&ring_rec, 1, 1.0));
 }
+
+#[test]
+fn war_cry_renewal_raises_existing_effects_and_scales_regeneration_by_left_over_seconds() {
+    // #7560 (`0x5162AE`, `0x5904E0`, `0x51682D`–`0x51688A`): recasting Dwarf war cry 1089 while
+    // already holding 1089 raises strictly lower values in place without resetting duration and
+    // scales regeneration by `left / seconds` (`0.0` if no value was raised).
+    let mut rec = weapon_art(arts::WAR_CRY, [0.4, 0.1], [0.4, 0.1], ([2950, 50], [0, 0]));
+    rec.launch = 5;
+    rec.regeneration = [10.0, 0.0];
+    let run_recast = |held_val: f32, held_left: f32, cast_level: u32| {
+        let mut stage = Stage::new(8, rec.clone());
+        let mut held = crate::effects::Effects::default();
+        for id in [1, 2] {
+            held.add(
+                opensacred_rules::fight::Effect {
+                    art: u32::from(arts::WAR_CRY),
+                    ..opensacred_rules::fight::Effect::new(id, held_val)
+                },
+                held_left,
+            );
+        }
+        stage.app.world_mut().entity_mut(stage.hero).insert(held);
+        stage.play(Playing {
+            style: Style::Boon,
+            points: vec![0.8],
+            level: cast_level,
+            ..Playing::stand_in(stage.hero)
+        });
+        stage.run(0.85, true);
+        let remaining = stage
+            .app
+            .world()
+            .resource::<HeroArts>()
+            .arts
+            .get(arts::WAR_CRY)
+            .unwrap()
+            .remaining;
+        let timed: Vec<_> = stage
+            .app
+            .world()
+            .get::<crate::effects::Effects>(stage.hero)
+            .unwrap()
+            .timed()
+            .iter()
+            .map(|t| (t.effect.id, t.effect.value, t.left))
+            .collect();
+        (remaining, timed)
+    };
+    // Level 1 cry gives value 0.5 for 30 s. Held value 0.3 with 15 s left -> raises to 0.5,
+    // keeps 15 s left (no duplicate entries), regen = 15.0 * (15 / 30) = 7.5 s.
+    let (rem_raised, timed_raised) = run_recast(0.3, 15.0, 1);
+    assert!(
+        (rem_raised - 7.5).abs() < 1e-4,
+        "expected scaled regen 7.5 s, got {rem_raised}"
+    );
+    assert_eq!(timed_raised, [(1, 0.5, 15.0), (2, 0.5, 15.0)]);
+
+    // Held value 0.6 >= 0.5 -> nothing raised, regen = 0.0 s!
+    let (rem_none, timed_none) = run_recast(0.6, 15.0, 1);
+    assert_eq!(rem_none, 0.0, "no raised value must add 0 regen");
+    assert_eq!(timed_none, [(1, 0.6, 15.0), (2, 0.6, 15.0)]);
+}
