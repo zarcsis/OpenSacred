@@ -138,6 +138,7 @@ fn hero(
             Option<&crate::attack::Attack>,
             (
                 Has<crate::attack::Striking>,
+                Has<crate::making::Making>,
                 Has<crate::making::Playing>,
                 Has<crate::ai::Shoos>,
             ),
@@ -149,8 +150,13 @@ fn hero(
     if world.seconds.is_none() {
         return;
     }
-    for (entity, ring, attack, (striking, making, shoos), holding) in &mut heroes {
-        let fights = striking || making || attack.is_some_and(|attack| attack.target().is_some());
+    for (entity, ring, attack, (striking, ordering, playing, shoos), holding) in &mut heroes {
+        // AI state 11 holds from the art's order (`Making`) through its clip (`Playing`,
+        // `0x599A04`; docs/re/fight.md, "The health rings").
+        let fights = striking
+            || ordering
+            || playing
+            || attack.is_some_and(|attack| attack.target().is_some());
         let timer = if fights {
             Some(RING_FIGHTS)
         } else if crate::hero::in_stance(&nearest, holding, shoos) {
@@ -239,13 +245,19 @@ fn draw(
         &GlobalTransform,
         &crate::fight::Health,
         Option<&crate::ai::Mind>,
-        Option<&crate::arrows::Size>,
-        Option<&InheritedVisibility>,
+        (
+            Option<&crate::arrows::Size>,
+            Option<&crate::shadows::Plane>,
+            Option<&InheritedVisibility>,
+        ),
         (
             Has<Body>,
             Has<Dies>,
             Has<crate::riding::Horse>,
-            Has<crate::making::Knocked>,
+            Option<&crate::making::Knocked>,
+            Has<crate::backbreaker::Flung>,
+            Has<crate::making::Leap>,
+            Option<&crate::spider_leaps::Hops>,
         ),
     )>,
     mut looks: Query<&Look>,
@@ -269,16 +281,29 @@ fn draw(
             )
         })
         .unwrap_or((HERO_FILL, HERO_FRAME));
-    for (mut ring, at, health, mind, size, visibility, (hero, dying, horse, knocked)) in &mut rings
+    for (
+        mut ring,
+        at,
+        health,
+        mind,
+        (size, plane, visibility),
+        (hero, dying, horse, knocked, flung, leap, hops),
+    ) in &mut rings
     {
         // `cCreature_render` (`0x599910`) draws health rings only for creatures drawn by
         // `0x62AE90`'s walk, skipping creatures on hidden building floors (docs/re/drawing.md,
-        // "Buildings: masks and layers").
+        // "Buildings: masks and layers"), and skips creatures thrown through the air (`+0x14`
+        // bit `0x100000`, `0x44DED0`), while keeping them on ground knock-back slides (`throw:
+        // None`).
+        let thrown = knocked.is_some_and(|knocked| knocked.throw.is_some())
+            || flung
+            || leap
+            || hops.is_some_and(crate::spider_leaps::Hops::flies);
         let shows = ring.timer > 0.0
             && health.current > 0
             && !dying
             && !horse
-            && !knocked
+            && !thrown
             && visibility.is_none_or(|visibility| visibility.get())
             && (hero || mind.is_some_and(|mind| mind.hostile() && mind.creature != DEMON_HORN));
         if !shows {
@@ -357,16 +382,18 @@ fn draw(
         )]
         let half = ring_half_side(size.max(0.0) as u32, hero);
         let r = f32::from(u16::try_from(half).unwrap_or(u16::MAX));
-        // At its creature's place, a riding hero's its horse's (docs/decisions/fight.md, "The
-        // riding hero's ring at the horse's place").
-        let place = at.translation() + Vec3::Y * crate::iso::GROUND_LIFT;
+        // At its creature's shadow plane (`+0xF0`, `0x599910`), a riding hero's its horse's
+        // (docs/decisions/fight.md, "The riding hero's ring at the horse's place").
+        let origin = at.translation();
+        let grounded = Vec3::new(origin.x, plane.map_or(origin.y, |plane| plane.0), origin.z);
+        let place = grounded + Vec3::Y * crate::iso::GROUND_LIFT;
         // In the models' units, as the ring lies in its creature's frame (seen: the Seraphim's
         // ring 140 pixels across at the original's 768 high).
         let (across, down) = iso::fx_axes();
         let point = |[x, y]: [f32; 2]| place + (across * x + down * y) * iso::MODEL_SCALE;
         let uv = |[x, y]: [f32; 2]| Vec2::new((x / r + 1.0) / 2.0, (1.0 - y / r) / 2.0);
         let share = ring_share(health.current, health.most);
-        let order = orders.at(at.translation());
+        let order = orders.at(grounded);
         let mut quads = Quads::default();
         let fan = ring_pie(share, r);
         for pair in fan[1..].windows(2) {
@@ -595,5 +622,179 @@ mod tests {
                 .is_none()
         );
         assert!(app.world().get_entity(visible_look).is_err());
+    }
+
+    #[test]
+    fn aloft_ring_uses_shadow_plane_and_throws_hide_while_ground_slide_keeps_ring() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<crate::fight::Rules>()
+            .init_resource::<crate::fight::Experience>()
+            .add_systems(Update, draw);
+        let mats = {
+            let mut effects = app.world_mut().resource_mut::<Assets<Effect>>();
+            let m = effects.add(Effect::default());
+            [m.clone(), m]
+        };
+        app.insert_resource(Materials(Some(Some(mats))));
+
+        let mut mind =
+            crate::ai::Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2));
+        mind.side = 2;
+        let aloft = app
+            .world_mut()
+            .spawn((
+                Ring {
+                    timer: 1.0,
+                    look: None,
+                },
+                GlobalTransform::from_translation(Vec3::new(20.0, 100.0, 30.0)),
+                crate::shadows::Plane(0.0),
+                crate::fight::Health {
+                    current: 50,
+                    most: 100,
+                    level: 1,
+                },
+                mind,
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+
+        // First update spawns Look; second populates fill and frame meshes.
+        app.update();
+        app.update();
+        let look = app
+            .world()
+            .get::<Ring>(aloft)
+            .and_then(|ring| ring.look)
+            .expect("aloft hostile has a health ring");
+        let handles = app.world().get::<Look>(look).expect("ring look");
+        let meshes = app.world().resource::<Assets<Mesh>>();
+        for mesh in [&handles.fill, &handles.frame] {
+            let positions = meshes
+                .get(mesh)
+                .and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION))
+                .and_then(|attr| match attr {
+                    bevy::mesh::VertexAttributeValues::Float32x3(v) => Some(v),
+                    _ => None,
+                })
+                .expect("mesh positions");
+            assert!(!positions.is_empty());
+            for &[_, y, _] in positions {
+                assert!(
+                    (y - crate::iso::GROUND_LIFT).abs() < 1e-4,
+                    "expected shadow plane y {}, got {y}",
+                    crate::iso::GROUND_LIFT
+                );
+            }
+        }
+
+        // Ground knock-back slide (`throw: None`) keeps the ring.
+        app.world_mut()
+            .entity_mut(aloft)
+            .insert(crate::making::Knocked {
+                by: aloft,
+                origin: None,
+                left: 40.0,
+                held: 0.0,
+                throw: None,
+                unheld: false,
+            });
+        app.update();
+        assert!(app.world().get::<Ring>(aloft).unwrap().look.is_some());
+
+        // Airborne throw (`throw: Some(..)`) hides the ring.
+        app.world_mut()
+            .entity_mut(aloft)
+            .insert(crate::making::Knocked {
+                by: aloft,
+                origin: None,
+                left: 0.0,
+                held: 1.0,
+                throw: Some(opensacred_rules::arts::Flight::new([10.0, 0.0], 100.0)),
+                unheld: false,
+            });
+        app.update();
+        assert!(app.world().get::<Ring>(aloft).unwrap().look.is_none());
+
+        // `backbreaker::Flung` hides the ring.
+        app.world_mut()
+            .entity_mut(aloft)
+            .remove::<crate::making::Knocked>();
+        app.update();
+        assert!(app.world().get::<Ring>(aloft).unwrap().look.is_some());
+        app.world_mut()
+            .entity_mut(aloft)
+            .insert(crate::backbreaker::Flung::new(
+                opensacred_rules::arts::Flight::new([10.0, 0.0], 100.0),
+            ));
+        app.update();
+        assert!(app.world().get::<Ring>(aloft).unwrap().look.is_none());
+
+        // `making::Leap` hides the ring.
+        app.world_mut()
+            .entity_mut(aloft)
+            .remove::<crate::backbreaker::Flung>();
+        app.update();
+        assert!(app.world().get::<Ring>(aloft).unwrap().look.is_some());
+        app.world_mut()
+            .entity_mut(aloft)
+            .insert(crate::making::Leap {
+                from: Vec3::ZERO,
+                to: Vec3::X,
+                time: 1.0,
+                flown: 0.0,
+                peak: 50.0,
+                stops: false,
+            });
+        app.update();
+        assert!(app.world().get::<Ring>(aloft).unwrap().look.is_none());
+
+        // Airborne `spider_leaps::Hops` hides the ring.
+        app.world_mut()
+            .entity_mut(aloft)
+            .remove::<crate::making::Leap>();
+        app.update();
+        assert!(app.world().get::<Ring>(aloft).unwrap().look.is_some());
+        let mut commands = app.world_mut().commands();
+        crate::spider_leaps::leap(&mut commands, aloft, None, ([10.0, 0.0], [0.0; 3]));
+        app.world_mut().flush();
+        app.update();
+        assert!(app.world().get::<Ring>(aloft).unwrap().look.is_none());
+    }
+
+    #[test]
+    fn hero_ordering_art_with_making_gets_four_second_ring_timer() {
+        let mut app = App::new();
+        let mut tick = WorldTick::default();
+        tick.seconds = Some(0.1);
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(tick)
+            .init_resource::<crate::crowd::Nearest>()
+            .add_systems(Update, hero);
+
+        let player = app
+            .world_mut()
+            .spawn((
+                Body::standing(),
+                crate::making::Making {
+                    art: 1001,
+                    target: Entity::PLACEHOLDER,
+                    point: None,
+                    level: None,
+                },
+            ))
+            .id();
+
+        app.update();
+        let ring = app
+            .world()
+            .get::<Ring>(player)
+            .expect("hero ordering an art gets a fight ring");
+        assert_eq!(ring.timer, RING_FIGHTS);
     }
 }

@@ -2573,3 +2573,141 @@ fn npc_killer_holding_effect_843_item_earns_bonus_experience() {
         5 + bonus_earned
     );
 }
+
+#[test]
+fn dead_poisoner_uses_stashed_mind_for_level_hostility_and_kill_credit() {
+    // `npcs::dying::die` moves `ai::Mind` into `Stashed`; a dead poisoner's ticks must still
+    // resolve level, hostility (`0x548F60`), and kill credit (`0x5311F5`) from `Stashed.mind`.
+    let mut app = App::new();
+    let mut experience = fight::Experience::default();
+    experience.0.level = 50;
+    let mut tick = crate::frame::WorldTick::default();
+    tick.seconds = Some(0.25);
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .insert_resource(bare_npcs())
+        .insert_resource(experience)
+        .init_resource::<hero::GameSpeed>()
+        .init_resource::<DyingDice>()
+        .insert_resource(tick)
+        .init_resource::<fight::Rules>()
+        .insert_resource(fight::Dice::fixed())
+        .add_message::<fight::Hit>()
+        .add_message::<fight::Kill>()
+        .add_message::<fight::Struck>()
+        .add_message::<fight::SetBlow>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::remarks::Remark>()
+        .add_message::<crate::voices::Speak>()
+        .add_message::<drops::PileFromHit>()
+        .add_systems(
+            Update,
+            (
+                dying::die,
+                crate::effects::poison,
+                fight::resolve,
+                levels::earn,
+            )
+                .chain(),
+        );
+
+    let world = app.world_mut();
+    let poisoner = ranked(world, fight::Rank::Common, None);
+    {
+        let mut p = world.entity_mut(poisoner);
+        p.get_mut::<ai::Mind>().unwrap().side = 2;
+        p.get_mut::<fight::Health>().unwrap().current = 0;
+        p.insert((
+            GlobalTransform::from_translation(crate::iso::ground(10.5, 10.5)),
+            crowd::InTheWay::object(Level::default()),
+            Dies::default(),
+        ));
+    }
+
+    let spawn_victim = |world: &mut bevy::prelude::World,
+                        side: u8,
+                        level: u32,
+                        current: u32,
+                        poison_value: f32| {
+        let victim = ranked(world, fight::Rank::Common, None);
+        let mut effects = crate::effects::Effects::default();
+        effects.poison(
+            opensacred_rules::fight::Poison {
+                value: poison_value,
+                seconds: 5.0,
+                whole: 0,
+                gathered: 0,
+            },
+            Some(poisoner),
+        );
+        let mut v = world.entity_mut(victim);
+        {
+            let mut mind = v.get_mut::<ai::Mind>().unwrap();
+            mind.side = side;
+            mind.level = level;
+        }
+        *v.get_mut::<fight::Health>().unwrap() = fight::Health {
+            current,
+            most: current.max(100),
+            level,
+        };
+        v.insert((
+            GlobalTransform::from_translation(crate::iso::ground(10.5, 10.5)),
+            fight::Worth([100, 10]),
+            effects,
+        ));
+        victim
+    };
+
+    // Same side as dead poisoner: hostility from `Stashed.mind` must spare it.
+    let friendly = spawn_victim(world, 2, 1, 50, 10.0);
+    // Level 1 hostile with 10,000 fixed poison: level-1 dead poisoner has `above == 0` (`k = 1.0`),
+    // dealing `10_000 * (1 - 1/10_001) = 9_999`, whereas falling back to `experience.level == 50`
+    // (`above == 49`, `k ~ 1.97`) deals the full `10_000`.
+    let level_probe_foe = spawn_victim(world, 3, 1, 20_000, 10_000.0);
+    // Low-HP level-1 hostile: killed by the poison tick, crediting XP to the dead poisoner.
+    let dying_foe = spawn_victim(world, 3, 1, 5, 10.0);
+
+    // Run 5 ticks of 0.25 s (1.25 s) so poison fires one tick after `die` stashes `Mind`.
+    for _ in 0..5 {
+        app.update();
+    }
+
+    let world = app.world();
+    assert!(world.get::<ai::Mind>(poisoner).is_none());
+    assert!(world.get::<Stashed>(poisoner).is_some());
+    assert_eq!(
+        world.get::<fight::Health>(friendly).unwrap().current,
+        50,
+        "friendly creature must be spared by dead poisoner's Stashed.mind hostility"
+    );
+    let dealt_probe = 20_000 - world.get::<fight::Health>(level_probe_foe).unwrap().current;
+    assert_eq!(
+        dealt_probe, 9_999,
+        "level-1 dead poisoner must use Stashed.mind.level (k=1 -> 9_999), not experience.level=50 (10_000)"
+    );
+    assert_eq!(
+        world.get::<fight::Health>(dying_foe).unwrap().current,
+        0,
+        "low-HP hostile victim should die from the dead poisoner's tick"
+    );
+    let rules = &bare_npcs().fight;
+    let expected_xp = u64::from(fight::experience_with(
+        [100, 10],
+        1,
+        1,
+        rules,
+        (0.0, 0.0),
+        fight::Rank::Common,
+    ));
+    assert_eq!(
+        world.get::<fight::Points>(poisoner).unwrap().0,
+        5 + expected_xp,
+        "dead poisoner must receive kill credit via Stashed.mind in levels::earn"
+    );
+    assert_eq!(
+        world.get::<fight::Health>(poisoner).unwrap().current,
+        0,
+        "dead poisoner must stay at 0 health even if a kill levels it up"
+    );
+}
