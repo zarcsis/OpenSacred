@@ -616,6 +616,10 @@ impl Mind {
             // The end of a flight or a dodge leaves it in the sub-state 0 (`0x4E14FE`–`0x4E151D`).
             self.sixth = !flight;
             self.deciding = flight;
+            if flight {
+                self.comes = 0;
+                self.mirrors = 0;
+            }
         }
     }
 

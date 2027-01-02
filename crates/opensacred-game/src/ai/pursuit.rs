@@ -1185,10 +1185,13 @@ pub(super) fn pursue(
                     commands.entity(entity).remove::<Walk>();
                 } else {
                     // Backwards, facing the hero (#3948). A mirrored step-back (`walk.is_some()`,
-                    // `0x4E4677`–`0x4E46BB`) preserves the prior walk's mode 15 tracked target
-                    // and stop distance (`0x598915`); a fresh `step_off` (`walk.is_none()`)
-                    // keeps no distance stop.
-                    let mut next = if mind.steps_back_runs(&mut minds.rng) {
+                    // `0x4E4677`–`0x4E46BB`) preserves the prior walk's gait (`+0x1F8`), mode 15
+                    // tracked target and stop distance (`0x598915`); a fresh `step_off`
+                    // (`walk.is_none()`) rolls its gait (`Mind::steps_back_runs`) and keeps no
+                    // distance stop.
+                    let runs =
+                        walk.map_or_else(|| mind.steps_back_runs(&mut minds.rng), Walk::runs);
+                    let mut next = if runs {
                         Walk::run(to, way.level, mind.run)
                     } else {
                         Walk::to(to, way.level, mind.speed)

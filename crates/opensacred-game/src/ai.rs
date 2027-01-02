@@ -314,6 +314,16 @@ impl Mind {
         self.foe = None;
     }
 
+    /// Pushed by a creature of the heroes' class (`minds::Mind::pushed`, `0x52F13D`–`0x52F177`):
+    /// enters AI state 2, leaving its fight and clearing its foe, door walk, and strike chain
+    /// until idle take-up after the walk ends.
+    pub(crate) fn pushed(&mut self) {
+        self.thinks.pushed();
+        self.foe = None;
+        self.opening = None;
+        self.chains = false;
+    }
+
     /// A follower sent at `foe` (`minds::Mind::sent_at`, the event `0x100`); whether it goes.
     pub fn send_at(&mut self, foe: Entity) -> bool {
         let goes = self.thinks.sent_at();
@@ -545,11 +555,12 @@ pub struct Push {
 
 /// Each creature pushed ([`Push`]) takes its order to walk as the creatures' handler takes the
 /// event 4 (`0x52EE60`–`0x52F201`; docs/re/ai.md, "An order to walk: the event 4"): one
-/// making an art that bars walks, or deaf (`+0x200` bit `0x10`), drops it (`0x52EE6B`); one that moves, or whose point lies
-/// farther than 30 from it along an axis, its strike or its art cut off, walks there backwards
-/// (the walk's mode `0x11`, `0x4F4F88`) at the gait it had, its fight given up until its walk
-/// ends and its fight takes its target again ([`pursue`]); a nearer one that stands or strikes
-/// only turns to face the point (`0x52F07A`–`0x52F0E9`). A rider walks as its horse would
+/// holding `+0x200` bit `0x10` — an art that bars walks, a pre-act spell cast, or a deaf mind —
+/// drops it (`0x52EE6B`); one that moves, or whose point lies farther than 30 from it along an
+/// axis, its strike or its art cut off, walks there backwards (the walk's mode `0x11`,
+/// `0x4F4F88`) at the gait it had, its fight given up (`Mind::pushed`, AI state 2) until its walk
+/// ends and its idle take-up takes its target again; a nearer one that stands or strikes only
+/// turns to face the point (`0x52F07A`–`0x52F0E9`). A rider walks as its horse would
 /// (`0x52EF87`), the two moving as one. A player's hero is not pushed (docs/decisions/fight.md,
 /// "A player's hero pushed").
 #[expect(
@@ -567,12 +578,14 @@ fn take_pushes(
             Option<&Walk>,
             Has<partners::Ran>,
             Option<&crate::creature_arts::Makes>,
+            Option<&crate::creature_casts::Casting>,
         ),
         (Without<crate::npcs::Dies>, Without<Body>),
     >,
 ) {
     for push in pushes.read() {
-        let Ok((mut mind, mut transform, way, walk, ran, makes)) = creatures.get_mut(push.creature)
+        let Ok((mut mind, mut transform, way, walk, ran, makes, casting)) =
+            creatures.get_mut(push.creature)
         else {
             debug!(
                 "ai: {} is not pushed: a player's hero, or gone",
@@ -580,7 +593,10 @@ fn take_pushes(
             );
             continue;
         };
-        if makes.is_some_and(crate::creature_arts::Makes::bars_walks) || mind.thinks.deaf() {
+        if makes.is_some_and(crate::creature_arts::Makes::bars_walks)
+            || casting.is_some_and(crate::creature_casts::Casting::holds_bit)
+            || mind.thinks.deaf()
+        {
             debug!("ai: {} drops its push", push.creature);
             continue;
         }
@@ -600,7 +616,7 @@ fn take_pushes(
         } else {
             Walk::to(push.to, way.level, mind.speed)
         };
-        mind.ordered_off();
+        mind.pushed();
         let mut pushed = commands.entity(push.creature);
         pushed.remove::<Strikes>();
         if makes.is_some() {

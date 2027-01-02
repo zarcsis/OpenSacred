@@ -229,6 +229,8 @@ impl Mind {
         if stepped && walk.is_none() && d <= hi {
             if !striking && !levels_meet && d.round() >= lo {
                 self.deciding = true;
+                self.comes = 0;
+                self.mirrors = 0;
                 return Some(Pursues::Refused);
             }
             return Some(Pursues::Strikes(!striking));
@@ -265,14 +267,17 @@ impl Mind {
             // Coming on, at a tick that finds it in the band, its distance a whole number rounded
             // to the nearest, the hero on its level, it strikes at once where it stands (the
             // sub-state 2 of a creature that moves, `0x4E4540`–`0x4E4552`, `0x4B2350`, #4138).
-            // The heroes' class, coming on nearer than the band, strikes at once and pushes its
-            // target back to the band's lower bound (`0x4E4589`–`0x4E4672`, #4156).
-            Some(walk) if walk.comes_on && levels_meet && heroes && d.round() < lo => {
-                Some(Pursues::Pushes {
+            // Nearer than the band, the heroes' class strikes at once and pushes its target back
+            // to the band's lower bound (`0x4E4589`–`0x4E4672`, #4156), while any other class is
+            // steered to its own place mirrored about the target (`0x4E4677`–`0x4E46BB`).
+            Some(walk) if walk.comes_on && levels_meet && d.round() < lo => Some(if heroes {
+                Pursues::Pushes {
                     to: push_off(here, hero, reach),
                     starts: !striking,
-                })
-            }
+                }
+            } else {
+                self.mirrored(here, hero)
+            }),
             Some(walk) if walk.comes_on && levels_meet && (lo..=hi).contains(&d.round()) => {
                 Some(Pursues::Strikes(!striking))
             }
@@ -617,7 +622,9 @@ impl Mind {
             if (SHOOTS.0..=SHOOTS.1).contains(&d) {
                 return Some(self.shoot());
             }
-            if let Some(art) = art {
+            if walk.is_none()
+                && let Some(art) = art
+            {
                 // Its art's end leaves it idle, as a shot's does.
                 self.shot = true;
                 return Some(self.ordered_art(art));
@@ -702,7 +709,7 @@ impl Mind {
         casts::own_mark(self.creature) == Some(casts::OwnMark::Dryad)
             && self.phase != Some(0)
             && self.mark() != casts::DRYAD_LANDED
-            && d.floor() >= 2.0 * reach_f32(self.size(), hero_size).floor()
+            && d.round() >= 2.0 * reach_f32(self.size(), hero_size)
     }
 
     /// A shot (the action 5, `0x4DCB80`): the factor of its speed by its chain; it decides again

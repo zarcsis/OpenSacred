@@ -1712,8 +1712,42 @@ fn mirrored_step_back_preserves_mode_15_while_step_off_keeps_no_distance_stop() 
     app.update();
     let mirrored_walk = app.world().get::<Walk>(mirrored).expect("mirrored walk");
     assert!(mirrored_walk.is_backwards());
+    assert!(
+        mirrored_walk.runs(),
+        "mirrored running walk must keep run gait"
+    );
     assert_eq!(mirrored_walk.tracks(), Some(hero));
     assert!((mirrored_walk.within_distance() - reach).abs() < 1e-3);
+
+    // #7297 (a)+(b): moving non-hero `comes_on` nearer than `lo` mirrors directly on tick 1 and
+    // preserves its prior slow walk gait (`!runs()`) across many entities without re-rolling
+    // `steps_back_runs` (which would upgrade to run in 29/33 cases).
+    let walkers: Vec<Entity> = (0..16)
+        .map(|_| {
+            app.world_mut()
+                .spawn((
+                    make_mind(),
+                    Transform::from_translation(near),
+                    InTheWay::of(0, 0, None),
+                    layered,
+                    Walk::to(origin, None, 70.0)
+                        .within(reach)
+                        .coming_on()
+                        .tracking(hero),
+                ))
+                .id()
+        })
+        .collect();
+    app.update();
+    for walker in walkers {
+        let walk = app.world().get::<Walk>(walker).expect("mirrored walk");
+        assert!(walk.is_backwards(), "non-hero come-on < lo must mirror");
+        assert!(
+            !walk.runs(),
+            "mirrored walk must preserve prior walk gait without re-rolling steps_back_runs"
+        );
+        assert_eq!(walk.tracks(), Some(hero));
+    }
 }
 
 #[test]

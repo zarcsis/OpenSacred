@@ -936,6 +936,101 @@ fn npc_bow_speaks_attack_on_arrow_release_while_gun_and_bolt_speak_none() {
 }
 
 #[test]
+fn bow_art_start_and_strike_release_speaks_attack_once() {
+    // #7302: `creature_arts::start` + `npcs::striking::strike` must emit exactly one `ATTACK`
+    // speech on arrow release (`0x4DF06C` in `0x4DCB80`), not a second speech at shot start.
+    let (mut app, graph, node, clip) = strike_app();
+    let art_record = opensacred_data::tables::WeaponArt {
+        id: 1004,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        value_3c: 0,
+        regeneration: [4.0, 0.5],
+        distance: 0,
+        launch: 1,
+        factor: [0.75, 0.05],
+        value_58: [0.7, 0.05],
+        value_60: [0, 0],
+        value_68: [0, 0],
+        classes: 16,
+        flags: 0,
+    };
+    app.insert_resource(crate::arts::HeroArts {
+        tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: Vec::new(),
+            weapon_arts: vec![art_record],
+        }),
+        ..Default::default()
+    })
+    .init_resource::<fight::Rules>()
+    .add_message::<crate::events::Made>();
+
+    let target = app
+        .world_mut()
+        .spawn(GlobalTransform::from_xyz(700.0, 0.0, 0.0))
+        .id();
+    let (dryad, player) = striking_npc(
+        &mut app,
+        graph,
+        node,
+        clip,
+        Strikes::shot(target, 0, 1.0),
+        Some(Arms::holding_bow(1732)),
+        None,
+    );
+    app.world_mut()
+        .entity_mut(dryad)
+        .remove::<Strikes>()
+        .insert((
+            Transform::default(),
+            ai::Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (218, 2),
+            ),
+            crate::creature_arts::Ordered { art: 1004, target },
+        ));
+
+    // Start the bow art via `creature_arts::start`: inserts `Strikes::shot`, emits 0 speech.
+    crate::creature_arts::run_start_for_test(app.world_mut());
+    assert!(
+        app.world().get::<Strikes>(dryad).is_some(),
+        "dryad bow art must insert Strikes::shot"
+    );
+    // Begin the shot clip, then seek past release fraction 0.5 and tick `striking::strike`.
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.world_mut().run_system_cached(striking::strike).unwrap();
+    if let Some(active) = app
+        .world_mut()
+        .get_mut::<AnimationPlayer>(player)
+        .unwrap()
+        .animation_mut(node)
+    {
+        active.seek_to(0.6);
+    }
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.world_mut().run_system_cached(striking::strike).unwrap();
+    let speaks: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<crate::voices::Speak>>()
+        .drain()
+        .collect();
+    assert_eq!(
+        speaks,
+        [crate::voices::Speak {
+            speaker: dryad,
+            group: crate::voices::ATTACK,
+        }]
+    );
+}
+
+#[test]
 fn npc_melee_swing_and_hit_suppressed_for_dead_or_other_floor_target() {
     let run_case = |spawn_target: fn(&mut World) -> Entity| -> (usize, usize) {
         let (mut app, graph, node, clip) = strike_app();
