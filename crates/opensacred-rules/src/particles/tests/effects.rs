@@ -501,6 +501,56 @@ fn the_spikes_rise_with_the_wave_stand_and_sink() {
         [32.0 / 255.0, 1.0, 32.0 / 255.0, 1.0]
     );
     assert_eq!(SpikesKind::prince_glow(252), [1.0; 4]);
+
+    // #7495 (`0x7C0150`, `0x7C0960`): `strike_window()` spans earliest rise to latest sink,
+    // and `active()` tracks flag `0x400` from the first spike leaving `Waits` until all are gone.
+    let empty = Spikes { spikes: Vec::new() };
+    assert_eq!(empty.strike_window(), (0.0, 0.0));
+    assert!(!empty.active());
+    for (kind, from, base_life) in [
+        (SpikesKind::Demon, [230.0, 0.0, 0.0], 1.75_f32),
+        (SpikesKind::Prince, [600.0, 0.0, 0.0], 1.5_f32),
+    ] {
+        let mut dice = Rng::of(14, 14, 1163);
+        let mut sp = Spikes::new(kind, from, &mut dice);
+        let (wait, left) = sp.strike_window();
+        assert!(wait > 0.0 && left > base_life, "spread widens window");
+        assert!(!sp.active());
+        let dt = 0.01_f32;
+        let mut first_active = None;
+        let mut last_active = 0.0_f32;
+        let mut saw_partial = false;
+        let mut t = 0.0_f32;
+        for _ in 0..500 {
+            sp.update(dt);
+            t += dt;
+            if sp.active() {
+                first_active.get_or_insert(t);
+                last_active = t;
+                if sp.spikes.iter().any(|s| !s.shown()) {
+                    saw_partial = true;
+                }
+            }
+            if sp.done() {
+                break;
+            }
+        }
+        assert!(sp.done() && !sp.active());
+        assert!(
+            saw_partial,
+            "flag 0x400 opens while later spikes still wait"
+        );
+        let first_active = first_active.expect("must activate");
+        assert!(
+            (first_active - wait).abs() <= 2.0 * dt,
+            "first_active {first_active} vs wait {wait}"
+        );
+        assert!(
+            (last_active - (wait + left)).abs() <= 5.0 * dt,
+            "last_active {last_active} vs end {}",
+            wait + left
+        );
+    }
 }
 
 #[test]

@@ -472,11 +472,20 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             making.art
         );
         // Its first run wants its way to its target before it turns him, with a gun the Dwarf's
-        // line of sight (`0x518484` to `0x51852B`); refused, he stands with no turn and it ends
-        // without its clip or its regeneration, his own play blending his stance in
-        // (docs/decisions/arts.md, "Refused art's stance at the hero's blend").
+        // line of sight (`0x518484` to `0x51852B`), bypassed with a ranged weapon (`0x54A2A0`) for
+        // the Wood Elf (`0x50BF36`), the Daemon (`0x51B38A`), and Gladiator 1057–1059 (`0x502348`);
+        // refused, he stands with no turn and it ends without its clip or its regeneration, his
+        // own play blending his stance in (docs/decisions/arts.md, "Refused art's stance at the
+        // hero's blend").
+        let ranged = holding.is_some_and(|holding| holding.0.ranged);
         if !gone
-            && arts::first_run_tests_way(record.launch, record.distance)
+            && arts::first_run_tests_way(
+                record.launch,
+                record.distance,
+                arts.kind,
+                making.art,
+                ranged,
+            )
             && !first_run_way(
                 (here, level),
                 target,

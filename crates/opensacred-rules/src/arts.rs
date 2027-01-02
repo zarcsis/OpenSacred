@@ -1446,8 +1446,15 @@ pub fn order_distance(art: u16, distance: i32) -> i32 {
 /// `+0x48`), its shots with a bow among them; without the way the maker stands with no turn and
 /// the art ends (the executors' first runs, `0x502348`, `0x5059EF`, `0x509B6B`, `0x50BF36`,
 /// `0x50DFE3`, `0x51317C`, `0x51852B`, `0x51B38A`; docs/re/arts.md, "The maker's turn").
-pub fn first_run_tests_way(launch: u8, distance: i32) -> bool {
-    launch == 1 && distance > 0
+/// A ranged weapon in hand (`ranged`, `0x54A2A0`, classes 7, 12, 13 or 14) bypasses that test for
+/// the Wood Elf (`kind == 5`, `0x50BF36`), the Daemon (`kind == 9`, `0x51B38A`), and the
+/// Gladiator (`kind == 2`) for arts `1057..=1059` (`0x502348`; docs/re/effects.md, "The arts'
+/// streaks").
+pub fn first_run_tests_way(launch: u8, distance: i32, kind: u32, art: u16, ranged: bool) -> bool {
+    if launch != 1 || distance <= 0 {
+        return false;
+    }
+    !(ranged && (matches!(kind, 5 | 9) || (kind == 2 && matches!(art, 1057..=1059))))
 }
 
 /// Whether the maker of `art` holds `+0x200` bit `0x10`, `acts` the acts the art has made (the

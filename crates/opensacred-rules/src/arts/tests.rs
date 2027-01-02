@@ -2245,14 +2245,38 @@ fn a_right_button_press_walks_while_its_art_is_not_ready_and_stops_where_it_is_r
 
 #[test]
 fn an_arts_first_run_tests_its_way_for_the_launch_type_1_made_from_a_distance() {
-    // docs/re/arts.md, "The maker's turn" (#5363): the classes' 130, 1010's 80.
-    assert!(first_run_tests_way(1, 130));
-    assert!(first_run_tests_way(1, 80));
+    // docs/re/arts.md, "The maker's turn" (#5363) and docs/re/effects.md, "The arts' streaks"
+    // (#7499, `0x54A2A0`, `0x502348`, `0x50BF36`, `0x51B38A`): the classes' 130, 1010's 80;
+    // bypassed with a ranged weapon for Wood Elf (5), Daemon (9), and Gladiator (2) arts 1057–1059.
+    assert!(first_run_tests_way(1, 130, 2, 1059, false));
+    assert!(first_run_tests_way(1, 80, 2, 1010, false));
+    assert!(first_run_tests_way(1, 1, 5, 1063, false));
     // Made where it stands, a jump's, or of another launch type: none.
-    assert!(!first_run_tests_way(1, 0));
-    assert!(!first_run_tests_way(1, -290));
-    assert!(!first_run_tests_way(2, 130));
-    assert!(!first_run_tests_way(0, 130));
+    assert!(!first_run_tests_way(1, 0, 2, 1059, false));
+    assert!(!first_run_tests_way(1, -290, 2, 1003, false));
+    assert!(!first_run_tests_way(2, 130, 2, 1059, false));
+    assert!(!first_run_tests_way(0, 130, 2, 1059, false));
+    // Ranged weapon (`0x54A2A0`) bypasses straight-way check for Wood Elf, Daemon, and Gladiator
+    // 1057–1059 only.
+    assert!(!first_run_tests_way(1, 130, 5, 1061, true));
+    assert!(!first_run_tests_way(1, 80, 5, 1010, true));
+    assert!(!first_run_tests_way(1, 130, 9, 1092, true));
+    assert!(!first_run_tests_way(1, 130, 2, 1057, true));
+    assert!(!first_run_tests_way(1, 130, 2, 1058, true));
+    assert!(!first_run_tests_way(1, 130, 2, 1059, true));
+    // Other Gladiator arts (e.g. 1010, 1056, 1060) and all other classes still test the way.
+    assert!(first_run_tests_way(1, 80, 2, 1010, true));
+    assert!(first_run_tests_way(1, 130, 2, 1056, true));
+    assert!(first_run_tests_way(1, 130, 2, 1060, true));
+    for kind in [0_u32, 1, 3, 4, 6, 7, 8] {
+        assert!(
+            first_run_tests_way(1, 130, kind, 1057, true),
+            "kind {kind} must still test way with ranged weapon"
+        );
+    }
+    assert!(first_run_tests_way(1, 130, 8, 1078, true));
+    assert!(first_run_tests_way(1, 130, 5, 1061, false));
+    assert!(first_run_tests_way(1, 130, 9, 1092, false));
 }
 
 #[test]
