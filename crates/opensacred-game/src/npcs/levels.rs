@@ -179,9 +179,16 @@ pub(crate) fn earn(
         let victim = takers
             .get(kill.victim)
             .ok()
-            .map(|(_, _, _, mind, ..)| (mind.creature, mind.flags));
-        let Ok((_, _, _, mind, health, combat, arms, _, effects, _)) = takers.get(kill.killer)
+            .and_then(|(_, _, _, (mind, stashed, ..), ..)| {
+                mind.or_else(|| stashed.map(|stashed| &stashed.mind))
+                    .map(|mind| (mind.creature, mind.flags))
+            });
+        let Ok((_, _, _, (mind, stashed, ..), health, combat, arms, _, effects, _)) =
+            takers.get(kill.killer)
         else {
+            continue;
+        };
+        let Some(mind) = mind.or_else(|| stashed.map(|stashed| &stashed.mind)) else {
             continue;
         };
         // An Underworld hunter's kill of its hunted one, a fixed amount where both pass the
@@ -244,12 +251,18 @@ pub(crate) fn earn(
     }
 }
 
-/// What a creature that takes experience is made of ([`take_experience`]).
+/// What a creature that takes experience is made of ([`take_experience`]): includes dying or dead
+/// creatures whose `ai::Mind` has moved into [`Stashed`] (such as a dead poisoner, `0x5311F5`).
 pub(super) type Taker = (
     Option<&'static mut fight::Points>,
     Option<&'static fight::Ranked>,
     &'static Transform,
-    &'static mut ai::Mind,
+    (
+        Option<&'static mut ai::Mind>,
+        Option<&'static mut Stashed>,
+        Option<&'static mut Corpse>,
+        Has<Dies>,
+    ),
     &'static mut fight::Health,
     &'static mut fight::Combat,
     &'static Arms,
@@ -275,7 +288,7 @@ pub(super) fn take_experience(
         points,
         ranked,
         transform,
-        mut mind,
+        (mind, stashed, corpse, dead),
         mut health,
         mut combat,
         arms,
@@ -283,6 +296,12 @@ pub(super) fn take_experience(
         effects,
         horse,
     )) = takers.get_mut(entity)
+    else {
+        return;
+    };
+    let Some(mind) = mind
+        .map(bevy::prelude::Mut::into_inner)
+        .or_else(|| stashed.map(|stashed| &mut stashed.into_inner().mind))
     else {
         return;
     };
@@ -315,13 +334,19 @@ pub(super) fn take_experience(
     let regenerates = relevel(
         grade,
         rank,
-        (&mut *mind, &mut *health, &mut *combat, &mut *npc),
+        (mind, &mut *health, &mut *combat, &mut *npc),
         arms,
         rules,
         &effects
             .map(crate::effects::Effects::list)
             .unwrap_or_default(),
     );
+    if dead {
+        health.current = 0;
+        if let Some(mut corpse) = corpse {
+            corpse.flags = mind.flags;
+        }
+    }
     commands
         .entity(entity)
         .insert((regenerates, crate::level_sparks::Rises));

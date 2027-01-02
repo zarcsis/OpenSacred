@@ -37,6 +37,11 @@ impl Hops {
     pub(crate) fn waits(&self) -> bool {
         !self.struck
     }
+
+    /// Whether the spider is currently airborne (`+0x14` bit `0x100000`, `0x44DED0`).
+    pub(crate) fn flies(&self) -> bool {
+        self.flies
+    }
 }
 
 impl bevy::ecs::entity::MapEntities for Hops {

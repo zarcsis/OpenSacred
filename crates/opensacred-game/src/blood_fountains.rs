@@ -258,7 +258,11 @@ fn spurt(
     dying: Query<
         (
             Entity,
-            Option<&crate::ai::Mind>,
+            (
+                Option<&crate::ai::Mind>,
+                Option<&crate::npcs::Stashed>,
+                Option<&crate::npcs::Corpse>,
+            ),
             &GlobalTransform,
             (
                 Has<crate::hero::Body>,
@@ -286,20 +290,26 @@ fn spurt(
     if !settings.is_some_and(|settings| settings.gameplay.violence) {
         return;
     }
-    for (entity, mind, at, (is_hero, (bled, part), downed, marks), dies, clip) in &dying {
+    for (entity, (mind, stashed, corpse), at, (is_hero, (bled, part), downed, marks), dies, clip) in
+        &dying
+    {
         // Dead in its knock-down's fall, or a creature in any dying clip it plays, it is asked no
         // clip and its fountain is not rolled (`0x53EF2A`, #3465, #4397); dead suddenly, it never
         // reaches the dead state that rolls it (`0x52F3C3`, #4044).
         if downed || dies.sudden || clip.is_some_and(crate::npcs::ScriptClip::dying) {
             continue;
         }
-        let (creature, class) = match (mind, is_hero) {
-            (_, true) => (
+        // `npcs::dying::die` (`Step::Npcs`) moves `ai::Mind` into `Stashed` and inserts `Corpse`
+        // before `BloodFountainsPlugin` runs (`.after(Step::Models)`).
+        let (creature, class) = match (is_hero, mind, stashed, corpse) {
+            (true, ..) => (
                 hero.as_deref().map_or(0, |hero| hero.creature),
                 opensacred_rules::minds::HEROES,
             ),
-            (Some(mind), false) => (mind.creature, mind.class),
-            (None, false) => continue,
+            (false, Some(mind), ..) => (mind.creature, mind.class),
+            (false, None, Some(stashed), _) => (stashed.mind.creature, stashed.mind.class),
+            (false, None, None, Some(corpse)) => (corpse.creature, corpse.class),
+            (false, None, None, None) => continue,
         };
         let set = gibs.as_ref().map_or(0, |gibs| gibs.of(creature));
         let marked = marks.is_some_and(|marks| marks.second());
@@ -369,7 +379,11 @@ fn spurt_hits(
     (gibs, hero): (Option<Res<Gibs>>, Option<Res<crate::hero::Hero>>),
     creatures: Query<(
         &GlobalTransform,
-        Option<&crate::ai::Mind>,
+        (
+            Option<&crate::ai::Mind>,
+            Option<&crate::npcs::Stashed>,
+            Option<&crate::npcs::Corpse>,
+        ),
         Has<crate::hero::Body>,
         Option<&Bled>,
     )>,
@@ -386,16 +400,18 @@ fn spurt_hits(
         if !violence {
             continue;
         }
-        let Ok((at, mind, is_hero, bled)) = creatures.get(creature) else {
+        let Ok((at, (mind, stashed, corpse), is_hero, bled)) = creatures.get(creature) else {
             continue;
         };
         if bled.is_some_and(|bled| bled.0 == particles::BLOOD_BONES[0]) {
             continue;
         }
-        let kind = match (mind, is_hero) {
-            (_, true) => hero.as_deref().map_or(0, |hero| hero.creature),
-            (Some(mind), false) => mind.creature,
-            (None, false) => continue,
+        let kind = match (is_hero, mind, stashed, corpse) {
+            (true, ..) => hero.as_deref().map_or(0, |hero| hero.creature),
+            (false, Some(mind), ..) => mind.creature,
+            (false, None, Some(stashed), _) => stashed.mind.creature,
+            (false, None, None, Some(corpse)) => corpse.creature,
+            (false, None, None, None) => continue,
         };
         let set = gibs.as_ref().map_or(0, |gibs| gibs.of(kind));
         for _ in 0..count {
@@ -908,5 +924,112 @@ mod tests {
         );
         assert_eq!(sounds.len(), 255);
         assert!(fountains.iter().all(|&(_, bone, ..)| bone == PARTICLE_BONE));
+    }
+
+    #[test]
+    fn dying_npc_spurts_after_npcs_die_moves_mind_into_stashed() {
+        // `npcs::dying::die` (`Step::Npcs`) removes `ai::Mind` and inserts `Stashed`/`Corpse`
+        // before `BloodFountainsPlugin` runs (`.after(Step::Models)`): both `spurt` and
+        // `spurt_hits` must still resolve `(creature, class)` from `Stashed`/`Corpse`.
+        let mut app = App::new();
+        let mut settings = Settings::default();
+        settings.gameplay.violence = true;
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(settings)
+            .insert_resource(Dice(Rng::of(0, 0, 0x908)))
+            .init_resource::<crate::hero::GameSpeed>()
+            .init_resource::<crate::npcs::DyingDice>()
+            .init_resource::<Assets<Mesh>>()
+            .add_message::<Play>()
+            .add_systems(Update, (crate::npcs::die, spurt).chain());
+
+        let mut spurted = Vec::new();
+        for _ in 0..60 {
+            let creature = app
+                .world_mut()
+                .spawn((
+                    crate::npcs::Npc::for_test(),
+                    crate::ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], KIND),
+                    crate::crowd::InTheWay::object(crate::terrain::Level::default()),
+                    GlobalTransform::default(),
+                    BloodPart(1),
+                    Dies::default(),
+                ))
+                .id();
+            let bone = app
+                .world_mut()
+                .spawn((
+                    Name::new(particles::BLOOD_BONES[1]),
+                    GlobalTransform::default(),
+                ))
+                .id();
+            app.world_mut().entity_mut(creature).add_child(bone);
+            app.update();
+            assert!(app.world().get::<crate::ai::Mind>(creature).is_none());
+            assert!(app.world().get::<crate::npcs::Stashed>(creature).is_some());
+            assert!(app.world().get::<crate::npcs::Corpse>(creature).is_some());
+            if let Some(bled) = app.world().get::<Bled>(creature) {
+                assert_eq!(bled.0, particles::BLOOD_BONES[1]);
+                spurted.push(creature);
+            }
+        }
+        assert!(!spurted.is_empty(), "expected at least one death to spurt");
+        let fountains: Vec<_> = app
+            .world_mut()
+            .query::<&Fountain>()
+            .iter(app.world())
+            .map(|f| (f.creature, f.bone_name))
+            .collect();
+        assert_eq!(fountains.len(), spurted.len());
+        assert!(
+            fountains
+                .iter()
+                .all(|&(c, bone)| spurted.contains(&c) && bone == particles::BLOOD_BONES[1])
+        );
+    }
+
+    #[test]
+    fn hit_spurts_still_spawn_after_npcs_die_moves_mind_into_stashed() {
+        let mut app = App::new();
+        let mut settings = Settings::default();
+        settings.gameplay.violence = true;
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(settings)
+            .insert_resource(Dice(Rng::of(0, 0, 0x908)))
+            .init_resource::<crate::hero::GameSpeed>()
+            .init_resource::<crate::npcs::DyingDice>()
+            .init_resource::<Assets<Mesh>>()
+            .add_message::<Play>()
+            .add_systems(Update, (crate::npcs::die, spurt_hits).chain());
+
+        let creature = app
+            .world_mut()
+            .spawn((
+                crate::npcs::Npc::for_test(),
+                crate::ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], KIND),
+                crate::crowd::InTheWay::object(crate::terrain::Level::default()),
+                GlobalTransform::default(),
+                Dies::default(),
+            ))
+            .id();
+        for &name in &crate::beams::BONES {
+            let bone = app
+                .world_mut()
+                .spawn((Name::new(name), GlobalTransform::default()))
+                .id();
+            app.world_mut().entity_mut(creature).add_child(bone);
+        }
+        app.world_mut().spawn(HitSpurts { creature, count: 3 });
+
+        app.update();
+        assert!(app.world().get::<crate::ai::Mind>(creature).is_none());
+        assert!(app.world().get::<crate::npcs::Stashed>(creature).is_some());
+        let fountains: Vec<_> = app
+            .world_mut()
+            .query::<&Fountain>()
+            .iter(app.world())
+            .map(|f| f.creature)
+            .collect();
+        assert_eq!(fountains, vec![creature; 3]);
     }
 }

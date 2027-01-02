@@ -77,6 +77,7 @@ fn show(
             (
                 Option<&crate::ai::Mind>,
                 Option<&crate::arrows::Size>,
+                Option<&crate::shadows::Plane>,
                 Option<&Symbol>,
                 Option<&InheritedVisibility>,
             ),
@@ -92,7 +93,7 @@ fn show(
     let turn = symbol_turn(u64::try_from(time.elapsed().as_millis()).unwrap_or(0));
     let (sin, cos) = turn.sin_cos();
     let (across, down) = iso::fx_axes();
-    for (entity, at, ranked, health, (mind, size, symbol, visible), dying) in &creatures {
+    for (entity, at, ranked, health, (mind, size, plane, symbol, visible), dying) in &creatures {
         // Drawn by the creature's own render (`0x599910`), none under a creature not drawn, as
         // one on a floor that its building's state hides (#3843).
         let drawn = visible.is_none_or(|visible| visible.get());
@@ -155,7 +156,10 @@ fn show(
         )]
         let half = symbol_half_side(size.max(0.0) as u32);
         let r = f32::from(u16::try_from(half).unwrap_or(u16::MAX));
-        let place = at.translation() + Vec3::Y * crate::iso::GROUND_LIFT;
+        // At its creature's shadow plane (`+0xF0`, `0x599F1F`–`0x59A0BE`, `0x4087E0`).
+        let origin = at.translation();
+        let grounded = Vec3::new(origin.x, plane.map_or(origin.y, |plane| plane.0), origin.z);
+        let place = grounded + Vec3::Y * crate::iso::GROUND_LIFT;
         // Turned about the upright by its turn, in the models' units, as the health ring lies.
         let point = |[x, y]: [f32; 2]| {
             let (x, y) = (x * cos - y * sin, x * sin + y * cos);
@@ -165,7 +169,7 @@ fn show(
         let corners = [[-r, r], [r, r], [r, -r], [-r, -r]];
         let mut quads = Quads::default();
         quads.push_corners(corners.map(point), corners.map(uv), RED);
-        quads.in_order(orders.at(at.translation()), Vec3::ZERO);
+        quads.in_order(orders.at(grounded), Vec3::ZERO);
         if let Some(mut mesh) = meshes.get_mut(mesh) {
             quads.into_mesh(&mut mesh);
         }
@@ -213,5 +217,66 @@ mod tests {
         app.world_mut().entity_mut(boss).remove::<Symbol>();
         app.update();
         assert!(app.world().get_entity(look).is_err());
+    }
+
+    #[test]
+    fn aloft_boss_symbol_lies_on_shadow_plane() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_resource::<crate::models::Anchors>()
+            .insert_resource(Materials(Some([None, None])))
+            .add_systems(Update, show);
+
+        let mut mind =
+            crate::ai::Mind::new(Vec3::ZERO, 5, (false, false), None, [70.0, 180.0], (76, 2));
+        mind.side = 2;
+        let boss = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(Vec3::new(10.0, 100.0, 20.0)),
+                crate::shadows::Plane(0.0),
+                Ranked(Rank::Boss),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 5,
+                },
+                mind,
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+
+        // First update spawns Look and inserts Symbol; second builds the symbol quad.
+        app.update();
+        app.update();
+        let symbol = app
+            .world()
+            .get::<Symbol>(boss)
+            .expect("aloft hostile boss gets a rank symbol");
+        let look = app
+            .world()
+            .get::<Look>(symbol.look)
+            .expect("rank symbol look");
+        let positions = app
+            .world()
+            .resource::<Assets<Mesh>>()
+            .get(&look.0)
+            .and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION))
+            .and_then(|attr| match attr {
+                bevy::mesh::VertexAttributeValues::Float32x3(v) => Some(v),
+                _ => None,
+            })
+            .expect("rank symbol quad positions");
+        assert_eq!(positions.len(), 4);
+        for &[_, y, _] in positions {
+            assert!(
+                (y - crate::iso::GROUND_LIFT).abs() < 1e-4,
+                "expected shadow plane y {}, got {y}",
+                crate::iso::GROUND_LIFT
+            );
+        }
     }
 }
