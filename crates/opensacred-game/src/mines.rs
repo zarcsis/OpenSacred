@@ -120,7 +120,16 @@ pub(crate) fn saved_sign(world: &World, object: Entity) -> Option<MineSign> {
 )]
 fn lay(
     mut commands: Commands,
-    mines: Query<(Entity, &Transform, Option<&crate::fx::Resumes<DwarfMine>>), Added<Mine>>,
+    mines: Query<
+        (
+            Entity,
+            &Mine,
+            &Transform,
+            Option<&crate::fx::Resumes<DwarfMine>>,
+        ),
+        Added<Mine>,
+    >,
+    heights: Option<Res<crate::terrain::Heights>>,
     (data, assets, mut looks, mut dice): (
         Option<Res<Data>>,
         Res<AssetServer>,
@@ -129,7 +138,7 @@ fn lay(
     ),
     (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
 ) {
-    for (mine, place, resumed) in &mines {
+    for (mine, mine_comp, place, resumed) in &mines {
         looks.make(data.as_deref(), &assets, &mut effects);
         // A loaded mine's look goes on as it went (#3776).
         let look = match resumed {
@@ -140,17 +149,24 @@ fn lay(
             .entity(mine)
             .remove::<crate::fx::Resumes<DwarfMine>>();
         let at = place.translation;
+        let layered = heights
+            .as_deref()
+            .and_then(|heights| crate::buildings::layer_at(heights, at, mine_comp.level));
         let model = looks.model.as_ref().map(|model| {
             let mut made = commands.spawn((
                 models::scene(&assets, model),
                 Transform::from_translation(at)
                     .with_rotation(iso::model_turn(look.turn))
                     .with_scale(Vec3::splat(particles::MINE_SCALE * iso::MODEL_SCALE)),
+                Visibility::default(),
                 models::Ordered::default(),
                 DespawnOnExit(AppState::InGame),
             ));
             if let Some(texture) = &looks.texture {
                 made.insert(Retexture::load(&assets, texture));
+            }
+            if let Some(layered) = layered {
+                made.insert(layered);
             }
             made.id()
         });
@@ -160,6 +176,9 @@ fn lay(
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
         ));
+        if let Some(layered) = layered {
+            shown.insert(layered);
+        }
         // The puffs take the light at them, as the world does (the flag `0x40`).
         if let Some(material) = looks.smoke.clone() {
             shown.with_child((
@@ -317,13 +336,17 @@ fn run_mines(
 }
 
 /// Gives each new sign its look, on the sign itself, which rides with the Dwarf.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments"
+)]
 fn sign(
     mut commands: Commands,
-    signs: Query<(Entity, Option<&crate::fx::Resumes<MineSign>>), Added<Sign>>,
+    signs: Query<(Entity, &Sign, Option<&crate::fx::Resumes<MineSign>>), Added<Sign>>,
     (data, assets, mut looks): (Option<Res<Data>>, Res<AssetServer>, ResMut<Looks>),
     (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
 ) {
-    for (sign, resumed) in &signs {
+    for (sign, sign_comp, resumed) in &signs {
         looks.make(data.as_deref(), &assets, &mut effects);
         let mesh = meshes.add(empty());
         let mut shown = commands.entity(sign);
@@ -344,6 +367,7 @@ fn sign(
                 RenderLayers::layer(iso::UNTINTED),
             ));
         }
+        crate::buildings::follow_layer(&mut commands, sign, vec![sign_comp.caster]);
     }
 }
 

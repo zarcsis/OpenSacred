@@ -57,7 +57,10 @@ impl HomingFire {
 /// Anducar's guard's homing fire as its cast acts ([`HomingFire`]).
 pub(super) fn guards_fire(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     let Acts {
-        commands, sounds, ..
+        commands,
+        heights,
+        sounds,
+        ..
     } = acts;
     let Caster {
         entity, cast, way, ..
@@ -70,6 +73,7 @@ pub(super) fn guards_fire(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     } = *spelled;
     // The guard's fire charging at its hand, then homing (`0x528E97`), and its sound
     // as it starts (`SOUND_FX_TORCH_HIT01`).
+    let layered = crate::buildings::layer_at(heights, here, way.level);
     let mut fire = commands.spawn((
         HomingFire {
             caster: entity,
@@ -84,6 +88,7 @@ pub(super) fn guards_fire(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
         },
         Transform::from_translation(here + Vec3::Y * crate::bolts::HEIGHT),
         Visibility::Inherited,
+        crate::buildings::OnLayer { of: None, layered },
         DespawnOnExit(AppState::InGame),
     ));
     fire.insert(crate::homing_fires::Flames(
@@ -100,6 +105,7 @@ pub(super) fn guards_fire(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
 pub(super) fn demon_fire(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     let Acts {
         commands,
+        heights,
         weather,
         sounds,
         small_fires,
@@ -127,6 +133,7 @@ pub(super) fn demon_fire(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
         breath: false,
     });
     // Its fire charging at its hand, a jolt of the screen and its sound (`0x5274ED`).
+    let layered = crate::buildings::layer_at(heights, here, way.level);
     let mut fire = commands.spawn((
         HomingFire {
             caster: entity,
@@ -141,6 +148,7 @@ pub(super) fn demon_fire(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
         },
         Transform::from_translation(here + Vec3::Y * crate::bolts::HEIGHT),
         Visibility::Inherited,
+        crate::buildings::OnLayer { of: None, layered },
         DespawnOnExit(AppState::InGame),
     ));
     fire.insert(crate::homing_fires::Flames(
@@ -192,6 +200,7 @@ pub(crate) fn home(
         &mut HomingFire,
         &mut Transform,
         Option<&crate::homing_fires::Flames>,
+        Option<&mut crate::buildings::OnLayer>,
     )>,
     places: Query<&GlobalTransform, Without<HomingFire>>,
     (children, bones, worn): (
@@ -217,7 +226,7 @@ pub(crate) fn home(
     ),
 ) {
     let dt = time.delta_secs();
-    for (entity, mut fire, mut transform, flames) in &mut fires {
+    for (entity, mut fire, mut transform, flames, mut on_layer) in &mut fires {
         let guards =
             flames.is_some_and(|flames| flames.0 == opensacred_rules::particles::HomingKind::Guard);
         // Its rate's factor 0.4 and up to 0.2 more, as its start's.
@@ -252,6 +261,9 @@ pub(crate) fn home(
                 });
             if let Some(hand) = hand {
                 transform.translation = hand;
+                if let Some(layer) = on_layer.as_deref_mut() {
+                    layer.layered = crate::buildings::layer_at(&heights, hand, fire.level);
+                }
             }
             continue;
         }
@@ -348,6 +360,9 @@ pub(crate) fn home(
             .standing(ground.x, ground.y, fire.level)
             .map_or(next.y, |floor| next.y.max(floor));
         transform.translation = Vec3::new(ground.x, height, ground.y);
+        if let Some(layer) = on_layer.as_deref_mut() {
+            layer.layered = crate::buildings::moved(&heights, layer.layered, ground.x, ground.y);
+        }
         let struck: Vec<Entity> = foes(fire.level)
             .into_iter()
             .filter(|&(_, place, size)| (place - ground).length() < fire.size + size)

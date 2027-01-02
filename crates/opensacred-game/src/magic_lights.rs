@@ -86,7 +86,8 @@ struct Made(Option<Option<Handle<Effect>>>);
 )]
 fn show(
     mut commands: Commands,
-    looks: Query<(Entity, &Look, &Transform), Added<Look>>,
+    looks: Query<(Entity, &Look, &Transform, Option<&crate::spells::Aura>), Added<Look>>,
+    heights: Option<Res<crate::terrain::Heights>>,
     (data, assets, mut made, mut materials, mut meshes): (
         Option<Res<Data>>,
         Res<AssetServer>,
@@ -95,7 +96,7 @@ fn show(
         ResMut<Assets<Mesh>>,
     ),
 ) {
-    for (entity, look, transform) in &looks {
+    for (entity, look, transform, aura) in &looks {
         let material = made
             .0
             .get_or_insert_with(|| {
@@ -133,13 +134,33 @@ fn show(
             "magic lights: {entity} at {:.0},{:.0} on {:?}, its light {}",
             transform.translation.x, transform.translation.z, look.bearer, look.light
         );
-        if look.light > 0.0 {
-            commands.spawn((
-                Transform::from_translation(transform.translation.with_y(0.0)),
-                daynight::Light(look.light),
-                Lamp(entity),
-                DespawnOnExit(AppState::InGame),
-            ));
+        let lamp = (look.light > 0.0).then(|| {
+            commands
+                .spawn((
+                    Transform::from_translation(transform.translation.with_y(0.0)),
+                    Visibility::default(),
+                    daynight::Light(look.light),
+                    Lamp(entity),
+                    DespawnOnExit(AppState::InGame),
+                ))
+                .id()
+        });
+        if let Some(bearer) = look.bearer {
+            crate::buildings::follow_layer(&mut commands, entity, vec![bearer]);
+            if let Some(lamp) = lamp {
+                crate::buildings::follow_layer(&mut commands, lamp, vec![bearer]);
+            }
+        } else if let Some(layered) = heights.as_deref().and_then(|heights| {
+            crate::buildings::layer_at(
+                heights,
+                transform.translation,
+                aura.and_then(|aura| aura.level),
+            )
+        }) {
+            commands.entity(entity).insert(layered);
+            if let Some(lamp) = lamp {
+                commands.entity(lamp).insert(layered);
+            }
         }
     }
 }

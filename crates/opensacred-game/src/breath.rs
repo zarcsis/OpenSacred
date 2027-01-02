@@ -178,6 +178,7 @@ fn walls_again(
     In(walls): In<Vec<SavedWallFire>>,
     mut commands: Commands,
     mut looks: ResMut<Looks>,
+    heights: Option<Res<Heights>>,
     (data, assets, mut materials, mut meshes): (
         Option<Res<Data>>,
         Res<AssetServer>,
@@ -193,6 +194,7 @@ fn walls_again(
             &mut commands,
             &looks,
             &mut meshes,
+            heights.as_deref(),
             (wall.fire, wall.at, wall.ground, wall.level),
         );
         commands
@@ -211,17 +213,22 @@ fn wall_fire(
     commands: &mut Commands,
     looks: &Looks,
     meshes: &mut Assets<Mesh>,
+    heights: Option<&Heights>,
     (fire, at, ground, level): (Fire, Vec2, f32, Level),
 ) -> Entity {
     let mesh = meshes.add(empty());
-    let entity = commands
-        .spawn((
-            Transform::from_xyz(at.x, 0.0, at.y),
-            Visibility::default(),
-            daynight::Light(looks.wall.light),
-            DespawnOnExit(AppState::InGame),
-        ))
-        .id();
+    let mut wall = commands.spawn((
+        Transform::from_xyz(at.x, 0.0, at.y),
+        Visibility::default(),
+        daynight::Light(looks.wall.light),
+        DespawnOnExit(AppState::InGame),
+    ));
+    if let Some(layered) = heights
+        .and_then(|heights| crate::buildings::layer_at(heights, Vec3::new(at.x, 0.0, at.y), level))
+    {
+        wall.insert(layered);
+    }
+    let entity = wall.id();
     let material = looks.materials.as_ref().and_then(|made| made[3].clone());
     if let Some(material) = material {
         let flames = commands
@@ -457,8 +464,10 @@ fn show(
             ),
             |Resumed(at)| *at,
         );
+        let layered = crate::buildings::layer_at(&heights, place, breath.level);
         commands.entity(entity).remove::<Resumed>().insert((
             Transform::from_translation(place),
+            crate::buildings::OnLayer { of: None, layered },
             DespawnOnExit(AppState::InGame),
         ));
         let made = looks
@@ -469,14 +478,16 @@ fn show(
             .spawn((
                 Transform::IDENTITY,
                 Visibility::default(),
+                crate::buildings::OnLayer::of(entity),
                 DespawnOnExit(AppState::InGame),
             ))
             .id();
         let lamp = commands
             .spawn((
                 Transform::from_translation(place.with_y(0.0)),
+                Visibility::default(),
                 daynight::Light(looks.breath.light),
-                DespawnOnExit(AppState::InGame),
+                ChildOf(look),
             ))
             .id();
         let parts = [
@@ -552,7 +563,6 @@ fn glow(
             );
         }
         if look.breath.is_none() && look.system.particles.is_empty() {
-            commands.entity(look.lamp).despawn();
             commands.entity(entity).despawn();
             continue;
         }
@@ -621,7 +631,12 @@ fn breathe(
     heights: Res<Heights>,
     looks: Res<Looks>,
     (mut meshes, mut small_fires): (ResMut<Assets<Mesh>>, MessageWriter<crate::fx::SmallFire>),
-    mut breaths: Query<(Entity, &mut Breath, &mut Transform)>,
+    mut breaths: Query<(
+        Entity,
+        &mut Breath,
+        &mut Transform,
+        Option<&mut crate::buildings::OnLayer>,
+    )>,
     creatures: Query<
         (
             Entity,
@@ -636,7 +651,7 @@ fn breathe(
 ) {
     let dt = time.delta_secs();
     let spreads = wall_spreads();
-    for (entity, mut breath, mut transform) in &mut breaths {
+    for (entity, mut breath, mut transform, mut on_layer) in &mut breaths {
         breath.time += dt;
         let here = transform.translation.xz();
         if let Some(laid) = breath.laid {
@@ -654,6 +669,7 @@ fn breathe(
                         &mut commands,
                         &looks,
                         &mut meshes,
+                        Some(&heights),
                         (breath.fire, at, ground, breath.level),
                     );
                 }
@@ -677,6 +693,9 @@ fn breathe(
         let start = start_ground(&breath, &heights);
         let hop = breath::height(breath.time, start + RISE);
         transform.translation = Vec3::new(at.x, start + hop, at.y);
+        if let Some(layer) = on_layer.as_deref_mut() {
+            layer.layered = crate::buildings::moved(&heights, layer.layered, at.x, at.y);
+        }
         let ground = heights.standing(at.x, at.y, breath.level).unwrap_or(0.0);
         if particles::breath_bounced(breath.time - dt, breath.time) {
             // Where it touches the ground, its small fire of the breath's caster, then its

@@ -381,6 +381,7 @@ fn make(
                     Transform::IDENTITY,
                     Visibility::default(),
                 ));
+                crate::buildings::take_layer(&mut commands, entity, vec![on]);
             }
             Unmade::Ghost {
                 target,
@@ -401,6 +402,7 @@ fn make(
                 let lamp = commands
                     .spawn((
                         Transform::from_translation(at.with_y(0.0)),
+                        Visibility::default(),
                         daynight::Light(GHOST_LIGHT),
                         DespawnOnExit(AppState::InGame),
                     ))
@@ -434,6 +436,8 @@ fn make(
                     // docs/decisions/saves.md, "Effect loops sound again after a load".
                     crate::hums::Hum(GHOST_LOOP),
                 ));
+                crate::buildings::follow_layer(&mut commands, entity, vec![target]);
+                crate::buildings::take_layer(&mut commands, lamp, vec![target]);
             }
             Unmade::Curse { target, size } => {
                 let Ok(place) = places.get(target).map(GlobalTransform::translation) else {
@@ -474,6 +478,7 @@ fn make(
                     crate::hums::Hum(CURSE_LOOP),
                     crate::hums::Rate(CURSE_RATE),
                 ));
+                crate::buildings::follow_layer(&mut commands, entity, vec![target]);
             }
         }
     }

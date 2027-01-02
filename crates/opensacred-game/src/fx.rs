@@ -220,11 +220,166 @@ struct Unburnt(u8);
 #[derive(Component)]
 #[require(Transform)]
 struct DeathFire {
+    variant: u8,
+    scorch_even: bool,
     fire: Arc<Fire>,
     system: System,
     dice: Rng,
     flames: Handle<Mesh>,
     scorch: Option<Handle<Mesh>>,
+}
+
+/// An active small fire (`StepFire`, object 878) as a save keeps it (#7385;
+/// docs/decisions/drawing.md, "Effects in flight kept through a load").
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SavedStepFire {
+    /// World position of the small fire's flames and burnt ground.
+    at: Vec3,
+    /// Particle system state (clock and active particles).
+    system: System,
+    /// Particle emission PRNG state.
+    dice: Rng,
+    /// Whether this is variant 2 (burnt ground, top-detail flames) rather than breath variant 1.
+    top_detail: bool,
+    /// Floor level on which the small fire strikes.
+    level: crate::terrain::Level,
+    /// Caster whose strikes this small fire deals (`None` for casterless demon fires).
+    #[serde(with = "crate::names::optional")]
+    caster: Option<Entity>,
+    /// Optional ground XZ point around which strikes gather when different from `at`.
+    object: Option<Vec2>,
+    /// Seconds until the small fire may strike again.
+    cooldown: f32,
+    /// Building floor layer on which the small fire shows, if any.
+    layered: Option<crate::buildings::Layered>,
+}
+
+impl bevy::ecs::entity::MapEntities for SavedStepFire {
+    fn map_entities<E: bevy::ecs::entity::EntityMapper>(&mut self, mapper: &mut E) {
+        self.caster = self.caster.map(|caster| mapper.get_mapped(caster));
+    }
+}
+
+/// The active small fires (`StepFire`) in `world` as a save keeps them (#7385).
+pub(crate) fn saved_step_fires(world: &mut World) -> Vec<SavedStepFire> {
+    let mut query = world.query::<(&StepFire, &Transform, Option<&crate::buildings::Layered>)>();
+    query
+        .iter(world)
+        .map(|(step, place, layered)| SavedStepFire {
+            at: place.translation,
+            system: step.system.clone(),
+            dice: step.dice.clone(),
+            top_detail: step.top_detail,
+            level: step.level,
+            caster: step.caster,
+            object: step.object,
+            cooldown: step.cooldown,
+            layered: layered.copied(),
+        })
+        .collect()
+}
+
+/// Restores saved small fires (`StepFire`) into `world` (#7385); caster-owned fires whose caster
+/// is missing from the loaded world are skipped, while casterless fires restore unconditionally.
+pub(crate) fn step_fires_again(world: &mut World, fires: Vec<SavedStepFire>) {
+    if fires.is_empty() {
+        return;
+    }
+    if let Err(e) = world.run_system_cached_with(resume_step_fires, fires) {
+        warn!("fx: the saved step fires are not made: {e}");
+    }
+}
+
+/// Restores `fires` into the world ([`step_fires_again`]).
+fn resume_step_fires(
+    In(fires): In<Vec<SavedStepFire>>,
+    mut commands: Commands,
+    step_fires: Option<Res<StepFires>>,
+    heights: Option<Res<crate::terrain::Heights>>,
+    buildings: Option<Res<crate::buildings::Buildings>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let Some(step_fires) = step_fires else {
+        return;
+    };
+    for saved in fires {
+        if saved.caster.is_some() && crate::names::found(saved.caster).is_none() {
+            continue;
+        }
+        let caster = saved
+            .caster
+            .and_then(|caster| crate::names::found(Some(caster)));
+        let variant = if saved.top_detail {
+            &step_fires.fire
+        } else {
+            &step_fires.breath
+        };
+        let object = saved.object.map(|o| Vec3::new(o.x, saved.at.y, o.y));
+        let anchor_at = object.unwrap_or(saved.at);
+        let layered = saved.layered.or_else(|| {
+            heights.as_deref().map(|heights| {
+                crate::buildings::Layered::at(heights, anchor_at.x, anchor_at.z, saved.level)
+            })
+        });
+        light_small_fire(
+            &mut commands,
+            (&step_fires, variant, &mut meshes),
+            (saved.at, saved.level, layered, buildings.as_deref()),
+            (caster, saved.top_detail),
+            object,
+            Some((saved.system, saved.dice, saved.cooldown)),
+        );
+    }
+}
+
+/// A last burning (`DeathFire`, object 856 variants 7–8) as a save keeps it (#7385;
+/// docs/decisions/drawing.md, "Effects in flight kept through a load").
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SavedDeathFire {
+    /// Generic particle variant (7 fire ghoul, 8 magic skeleton).
+    variant: u8,
+    /// World position of the flames and ground scorch.
+    at: Vec3,
+    /// Building floor layer on which the burning shows, if any.
+    layered: Option<crate::buildings::Layered>,
+    /// Whether the even scorch texture (`FX_STREAKS02`) was chosen.
+    scorch_even: bool,
+    /// Particle system state (clock and active flame particles).
+    system: System,
+    /// Particle emission PRNG state.
+    dice: Rng,
+}
+
+/// The active last burnings (`DeathFire`) in `world` as a save keeps them (#7385).
+pub(crate) fn saved_death_fires(world: &mut World) -> Vec<SavedDeathFire> {
+    let mut query = world.query::<(&DeathFire, &Transform, Option<&crate::buildings::Layered>)>();
+    query
+        .iter(world)
+        .map(|(fire, place, layered)| SavedDeathFire {
+            variant: fire.variant,
+            at: place.translation,
+            layered: layered.copied(),
+            scorch_even: fire.scorch_even,
+            system: fire.system.clone(),
+            dice: fire.dice.clone(),
+        })
+        .collect()
+}
+
+/// Restores saved last burnings (`DeathFire`) into `world` (#7385).
+pub(crate) fn death_fires_again(world: &mut World, fires: Vec<SavedDeathFire>) {
+    for saved in fires {
+        let mut fire = world.spawn((
+            Unburnt(saved.variant),
+            Transform::from_translation(saved.at),
+            Visibility::default(),
+            Resumes((saved.scorch_even, saved.system, saved.dice)),
+            DespawnOnExit(AppState::InGame),
+        ));
+        if let Some(layered) = saved.layered {
+            fire.insert(layered);
+        }
+    }
 }
 
 /// Starts the last burning of the variant `variant` (7 the fire ghoul's, 8 the magic skeletons')
@@ -248,23 +403,38 @@ pub fn last_burning(
 
 /// Gives each new last burning its particles, its flames' mesh and its scorch, of `FX_STREAKS02`
 /// or `01` by a coin (`0x796150`'s end), untinted.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments"
+)]
 fn ignite(
     mut commands: Commands,
     death_fires: Option<Res<DeathFires>>,
-    unburnt: Query<(Entity, &Unburnt)>,
+    unburnt: Query<(Entity, &Unburnt, Option<&Resumes<(bool, System, Rng)>>)>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let Some(death_fires) = death_fires else {
         return;
     };
-    for (entity, &Unburnt(variant)) in &unburnt {
-        commands.entity(entity).remove::<Unburnt>();
+    for (entity, &Unburnt(variant), resumed) in &unburnt {
+        commands
+            .entity(entity)
+            .remove::<(Unburnt, Resumes<(bool, System, Rng)>)>();
         let Some((_, fire)) = death_fires.flames.iter().find(|(v, _)| *v == variant) else {
             continue;
         };
-        let index = usize::try_from(entity.index_u32()).unwrap_or(0);
-        let mut dice = crate::seed::dice(SEED ^ index);
-        let scorch_material = death_fires.scorches[usize::from(dice.below(2) == 0)].clone();
+        let (scorch_even, system, dice) = match resumed {
+            Some(Resumes((scorch_even, system, dice))) => {
+                (*scorch_even, system.clone(), dice.clone())
+            }
+            None => {
+                let index = usize::try_from(entity.index_u32()).unwrap_or(0);
+                let mut dice = crate::seed::dice(SEED ^ index);
+                let scorch_even = dice.below(2) == 0;
+                (scorch_even, System::new(fire.count), dice)
+            }
+        };
+        let scorch_material = death_fires.scorches[usize::from(scorch_even)].clone();
         let flames = meshes.add(empty());
         let mut scorch = None;
         let untinted = bevy::camera::visibility::RenderLayers::layer(iso::UNTINTED);
@@ -291,8 +461,10 @@ fn ignite(
             }
         });
         commands.entity(entity).insert(DeathFire {
+            variant,
+            scorch_even,
             fire: fire.clone(),
-            system: System::new(fire.count),
+            system,
             dice,
             flames,
             scorch,
@@ -318,6 +490,7 @@ fn burn_on(
             dice,
             flames,
             scorch,
+            ..
         } = &mut *burning;
         system.update(dt, &fire.layers);
         if system.clock < DEATH_FLAMES_EMIT {
@@ -1715,6 +1888,7 @@ fn kindle(
             (at, level, layered, buildings.as_deref()),
             (caster, !breath),
             object,
+            None,
         );
     }
     let Some((hero, body, holding, layered)) = heroes.iter().next() else {
@@ -1738,6 +1912,7 @@ fn kindle(
             (point, body.level(), step_layered, buildings.as_deref()),
             (Some(hero), true),
             Some(at),
+            None,
         );
     }
 }
@@ -1756,6 +1931,7 @@ fn light_small_fire(
     ),
     (caster, burnt): (Option<Entity>, bool),
     object: Option<Vec3>,
+    resumed: Option<(System, Rng, f32)>,
 ) {
     {
         let mut handles = Vec::new();
@@ -1800,17 +1976,24 @@ fn light_small_fire(
             }
         });
         let index = usize::try_from(fire.id().index_u32()).unwrap_or(0);
+        let (system, dice, cooldown) = resumed.unwrap_or_else(|| {
+            (
+                System::new(variant.count),
+                crate::seed::dice(SEED ^ index),
+                0.0,
+            )
+        });
         fire.insert(StepFire {
             fire: variant.clone(),
-            system: System::new(variant.count),
-            dice: crate::seed::dice(SEED ^ index),
+            system,
+            dice,
             meshes: handles,
             ground,
             top_detail: burnt,
             level,
             caster,
             object: object.map(Vec3::xz),
-            cooldown: 0.0,
+            cooldown,
         });
     }
 }

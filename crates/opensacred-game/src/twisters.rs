@@ -88,16 +88,15 @@ fn gusts_again(
 ) {
     let material = material(&mut made, data.as_deref(), &assets, &mut materials);
     for saved in gusts {
-        spawn_gust(
+        let bearer = crate::names::found(saved.bearer);
+        let gust = spawn_gust(
             &mut commands,
             (material.clone(), meshes.add(empty())),
-            (
-                saved.twister,
-                crate::names::found(saved.bearer),
-                saved.place,
-                saved.colour,
-            ),
+            (saved.twister, bearer, saved.place, saved.colour),
         );
+        if let Some(bearer) = bearer {
+            crate::buildings::follow_layer(&mut commands, gust, vec![bearer]);
+        }
     }
 }
 
@@ -130,7 +129,7 @@ fn spawn_gust(
     commands: &mut Commands,
     (material, mesh): (Option<Handle<Effect>>, Handle<Mesh>),
     (twister, bearer, place, colour): (Twister, Option<Entity>, Vec3, Option<u32>),
-) {
+) -> Entity {
     let hum = commands
         .spawn((
             crate::hums::Hum(GUST_LOOP),
@@ -159,6 +158,7 @@ fn spawn_gust(
             NoFrustumCulling,
         ));
     }
+    gust.id()
 }
 
 /// A gust: its puffs and column, its bearer, its place, its colour, its mesh and its looping
@@ -206,7 +206,7 @@ impl Default for Rolls {
 )]
 fn show(
     mut commands: Commands,
-    looks: Query<(&Look, &GlobalTransform), Added<Look>>,
+    looks: Query<(&Look, Option<&crate::spells::Aura>, &GlobalTransform), Added<Look>>,
     (mut rolls, heights): (ResMut<Rolls>, Res<crate::terrain::Heights>),
     (data, assets, mut made, mut materials, mut meshes): (
         Option<Res<Data>>,
@@ -216,9 +216,9 @@ fn show(
         ResMut<Assets<Mesh>>,
     ),
 ) {
-    for (look, place) in &looks {
+    for (look, aura, place) in &looks {
         let material = material(&mut made, data.as_deref(), &assets, &mut materials);
-        spawn_gust(
+        let gust = spawn_gust(
             &mut commands,
             (material, meshes.add(empty())),
             (
@@ -228,6 +228,13 @@ fn show(
                 Some(ground_colour(&heights, place.translation())),
             ),
         );
+        if let Some(bearer) = look.bearer {
+            crate::buildings::follow_layer(&mut commands, gust, vec![bearer]);
+        } else if let Some(layered) = aura
+            .and_then(|aura| crate::buildings::layer_at(&heights, place.translation(), aura.level))
+        {
+            commands.entity(gust).insert(layered);
+        }
     }
 }
 

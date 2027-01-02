@@ -146,6 +146,7 @@ fn make(
             circle,
             runes,
         });
+        crate::buildings::follow_layer(&mut commands, entity, vec![aura.bearer]);
         debug!(
             "terror sprinters: a look on {}, a copy {}, {} s",
             aura.bearer, aura.copy, aura.seconds

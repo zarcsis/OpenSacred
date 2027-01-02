@@ -126,13 +126,18 @@ pub(crate) fn again(world: &mut World, spits: Vec<SavedSpit>) {
 }
 
 /// Makes the saved spits `spits` again ([`again`]).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments, grouped"
+)]
 fn spit_again(
     In(spits): In<Vec<SavedSpit>>,
     mut commands: Commands,
-    (data, assets, tables): (
+    (data, assets, tables, heights): (
         Option<Res<Data>>,
         Res<AssetServer>,
         Option<Res<crate::drops::Tables>>,
+        Option<Res<Heights>>,
     ),
     (mut looks, mut materials, mut meshes): (
         ResMut<Looks>,
@@ -143,6 +148,9 @@ fn spit_again(
     looks.make(data.as_deref(), &assets, &mut materials);
     for saved in spits {
         let start = saved.at;
+        let layered = heights
+            .as_deref()
+            .and_then(|heights| crate::buildings::layer_at(heights, start, saved.level));
         let model = tables
             .as_deref()
             .and_then(|tables| tables.look(saved.part))
@@ -150,11 +158,15 @@ fn spit_again(
                 let mut model = commands.spawn((
                     model_looks::scene(&assets, model),
                     Transform::from_translation(start).with_scale(Vec3::ZERO),
+                    Visibility::default(),
                     model_looks::Ordered::default(),
                     DespawnOnExit(AppState::InGame),
                 ));
                 if let Some(texture) = texture {
                     model.insert(Retexture::load(&assets, texture));
+                }
+                if let Some(layered) = layered {
+                    model.insert(layered);
                 }
                 model.id()
             });
@@ -164,6 +176,9 @@ fn spit_again(
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
         ));
+        if let Some(layered) = layered {
+            flying.insert(layered);
+        }
         if let Some(material) = looks.blobs[usize::from(saved.spit.crab)].clone() {
             flying.with_child((
                 Mesh3d(mesh.clone()),
@@ -242,11 +257,12 @@ fn spit(
         crate::making::Worn,
         Query<(), (With<fight::Health>, Without<Dies>)>,
     ),
-    (data, assets, tables, rules): (
+    (data, assets, tables, rules, heights): (
         Option<Res<Data>>,
         Res<AssetServer>,
         Option<Res<crate::drops::Tables>>,
         Res<fight::Rules>,
+        Option<Res<Heights>>,
     ),
     (mut dice, mut looks, mut materials, mut meshes, mut sounds): (
         ResMut<Dice>,
@@ -290,6 +306,9 @@ fn spit(
         let damages = rules
             .0
             .spit_damages(mind.creature, mind.level, (dexterity, skill_2));
+        let layered = heights
+            .as_deref()
+            .and_then(|heights| crate::buildings::layer_at(heights, start, way.level));
         let model =
             tables
                 .as_deref()
@@ -298,11 +317,15 @@ fn spit(
                     let mut model = commands.spawn((
                         model_looks::scene(&assets, model),
                         Transform::from_translation(start).with_scale(Vec3::ZERO),
+                        Visibility::default(),
                         model_looks::Ordered::default(),
                         DespawnOnExit(AppState::InGame),
                     ));
                     if let Some(texture) = texture {
                         model.insert(Retexture::load(&assets, texture));
+                    }
+                    if let Some(layered) = layered {
+                        model.insert(layered);
                     }
                     model.id()
                 });
@@ -312,6 +335,9 @@ fn spit(
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
         ));
+        if let Some(layered) = layered {
+            flying.insert(layered);
+        }
         if let Some(material) = looks.blobs[usize::from(crab)].clone() {
             flying.with_child((
                 Mesh3d(mesh.clone()),
@@ -413,8 +439,13 @@ fn frame(frame: u8) -> (Vec2, f32) {
 fn fly(
     mut commands: Commands,
     time: Res<Time>,
-    mut flights: Query<(Entity, &mut Flight, &Transform)>,
-    mut models: Query<&mut Transform, Without<Flight>>,
+    mut flights: Query<(
+        Entity,
+        &mut Flight,
+        &Transform,
+        Option<&mut crate::buildings::Layered>,
+    )>,
+    mut models: Query<(&mut Transform, Option<&mut crate::buildings::Layered>), Without<Flight>>,
     minds: Query<&ai::Mind>,
     stashed: Query<&crate::npcs::Stashed>,
     hero: Query<(Entity, &GlobalTransform, &Body, &Health), (Without<Flight>, Without<Dies>)>,
@@ -439,7 +470,7 @@ fn fly(
     let dt = time.delta_secs().min(0.1);
     let s = iso::MODEL_SCALE;
     let hero = hero.iter().next();
-    for (entity, mut flight, place) in &mut flights {
+    for (entity, mut flight, place, layered) in &mut flights {
         let origin = place.translation;
         let Flight {
             spit,
@@ -534,8 +565,19 @@ fn fly(
                 }
             }
         }
+        let next_layer = layered.map(|mut layer| {
+            let next = crate::buildings::moved(&heights, Some(*layer), head.x, head.z).unwrap_or(
+                crate::buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+            );
+            layer.set_if_neq(next);
+            next
+        });
         if let Some(model) = *model
-            && let Ok(mut transform) = models.get_mut(model)
+            && let Ok((mut transform, model_layer)) = models.get_mut(model)
         {
             let [a, b] = spit.turns;
             // Tumbles about world axes (docs/decisions/drawing.md,
@@ -543,6 +585,9 @@ fn fly(
             *transform = Transform::from_translation(head)
                 .with_rotation(Quat::from_rotation_z(b) * Quat::from_rotation_x(a))
                 .with_scale(Vec3::splat(SPIT_SCALE * s));
+            if let (Some(mut model_layer), Some(next)) = (model_layer, next_layer) {
+                model_layer.set_if_neq(next);
+            }
         }
         let mut quads = Quads::default();
         // Opaque at every life, the blocks' alpha byte `0xFF` taking the life ORed into it

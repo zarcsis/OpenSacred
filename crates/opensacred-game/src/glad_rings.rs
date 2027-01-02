@@ -134,6 +134,7 @@ fn show(
         let lamp = commands
             .spawn((
                 Transform::from_translation(lamp_at),
+                Visibility::default(),
                 daynight::Light(opensacred_rules::particles::SPARKS_LIGHT),
                 DespawnOnExit(AppState::InGame),
             ))
@@ -161,6 +162,12 @@ fn show(
                     RenderLayers::layer(iso::UNTINTED),
                 ));
             }
+        }
+        crate::buildings::follow_layer(&mut commands, entity, vec![rings.bearer]);
+        if rings.kept {
+            crate::buildings::follow_layer(&mut commands, lamp, vec![rings.bearer]);
+        } else {
+            crate::buildings::take_layer(&mut commands, lamp, vec![rings.bearer]);
         }
         debug!("glad rings: {}'s rings of {}", rings.bearer, rings.art);
     }

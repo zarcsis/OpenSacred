@@ -24,7 +24,7 @@ pub(crate) struct Aura {
     pub(super) damages: Option<[f32; 4]>,
     pub(super) gives: Vec<(Effect, f32)>,
     pub(super) key: u16,
-    pub(super) level: Level,
+    pub(crate) level: Level,
     pub(super) left: f32,
     pub(super) cooldown: f32,
     /// Whom it strikes: about itself, the creature it follows alone (the choir's), or one

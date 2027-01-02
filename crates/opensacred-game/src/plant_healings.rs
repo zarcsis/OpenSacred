@@ -169,6 +169,7 @@ fn make(
                 ));
             }
         }
+        crate::buildings::follow_layer(&mut commands, entity, vec![bearer]);
     }
 }
 

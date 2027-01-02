@@ -195,7 +195,7 @@ impl DarkWard {
 
 /// What a sight of the Dark Elf's hit sparks' class shows that is no hit (864,
 /// `cParticleSystem_dark_sm_hit` of the event's `+0x3C` 1042, 1046 to 1048 or 16; #2923).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DarkSightKind {
     /// 1042: the magic circle under a creature that the viper holds, for its seconds.
     Circle,
@@ -261,7 +261,7 @@ const FEAR_TURNS: f32 = 4.0;
 /// A sight of the Dark Elf's hit sparks' class that is no hit (864, its start `0x794CE0`, run
 /// `0x7946A0` and draw `0x794820`; #2923): its kind, its particles, its clock, its time and its
 /// fade.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DarkSight {
     pub kind: DarkSightKind,
     pub system: System,

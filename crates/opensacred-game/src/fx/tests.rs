@@ -1734,6 +1734,8 @@ fn burn_on_and_smoulder_squeeze_flames_scorch_and_ground_in_order() {
     world.spawn((
         Transform::from_translation(origin),
         DeathFire {
+            variant: 7,
+            scorch_even: false,
             fire: Arc::new(small_fire()),
             system: death_sys,
             dice: Rng::of(1, 2, 3),
@@ -1805,4 +1807,492 @@ fn burn_on_and_smoulder_squeeze_flames_scorch_and_ground_in_order() {
             }
         }
     }
+}
+
+#[test]
+fn step_fire_and_death_fire_round_trip_through_saves() {
+    let mut app = looks_app();
+    let step_fire_def = Arc::new(small_fire());
+    let breath_fire_def = Arc::new(breath_small_fire());
+    let death_flames_def = Arc::new(death_flames(7).expect("variant 7"));
+    app.insert_resource(StepFires {
+        fire: step_fire_def.clone(),
+        breath: breath_fire_def.clone(),
+        layers: vec![None],
+        ground: None,
+    })
+    .insert_resource(DeathFires {
+        flames: vec![(7, death_flames_def.clone())],
+        flame: None,
+        scorches: [None, None],
+    });
+    let floor = crate::buildings::Layered {
+        building: Some((4, 4)),
+        layer: 1,
+        open: false,
+    };
+    let world = app.world_mut();
+    let caster = world.spawn_empty().id();
+    let mut step_sys = System::new(step_fire_def.count);
+    step_sys.clock = 3.25;
+    let mut death_sys = System::new(death_flames_def.count);
+    death_sys.clock = 4.5;
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(empty());
+    world.spawn((
+        Transform::from_xyz(120.0, 5.0, 80.0),
+        floor,
+        StepFire {
+            fire: step_fire_def,
+            system: step_sys.clone(),
+            dice: Rng::of(1, 2, 3),
+            meshes: vec![mesh.clone()],
+            ground: Some(mesh.clone()),
+            top_detail: true,
+            level: Some((0, 0, 1)),
+            caster: Some(caster),
+            object: Some(Vec2::new(118.0, 79.0)),
+            cooldown: 0.75,
+        },
+    ));
+    world.spawn((
+        Transform::from_xyz(140.0, 0.0, 90.0),
+        StepFire {
+            fire: breath_fire_def,
+            system: System::new(4),
+            dice: Rng::of(4, 5, 6),
+            meshes: vec![mesh.clone()],
+            ground: None,
+            top_detail: false,
+            level: None,
+            caster: None,
+            object: None,
+            cooldown: 0.2,
+        },
+    ));
+    world.spawn((
+        Transform::from_xyz(200.0, 2.0, 150.0),
+        floor,
+        DeathFire {
+            variant: 7,
+            scorch_even: true,
+            fire: death_flames_def,
+            system: death_sys.clone(),
+            dice: Rng::of(7, 8, 9),
+            flames: mesh.clone(),
+            scorch: Some(mesh),
+        },
+    ));
+
+    let mut steps = saved_step_fires(world);
+    let deaths = saved_death_fires(world);
+    assert_eq!(steps.len(), 2);
+    assert_eq!(deaths.len(), 1);
+
+    // RON round-trip of SavedStepFire and SavedDeathFire.
+    let mut refs = crate::names::Refs::default();
+    let mapped_steps = crate::names::mapped(
+        steps.clone(),
+        &mut crate::names::Saving {
+            world,
+            refs: &mut refs,
+        },
+    );
+    let steps_ron = ron::to_string(&mapped_steps).expect("SavedStepFire serializes");
+    let decoded_steps: Vec<SavedStepFire> =
+        ron::from_str(&steps_ron).expect("SavedStepFire deserializes");
+    assert_eq!(decoded_steps, mapped_steps);
+
+    let deaths_ron = ron::to_string(&deaths).expect("SavedDeathFire serializes");
+    let decoded_deaths: Vec<SavedDeathFire> =
+        ron::from_str(&deaths_ron).expect("SavedDeathFire deserializes");
+    assert_eq!(decoded_deaths, deaths);
+
+    // Restore into a fresh world with a live caster and a missing-caster copy.
+    let mut fresh = looks_app();
+    fresh
+        .insert_resource(StepFires {
+            fire: Arc::new(small_fire()),
+            breath: Arc::new(breath_small_fire()),
+            layers: vec![None],
+            ground: None,
+        })
+        .insert_resource(DeathFires {
+            flames: vec![(7, Arc::new(death_flames(7).expect("variant 7")))],
+            flame: None,
+            scorches: [None, None],
+        })
+        .init_resource::<crate::buildings::Buildings>();
+    let live_caster = fresh.world_mut().spawn_empty().id();
+    let mut missing = steps[0].clone();
+    missing.caster = Some(Entity::PLACEHOLDER);
+    for entry in &mut steps {
+        if entry.caster.is_some() {
+            entry.caster = Some(live_caster);
+        }
+    }
+    steps.push(missing);
+
+    step_fires_again(fresh.world_mut(), steps);
+    death_fires_again(fresh.world_mut(), decoded_deaths);
+    fresh.world_mut().run_system_cached(ignite).unwrap();
+
+    let mut restored_steps = fresh.world_mut().query::<(
+        &StepFire,
+        &Transform,
+        Option<&crate::buildings::Layered>,
+        &Visibility,
+    )>();
+    let step_rows: Vec<_> = restored_steps
+        .iter(fresh.world())
+        .map(|(s, t, l, v)| {
+            (
+                s.caster,
+                s.top_detail,
+                s.system.clock,
+                s.cooldown,
+                s.object,
+                t.translation,
+                l.copied(),
+                *v,
+            )
+        })
+        .collect();
+    // 2 restored (live caster + casterless), missing-caster fire skipped.
+    assert_eq!(step_rows.len(), 2);
+    let owned = step_rows
+        .iter()
+        .find(|row| row.0 == Some(live_caster))
+        .expect("caster-owned StepFire restored");
+    assert!(owned.1);
+    assert!((owned.2 - 3.25).abs() < 1e-6);
+    assert!((owned.3 - 0.75).abs() < 1e-6);
+    assert_eq!(owned.4, Some(Vec2::new(118.0, 79.0)));
+    assert_eq!(owned.5, Vec3::new(120.0, 5.0, 80.0));
+    assert_eq!(owned.6, Some(floor));
+    assert_eq!(owned.7, Visibility::Hidden);
+
+    let casterless = step_rows
+        .iter()
+        .find(|row| row.0.is_none())
+        .expect("casterless StepFire restored");
+    assert!(!casterless.1);
+    assert!((casterless.3 - 0.2).abs() < 1e-6);
+
+    let mut restored_deaths =
+        fresh
+            .world_mut()
+            .query::<(&DeathFire, &Transform, Option<&crate::buildings::Layered>)>();
+    let (death, death_at, death_layer) = restored_deaths
+        .single(fresh.world())
+        .expect("DeathFire restored and ignited");
+    assert_eq!(death.variant, 7);
+    assert!(death.scorch_even);
+    assert!((death.system.clock - 4.5).abs() < 1e-6);
+    assert_eq!(death_at.translation, Vec3::new(200.0, 2.0, 150.0));
+    assert_eq!(death_layer, Some(&floor));
+}
+
+#[test]
+fn borne_and_placed_fx_modules_attach_building_layers_and_hide_on_closed_storeys() {
+    use crate::buildings::{BuildingsPlugin, Layered, OnLayer};
+    use crate::frame::FramePlugin;
+    use crate::models::ModelMaterial;
+    use crate::pause::PausePlugin;
+    use bevy::gltf::Gltf;
+    use bevy::state::app::StatesPlugin;
+    use opensacred_rules::particles::{DwarfFire, HomingKind, StrikeKind};
+
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        StatesPlugin,
+        bevy::asset::AssetPlugin::default(),
+        bevy::transform::TransformPlugin,
+    ))
+    .init_asset::<Mesh>()
+    .init_asset::<Image>()
+    .init_asset::<Effect>()
+    .init_asset::<ModelMaterial>()
+    .init_asset::<Gltf>()
+    .init_asset::<AnimationGraph>()
+    .init_asset::<bevy::render::storage::ShaderBuffer>()
+    .insert_state(AppState::InGame)
+    .init_resource::<ButtonInput<KeyCode>>()
+    .init_resource::<crate::models::Anchors>()
+    .init_resource::<Preroll>()
+    .insert_resource(crate::terrain::Heights::built_house())
+    .init_resource::<crate::fight::Rules>()
+    .init_resource::<crate::scripts::BuildingStates>()
+    .add_message::<crate::sfx::Play>()
+    .add_message::<crate::sfx::PlayAt>()
+    .add_message::<crate::fight::Hit>()
+    .add_message::<crate::fight::Struck>()
+    .add_message::<crate::fight::Burn>()
+    .add_message::<SmallFire>()
+    .add_plugins((
+        FramePlugin,
+        PausePlugin,
+        BuildingsPlugin,
+        crate::fx_lights::FxLightsPlugin,
+        crate::shields::ShieldsPlugin,
+        crate::light_strikes::LightStrikesPlugin,
+        crate::light_blades::LightBladesPlugin,
+        crate::magic_lights::MagicLightsPlugin,
+        crate::twisters::TwistersPlugin,
+        crate::choirs::ChoirsPlugin,
+        crate::mines::MinesPlugin,
+        crate::terror_sprinters::TerrorSprintersPlugin,
+    ))
+    .add_plugins((
+        crate::plant_healings::PlantHealingsPlugin,
+        crate::homing_fires::HomingFiresPlugin,
+        crate::breath::BreathPlugin,
+        crate::spits::SpitsPlugin,
+        crate::dwarf_fires::DwarfFiresPlugin,
+        crate::glad_rings::GladRingsPlugin,
+        crate::bite_sights::BiteSightsPlugin,
+    ));
+
+    let house_at = iso::ground(5.5, 5.5);
+    let floor_level = Some((0, 0, 1));
+    let floor = Layered::of(
+        app.world().resource::<crate::terrain::Heights>(),
+        Some((4, 4)),
+        1,
+    );
+    let bearer = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(house_at),
+            GlobalTransform::from_translation(house_at),
+            Visibility::default(),
+            floor,
+            crate::ai::Mind::new(
+                house_at,
+                opensacred_rules::ways::HOSTILE,
+                (false, true),
+                None,
+                [70.0, 180.0],
+                (186, 5),
+            ),
+            crate::crowd::InTheWay::of(0, opensacred_rules::ways::HOSTILE, floor_level),
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+
+    // Spawn FX instances across the modules wired in #7380 on floor 1 of the test house.
+    let mut queue = bevy::ecs::world::CommandQueue::default();
+    {
+        let mut commands = Commands::new(&mut queue, app.world());
+        crate::shields::show(&mut commands, crate::shields::Kind::Holy, bearer, 5.0);
+        crate::light_strikes::strike(&mut commands, StrikeKind::StoneSkin, (bearer, bearer), 1.0);
+        crate::terror_sprinters::show(
+            &mut commands,
+            crate::terror_sprinters::Aura {
+                bearer,
+                copy: false,
+                seconds: 5.0,
+            },
+        );
+        crate::plant_healings::show(&mut commands, bearer);
+        crate::dwarf_fires::fire(&mut commands, DwarfFire::Flamer, bearer, 1.0);
+        crate::dwarf_fires::fire(&mut commands, DwarfFire::Shoot, bearer, 1.0);
+        crate::bite_sights::bite(&mut commands, bearer);
+        crate::bite_sights::master_bite(&mut commands, bearer, (20.0, 5.0), house_at);
+        crate::bite_sights::curse(&mut commands, bearer, 20.0);
+    }
+    queue.apply(app.world_mut());
+
+    let blades_entity = app
+        .world_mut()
+        .spawn((
+            crate::light_blades::Look(bearer),
+            Transform::from_translation(house_at),
+            Visibility::Inherited,
+        ))
+        .id();
+    let maglite_entity = app
+        .world_mut()
+        .spawn((
+            crate::magic_lights::Look {
+                light: 200.0,
+                bearer: Some(bearer),
+            },
+            Transform::from_translation(house_at),
+            Visibility::Inherited,
+        ))
+        .id();
+    app.world_mut().spawn((
+        crate::twisters::Look {
+            bearer: Some(bearer),
+            seconds: 5.0,
+        },
+        Transform::from_translation(house_at),
+        GlobalTransform::from_translation(house_at),
+    ));
+    app.world_mut().spawn((
+        crate::choirs::Look {
+            size: 20.0,
+            seconds: 5.0,
+        },
+        crate::spells::Aura::for_test_following(bearer),
+        Transform::from_translation(house_at),
+        GlobalTransform::from_translation(house_at),
+    ));
+    let mut mine = crate::spells::Mine::for_test(bearer);
+    mine.level = floor_level;
+    app.world_mut()
+        .spawn((mine, Transform::from_translation(house_at)));
+    let mine_sign = app
+        .world_mut()
+        .spawn((
+            crate::spells::MineSign::for_test(bearer),
+            Transform::from_translation(house_at),
+        ))
+        .id();
+    let homing_fire = app
+        .world_mut()
+        .spawn((
+            crate::homing_fires::Flames(HomingKind::Demon),
+            Transform::from_translation(house_at),
+            OnLayer {
+                of: None,
+                layered: Some(floor),
+            },
+        ))
+        .id();
+    let breath_entity = app
+        .world_mut()
+        .spawn(crate::breath::Breath::new(
+            crate::breath::Fire {
+                by: bearer,
+                damage: 10.0,
+                seconds: 2.0,
+            },
+            house_at,
+            house_at + Vec3::X * 50.0,
+            floor_level,
+        ))
+        .id();
+    let glad_rings = app
+        .world_mut()
+        .spawn(crate::glad_rings::Rings {
+            bearer,
+            art: 1015,
+            seconds: 5.0,
+            kept: false,
+        })
+        .id();
+    app.world_mut().write_message(crate::spits::Spat {
+        spitter: bearer,
+        target: bearer,
+    });
+
+    // Advance two frames so `make`/`show` + deferred `follow_layer`/`take_layer` + `BuildingsPlugin` run.
+    app.update();
+    app.update();
+
+    // Hero is outside (`Buildings::default()`), so every floor-1 FX entity & standalone lamp is hidden.
+    assert_eq!(app.world().get::<Layered>(blades_entity), Some(&floor));
+    assert_eq!(
+        app.world().get::<Visibility>(blades_entity),
+        Some(&Visibility::Hidden)
+    );
+    assert_eq!(app.world().get::<Layered>(maglite_entity), Some(&floor));
+    assert_eq!(
+        app.world().get::<Visibility>(maglite_entity),
+        Some(&Visibility::Hidden)
+    );
+    assert_eq!(app.world().get::<Layered>(mine_sign), Some(&floor));
+    assert_eq!(
+        app.world().get::<Visibility>(mine_sign),
+        Some(&Visibility::Hidden)
+    );
+    assert_eq!(app.world().get::<Layered>(glad_rings), Some(&floor));
+    assert_eq!(
+        app.world().get::<Visibility>(glad_rings),
+        Some(&Visibility::Hidden)
+    );
+    assert_eq!(
+        app.world()
+            .get::<OnLayer>(breath_entity)
+            .and_then(|l| l.layered),
+        Some(floor)
+    );
+
+    // Every `daynight::Light` spawned on floor 1 (shields, light_strikes lamp, magic_lights lamp,
+    // glad_rings lamp, bite_sights ghost lamp, homing_fires child lamp, breath child lamp) is hidden.
+    let mut lights = app
+        .world_mut()
+        .query_filtered::<(&Visibility, Option<&Layered>, Option<&ChildOf>), With<daynight::Light>>(
+        );
+    let light_rows: Vec<_> = lights
+        .iter(app.world())
+        .map(|(v, l, p)| (*v, l.copied(), p.map(ChildOf::parent)))
+        .collect();
+    assert!(
+        light_rows.len() >= 5,
+        "expected floor-1 FX lights, found {}",
+        light_rows.len()
+    );
+    for (vis, layered, parent) in &light_rows {
+        assert_eq!(
+            *vis,
+            Visibility::Hidden,
+            "floor-1 FX light must hide while hero is outside (layered={layered:?}, parent={parent:?})"
+        );
+    }
+    // At least the 14 `Layered` FX entities (excluding `bearer` and standalone lamps) sit on `floor` and hide.
+    let mut layered_entities = app.world_mut().query::<(Entity, &Layered, &Visibility)>();
+    let hidden_layered = layered_entities
+        .iter(app.world())
+        .filter(|&(e, l, v)| e != bearer && *l == floor && *v == Visibility::Hidden)
+        .count();
+    assert!(
+        hidden_layered >= 14,
+        "expected >= 14 hidden floor-1 FX entities, found {hidden_layered}"
+    );
+    // Homing fire look + breath look take `OnLayer` with `Some(floor)`.
+    let mut on_layers = app.world_mut().query::<(Entity, &OnLayer)>();
+    let look_layers = on_layers
+        .iter(app.world())
+        .filter(|&(e, l)| e != homing_fire && e != breath_entity && l.layered == Some(floor))
+        .count();
+    assert_eq!(
+        look_layers, 2,
+        "expected homing_fires and breath looks on floor 1"
+    );
+
+    // Step hero inside floor 1: `buildings::enter` opens floor 1 and reveals every FX entity & light.
+    app.world_mut().spawn((
+        Transform::from_translation(house_at),
+        crate::hero::Body::standing_on(floor_level),
+    ));
+    app.update();
+    let mut lights_inside = app
+        .world_mut()
+        .query_filtered::<&Visibility, With<daynight::Light>>();
+    for vis in lights_inside.iter(app.world()) {
+        assert_eq!(*vis, Visibility::Inherited);
+    }
+    assert_eq!(
+        app.world().get::<Visibility>(blades_entity),
+        Some(&Visibility::Inherited)
+    );
+    assert_eq!(
+        app.world().get::<Visibility>(maglite_entity),
+        Some(&Visibility::Inherited)
+    );
+    assert_eq!(
+        app.world().get::<Visibility>(mine_sign),
+        Some(&Visibility::Inherited)
+    );
+    assert_eq!(
+        app.world().get::<Visibility>(glad_rings),
+        Some(&Visibility::Inherited)
+    );
 }

@@ -67,34 +67,38 @@ struct Alone;
 pub struct SavedLook {
     flames: HomingFlames,
     place: Vec3,
+    /// Building floor layer kept across save/load for burst flames outliving their fire.
+    #[serde(default)]
+    layered: Option<crate::buildings::Layered>,
 }
 
 impl SavedLook {
     /// The look `shown` as a save keeps it.
-    fn of(shown: &Shown) -> Self {
+    fn of(shown: &Shown, layered: Option<crate::buildings::Layered>) -> Self {
         Self {
             flames: shown.flames.clone(),
             place: shown.place,
+            layered,
         }
     }
 }
 
 /// The look of the fire `fire` as a save keeps it with its fire, if it shows (#3779).
 pub(crate) fn saved_look(world: &World, fire: Entity) -> Option<SavedLook> {
-    let mut shown = world.try_query::<&Shown>()?;
+    let mut shown = world.try_query::<(&Shown, Option<&crate::buildings::OnLayer>)>()?;
     shown
         .iter(world)
-        .find(|shown| shown.fire == Some(fire))
-        .map(SavedLook::of)
+        .find(|(shown, _)| shown.fire == Some(fire))
+        .map(|(shown, on_layer)| SavedLook::of(shown, on_layer.and_then(|l| l.layered)))
 }
 
 /// The looks in `world` that outlive their fires, as a save keeps them (#3779).
 pub(crate) fn saved(world: &mut World) -> Vec<SavedLook> {
-    let mut shown = world.query::<&Shown>();
+    let mut shown = world.query::<(&Shown, Option<&crate::buildings::OnLayer>)>();
     shown
         .iter(world)
-        .filter(|shown| shown.fire.is_none())
-        .map(SavedLook::of)
+        .filter(|(shown, _)| shown.fire.is_none())
+        .map(|(shown, on_layer)| SavedLook::of(shown, on_layer.and_then(|l| l.layered)))
         .collect()
 }
 
@@ -137,6 +141,7 @@ fn show(
             (None, Some(flames)) => SavedLook {
                 flames: HomingFlames::new(flames.0),
                 place: place.translation,
+                layered: None,
             },
             (None, None) => continue,
         };
@@ -176,13 +181,23 @@ fn show(
                 RenderLayers::layer(iso::UNTINTED),
             ));
         }
-        shown.insert(Shown {
-            fire: (!alone).then_some(entity),
-            flames: kept.flames,
-            place: kept.place,
-            lamp,
-            mesh,
-        });
+        shown.insert((
+            Shown {
+                fire: (!alone).then_some(entity),
+                flames: kept.flames,
+                place: kept.place,
+                lamp,
+                mesh,
+            },
+            if alone {
+                crate::buildings::OnLayer {
+                    of: None,
+                    layered: kept.layered,
+                }
+            } else {
+                crate::buildings::OnLayer::of(entity)
+            },
+        ));
         if alone {
             commands.entity(entity).despawn();
         } else if resumed.is_some() {

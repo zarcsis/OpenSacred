@@ -55,7 +55,7 @@ pub(crate) struct Mine {
     #[serde(with = "crate::names::required")]
     pub(super) caster: Entity,
     pub(super) damages: [f32; 4],
-    pub(super) level: Level,
+    pub(crate) level: Level,
     pub(super) left: f32,
 }
 
