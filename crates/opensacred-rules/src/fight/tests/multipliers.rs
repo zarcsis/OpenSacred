@@ -533,3 +533,121 @@ fn base_multipliers_expose_p_alone_without_weapon_lore_or_bit_14_for_small_fire(
     );
     assert!(pw_dmg[0] > p_dmg[0] && pw_dmg[1] > p_dmg[1]);
 }
+
+#[test]
+fn fixed_and_hurled_damage_bypasses_roll_damage() {
+    struct CountingDice(usize);
+    impl Dice for CountingDice {
+        fn below(&mut self, _: u32) -> u32 {
+            self.0 += 1;
+            0
+        }
+    }
+
+    let rules = Rules::default();
+    let base = combat(&a_goblin(), 1, Holds::default(), &[], &rules);
+    let defender = Combat {
+        resistance: [0.0; KINDS],
+        damping: [0; KINDS],
+        ..base
+    };
+    let of = |damage: [f32; KINDS]| Combat {
+        damage: damage.map(|d| [d; 2]),
+        ..base
+    };
+
+    // Fixed fractional floats (`>= 1000` and `< 100` finer than 0.01) stay exact without
+    // `roll_damage` truncation.
+    for value in [1200.7_f32, 12.345_f32] {
+        let mut dice = CountingDice(0);
+        let (a, d, blow) = weighed(
+            of([value, 0.0, 0.0, 0.0]),
+            defender,
+            (Some(Side::Attacker), true),
+            (1, 1),
+            &rules,
+        );
+        assert!(blow.fixed);
+        let landed = sure_landed(&a, &d, blow, &mut dice);
+        assert_eq!(landed.rolled[0], value);
+        assert_eq!(dice.0, 0);
+    }
+
+    // Fixed `>= 10_000` draws 0 RNG rolls instead of 4 spurious rolls in `roll_damage`.
+    let mut dice = CountingDice(0);
+    let (a, d, blow) = weighed(
+        of([20_000.0, 0.0, 0.0, 0.0]),
+        defender,
+        (Some(Side::Attacker), true),
+        (1, 1),
+        &rules,
+    );
+    let landed = sure_landed(&a, &d, blow, &mut dice);
+    assert_eq!(landed.rolled[0], 20_000.0);
+    assert_eq!(dice.0, 0);
+
+    // Hurled / fixed `< 1.0` keeps `0.5` rather than flooring to `15.0`, whereas non-fixed still
+    // floors via `roll_damage`.
+    let mut dice = CountingDice(0);
+    let hurled_blow = Blow {
+        fixed: true,
+        ..Blow::default()
+    };
+    let hurled = sure_landed(&of([0.5, 0.0, 0.0, 0.0]), &defender, hurled_blow, &mut dice);
+    assert_eq!(hurled.rolled[0], 0.5);
+    assert_eq!(dice.0, 0);
+
+    let mut plain_dice = CountingDice(0);
+    let plain = sure_landed(
+        &of([0.5, 0.0, 0.0, 0.0]),
+        &defender,
+        Blow::default(),
+        &mut plain_dice,
+    );
+    assert_eq!(plain.rolled[0], 15.0);
+}
+
+#[test]
+fn creature_spell_damage_at_zero_and_rules_at_none_difficulty_caps() {
+    let bronze = Rules::at(None, Difficulty::Bronze);
+    // `5 * 0 - 2 == -2` falls into band 3 (`levels[3] = 20`, `factors = [0.76, 0.85]`):
+    // `0.76 + (0.85 - 0.76) / -22 ≈ 0.755909`, finite rather than `+inf`.
+    let at_zero = bronze.creature_spell_damage(0);
+    let expected_zero = f64::from(0.76_f32) + (f64::from(0.85_f32) - f64::from(0.76_f32)) / -22.0;
+    assert!(at_zero.is_finite());
+    assert!((at_zero - expected_zero).abs() < 1e-6, "{at_zero}");
+    // Positive levels preserve the `5 * L - 2` bands.
+    let at_one = bronze.creature_spell_damage(1);
+    let expected_one = f64::from(0.58_f32) + (f64::from(0.63_f32) - f64::from(0.58_f32)) / 3.0;
+    assert!((at_one - expected_one).abs() < 1e-6, "{at_one}");
+    let at_five = bronze.creature_spell_damage(5);
+    let expected_five = f64::from(0.76_f32) + (f64::from(0.85_f32) - f64::from(0.76_f32)) / 3.0;
+    assert!((at_five - expected_five).abs() < 1e-6, "{at_five}");
+
+    // `Rules::at(None, d)` picks each difficulty's `cap` and `level_cap`.
+    let expected = [
+        (Difficulty::Bronze, 0.5_f32, 50.0_f32),
+        (Difficulty::Silver, 0.625, 120.0),
+        (Difficulty::Gold, 0.75, 190.0),
+        (Difficulty::Platinum, 0.875, 0.0),
+        (Difficulty::Niobium, 1.0, 0.0),
+    ];
+    let bronze_cap = bronze.player_cap(1);
+    for (difficulty, cap, level_cap) in expected {
+        let rules = Rules::at(None, difficulty);
+        assert_eq!(rules.cap, cap, "{difficulty:?}");
+        assert_eq!(rules.level_cap, level_cap, "{difficulty:?}");
+        assert!(
+            (rules.player_cap(1) - bronze_cap * f64::from(cap / 0.5)).abs() < 1e-6,
+            "{difficulty:?}"
+        );
+    }
+    // On Niobium (`level_cap == 0.0`), a high-level hero takes no `(LevelKap / H)^2` cut.
+    let niobium = Rules::at(None, Difficulty::Niobium);
+    let xp_bronze = experience_of([10_000, 0], 100, 100, &bronze);
+    let xp_niobium = experience_of([10_000, 0], 100, 100, &niobium);
+    assert!(
+        xp_niobium > xp_bronze * 3,
+        "Niobium {xp_niobium} vs Bronze {xp_bronze}"
+    );
+}

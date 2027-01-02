@@ -798,7 +798,10 @@ fn fly(
         Query<&fight::Holding>,
     ),
     (bubbles, mut pops, mut flashes, mut thrown): (
-        Query<(Entity, &Transform), (With<crate::bolts::Bubble>, Without<Arrow>)>,
+        Query<
+            (Entity, &Transform, &crate::bolts::Flying),
+            (With<crate::bolts::Bubble>, Without<Arrow>),
+        >,
         MessageWriter<crate::bolts::Pops>,
         MessageWriter<crate::shields::Flash>,
         MessageWriter<crate::lava_bursts::Thrown>,
@@ -921,7 +924,8 @@ fn fly(
             );
         let on_way = bubbles
             .iter()
-            .map(|(bubble, at)| (bubble, Spot::new(at.translation.x, at.translation.z)));
+            .filter(|(_, _, flying)| flying.level() == level)
+            .map(|(bubble, at, _)| (bubble, Spot::new(at.translation.x, at.translation.z)));
         let on = match finds(way, arrow.size, near, on_way, arrow.target) {
             None => continue,
             Some(Found::Creature(on)) => on,
@@ -957,10 +961,6 @@ fn fly(
             (false, None) => false,
         };
         if !hits_it {
-            continue;
-        }
-        // A blade strikes at most every half second, passing through.
-        if arrow.homing.is_some_and(|homing| homing.wait > 0.0) {
             continue;
         }
         // A creature with the effect of deflection, the hero or any other, may turn it aside by its
@@ -1037,6 +1037,10 @@ fn fly(
                 }
                 continue;
             }
+        }
+        // A blade strikes at most every half second, passing through (after deflection, `0x5BBD63`).
+        if arrow.homing.is_some_and(|homing| homing.wait > 0.0) {
+            continue;
         }
         // The plain arrow and the bow arts' pass through a ghost, and through anything for a
         // shooter of set 63's flag, hitting again at most every half second (`0x5BB010`, #2276).
@@ -2454,6 +2458,177 @@ mod tests {
             sights.len() > 50,
             "887 sights must be laid for all multi-shot rays, got {}",
             sights.len()
+        );
+    }
+
+    #[test]
+    fn arrow_on_upper_floor_ignores_ground_bubble_and_deflection_runs_during_homing_wait() {
+        use bevy::ecs::message::Messages;
+        use bevy::ecs::system::RunSystemOnce;
+
+        // (a) An arrow flying on floor 1 (`Some((0, 0, 1))`) inside the test house ignores a
+        // bubble on the ground (`None`) at the same XZ, and pops a bubble on floor 1.
+        let floor = Some((0, 0, 1));
+        let centre = |(x, y): (i32, i32)| {
+            let cell = |n: i32| (f32::from(i16::try_from(n).unwrap()) + 0.5) * crate::iso::CELL;
+            Point::new(Spot::new(cell(x), cell(y)), 40.0)
+        };
+        let (from, to) = (centre((5, 5)), centre((5, 6)));
+        let start = iso::from_point(from);
+        let mut world = flying_world();
+        let shooter = world.spawn(Transform::from_translation(start)).id();
+        let target = world
+            .spawn(Transform::from_translation(iso::from_point(to)))
+            .id();
+        let ground_bubble = world
+            .spawn((
+                Transform::from_translation(start),
+                crate::bolts::Flying::bubble_on(shooter, None),
+            ))
+            .id();
+        let arrow = world
+            .spawn((
+                Arrow {
+                    flight: arrows::Arrow::new(from, to, iso::fx_frame()),
+                    shooter,
+                    target,
+                    level: floor,
+                    size: 50.0,
+                    share: 1.0,
+                    special: None,
+                    homing: None,
+                    wait: 0.0,
+                    trail: None,
+                    weapon: None,
+                },
+                Transform::from_translation(start),
+            ))
+            .id();
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f32(0.02));
+        world.run_system_once(fly).unwrap();
+        let popped: Vec<Entity> = world
+            .resource::<Messages<crate::bolts::Pops>>()
+            .iter_current_update_messages()
+            .map(|p| p.0)
+            .collect();
+        assert!(
+            popped.is_empty(),
+            "floor-1 arrow must ignore ground bubble {ground_bubble}, popped {popped:?}"
+        );
+        assert!(world.get_entity(arrow).is_ok());
+
+        let floor_bubble = world
+            .spawn((
+                Transform::from_translation(iso::from_point(
+                    world.get::<Arrow>(arrow).unwrap().flight.at(),
+                )),
+                crate::bolts::Flying::bubble_on(shooter, floor),
+            ))
+            .id();
+        world
+            .resource_mut::<Messages<crate::bolts::Pops>>()
+            .update();
+        world.run_system_once(fly).unwrap();
+        let popped: Vec<Entity> = world
+            .resource::<Messages<crate::bolts::Pops>>()
+            .iter_current_update_messages()
+            .map(|p| p.0)
+            .collect();
+        assert_eq!(popped, vec![floor_bubble]);
+        assert!(world.get_entity(arrow).is_err());
+
+        // (c) Deflection runs on a homing blade even while `homing.wait > 0.0`, and turning it
+        // back keeps `HOMING_SPEED` (400) rather than accelerating to `SPEED` (600).
+        let mut world = flying_world();
+        let open_from = centre((5, 10));
+        let open_to = centre((5, 8));
+        let open_start = iso::from_point(open_from);
+        let health = Health {
+            current: 50,
+            most: 50,
+            level: 1,
+        };
+        let mut ward = crate::effects::Effects::default();
+        ward.add(
+            opensacred_rules::fight::Effect {
+                level: 100,
+                art: 0x415,
+                ..opensacred_rules::fight::Effect::new(arrows::DEFLECTION, 1.2)
+            },
+            30.0,
+        );
+        let hero = world
+            .spawn((
+                Transform::from_translation(open_start),
+                GlobalTransform::from_translation(open_start),
+                Body::standing(),
+                health,
+                ward,
+            ))
+            .id();
+        let mut dryad_mind =
+            ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [10.0, 20.0], (218, 0));
+        dryad_mind.side = 2;
+        let dryad = world
+            .spawn((
+                Transform::from_translation(open_start + Vec3::Z * 300.0),
+                GlobalTransform::from_translation(open_start + Vec3::Z * 300.0),
+                InTheWay {
+                    stands: opensacred_rules::ways::InTheWay {
+                        stops: true,
+                        hostile: true,
+                        creature: true,
+                    },
+                    level: None,
+                },
+                dryad_mind,
+                health,
+            ))
+            .id();
+        let blade = world
+            .spawn((
+                Arrow {
+                    flight: arrows::Arrow::homing(open_from, open_to, 5.0, iso::fx_frame()),
+                    shooter: dryad,
+                    target: hero,
+                    level: None,
+                    size: 50.0,
+                    share: 1.0,
+                    special: Some(Special {
+                        art: 1008,
+                        level: 1,
+                        factor: 1.0,
+                        seconds: Some(5.0),
+                        count: 1,
+                    }),
+                    homing: Some(Homing {
+                        aim: 40.0,
+                        wait: 0.4,
+                    }),
+                    wait: 0.0,
+                    trail: None,
+                    weapon: None,
+                },
+                Transform::from_translation(open_start),
+            ))
+            .id();
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f32(0.05));
+        world.run_system_once(fly).unwrap();
+        let deflected = world.get::<Arrow>(blade).unwrap();
+        assert_eq!(
+            deflected.shooter, hero,
+            "deflection must run during homing.wait > 0.0"
+        );
+        let frame = iso::fx_frame();
+        let [vx, vy, vz] = frame.frame(deflected.flight.velocity());
+        let speed = (vx * vx + vy * vy + vz * vz).sqrt();
+        assert!(
+            (speed - arrows::HOMING_SPEED).abs() < 1e-2,
+            "deflected blade must preserve HOMING_SPEED (400), got {speed}"
         );
     }
 }

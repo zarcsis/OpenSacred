@@ -481,3 +481,52 @@ fn magic_skeleton_takes_risen_bit_at_death_roll_for_script_lift() {
     );
     assert!(mind.fled());
 }
+
+#[test]
+fn hurled_sub_one_damage_sets_fixed_and_is_not_floored_to_15() {
+    let mut app = resolving();
+    let world = app.world_mut();
+    let mut zero_combat = plain_combat();
+    zero_combat.0.attack = 100_000.0;
+    zero_combat.0.defence = 0.0;
+    zero_combat.0.damage = [[0.0; 2]; 4];
+    zero_combat.0.resistance = [0.0; 4];
+    zero_combat.0.damping = [0; 4];
+
+    let hero = hero_in(world);
+    world.entity_mut(hero).insert((
+        zero_combat,
+        Health {
+            current: 100,
+            most: 100,
+            level: 1,
+        },
+        GlobalTransform::default(),
+    ));
+    let target = creatures_of(world, 2, 1)[0];
+    world.entity_mut(target).insert((
+        zero_combat,
+        Health {
+            current: 100,
+            most: 100,
+            level: 1,
+        },
+        GlobalTransform::from_xyz(40.0, 0.0, 0.0),
+    ));
+    world.write_message(Hit {
+        attacker: hero,
+        target,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: None,
+        kind: Kind::Hurled([0.5, 0.0, 0.0, 0.0]),
+        word: Word::None,
+        ward: false,
+        object: false,
+        weapon: None,
+    });
+    app.update();
+    // Bypassing `roll_damage` keeps 0.5 (held to 1 by `0x56D1BB`), not floored to 15.
+    assert_eq!(app.world().get::<Health>(target).unwrap().current, 99);
+}

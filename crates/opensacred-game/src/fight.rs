@@ -1806,9 +1806,11 @@ fn weigh(
         attacker.damage = fixed.map(|damage| [damage; 2]);
     }
     // A hurled item's damages are put in after the difficulty's factors, so that a
-    // creature's hurl at the hero takes no `ProzDmg` (`0x56BBB8`, `0x56BC81`).
+    // creature's hurl at the hero takes no `ProzDmg` (`0x56BBB8`, `0x56BC81`), and takes its
+    // four damages as fixed without `roll_damage`.
     if hit.hurled().is_some() {
         blow.rolled = 1.0;
+        blow.fixed = true;
     }
     // The survival bonus of its counter: the hero's four damages, or its strike's fixed
     // ones, raised by half its curve and set 28's part (`0x56A50F`, `0x56C156`; #1761); not a

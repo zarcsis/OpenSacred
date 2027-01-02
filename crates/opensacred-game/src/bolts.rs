@@ -364,6 +364,30 @@ impl Flying {
     pub(crate) fn level(&self) -> Level {
         self.level
     }
+
+    #[cfg(test)]
+    pub(crate) fn bubble_on(shooter: Entity, level: Level) -> (Self, Bubble) {
+        (
+            Self {
+                course: Course::passing(opensacred_rules::spells::BUBBLE_COURSE, BUBBLE_LOOK),
+                shooter,
+                direction: Vec2::Y,
+                level,
+                damages: [0.0; 4],
+                wait: 0.0,
+                flown: 0.0,
+                cooldown: 0.0,
+                kind: None,
+                level_at: None,
+            },
+            Bubble {
+                hero: true,
+                direction: Vec2::Y,
+                seconds: 5.0,
+                stand: None,
+            },
+        )
+    }
 }
 
 /// A bolt in flight as a save keeps it (#3760; the original's `cObjectFX` keeps its fields and

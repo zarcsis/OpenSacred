@@ -241,7 +241,12 @@ impl Bands {
     /// original's x87 unit divides it with its exceptions masked: infinite where the step rises,
     /// which the player's cap then holds (#2870), and 1 where it is 0.
     pub(super) fn factor(&self, level: u32) -> f64 {
-        let l = i32::from(u16::try_from(level).unwrap_or(u16::MAX));
+        self.factor_signed(i32::from(u16::try_from(level).unwrap_or(u16::MAX)))
+    }
+
+    /// Signed-level variant of [`Self::factor`] (`0x56A800`, `0x56A890`), preserving negative
+    /// `5·L − 2` at `L == 0` for [`Rules::creature_spell_damage`].
+    pub(super) fn factor_signed(&self, l: i32) -> f64 {
         let i = (0..BANDS - 2)
             .find(|&i| self.levels[i] <= l && l <= self.levels[i + 1])
             .unwrap_or(BANDS - 2);

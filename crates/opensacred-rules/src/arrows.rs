@@ -467,10 +467,15 @@ impl Arrow {
         self
     }
 
-    /// The arrow turned where it is along the world's `direction` at [`SPEED`] of `frame`, its
-    /// time going on (`0x561090`).
+    /// The arrow turned where it is along the world's `direction`, keeping its speed in `frame`
+    /// (unit world velocity for a ray [`Arrow::ray`], else its current frame speed such as
+    /// [`HOMING_SPEED`] or [`SPEED`]), its time going on (`0x561090`).
     pub fn turn(&mut self, direction: Point, frame: Frame) {
-        self.velocity = frame.along(direction, SPEED);
+        self.velocity = if self.reach.is_some() {
+            along(direction.ground, direction.height, 1.0)
+        } else {
+            frame.along(direction, frame.length(self.velocity))
+        };
     }
 
     /// Its flight in a frame of `dt` seconds (`0x5BB010`): none once its time is out, when it is
@@ -1363,5 +1368,56 @@ mod tests {
         );
         // One exactly at its reach is out of it.
         assert_eq!(blade_next(1, at(0.0), [(2, at(BLADE_NEXT_WITHIN))]), 1);
+    }
+
+    #[test]
+    fn turn_preserves_blade_speed_and_ray_unit_velocity() {
+        let frame = Frame {
+            across: Spot::new(1.5, 0.0),
+            down: Spot::new(0.0, 1.3),
+            up: 1.0,
+        };
+        let from = Point::new(Spot::new(10.0, 20.0), 40.0);
+        let toward = Point::new(Spot::new(210.0, 20.0), 40.0);
+        let new_dir = Point::new(Spot::new(-30.0, 40.0), 0.0);
+
+        // Plain arrow keeps `SPEED` (600) in `frame`.
+        let mut arrow = Arrow::new(from, toward, frame);
+        arrow.turn(new_dir, frame);
+        assert!(
+            (frame.length(arrow.velocity()) - SPEED).abs() < 1e-3,
+            "plain arrow speed {}",
+            frame.length(arrow.velocity())
+        );
+
+        // Homing blade keeps `HOMING_SPEED` (400) in `frame`, not accelerated to 600.
+        let mut blade = Arrow::homing(from, toward, 5.0, frame);
+        blade.turn(new_dir, frame);
+        assert!(
+            (frame.length(blade.velocity()) - HOMING_SPEED).abs() < 1e-3,
+            "blade speed {}",
+            frame.length(blade.velocity())
+        );
+
+        // `Hardhit` ray keeps unit world velocity so `velocity.ground * reach` stays 500, not 300_000.
+        let mut ray = Arrow::ray(from, toward, 500.0);
+        ray.turn(Point::new(Spot::new(0.0, 30.0), 40.0), frame);
+        let v = ray.velocity();
+        let norm = (v.ground.length().powi(2) + v.height.powi(2)).sqrt();
+        assert!((norm - 1.0).abs() < 1e-5, "ray unit velocity {norm}");
+        let (a, b) = ray.fly(0.05, |_| true).unwrap();
+        assert!(
+            ((b - a).length() - 300.0).abs() < 1e-3,
+            "ray horizontal projection {}",
+            (b - a).length()
+        );
+        // Horizontal deflection keeps full reach 500.
+        ray.turn(new_dir, frame);
+        let (a, b) = ray.fly(0.05, |_| true).unwrap();
+        assert!(
+            ((b - a).length() - 500.0).abs() < 1e-3,
+            "ray segment length {}",
+            (b - a).length()
+        );
     }
 }
