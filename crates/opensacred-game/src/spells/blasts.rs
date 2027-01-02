@@ -62,7 +62,7 @@ pub(super) fn blasts(
     >,
     (heroes, casters): (
         Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
-        Query<(Has<Body>, Option<&ai::Mind>)>,
+        Query<(Has<Body>, Option<&ai::Mind>, Option<&crate::npcs::Stashed>)>,
     ),
     mut hits: MessageWriter<fight::Hit>,
 ) {
@@ -73,7 +73,8 @@ pub(super) fn blasts(
             continue;
         }
         let centre = at.translation.xz();
-        let (hero, mind) = casters.get(blast.caster).unwrap_or((false, None));
+        let (hero, mind, stashed) = casters.get(blast.caster).unwrap_or((false, None, None));
+        let mind = mind.or_else(|| stashed.map(|s| &s.mind));
         let struck: Vec<Entity> = fight::object_foes(
             (blast.caster, hero, mind),
             heroes

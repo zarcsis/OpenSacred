@@ -300,7 +300,11 @@ fn run(
     time: Res<Time>,
     mut shown: Query<(Entity, &mut Shown, &Transform)>,
     mut rocks: Query<&mut Transform, Without<Shown>>,
-    (heroes, minds): (Query<(), With<crate::hero::Body>>, Query<&ai::Mind>),
+    (heroes, minds, stashed): (
+        Query<(), With<crate::hero::Body>>,
+        Query<&ai::Mind>,
+        Query<&crate::npcs::Stashed>,
+    ),
     (mut meshes, orders): (ResMut<Assets<Mesh>>, crate::fx::Orders),
 ) {
     let dt = time.delta_secs().min(0.1);
@@ -312,7 +316,11 @@ fn run(
             && let Some(caster) = look.caster
             && !fight::caster_here((
                 heroes.contains(caster),
-                minds.get(caster).ok().map(|mind| &mind.thinks),
+                minds
+                    .get(caster)
+                    .ok()
+                    .or_else(|| stashed.get(caster).ok().map(|s| &s.mind))
+                    .map(|mind| &mind.thinks),
             ))
         {
             if let Some(rock) = look.rock {

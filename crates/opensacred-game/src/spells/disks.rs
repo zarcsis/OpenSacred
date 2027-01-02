@@ -218,9 +218,10 @@ pub(super) fn disk(
         Query<(&Name, &GlobalTransform)>,
         crate::making::Worn,
     ),
-    (casters, minds, entities): (
+    (casters, minds, stashed, entities): (
         Query<&GlobalTransform, Without<Disk>>,
         Query<&ai::Mind>,
+        Query<&crate::npcs::Stashed>,
         &bevy::ecs::entity::Entities,
     ),
     bodies: Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
@@ -245,9 +246,13 @@ pub(super) fn disk(
     for (entity, mut disk, mut transform) in &mut disks {
         disk.left -= dt;
         disk.cooldown = (disk.cooldown - dt).max(0.0);
+        let caster_mind = minds
+            .get(disk.caster)
+            .ok()
+            .or_else(|| stashed.get(disk.caster).ok().map(|s| &s.mind));
         let caster = (
             bodies.contains(disk.caster),
-            minds.get(disk.caster).ok().map(|mind| &mind.thinks),
+            caster_mind.map(|mind| &mind.thinks),
         );
         // The homing flight's (the flag `0x10000`, a soul's and a hell disk's), not the
         // purgatory's way to its target.
@@ -262,7 +267,7 @@ pub(super) fn disk(
         // A creature's (#1854) flies at the nearest of its foes within its look, the hero and its
         // followers among them, else over its caster, and strikes those it touches.
         if !bodies.contains(disk.caster) {
-            let caster = (disk.caster, false, minds.get(disk.caster).ok());
+            let caster = (disk.caster, false, caster_mind);
             let foes = fight::object_foes(
                 caster,
                 bodies

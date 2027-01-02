@@ -111,3 +111,154 @@ fn calm_counts_making_and_playing_as_fighting_and_clamps_dt_to_0_3() {
     assert!((world.get::<Bloodlust>(idle_vamp).unwrap().0 - 18.5).abs() < 1e-4);
     assert!((world.get::<Frenzy>(idle_dwarf).unwrap().0 - 18.5).abs() < 1e-4);
 }
+
+#[test]
+fn effect_26_keyed_by_spell_22_uses_k_1_deflection_chance() {
+    // #7544 (`0x561860`): effect 26 always uses `k = 1` even when keyed by spell 22 (`0x16`),
+    // giving 14/33 ≈ 42.4% (not `k = 2` -> 28/47 ≈ 59.6%) for level 1 against a level-10 caster.
+    let mut dice = Dice(crate::seed::dice(0));
+    let mut held = crate::effects::Effects::default();
+    held.add(
+        opensacred_rules::fight::Effect {
+            art: u32::from(opensacred_rules::spells::HOLY_SHIELD),
+            level: 1,
+            ..opensacred_rules::fight::Effect::new(opensacred_rules::spells::TURNS_SPELLS, 1.0)
+        },
+        30.0,
+    );
+    let (target, caster) = (Entity::from_raw_u32(1).expect("id"), Entity::PLACEHOLDER);
+    let turned = (0..2_000)
+        .filter(|_| {
+            turned_aside(&mut dice, (0.0, 10, 0.0), Some(&held), (target, caster)).is_some()
+        })
+        .count();
+    let rate = f32::from(u16::try_from(turned).unwrap()) / 2_000.0;
+    assert!(
+        (rate - 14.0 / 33.0).abs() < 0.04,
+        "expected ~42.4% (k=1), got {:.1}% ({turned}/2000)",
+        rate * 100.0
+    );
+}
+
+#[test]
+fn dead_npc_caster_with_stashed_mind_keeps_its_level_and_side_in_wards_and_resolve() {
+    // #7545: when an NPC dies and its `Mind` moves to `Stashed`, both `Wards::turned_aside` and
+    // `fight::resolve` must still read its `Stashed::mind` instead of falling back to hero level
+    // or sourceless hostility.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<Hit>()
+        .add_message::<Kill>()
+        .add_message::<Struck>()
+        .add_message::<SetBlow>()
+        .add_message::<crate::voices::Speak>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<crate::remarks::Remark>()
+        .add_message::<crate::drops::PileFromHit>()
+        .add_message::<crate::sfx::Play>()
+        .add_message::<Gift>()
+        .add_message::<crate::hit_sparks::Guarded>()
+        .insert_resource(Dice(crate::seed::dice(0)))
+        .init_resource::<Experience>()
+        .init_resource::<Rules>()
+        .add_systems(Update, (resolve, gifts).chain());
+
+    let world = app.world_mut();
+    let flat = Combat(opensacred_rules::fight::Combat {
+        attack: 100.0,
+        defence: 10.0,
+        damage: [[0.0; 2]; 4],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        base_multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attribute_blue: 0,
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+        attack_base: 100.0,
+        defence_base: 10.0,
+    });
+    // Dead hostile goblin mage (side 2, level 25) whose `Mind` moved to `Stashed`.
+    let mut dead_mind = crate::ai::Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (127, 25),
+    );
+    dead_mind.side = 2;
+    let dead_caster = world
+        .spawn((
+            flat,
+            GlobalTransform::IDENTITY,
+            Dies::default(),
+            crate::npcs::Stashed {
+                mind: dead_mind,
+                way: crate::crowd::InTheWay::of(0, 0, None),
+                lain: 0.0,
+            },
+        ))
+        .id();
+    // Living fellow goblin (side 2) and living hero: a hit from the dead goblin mage must still
+    // treat its fellow goblin as an ally (blocked by `enters`) and the hero as a foe!
+    let mut ally_mind =
+        crate::ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [70.0, 180.0], (76, 5));
+    ally_mind.side = 2;
+    let ally = world
+        .spawn((
+            flat,
+            GlobalTransform::IDENTITY,
+            ally_mind,
+            Health {
+                current: 100,
+                most: 100,
+                level: 5,
+            },
+        ))
+        .id();
+    let hero = world
+        .spawn((
+            flat,
+            GlobalTransform::IDENTITY,
+            Body::standing(),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+
+    for target in [ally, hero] {
+        world.write_message(Hit {
+            attacker: dead_caster,
+            target,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: Some([20.0, 0.0, 0.0, 0.0]),
+            kind: Kind::Plain,
+            word: Word::None,
+            ward: false,
+            object: true,
+            weapon: None,
+        });
+    }
+    app.update();
+    assert_eq!(
+        app.world().get::<Health>(ally).unwrap().current,
+        100,
+        "dead caster's stashed mind must spare its own ally"
+    );
+    assert!(
+        app.world().get::<Health>(hero).unwrap().current < 100,
+        "dead caster's stashed mind must still damage the hero"
+    );
+}

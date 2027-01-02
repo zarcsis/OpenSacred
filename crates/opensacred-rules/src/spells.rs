@@ -176,6 +176,14 @@ pub fn warded(key: u16) -> bool {
 /// The effect by which spells are turned aside (`0x1A`; docs/re/fight.md).
 pub const TURNS_SPELLS: u32 = 0x1A;
 
+/// The chance that a creature with effect [`TURNS_SPELLS`] (`0x1A`) of level `level` (its entry's
+/// first word at `+0x08`) turns aside a spell of a caster of level `caster` (`0x561860` at
+/// `0x561BB5`–`0x5622DB`; docs/re/arts.md, "The effects"): the arrows' rule always with `k = 1`,
+/// `min(1, (5·level + 9) / (5·level + 18 + caster))`, whatever the effect's key.
+pub fn spell_deflection_chance(level: u16, caster: u32) -> f32 {
+    crate::arrows::deflection_chance(level, 0, caster)
+}
+
 /// The Dark Elf's spellproof, whose effect [`TURNS_SPELLS`] shares a spell it turns aside among
 /// the creatures hostile to its bearer ([`spellproof_share`]); any other key's only flashes.
 pub const SPELLPROOF: u32 = 1046;

@@ -911,3 +911,10 @@ fn the_changeling_leaves_one_at_its_bound() {
     let changed = changed([near(0, CHANGES_WITHIN), near(1, 10.0)], (10, 1), &mut dice);
     assert_eq!(changed.iter().map(|(c, _)| c.id).collect::<Vec<u8>>(), [1]);
 }
+
+#[test]
+fn spell_deflection_chance_always_uses_k_1() {
+    assert!((spell_deflection_chance(1, 1) - 14.0 / 24.0).abs() < 1e-6);
+    assert!((spell_deflection_chance(1, 10) - 14.0 / 33.0).abs() < 1e-6);
+    assert!((spell_deflection_chance(10, 10) - 59.0 / 78.0).abs() < 1e-6);
+}

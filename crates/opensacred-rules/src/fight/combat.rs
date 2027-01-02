@@ -190,9 +190,10 @@ pub const TIME: u32 = 15;
 /// The effects that the adder holds alone (`0x582D50`; docs/re/arts.md, "The effects"), where
 /// one of the id holds already: those whose one held takes the new one's seconds, its value and
 /// key kept ([`TIME`], the Shaddar's slaves' mark 32, [`effects::KEPT`] and the Daemon's form 50,
-/// `0x584B16`), and those refused ([`effects::SPEEDS`], the sunglasses' 37 and 61).
+/// `0x584B16`), and those refused ([`effects::SPEEDS`], the sunglasses' 37,
+/// [`crate::spells::TENTACLED`] 41 (`0x5539D0`), and 61).
 pub(super) const RENEWED_ALONE: [u32; 4] = [TIME, 32, effects::KEPT, 50];
-pub(super) const REFUSED_ALONE: [u32; 3] = [effects::SPEEDS, 37, 61];
+pub(super) const REFUSED_ALONE: [u32; 4] = [effects::SPEEDS, 37, crate::spells::TENTACLED, 61];
 /// The least seconds of an effect [`effects::KEPT`] that the adder takes where none holds
 /// (`0x583580`–`0x583592`).
 pub(super) const KEPT_LEAST: f32 = 1.0;

@@ -1896,3 +1896,231 @@ fn cage_hold_refuses_big_creature_types() {
     assert!(run(false, false) > 0, "non-big target must be caged");
     assert!(run(false, true) > 0, "non-big self-target must be caged");
 }
+
+#[test]
+fn goblin_ball_excludes_caster_filters_by_floor_and_scales_heal_by_magic_lore() {
+    // #7546 (`0x5AB8E0`, `0x5A7336`): goblin ball excludes its caster, filters creatures by floor
+    // (`way.level == ball.level`), and heals with caster skill 14 (Magic Lore).
+    let floor1 = Some((0, 0, 1));
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Heights::built_house())
+        .init_resource::<crate::fight::Rules>()
+        .init_resource::<Struck>()
+        .add_message::<crate::fight::Hit>()
+        .add_systems(Update, (throw, collect).chain());
+
+    let heal = opensacred_data::tables::Spell {
+        id: spells::HEALING,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 1,
+        regeneration: [0, 0],
+        effects: [[0, 0]; 13],
+        values: [[100, 0], [0, 0], [0, 0]],
+        caps: [0; 3],
+        element: 0,
+        classes: 0,
+        flags: 0,
+    };
+    app.insert_resource(crate::arts::HeroArts {
+        tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: vec![heal.clone()],
+            weapon_arts: Vec::new(),
+        }),
+        ..default()
+    });
+    let mut lore_base = opensacred_rules::fight::Base::default();
+    lore_base.skills[0] = 14;
+    let caster_arms = crate::npcs::Arms::for_test(lore_base, &[], &[]);
+    let expected_lore = crate::fight::caster_lore(
+        (false, Some(&caster_arms), 20),
+        None,
+        app.world().resource::<crate::fight::Rules>(),
+    );
+    assert!(
+        expected_lore > 0.0,
+        "skill 14 must yield positive magic lore"
+    );
+
+    let spot = crate::iso::ground(5.5, 5.5);
+    let at = GlobalTransform::from_translation(spot);
+    let hp = |current| crate::fight::Health {
+        current,
+        most: 500,
+        level: 20,
+    };
+    let mk_mind = |creature, side| {
+        let mut m = Mind::new(spot, 0x1, (false, false), None, [10.0, 20.0], (creature, 1));
+        m.side = side;
+        m.level = 20;
+        m
+    };
+
+    // Caster stands right where its ball lands on floor 1 -> must NOT heal itself.
+    let caster = app
+        .world_mut()
+        .spawn((
+            at,
+            InTheWay::of(0, 0, floor1),
+            mk_mind(127, 2),
+            hp(50),
+            caster_arms,
+        ))
+        .id();
+    // Fellow goblin on floor 1 -> healed with Magic Lore bonus!
+    let ally_f1 = app
+        .world_mut()
+        .spawn((at, InTheWay::of(0, 0, floor1), mk_mind(76, 2), hp(50)))
+        .id();
+    // Fellow goblin and hostile townsfolk on ground (`None`) -> ignored by floor-1 ball!
+    let ally_ground = app
+        .world_mut()
+        .spawn((at, InTheWay::of(0, 0, None), mk_mind(76, 2), hp(50)))
+        .id();
+    let foe_ground = app
+        .world_mut()
+        .spawn((at, InTheWay::of(0, 0, None), mk_mind(679, 3), hp(50)))
+        .id();
+    app.world_mut().spawn((
+        Ball {
+            caster,
+            from: spot,
+            to: spot,
+            flown: 1.0,
+            damages: [10.0; 4],
+            level: floor1,
+        },
+        Transform::from_translation(spot),
+    ));
+    app.update();
+
+    let ball_level = opensacred_rules::particles::ball_heal_level(20);
+    let expected_heal = spells::healing(&heal, ball_level, expected_lore);
+    let unscaled_heal = spells::healing(&heal, ball_level, 0.0);
+    assert!(expected_heal > unscaled_heal);
+    assert_eq!(
+        app.world()
+            .get::<crate::fight::Health>(caster)
+            .unwrap()
+            .current,
+        50,
+        "goblin ball must not heal its own caster"
+    );
+    assert_eq!(
+        app.world()
+            .get::<crate::fight::Health>(ally_f1)
+            .unwrap()
+            .current,
+        50 + expected_heal,
+        "goblin ball must heal same-floor ally with caster's magic lore"
+    );
+    assert_eq!(
+        app.world()
+            .get::<crate::fight::Health>(ally_ground)
+            .unwrap()
+            .current,
+        50,
+        "goblin ball must not heal creature on another floor"
+    );
+    assert!(
+        !app.world().resource::<Struck>().0.contains(&foe_ground),
+        "goblin ball must not strike creature on another floor"
+    );
+}
+
+#[test]
+fn creature_heal_spell_scales_by_casters_magic_lore() {
+    // #7546 (`0x523A36`, `0x5B53A3`): `hero_spells::heal` passes `fight::caster_lore` into
+    // `spells::healing`.
+    let heal_record = opensacred_data::tables::Spell {
+        id: spells::HEALING,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 2,
+        regeneration: [0, 0],
+        effects: [[0, 0]; 13],
+        values: [[100, 0], [0, 0], [0, 0]],
+        caps: [0; 3],
+        element: 0,
+        classes: 0,
+        flags: 0,
+    };
+    let tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+        spells: vec![heal_record.clone()],
+        weapon_arts: Vec::new(),
+    });
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Heights::row(&[0x40; 8]))
+        .init_resource::<Assets<AnimationClip>>()
+        .init_resource::<crate::fight::Rules>()
+        .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+        .insert_resource(crate::arts::HeroArts {
+            tables,
+            ..default()
+        })
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_message::<crate::bolts::Launch>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::spits::Spat>()
+        .add_message::<crate::fx::SmallFire>()
+        .add_systems(Update, act);
+
+    let here = crate::iso::ground(1.5, 0.5);
+    let mut lore_base = opensacred_rules::fight::Base::default();
+    lore_base.skills[0] = 14;
+    let caster_arms = crate::npcs::Arms::for_test(lore_base, &[], &[]);
+    let expected_lore = crate::fight::caster_lore(
+        (false, Some(&caster_arms), 20),
+        None,
+        app.world().resource::<crate::fight::Rules>(),
+    );
+    assert!(expected_lore > 0.0);
+
+    let friend = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(here),
+            GlobalTransform::from_translation(here),
+            crate::fight::Health {
+                current: 50,
+                most: 500,
+                level: 10,
+            },
+        ))
+        .id();
+    let mut caster_mind = Mind::new(here, 0x1, (true, false), None, [70.0, 180.0], (127, 1));
+    caster_mind.level = 20;
+    app.world_mut().spawn((
+        ClipActs,
+        Transform::from_translation(here),
+        caster_mind,
+        InTheWay::of(2, 0, None),
+        caster_arms,
+        Casting::new(casts::HEAL, 0, friend, here),
+    ));
+    app.update();
+
+    let spell_level = app
+        .world()
+        .resource::<crate::fight::Rules>()
+        .creature_spell_level(20, crate::fight::Rank::Common);
+    let expected_heal = spells::healing(&heal_record, spell_level, expected_lore);
+    let unscaled_heal = spells::healing(&heal_record, spell_level, 0.0);
+    assert!(expected_heal > unscaled_heal);
+    assert_eq!(
+        app.world()
+            .get::<crate::fight::Health>(friend)
+            .unwrap()
+            .current,
+        50 + expected_heal
+    );
+}

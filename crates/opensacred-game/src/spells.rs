@@ -185,10 +185,10 @@ fn proof(rank: Option<&fight::Ranked>) -> bool {
 }
 
 /// Shares a spell of the damages `damages` that the spellproof of the value `value` on `bearer`
-/// turned aside (`0x561860`, #2945): each creature hostile to the hero within
-/// [`opensacred_rules::spells::SHARED_WITHIN`] of the bearer, alive and not the bearer, takes a
-/// sure strike from the bearer of its share (`opensacred_rules::spells::spellproof_share`), and
-/// the symbol of the spell's largest kind fades under it, placed once (the object 864 of the event
+/// turned aside (`0x561860`, #2945): each living creature hostile to `bearer` on `bearer`'s floor
+/// within [`opensacred_rules::spells::SHARED_WITHIN`] of `bearer` (not `bearer` itself) takes a
+/// sure strike from `bearer` of its share (`opensacred_rules::spells::spellproof_share`), and the
+/// symbol of the spell's largest kind fades under it, placed once (the object 864 of the event
 /// 1046, `dark_sights`).
 pub(crate) fn share_turned(world: &mut World, bearer: Entity, damages: [f32; 4], value: f32) {
     let Some(at) = world
@@ -197,18 +197,58 @@ pub(crate) fn share_turned(world: &mut World, bearer: Entity, damages: [f32; 4],
     else {
         return;
     };
-    let mut creatures =
-        world.query_filtered::<(Entity, &GlobalTransform, &ai::Mind, &Health), Without<Dies>>();
-    let struck: Vec<Entity> = creatures
+    let bearer_hero = world.get::<Body>(bearer).is_some();
+    let bearer_mind = world
+        .get::<ai::Mind>(bearer)
+        .or_else(|| world.get::<crate::npcs::Stashed>(bearer).map(|s| &s.mind))
+        .cloned();
+    let bearer_level = world
+        .get::<Body>(bearer)
+        .map(Body::level)
+        .or_else(|| world.get::<InTheWay>(bearer).map(|way| way.level))
+        .or_else(|| {
+            world
+                .get::<crate::npcs::Stashed>(bearer)
+                .map(|stashed| stashed.way.level)
+        })
+        .unwrap_or(None);
+    let bearer_side = (
+        bearer_hero || bearer_mind.is_none(),
+        bearer_mind.as_ref().map(|mind| &mind.thinks),
+    );
+    let mut heroes =
+        world.query_filtered::<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>();
+    let mut struck: Vec<Entity> = heroes
         .iter(world)
-        .filter(|&(entity, there, mind, health)| {
+        .filter(|&(entity, there, body, health)| {
             entity != bearer
-                && mind.hostile()
+                && body.level() == bearer_level
                 && health.current > 0
+                && fight::foe(bearer_side, (true, None))
                 && (there.translation() - at).xz().length() < spells::SHARED_WITHIN
         })
         .map(|(entity, ..)| entity)
         .collect();
+    let mut creatures = world.query_filtered::<(
+        Entity,
+        &GlobalTransform,
+        Option<&InTheWay>,
+        &ai::Mind,
+        &Health,
+    ), (Without<Body>, Without<Dies>)>();
+    struck.extend(
+        creatures
+            .iter(world)
+            .filter(|&(entity, there, way, mind, health)| {
+                entity != bearer
+                    && way.is_none_or(|way| way.creature)
+                    && way.and_then(|way| way.level) == bearer_level
+                    && health.current > 0
+                    && fight::foe(bearer_side, (false, Some(&mind.thinks)))
+                    && (there.translation() - at).xz().length() < spells::SHARED_WITHIN
+            })
+            .map(|(entity, ..)| entity),
+    );
     let Some(share) = spells::spellproof_share(damages, value, struck.len()) else {
         return;
     };

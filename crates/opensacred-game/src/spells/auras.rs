@@ -228,9 +228,10 @@ pub(super) fn strike(
         ),
         (Without<Aura>, Without<Dies>),
     >,
-    (bodies, minds): (
+    (bodies, minds, stashed): (
         Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
         Query<&ai::Mind>,
+        Query<&crate::npcs::Stashed>,
     ),
     creatures: Query<
         (
@@ -254,9 +255,13 @@ pub(super) fn strike(
         let share = factor.map_or(1.0, |factor| factor.0);
         aura.left -= dt;
         let bearer = aura.follows.map(|bearer| bearers.get(bearer));
+        let caster_mind = minds
+            .get(aura.caster)
+            .ok()
+            .or_else(|| stashed.get(aura.caster).ok().map(|s| &s.mind));
         let caster = (
             bodies.contains(aura.caster),
-            minds.get(aura.caster).ok().map(|mind| &mind.thinks),
+            caster_mind.map(|mind| &mind.thinks),
         );
         if aura.left <= 0.0
             || bearer.as_ref().is_some_and(Result::is_err)
@@ -380,7 +385,7 @@ pub(super) fn strike(
         let hero_caster = bodies.contains(aura.caster);
         let struck: Vec<Entity> = if !hero_caster {
             // A creature's (#1854) strikes its foes, the hero and its followers among them.
-            let caster = (aura.caster, false, minds.get(aura.caster).ok());
+            let caster = (aura.caster, false, caster_mind);
             fight::object_foes(
                 caster,
                 bodies

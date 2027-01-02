@@ -519,7 +519,7 @@ fn fly(
                             && health.current > 0
                             && minds
                                 .get(other)
-                                .is_ok_and(|other| spitter_mind.hostile_to(other))
+                                .is_ok_and(|other| spitter_mind.hates(other))
                             && within(
                                 at.translation(),
                                 size.map_or(crate::arrows::size(0), |size| size.0),
@@ -780,5 +780,99 @@ mod tests {
             .map(|h| h.target)
             .collect();
         assert_eq!(hits, vec![hero]);
+    }
+
+    #[test]
+    fn spit_uses_hates_and_strikes_turned_former_ally() {
+        use std::time::Duration;
+
+        use bevy::time::TimeUpdateStrategy;
+
+        // #7546 (`0x4238C6`): `spits::fly` checks `hates`, so a former ally turned by effect 14
+        // is struck while an unturned ally is spared.
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )))
+            .insert_resource(Heights::row(&[0x40; 8]))
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<Dice>()
+            .add_message::<fight::Hit>()
+            .add_message::<crate::sfx::PlayAt>()
+            .add_systems(Update, fly);
+
+        let origin = crate::iso::ground(1.5, 0.5);
+        let mut spitter_mind = ai::Mind::new(
+            origin,
+            opensacred_rules::ways::HOSTILE,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (74, 5),
+        );
+        spitter_mind.side = 2;
+        let spitter = app.world_mut().spawn(spitter_mind).id();
+        let mut ally_mind = ai::Mind::new(
+            origin,
+            opensacred_rules::ways::HOSTILE,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (76, 5),
+        );
+        ally_mind.side = 2;
+        let unturned = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(origin),
+                GlobalTransform::from_translation(origin),
+                InTheWay::of(0, 0, None),
+                ally_mind.clone(),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 5,
+                },
+            ))
+            .id();
+        ally_mind.turned = true;
+        let turned = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(origin),
+                GlobalTransform::from_translation(origin),
+                InTheWay::of(0, 0, None),
+                ally_mind,
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 5,
+                },
+            ))
+            .id();
+        app.world_mut().spawn((
+            Transform::from_translation(origin),
+            Flight {
+                spit: Spit::new(false, ([0.0; 3], [100.0, 0.0, 0.0]), &mut Rng::of(1, 2, 3)),
+                spitter,
+                damages: [3.0, 0.0, 0.0, 7.0],
+                level: None,
+                model: None,
+                mesh: Handle::default(),
+                part: 0,
+            },
+        ));
+        app.update();
+        let hits: Vec<Entity> = app
+            .world()
+            .resource::<Messages<fight::Hit>>()
+            .iter_current_update_messages()
+            .map(|h| h.target)
+            .collect();
+        assert_eq!(hits, vec![turned]);
+        assert!(!hits.contains(&unturned));
     }
 }
