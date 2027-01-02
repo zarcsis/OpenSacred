@@ -13,6 +13,8 @@ const ADRENALINE_FADE: f32 = 255.0 / 800.0;
 pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let end = parts.end();
     let due = act.due();
+    let combo = around.combo_runs();
+    let hero_level = parts.body.level();
     let Around {
         commands,
         speed,
@@ -20,7 +22,9 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         factors,
         graphs,
         creatures,
+        ways,
         points,
+        followers,
         ..
     } = around;
     let Parts {
@@ -78,7 +82,12 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             launch(arts, making.art),
             making.art,
             (hero, playing.target),
-            creatures.contains(playing.target),
+            is_friend(
+                (hero, hero_level, playing.target),
+                creatures,
+                followers,
+                ways,
+            ),
         );
         if let Some(boon) = boon {
             info!("making: {} gives {bearer} {:?}", making.art, boon.effects);
@@ -234,9 +243,12 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     .repeat()
                     .set_speed(speed.0 * factor);
             }
-            playing.stance = arts::stance_at_act(making.art).or(Some(0));
+            if !combo {
+                playing.stance = arts::stance_at_act(making.art).or(Some(0));
+            }
         }
     }
+    set_stance_at_act(playing, making.art, combo);
     if finished {
         end(commands);
     }

@@ -941,7 +941,7 @@ fn an_attacke_strikes_its_target_or_the_next_within_its_reach() {
 #[test]
 fn an_attacke_with_its_target_gone_ends_strikes_nothing_or_plays_on_by_its_kind() {
     assert_eq!(attacke_target_gone(GLADIATOR), TargetGone::Ends);
-    assert_eq!(attacke_target_gone(9), TargetGone::Ends);
+    assert_eq!(attacke_target_gone(9), TargetGone::EndsWithRunner);
     assert_eq!(attacke_target_gone(8), TargetGone::Points);
     for kind in [SERAPHIM, 3, 4, 5, 6, 7] {
         assert_eq!(attacke_target_gone(kind), TargetGone::PlaysOn);

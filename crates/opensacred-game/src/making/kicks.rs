@@ -238,12 +238,15 @@ pub(super) fn viper(around: &mut Around, parts: &mut Parts, act: &mut Act) {
 pub(super) fn roar(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let end = parts.end();
     let ready = act.ready();
+    let hero_level = parts.body.level();
     let Around {
         commands,
         dice,
         creatures,
         ranks,
+        ways,
         sparks,
+        followers,
         ..
     } = around;
     let Parts {
@@ -266,9 +269,18 @@ pub(super) fn roar(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     if playing.struck == 0 && ready {
         playing.struck = 1;
         playing.act();
-        let here = creatures
-            .get(playing.target)
-            .map_or(here, |(_, at, ..)| at.translation());
+        let here = if is_friend(
+            (hero, hero_level, playing.target),
+            creatures,
+            followers,
+            ways,
+        ) {
+            creatures
+                .get(playing.target)
+                .map_or(here, |(_, at, ..)| at.translation())
+        } else {
+            here
+        };
         if let Some(record) = arts.tables.weapon_arts.iter().find(|a| a.id == making.art) {
             let radius = arts::roar_radius(record, playing.level);
             let slide = arts::roar_knockback(record, playing.level);
@@ -319,6 +331,7 @@ pub(super) fn hurl(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let hit = parts.hit();
     let end = parts.end();
     let due = act.due();
+    let combo = around.combo_runs();
     let Around {
         commands,
         speed,
@@ -357,6 +370,7 @@ pub(super) fn hurl(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         return;
     };
     if playing.struck > 0 || !due(point, done) {
+        set_stance_at_act(playing, making.art, combo);
         if finished {
             end(commands);
         }
@@ -432,7 +446,7 @@ pub(super) fn hurl(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             .repeat()
             .set_speed(speed.0 * factor);
     }
-    playing.stance = arts::stance_at_act(making.art);
+    set_stance_at_act(playing, making.art, combo);
 }
 
 /// The Gladiator's throw: below 0.6 left of its clip the weapon leaves his hand toward his

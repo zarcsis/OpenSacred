@@ -71,6 +71,8 @@ pub struct Listed<T> {
     pub alive: bool,
     /// Whether the hero may strike it, alive and hostile to him (`0x549000`).
     pub strikes: bool,
+    /// Whether it is a living friend of the hero (his follower, alive and not hostile, `0x5490B0`).
+    pub friend: bool,
     /// Its `Creature.pak` class.
     pub class: u8,
     /// Its level.
@@ -94,9 +96,9 @@ pub enum Aim<T> {
 ///
 /// The first step is the order's (`0x542B5B`), on its creature as the launch test takes it
 /// (`0x51D840`): the kind 1 and the jumps on one he may strike, the kind 4 on a body, else
-/// refused; the kind 0 on one he may strike, else at the point; the kind 3 at the point; a boon
-/// and the kinds 2 and 5 on the hero, save the kind 2 on a friend alive (`0x5490B0`), as the next
-/// ones (docs/decisions/arts.md, "Combo's self-boon after a kill").
+/// refused; the kind 0 on its creature (hostile, peaceful or dead), else at the point; the kind 3
+/// at the point; a boon and the kinds 2 and 5 on the hero, save the kind 2 on a friend alive
+/// (`0x5490B0`), as the next ones (docs/decisions/arts.md, "Combo's self-boon after a kill").
 ///
 /// The next ones take their creature anew by the art's kind (`0x4FE870`, from `0x4FEA68`):
 ///
@@ -110,7 +112,7 @@ pub enum Aim<T> {
 ///   among those he may strike ([`step_score`]), its nearness against the best so far, the step's
 ///   creature first (`0x4FEB85`–`0x4FEC8B`);
 /// - the kind 4 keeps a body, else takes the first of the list not alive (`0x4FEABA`);
-/// - the kind 0 keeps a creature he may strike, else the order's point.
+/// - the kind 0 keeps its creature (hostile, peaceful or dead), else the order's point.
 ///
 /// None where a jump, the kind 1 or the kind 4 finds none: the combo ends.
 pub fn step_target<T: Copy + PartialEq>(
@@ -124,7 +126,7 @@ pub fn step_target<T: Copy + PartialEq>(
     let style = arts::style(art);
     let own = target.filter(|&target| target != hero);
     let strikes = |id: T| listed.iter().any(|l| l.id == id && l.strikes);
-    let friend = |id: T| listed.iter().any(|l| l.id == id && l.alive && !l.strikes);
+    let friend = |id: T| listed.iter().any(|l| l.id == id && l.alive && l.friend);
     let body =
         |id: T| dead.iter().any(|&(e, _)| e == id) || listed.iter().any(|l| l.id == id && !l.alive);
     let known = |id: T| {
@@ -137,14 +139,7 @@ pub fn step_target<T: Copy + PartialEq>(
     };
     if matches!(
         style,
-        Some(
-            Style::Boon
-                | Style::Frenzy
-                | Style::Bolts
-                | Style::Glance
-                | Style::Changeling
-                | Style::Dash
-        )
+        Some(Style::Boon | Style::Frenzy | Style::Bolts | Style::Glance)
     ) || matches!(launch, Some(2 | 5))
     {
         if launch == Some(2)
@@ -153,7 +148,7 @@ pub fn step_target<T: Copy + PartialEq>(
         {
             return Some(Aim::On(own, true));
         }
-        return Some(Aim::On(hero, style == Some(Style::Dash)));
+        return Some(Aim::On(hero, false));
     }
     if !given {
         return Some(match launch {
@@ -164,7 +159,7 @@ pub fn step_target<T: Copy + PartialEq>(
             Some(1) => own
                 .filter(|&own| strikes(own))
                 .map_or(Aim::Refused, |own| Aim::On(own, true)),
-            _ => Aim::On(own.filter(|&own| strikes(own)).unwrap_or(hero), true),
+            _ => Aim::On(own.unwrap_or(hero), true),
         });
     }
     if arts::JUMPS.contains(&art) {
@@ -201,18 +196,16 @@ pub fn step_target<T: Copy + PartialEq>(
                 best.map(|(id, _)| Aim::On(id, true))
             }
         },
-        _ => Some(Aim::On(
-            own.filter(|&own| strikes(own)).unwrap_or(hero),
-            true,
-        )),
+        _ => Some(Aim::On(own.unwrap_or(hero), true)),
     }
 }
 
 /// Whether the combo's runner (`0x4FE870`) gives the next step at this run of a step's art `art`
-/// in play: only once it has acted, its executor's runs after the act calling the runner, and
-/// then where less than 0.3 of its clip's loop in play is left, `left`, or the art is the
-/// multi-shot, or the standing slot is in play, `standing` (`0x4FE9BE` to `0x4FE9DF`).
-/// A cast, `cast_left` the seconds of its clip left, calls the runner only below 0.5 s
+/// in play: for a weapon art (`cast_left` none), either the standing slot is in play (`standing`,
+/// waiving both the act and `< 0.3` checks when `+0x214` empties first, `0x4FF2A0`–`0x4FF2B7`,
+/// `0x4FE9DF`), or it has acted and either less than 0.3 of its clip is left or it is the
+/// multi-shot (`0x4FE9BE`–`0x4FE9CD`); for a cast (`cast_left` the seconds of its clip left),
+/// only once it has acted, below 0.5 s left, and with `< 0.3` left or `standing`
 /// (`0x51D61F`–`0x51D63F`; docs/re/arts.md, "A hero's combos").
 pub fn next_step_due(
     acted: bool,
@@ -221,9 +214,10 @@ pub fn next_step_due(
     standing: bool,
     cast_left: Option<f32>,
 ) -> bool {
-    acted
-        && cast_left.is_none_or(|seconds| seconds < CAST_LEFT)
-        && (left < RUNNER_LEFT || art == MULTI_SHOT || standing)
+    match cast_left {
+        Some(seconds) => acted && seconds < CAST_LEFT && (left < RUNNER_LEFT || standing),
+        None => standing || (acted && (left < RUNNER_LEFT || art == MULTI_SHOT)),
+    }
 }
 
 /// A combo's step: its art and the level it makes it at, the art's with its bonus as the step took
@@ -415,6 +409,7 @@ mod tests {
             at: Spot::new(x, 0.0),
             alive,
             strikes: alive,
+            friend: false,
             class,
             level,
         };
@@ -446,7 +441,8 @@ mod tests {
         let run = (target, given);
         assert_eq!(aim((1071, Some(1)), run, &list, &dead), Some(Aim::Refused));
         assert_eq!(aim((1034, Some(4)), run, &list, &dead), on(body));
-        assert_eq!(aim((1071, Some(0)), run, &list, &dead), on(hero));
+        assert_eq!(aim((1071, Some(0)), run, &list, &dead), on(body));
+        assert_eq!(aim((1071, Some(0)), (None, given), &list, &dead), on(hero));
         assert_eq!(
             aim((1003, Some(1)), (None, given), &list, &dead),
             Some(Aim::Refused)
@@ -499,12 +495,73 @@ mod tests {
             Some(Aim::On(hero, false))
         );
         assert_eq!(aim((1094, Some(2)), run, &list, &dead), on(foe));
-        // The kind 0 keeps a creature it may strike, else the order's point.
+        // The kind 0 keeps its creature (hostile, peaceful or dead), else the order's point.
         assert_eq!(aim((1071, Some(0)), run, &list, &dead), on(foe));
         assert_eq!(
             aim((1071, Some(0)), (Some(body), given), &list, &dead),
-            on(hero)
+            on(body)
         );
+        assert_eq!(aim((1071, Some(0)), (None, given), &list, &dead), on(hero));
+
+        // #7523: launch-2 rejects peaceful non-followers and dead followers, accepting only a
+        // living follower (`friend == true && alive`); `1022`/`1023` (Changeling) and `1028`/`1029`
+        // (Dash) are launch 0 and keep their target creature and point rather than falling into the
+        // boon arm.
+        let (peaceful, follower, dead_follower) = (10, 11, 12);
+        let mixed = [
+            Listed {
+                id: peaceful,
+                at: Spot::new(15.0, 0.0),
+                alive: true,
+                strikes: false,
+                friend: false,
+                class: 2,
+                level: 1,
+            },
+            Listed {
+                id: follower,
+                at: Spot::new(25.0, 0.0),
+                alive: true,
+                strikes: false,
+                friend: true,
+                class: 2,
+                level: 1,
+            },
+            Listed {
+                id: dead_follower,
+                at: Spot::new(35.0, 0.0),
+                alive: false,
+                strikes: false,
+                friend: true,
+                class: 2,
+                level: 1,
+            },
+        ];
+        for given in [false, true] {
+            assert_eq!(
+                aim((1015, Some(2)), (Some(peaceful), given), &mixed, &dead),
+                Some(Aim::On(hero, false))
+            );
+            assert_eq!(
+                aim((1015, Some(2)), (Some(dead_follower), given), &mixed, &dead),
+                Some(Aim::On(hero, false))
+            );
+            assert_eq!(
+                aim((1015, Some(2)), (Some(follower), given), &mixed, &dead),
+                on(follower)
+            );
+            for art in [1022, 1023, 1028, 1029] {
+                assert_eq!(
+                    aim((art, Some(0)), (Some(foe), given), &list, &dead),
+                    on(foe)
+                );
+                assert_eq!(
+                    aim((art, Some(0)), (Some(peaceful), given), &mixed, &dead),
+                    on(peaceful)
+                );
+                assert_eq!(aim((art, Some(0)), (None, given), &list, &dead), on(hero));
+            }
+        }
     }
 
     #[test]
@@ -516,7 +573,14 @@ mod tests {
         assert!(next_step_due(true, 0.29, 1059, false, None));
         assert!(next_step_due(true, 0.9, 1005, false, None));
         assert!(next_step_due(true, 0.9, 1059, true, None));
-        assert!(!next_step_due(false, 0.9, 1059, true, None));
+        // #7524: a weapon art whose standing slot plays (`+0x214` empty) calls the runner even
+        // before acting, whereas an unacted spell cast (`Some(_)`) never does.
+        assert!(next_step_due(false, 0.9, 1057, true, None));
+        assert!(!next_step_due(false, 0.9, 1005, false, None));
+        assert!(!next_step_due(false, 0.9, 7, true, Some(0.1)));
+        assert!(!next_step_due(false, 0.25, 7, false, Some(0.4)));
+        assert!(next_step_due(true, 0.9, 7, true, Some(0.4)));
+        assert!(!next_step_due(true, 0.3, 7, false, Some(0.4)));
         assert!(!next_step_due(true, 0.25, 7, false, Some(0.6)));
         assert!(next_step_due(true, 0.25, 7, false, Some(0.4)));
         assert!(!next_step_due(true, 0.35, 7, false, Some(0.4)));
@@ -671,6 +735,7 @@ mod tests {
             at: Spot::new(x, 0.0),
             alive: true,
             strikes: true,
+            friend: false,
             class,
             level: 1,
         };
@@ -709,18 +774,19 @@ mod tests {
     fn a_launch_type_2_step_on_a_living_friend_is_made_on_the_friend() {
         let (hero, friend, corpse, foe) = (1, 2, 3, 4);
         let origin = (hero, Spot::new(0.0, 0.0), 1);
-        let entry = |id, alive, strikes| Listed {
+        let entry = |id, alive, strikes, friend| Listed {
             id,
             at: Spot::new(30.0, 0.0),
             alive,
             strikes,
+            friend,
             class: 2,
             level: 1,
         };
         let list = [
-            entry(friend, true, false),
-            entry(corpse, false, false),
-            entry(foe, true, true),
+            entry(friend, true, false, true),
+            entry(corpse, false, false, true),
+            entry(foe, true, true, false),
         ];
         let all = |_: Spot| true;
         // Launch 2 on a living friend keeps the friend, at the first step and later, even for a

@@ -84,17 +84,21 @@ fn fall(
 ) {
     for (hero, mut body, mut transform, mut downed, by) in &mut heroes {
         body.stop();
-        commands.entity(hero).try_remove::<(
-            crate::attack::Attack,
-            crate::attack::Striking,
-            crate::making::Making,
-            crate::making::Playing,
-            crate::pickup::Picks,
-            crate::pickup::Picking,
-            crate::pickup::Collects,
-            crate::doors::Opens,
-            crate::signposts::Reads,
-        )>();
+        commands
+            .entity(hero)
+            .try_remove::<(
+                crate::attack::Attack,
+                crate::attack::Striking,
+                crate::making::Making,
+                crate::making::Playing,
+                crate::making::PointLevel,
+                crate::pickup::Picks,
+                crate::pickup::Picking,
+                crate::pickup::Collects,
+                crate::doors::Opens,
+                crate::signposts::Reads,
+            )>()
+            .insert(crate::making::Cut);
         if let Some(attacker) = by.and_then(|by| places.get(by.0).ok()) {
             downed.from = attacker.translation();
         }
@@ -325,6 +329,7 @@ fn pushed(
                 crate::attack::Striking,
                 crate::making::Making,
                 crate::making::Playing,
+                crate::making::PointLevel,
             )>()
             .try_remove::<(
                 crate::pickup::Picks,
@@ -332,7 +337,8 @@ fn pushed(
                 crate::pickup::Collects,
                 crate::doors::Opens,
                 crate::signposts::Reads,
-            )>();
+            )>()
+            .insert(crate::making::Cut);
         if let Some(clips) = clips.as_deref()
             && let Some(player) = clips.player
             && let Ok((mut player, mut transitions)) = players.get_mut(player)
@@ -1100,6 +1106,7 @@ mod tests {
         assert!(!app.world().get::<Body>(hero).unwrap().ordered());
         assert!(app.world().get::<crate::attack::Attack>(hero).is_none());
         assert!(app.world().get::<crate::making::Making>(hero).is_none());
+        assert!(app.world().get::<crate::making::Cut>(hero).is_some());
 
         // Set `KnockHeld` to expire while `Pushed` still has 80 units left (2 ticks at 40 u/tick):
         // `KnockHeld` must stay while `Pushed` is active and clear once `Pushed` ends.

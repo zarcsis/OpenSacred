@@ -186,8 +186,37 @@ pub(super) struct Around<'w, 's> {
     /// The hero's creature kind and trampling horses for `0x4F7E10`/`0x54A6D0` step checks.
     pub(super) hero: Option<Res<'w, crate::hero::Hero>>,
     pub(super) tramplers: Query<'w, 's, (), With<crate::trample::Trampling>>,
+    /// The hero's followers, for launch-type-2 friend checks (`0x5490B0`).
+    pub(super) followers: Query<'w, 's, &'static crate::followers::Follower>,
     /// The loaded game tables (`tables/items.ron` for [`arts::RING_ITEM`]'s reach).
     pub(super) data: Option<Res<'w, crate::game::Data>>,
+}
+
+/// Whether `target` is a living friend of `hero` on `hero_level` (`0x5490B0`, `0x549080`,
+/// `0x449930`): a living, non-hostile follower of `hero` standing on the same building floor.
+pub(super) fn is_friend(
+    (hero, hero_level, target): (Entity, crate::terrain::Level, Entity),
+    creatures: &Living,
+    followers: &Query<&crate::followers::Follower>,
+    ways: &Query<&crate::crowd::InTheWay>,
+) -> bool {
+    target != hero
+        && creatures
+            .get(target)
+            .is_ok_and(|(_, _, mind, health)| health.current > 0 && !mind.hostile())
+        && followers
+            .get(target)
+            .is_ok_and(|follower| follower.master == hero)
+        && ways.get(target).ok().and_then(|way| way.level) == hero_level
+}
+
+/// Sets `playing.stance` for an art that ends at its act (`1079`, `1083`, `1084`, `1094`;
+/// `arts::stance_at_act`) once it has acted and no combo runs (`0x4FEEDB`–`0x4FEF0D`): under a
+/// combo the action stays in sub-state 1 so the runner waits for `< 0.3` left or the blend's end.
+pub(super) fn set_stance_at_act(playing: &mut Playing, art: u16, combo: bool) {
+    if playing.struck > 0 && !combo && playing.stance.is_none() {
+        playing.stance = arts::stance_at_act(art);
+    }
 }
 
 impl Around<'_, '_> {
@@ -206,6 +235,8 @@ pub(super) struct Parts<'a, 'w> {
     pub(super) hero: Entity,
     /// Its order.
     pub(super) making: &'a Making,
+    /// The building floor on which [`Making::point`] was picked ([`PointLevel`]).
+    pub(super) point_level: Option<crate::terrain::Level>,
     /// Its fight's values.
     pub(super) combat: Option<&'a Combat>,
     /// Its size, whose reach with a creature's its strikes take (`0x4DBC60`, #642).
@@ -360,6 +391,7 @@ pub(super) fn make(
                 Option<&crate::attack::Attack>,
                 Option<&crate::talk::Talking>,
                 Has<crate::ai::Shoos>,
+                Option<&PointLevel>,
             ),
         ),
         (
@@ -391,7 +423,7 @@ pub(super) fn make(
         base,
         effects,
         on_the_way,
-        (unseen, striking, attack, talking, shooed),
+        (unseen, striking, attack, talking, shooed, point_level),
     ) in &mut heroes
     {
         let Some((player, transitions)) =
@@ -426,6 +458,7 @@ pub(super) fn make(
             transform,
             body,
             making,
+            point_level: point_level.map(|level| level.0),
             combat,
             size: size.map_or(minds::SIZE, |size| size.0),
             holding,
@@ -684,7 +717,11 @@ pub(super) fn advance<'a>(
         }
         None if playing.stance.is_some() => 1.0,
         None => {
-            end(commands);
+            if playing.is_cast() && playing.struck == 0 {
+                cut_art(commands, hero);
+            } else {
+                end(commands);
+            }
             return None;
         }
     };

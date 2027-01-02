@@ -27,9 +27,12 @@ pub fn attacke_target(target: Option<Candidate>, others: &[Candidate]) -> Option
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TargetGone {
     /// It ends at the next tick, its clip playing on, without the combos' runner, so that a
-    /// running combo ends: the Gladiator's 1059 and the Daemon's 1092 (`0x4FF827`, `0x4FF82E`,
-    /// `0x5199E4`, `0x5199EB`).
+    /// running combo ends: the Gladiator's 1059 (`0x4FF827`, `0x4FF82E`).
     Ends,
+    /// It ends at the next tick outside a combo, and under a combo falls through to the
+    /// executor's tail and reaches the combos' runner (`0x4FEEDB` holding sub-state 1 until
+    /// `< 0.3` left): the Daemon's 1092 (`0x5199E4`, `0x5199EB`).
+    EndsWithRunner,
     /// It goes on to its hit points, at each turning to the order's point and striking nothing,
     /// its act at its last: the Dwarf's 1080 without a gun (`0x514CA8`).
     Points,
@@ -43,7 +46,8 @@ pub enum TargetGone {
 /// ([`TargetGone`]).
 pub fn attacke_target_gone(kind: u32) -> TargetGone {
     match kind {
-        2 | 9 => TargetGone::Ends,
+        2 => TargetGone::Ends,
+        9 => TargetGone::EndsWithRunner,
         8 => TargetGone::Points,
         _ => TargetGone::PlaysOn,
     }
