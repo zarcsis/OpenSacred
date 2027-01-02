@@ -912,9 +912,14 @@ fn a_flowers_leap_plays_its_clip_at_the_panthers_rate_by_its_reach() {
         .collect();
     app.update();
     for (flower, rate) in flowers {
-        let clip = app.world().get::<ScriptClip>(flower);
-        let played = clip.and_then(ScriptClip::rate).unwrap_or_default();
+        let clip = app.world().get::<ScriptClip>(flower).unwrap();
+        let played = clip.rate().unwrap_or_default();
         assert!((played - rate).abs() < 1e-3, "{played} for {rate}");
+        assert!(
+            (clip.blend() - opensacred_rules::arts::CLIP_BLEND).abs() < 1e-6,
+            "flower leap 1043 uses Dark Elf 0.5 blend (`0x50A057`), got {}",
+            clip.blend()
+        );
     }
 }
 

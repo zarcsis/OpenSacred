@@ -678,22 +678,25 @@ pub(super) fn script_clips(
                 }
                 continue;
             }
-            // A cast's act at its share of the clip once its blend in has run (`0x51D472`), or
-            // as it ends.
-            let acts = clip.acts_at.is_some_and(|share| {
-                player.animation(node).is_none_or(|active| {
-                    active.is_finished()
-                        || (active.elapsed() >= clip.blended_in
-                            && active.seek_time() >= length * share)
-                })
-            });
             let defending = DEFENDING.contains(&clip.slot);
             let finished = player
                 .animation(node)
                 .is_none_or(|active| active.is_finished());
+            // Blend-in (`+0x241`) clears only once `elapsed() >= clip.blended_in` (`0x51D472`,
+            // `0x521D60`): a short clip finishing before `blended_in` does not emit `ClipActs`
+            // or `ArtHit`.
             let blended = player
                 .animation(node)
-                .is_none_or(|active| active.is_finished() || active.elapsed() >= clip.blended_in);
+                .is_none_or(|active| active.elapsed() >= clip.blended_in);
+            clip.blended = blended;
+            // A cast's act at its share of the clip once its blend in has run (`0x51D472`), or
+            // as it ends once blended in.
+            let acts = clip.acts_at.is_some_and(|share| {
+                blended
+                    && player.animation(node).is_none_or(|active| {
+                        active.is_finished() || active.seek_time() >= length * share
+                    })
+            });
             if defending {
                 clip.defending_on = blended;
             }
@@ -793,8 +796,10 @@ pub(super) fn script_clips(
                 .cloned()
                 .unwrap_or_default();
             let mut points = opensacred_rules::arts::hit_points(&floats);
-            if points.is_empty() && clip.half {
-                points.push(0.5);
+            if clip.half {
+                // `Hardhit` strikes once at its first point in `(0, 1]`, else `0.5`
+                // (`0x4FF0B0`, `0x5038F0`; `opensacred_rules::arts::hardhit_point`).
+                points = vec![opensacred_rules::arts::hardhit_point(&points)];
             }
             clip.hits = Some(points);
         }
@@ -828,9 +833,9 @@ pub(super) fn script_clips(
         let raw_rate = if unblended_standing {
             1.0
         } else {
-            clip.rate
-                .unwrap_or_else(|| combat.map_or(1.0, |combat| combat.0.speed / 100.0))
-                * slot_factor
+            clip.rate.unwrap_or_else(|| {
+                combat.map_or(1.0, |combat| combat.0.speed / 100.0) * clip.rate_scale
+            }) * slot_factor
         };
         let factor = if stand_in { 1.0 } else { factors.of(&handle) };
         let rate = if unblended_standing {
@@ -853,6 +858,7 @@ pub(super) fn script_clips(
         active.set_repeat(repeat).set_speed(speed.0 * rate);
         clip.played_rate = speed.0 * rate * npc.time;
         clip.blended_in = blend_secs;
+        clip.blended = blend_secs <= 0.0;
         clip.defending_on = DEFENDING.contains(&clip.slot) && blend_secs <= 0.0;
         clip.held_shift = 0.0;
         clip.playing = Some((node, handle));
@@ -957,10 +963,9 @@ pub(super) fn hero_script_clips(
         } else {
             1.0
         };
-        let raw_rate = clip
-            .rate
-            .unwrap_or_else(|| combat.map_or(1.0, |combat| combat.0.speed / 100.0))
-            * slot_factor;
+        let raw_rate = clip.rate.unwrap_or_else(|| {
+            combat.map_or(1.0, |combat| combat.0.speed / 100.0) * clip.rate_scale
+        }) * slot_factor;
         let factor = if stand_in { 1.0 } else { factors.of(&handle) };
         let rate = raw_rate * factor;
         let blend_secs = if clip.unblended {
@@ -975,6 +980,7 @@ pub(super) fn hero_script_clips(
             .set_speed(speed.0 * rate);
         clip.played_rate = speed.0 * rate;
         clip.blended_in = blend_secs;
+        clip.blended = blend_secs <= 0.0;
         clip.defending_on = DEFENDING.contains(&clip.slot) && blend_secs <= 0.0;
         clip.playing = Some((node, handle));
     }

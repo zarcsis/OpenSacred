@@ -326,12 +326,20 @@ impl crate::doings::Saves for ScriptClip {
             held_shift: 0.0,
             unblended: false,
             blend: CLIP_IN.as_secs_f32(),
+            rate_scale: 1.0,
             blended_in: 0.0,
+            blended: false,
             played_rate: 1.0,
             defending_on: false,
         })
     }
 }
+
+/// Marks an NPC whose `Attacke` ended early on no target in reach (`0x4FF80A`, `0x504071`,
+/// `0x506EF6`, `0x50B360`, `0x50D40A`, `0x50EDDA`, `0x5199D5`), carrying its executor's standing
+/// blend (`opensacred_rules::arts::attacke_end_blend`) for [`stance`]. Not serialised.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct AttackeEnded(pub f32);
 
 /// Remaining standing blend-out seconds during which a creature's defending slot (`53..=65`)
 /// stays in play (`+0x64`) after its defending [`ScriptClip`] ended (`0x545204`, `0x544F06`,
@@ -369,11 +377,16 @@ pub struct ScriptClip {
     pub(super) unblended: bool,
     /// Wanted blend passed to `opensacred_rules::arts::clip_blend` (`0x593320`): `0.25` by
     /// default (`CLIP_IN`), `0.2` (`RIDER_BLEND`) for creature spells `1..=72` and teleports
-    /// (`0x521C14`).
+    /// (`0x521C14`), or the executor's blend (`0.5`/`0.15`/`0.25`) for creature weapon arts.
     pub(super) blend: f32,
+    /// Factor multiplying the creature's attack speed (`combat.0.speed / 100.0`) when [`Self::rate`]
+    /// is `None` (e.g. `0.73` for Seraphim `Attacke` 1071 slot 211, `0x891080`).
+    pub(super) rate_scale: f32,
     /// Actual blend duration in seconds computed when this clip started playing (`0.0` when
     /// unblended), used to gate [`ClipActs`] and [`ArtHit`] until blend-in finishes (`0x51D472`).
     pub(super) blended_in: f32,
+    /// Whether blend-in has completed (`+0x241` cleared, `0x51D472`) while the clip is playing.
+    pub(super) blended: bool,
     /// The effective clip playback speed (`GameSpeed * rate * npc.time`, or `GameSpeed * rate`
     /// for the hero) applied when this clip started playing, used to convert defending cutoff and
     /// remaining-time caps between clip seconds and game seconds (`0x544C58`, `0x545204`).
@@ -444,7 +457,9 @@ impl ScriptClip {
             held_shift: 0.0,
             unblended: false,
             blend: CLIP_IN.as_secs_f32(),
+            rate_scale: 1.0,
             blended_in: 0.0,
+            blended: false,
             played_rate: 1.0,
             defending_on: false,
         }
@@ -541,6 +556,53 @@ impl ScriptClip {
     #[cfg(test)]
     pub(crate) fn rate(&self) -> Option<f32> {
         self.rate
+    }
+
+    /// Sets the wanted blend passed to `opensacred_rules::arts::clip_blend` (`0x593320`).
+    pub(crate) fn with_blend(mut self, blend: f32) -> Self {
+        self.blend = blend;
+        self
+    }
+
+    /// Sets the multiplier applied to the creature's attack speed when [`Self::rate`] is `None`
+    /// (for non-fixed executor rates such as Seraphim `Attacke` 1071's `0.73`, `0x891080`).
+    pub(crate) fn with_rate_scale(mut self, rate_scale: f32) -> Self {
+        self.rate_scale = rate_scale;
+        self
+    }
+
+    /// Whether this clip has started playing and finished blending in (`+0x241 == 0`, `0x51D472`).
+    pub(crate) fn is_blended(&self) -> bool {
+        self.playing.is_some() && self.blended
+    }
+
+    /// Whether every hit point of this playing art clip has already been emitted (including an
+    /// empty hit-point list on its first post-blend run, `0x4FF7AB`).
+    pub(crate) fn all_hits_passed(&self) -> bool {
+        self.playing.is_some()
+            && self
+                .hits
+                .as_ref()
+                .is_some_and(|hits| self.passed >= hits.len())
+    }
+
+    /// The wanted blend (`0x593320`).
+    #[cfg(test)]
+    pub(crate) fn blend(&self) -> f32 {
+        self.blend
+    }
+
+    /// The non-fixed attack-speed multiplier (`1.0` unless scaled by an executor such as `1071`).
+    #[cfg(test)]
+    pub(crate) fn rate_scale(&self) -> f32 {
+        self.rate_scale
+    }
+
+    /// Marks this clip as playing with blend state `blended` for unit tests of post-blend art ticks.
+    #[cfg(test)]
+    pub(crate) fn set_playing_for_test(&mut self, blended: bool) {
+        self.playing = Some((AnimationNodeIndex::new(0), Handle::default()));
+        self.blended = blended;
     }
 
     /// The length of its clip in seconds, once it plays, at its own rate.

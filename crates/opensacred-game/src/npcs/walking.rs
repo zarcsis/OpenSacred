@@ -1179,6 +1179,7 @@ pub fn stance(
                 Has<Halted>,
                 Has<ClipEnded>,
                 Has<ShotClipEnded>,
+                Option<&AttackeEnded>,
                 Has<crate::making::Knocked>,
             ),
         ),
@@ -1198,7 +1199,7 @@ pub fn stance(
         walk,
         talks,
         plays,
-        (aloft, mind, steered, halted, clip_ended, shot_ended, knocked),
+        (aloft, mind, steered, halted, clip_ended, shot_ended, attacke_ended, knocked),
     ) in &npcs
     {
         if halted {
@@ -1209,6 +1210,9 @@ pub fn stance(
         }
         if shot_ended {
             commands.entity(entity).remove::<ShotClipEnded>();
+        }
+        if attacke_ended.is_some() {
+            commands.entity(entity).remove::<AttackeEnded>();
         }
         let (Some(clips), Some(player)) = (&npc.graph, npc.player) else {
             continue;
@@ -1304,6 +1308,8 @@ pub fn stance(
             let rate = if reversed { -rate } else { rate };
             let blend = if knocked {
                 Duration::ZERO
+            } else if let Some(ended) = attacke_ended {
+                Duration::from_secs_f32(opensacred_rules::arts::clip_blend(ended.0, 1.0))
             } else if clip_ended {
                 CLIP_BACK
             } else if shot_ended {

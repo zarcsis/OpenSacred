@@ -1956,3 +1956,188 @@ fn slowed_npc_includes_time_factor_in_strike_and_script_clip_blend() {
         "expected ~0.50 script weight over 0.2 s slowed blend, got {script_weight}"
     );
 }
+
+#[test]
+fn script_clips_holds_clip_acts_before_blend_in_falls_back_hardhit_point_and_scales_rate() {
+    // #7532 (`0x51D472`, `0x521D60`, `0x505DA1`, `0x4FF0B0`):
+    // 1. A cast clip finishing before `blended_in` ends without emitting `ClipActs`.
+    // 2. A `Hardhit` clip whose first hit point is `> 1.0` falls back to `0.5`.
+    // 3. A non-fixed `rate_scale` (`0.73`) multiplies `Combat.speed / 100.0` in `script_clips`.
+    use bevy::asset::AssetApp;
+    use bevy::time::TimeUpdateStrategy;
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::prelude::MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        bevy::animation::AnimationPlugin,
+    ))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        60,
+    )))
+    .init_asset::<Gltf>()
+    .init_resource::<WorldTick>()
+    .insert_resource(hero::GameSpeed(1.0))
+    .init_resource::<crate::motions::Factors>()
+    .add_message::<ArtHit>()
+    .add_systems(Update, script_clips);
+
+    let mut short_anim = AnimationClip::default();
+    short_anim.set_duration(0.04);
+    let mut long_anim = AnimationClip::default();
+    long_anim.set_duration(1.0);
+    let mut idle_anim = AnimationClip::default();
+    idle_anim.set_duration(1.0);
+    let (short_handle, long_handle, idle_handle) = {
+        let mut clips = app.world_mut().resource_mut::<Assets<AnimationClip>>();
+        (
+            clips.add(short_anim),
+            clips.add(long_anim),
+            clips.add(idle_anim),
+        )
+    };
+    let mut named = bevy::platform::collections::HashMap::default();
+    named.insert(Box::from("SHORT_CAST"), short_handle.clone());
+    named.insert(Box::from("OVER_HARDHIT"), long_handle.clone());
+    named.insert(Box::from("SERA_211"), long_handle.clone());
+    let gltf_handle = app.world_mut().resource_mut::<Assets<Gltf>>().add(Gltf {
+        scenes: Vec::new(),
+        named_scenes: Default::default(),
+        meshes: Vec::new(),
+        named_meshes: Default::default(),
+        materials: Vec::new(),
+        named_materials: Default::default(),
+        nodes: Vec::new(),
+        named_nodes: Default::default(),
+        skins: Vec::new(),
+        named_skins: Default::default(),
+        default_scene: None,
+        animations: vec![short_handle, long_handle],
+        named_animations: named,
+        source: None,
+    });
+
+    let mut npcs_data = bare_npcs();
+    npcs_data.slots.insert(
+        "test_model".into(),
+        motions::Slots::of([
+            (154, "SHORT_CAST"),
+            (202, "OVER_HARDHIT"),
+            (211, "SERA_211"),
+        ]),
+    );
+    npcs_data.points.insert("OVER_HARDHIT".into(), vec![1.5]);
+    npcs_data.points.insert("SERA_211".into(), vec![0.4]);
+    app.insert_resource(npcs_data);
+
+    let spawn_npc = |app: &mut App, clip: ScriptClip| {
+        let mut graph = AnimationGraph::new();
+        let idle = graph.add_clip(idle_handle.clone(), 1.0, graph.root);
+        let idle_again = graph.add_clip(idle_handle.clone(), 1.0, graph.root);
+        let graph_handle = app
+            .world_mut()
+            .resource_mut::<Assets<AnimationGraph>>()
+            .add(graph);
+        let mut player = AnimationPlayer::default();
+        let mut transitions = AnimationTransitions::new();
+        transitions
+            .play(&mut player, idle, Duration::ZERO)
+            .repeat()
+            .set_speed(1.0);
+        let player_entity = app
+            .world_mut()
+            .spawn((
+                player,
+                transitions,
+                AnimationGraphHandle(graph_handle.clone()),
+            ))
+            .id();
+        let mut combat = fight::Combat(opensacred_rules::fight::combat(
+            &opensacred_rules::fight::Base::default(),
+            1,
+            Default::default(),
+            &[],
+            &opensacred_rules::fight::Rules::default(),
+        ));
+        combat.0.speed = 100.0;
+        app.world_mut()
+            .spawn((
+                Npc {
+                    model: "test_model".into(),
+                    gltf: gltf_handle.clone(),
+                    names: ClipNames::default(),
+                    graph: Some(Clips {
+                        graph: graph_handle,
+                        idle,
+                        walk: None,
+                        run: None,
+                        fly: None,
+                        stance: None,
+                        idle_again,
+                        stance_again: None,
+                        talk: None,
+                        fun: [None; 4],
+                        attacks: Vec::new(),
+                        dying: Vec::new(),
+                        scripted: HashMap::new(),
+                        layered: None,
+                    }),
+                    player: Some(player_entity),
+                    hands_empty: true,
+                    instrument: None,
+                    hits: Hits {
+                        class: 0,
+                        share: 1.0,
+                    },
+                    pace: 1.0,
+                    time: 1.0,
+                    stilled: None,
+                },
+                combat,
+                clip,
+            ))
+            .id()
+    };
+
+    // Short cast clip (`0.04 s` duration vs `0.2 s` `blended_in` at rate `1.0`).
+    let caster = spawn_npc(&mut app, ScriptClip::casting(154, 0.5, 1.0));
+    // Hardhit clip with `points[0] = 1.5 > 1.0` -> must fall back to `[0.5]`.
+    let hitter = spawn_npc(
+        &mut app,
+        ScriptClip::art(202, true, Some(1.0)).with_blend(opensacred_rules::arts::CLIP_BLEND),
+    );
+    // Seraphim `1071` clip with non-fixed `rate_scale = 0.73` and `blend = 0.5`.
+    let seraphim = spawn_npc(
+        &mut app,
+        ScriptClip::art(211, false, None)
+            .with_blend(opensacred_rules::arts::CLIP_BLEND)
+            .with_rate_scale(0.73),
+    );
+
+    // Update 1 (`dt = 0`): clips start.
+    app.update();
+    assert_eq!(
+        app.world().get::<ScriptClip>(hitter).unwrap().hits,
+        Some(vec![0.5]),
+        "Hardhit clip with points[0] > 1.0 must fall back to 0.5"
+    );
+    let sera_clip = app.world().get::<ScriptClip>(seraphim).unwrap();
+    let expected_rate = app.world().resource::<hero::GameSpeed>().0 * 0.73;
+    assert!(
+        (sera_clip.played_rate - expected_rate).abs() < 1e-4,
+        "expected played_rate {expected_rate}, got {}",
+        sera_clip.played_rate
+    );
+
+    // Update 2 (`+0.06 s`): `caster` clip (`0.04 s`) is finished while `elapsed = 0.06 < 0.2 s`
+    // (`blended_in`). Update 3 observes finished state -> removes `ScriptClip` without `ClipActs`.
+    app.update();
+    app.update();
+    assert!(
+        app.world().get::<ScriptClip>(caster).is_none(),
+        "finished short cast clip should end"
+    );
+    assert!(
+        app.world().get::<ClipActs>(caster).is_none(),
+        "cast clip finishing before blended_in must not emit ClipActs"
+    );
+}
