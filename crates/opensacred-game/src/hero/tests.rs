@@ -1790,13 +1790,23 @@ fn clips_standing_respects_shooed_and_hero_applies_gait_fallback_speeds() {
     let points = std::collections::HashMap::new();
     let presets = ["IDLE", "WALK", "RUN"];
     let run_only = crate::motions::Slots::of([(1, "IDLE"), (40, "RUN")]);
-    let run_clips =
-        crate::game::clips_of_slots(Some(&run_only), presets, (1, 0, false), &hits, &points);
+    let run_clips = crate::game::clips_of_slots(
+        Some(&run_only),
+        presets,
+        (1, 0, false, false),
+        &hits,
+        &points,
+    );
     assert_eq!(run_clips.gait_fallbacks, [true, false]);
 
     let walk_only = crate::motions::Slots::of([(1, "IDLE"), (27, "WALK")]);
-    let walk_clips =
-        crate::game::clips_of_slots(Some(&walk_only), presets, (1, 0, false), &hits, &points);
+    let walk_clips = crate::game::clips_of_slots(
+        Some(&walk_only),
+        presets,
+        (1, 0, false, false),
+        &hits,
+        &points,
+    );
     assert_eq!(walk_clips.gait_fallbacks, [false, true]);
 
     let mut hero = Hero::new("hero.glb".into(), Default::default(), Vec3::ZERO);

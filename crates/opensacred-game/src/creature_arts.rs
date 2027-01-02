@@ -441,8 +441,9 @@ fn start(
             .unwrap_or(slot);
         let rank = rank.map_or(fight::Rank::Common, |rank| rank.0);
         let level = rules.creature_spell_level(mind.level, rank);
+        let halved = arms.is_some_and(npcs::Arms::two);
         let factor = record.map_or(1.0, |record| {
-            arts::held_factor(arts::factor(record, level), class == 8)
+            arts::held_factor(arts::factor(record, level), halved)
         });
         // The Seraphim's 1018 and 1019 give their effects at their point (`0x5038F0`), as the
         // hero's boons do.
@@ -1350,8 +1351,8 @@ fn volleys(
         let here = transform.translation;
         let at = target_at.translation();
         transform.rotation = crate::hero::facing(at - here);
-        // The art's level in play and its factor at it, halved for two blades (`0x4EA3F0`).
-        let class = arms.class();
+        // The art's level in play and its unhalved factor at it: a thrown dagger emits event 5
+        // directly at `0x44E53F` without passing through `0x4EA3F0`.
         let rank = rank.map_or(fight::Rank::Common, |rank| rank.0);
         let level = rules.creature_spell_level(mind.level, rank);
         let factor = arts_tables
@@ -1363,9 +1364,7 @@ fn volleys(
                     .iter()
                     .find(|record| record.id == casts::HURLED_BLADES)
             })
-            .map_or(1.0, |record| {
-                arts::held_factor(arts::factor(record, level), class == 8)
-            });
+            .map_or(1.0, |record| arts::factor(record, level));
         let (to, d) = arts::throw_end(here.xz().into(), at.xz().into(), false);
         let (model, texture, size) = npcs.held_model(dagger).map_or(
             (None, None, crate::arrows::size(0)),
@@ -3035,5 +3034,151 @@ mod tests {
         assert!(blocked_app.world().get::<Ordered>(trapped).is_none());
         assert!(blocked_app.world().get::<npcs::Walk>(trapped).is_none());
         assert!(!blocked_app.world().get::<Mind>(trapped).unwrap().fighting());
+    }
+
+    #[test]
+    fn dual_kind_zero_halves_creature_art_and_minimummy_1013_volley_stays_unhalved() {
+        // #7516 (a) & (c): `start` halves on `Arms::two()` (including two kind-0 weapons where
+        // `class == 0`), while `volleys` throws minimummy 1013 daggers unhalved (`0x44E53F`).
+        let dual_kind_zero = npcs::Arms::for_test(
+            opensacred_rules::fight::Base::default(),
+            &[(100, 5, Some(0)), (101, 5, Some(0))],
+            &[],
+        );
+        assert_eq!(dual_kind_zero.class(), 0);
+        assert!(dual_kind_zero.two());
+        let dual_blades = npcs::Arms::for_test(
+            opensacred_rules::fight::Base::default(),
+            &[(100, 5, Some(1)), (101, 5, Some(1))],
+            &[],
+        );
+        assert_eq!(dual_blades.class(), 8);
+        assert!(dual_blades.two());
+
+        let art_1059 = opensacred_data::tables::WeaponArt {
+            id: 1059,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [10.0, 0.0],
+            distance: 0,
+            launch: 1,
+            factor: [2.0, 0.0],
+            value_58: [0.0; 2],
+            value_60: [0; 2],
+            value_68: [0; 2],
+            classes: 0xFF,
+            flags: 0,
+        };
+        let art_1013 = opensacred_data::tables::WeaponArt {
+            id: casts::HURLED_BLADES,
+            factor: [2.4, 0.0],
+            ..art_1059.clone()
+        };
+        let hero_arts = crate::arts::HeroArts {
+            tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: Vec::new(),
+                weapon_arts: vec![art_1059, art_1013],
+            }),
+            ..default()
+        };
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::events::Made>()
+            .add_message::<crate::voices::Speak>()
+            .init_resource::<fight::Rules>()
+            .init_resource::<crate::frame::WorldTick>()
+            .insert_resource(ClipDice(crate::seed::dice(0)))
+            .insert_resource(hero_arts.clone())
+            .add_systems(Update, start);
+        let target = app
+            .world_mut()
+            .spawn((GlobalTransform::default(), crate::hero::Body::standing()))
+            .id();
+        let make = |app: &mut App, arms: npcs::Arms| {
+            app.world_mut()
+                .spawn((
+                    Ordered { art: 1059, target },
+                    Mind::new(
+                        Vec3::ZERO,
+                        0x1,
+                        (false, false),
+                        None,
+                        [70.0, 180.0],
+                        (204, 2),
+                    ),
+                    arms,
+                    Transform::default(),
+                    GlobalTransform::default(),
+                ))
+                .id()
+        };
+        let single_arms = npcs::Arms::for_test(
+            opensacred_rules::fight::Base::default(),
+            &[(100, 5, Some(0))],
+            &[],
+        );
+        let e_single = make(&mut app, single_arms);
+        let e_dual_zero = make(&mut app, dual_kind_zero);
+        app.update();
+        assert!((app.world().get::<Makes>(e_single).unwrap().factor - 2.0).abs() < 1e-6);
+        assert!((app.world().get::<Makes>(e_dual_zero).unwrap().factor - 1.0).abs() < 1e-6);
+
+        // Minimummy throwing 1013 while dual-wielding blades (class 8): unhalved factor `2.4`.
+        let mut volley_app = App::new();
+        volley_app
+            .add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_secs(1),
+            ))
+            .insert_resource(npcs::Npcs::with_gear(&[]))
+            .init_resource::<fight::Rules>()
+            .insert_resource(hero_arts)
+            .add_systems(Update, volleys);
+        let hero = volley_app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(Vec3::new(200.0, 0.0, 0.0)),
+                crate::hero::Body::standing(),
+            ))
+            .id();
+        let combat = fight::Combat(opensacred_rules::fight::combat(
+            &opensacred_rules::fight::Base::default(),
+            1,
+            Default::default(),
+            &[],
+            &opensacred_rules::fight::Rules::default(),
+        ));
+        volley_app.world_mut().spawn((
+            Volley::new(hero, 1),
+            Transform::default(),
+            Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (192, 2),
+            ),
+            dual_blades,
+            combat,
+        ));
+        for _ in 0..4 {
+            volley_app.update();
+        }
+        let mut thrown_q = volley_app.world_mut().query::<&Thrown>();
+        let thrown = thrown_q
+            .iter(volley_app.world())
+            .next()
+            .expect("minimummy throws dagger");
+        assert!(
+            (thrown.art.1 - 2.4).abs() < 1e-6,
+            "minimummy 1013 volley must stay unhalved, got {}",
+            thrown.art.1
+        );
     }
 }

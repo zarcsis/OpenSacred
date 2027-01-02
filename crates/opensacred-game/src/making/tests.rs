@@ -700,7 +700,7 @@ fn the_dwarfs_guns_play_at_his_casts_rate() {
     // docs/re/arts.md, "The Dwarf's": the slots 147, 145 and 146 at the stats' `+0x3E` times
     // 0.01, so 1.5 at the casts' speed 150, whatever his attack speed.
     let slots = Slots::of([(147, "FLAMER"), (145, "MORTAR"), (146, "CANNON")]);
-    let guns = super::clips(8, 13, Some(&slots), &HashMap::new());
+    let guns = super::clips(8, 13, false, Some(&slots), &HashMap::new());
     let node = |name: &ArtClipName| hero::ArtNode {
         style: name.style,
         node: None,
@@ -742,7 +742,7 @@ fn the_heroes_arts_play_their_models_clips_with_their_hit_points() {
         "SERA_SPECIAL_MULTI_1H".to_owned(),
         vec![0.137, 0.228, 0.316, 0.454, 0.577, 0.726, 0.747, 0.0],
     )]);
-    let clips = clips(1, 1, Some(&slots), &points);
+    let clips = clips(1, 1, false, Some(&slots), &points);
     let attacke = clips.iter().find(|c| c.style == Style::Attacke).unwrap();
     assert_eq!(attacke.clip.as_deref(), Some("SERA_SPECIAL_MULTI_1H"));
     assert_eq!((attacke.points.len(), attacke.rate), (7, 0.73));
@@ -753,13 +753,13 @@ fn the_heroes_arts_play_their_models_clips_with_their_hit_points() {
     assert_eq!(hardhit.clip, None);
     // The Mage's executor has the generic `Attacke` and `Hardhit` alone of those (#4601); his
     // spells play the clip of their slot whatever he holds, at their own rate (#872).
-    let generic: Vec<_> = super::clips(3, 1, Some(&slots), &points)
+    let generic: Vec<_> = super::clips(3, 1, false, Some(&slots), &points)
         .iter()
         .map(|clip| (clip.style, clip.fixed))
         .collect();
     assert_eq!(generic, [(Style::Attacke, true), (Style::Hardhit, true)]);
     let mage = Slots::of([(155, "MAGE_CAST_MAGIC02"), (161, "MAGE_CAST_MAGIC08")]);
-    let casts = super::clips(3, 4, Some(&mage), &points);
+    let casts = super::clips(3, 4, false, Some(&mage), &points);
     let fireball = arts::style(spells::FIREBALL).unwrap();
     let cast = casts.iter().find(|c| c.style == fireball).unwrap();
     assert_eq!(cast.clip.as_deref(), Some("MAGE_CAST_MAGIC02"));
@@ -3239,6 +3239,142 @@ fn ranged_weapon_bypasses_first_run_way_for_wood_elf_daemon_and_gladiator_1057_1
     assert!(!run(2, 1059, 130, false, true), "Gladiator 1059 melee");
     assert!(!run(5, 1063, 130, false, true), "Wood Elf 1063 melee");
     assert!(!run(9, 1092, 130, false, true), "Daemon 1092 melee");
+}
+
+#[test]
+fn non_zero_distance_art_walks_instead_of_making_across_building_floors() {
+    // #7515 (`0x4FD420`): `order` requires matching floor before `at_order` for `D > 0` arts,
+    // even when horizontal distance lies within `at ± within`.
+    let run = |target_level: crate::terrain::Level| -> (bool, bool) {
+        let mut record = weapon_art(1059, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+        record.launch = 1;
+        record.distance = 80;
+        let mut stage = Stage::new(2, record);
+        stage.app.insert_resource(column_walled(Some(5)));
+        let clip = {
+            let world = stage.app.world_mut();
+            let mut clip = AnimationClip::default();
+            clip.set_duration(1.0);
+            world.resource_mut::<Assets<AnimationClip>>().add(clip)
+        };
+        stage
+            .app
+            .world_mut()
+            .resource_mut::<Clips>()
+            .arts
+            .push(hero::ArtNode {
+                style: Style::Attacke,
+                node: Some(AnimationNodeIndex::new(STAGE_NODE)),
+                clip: Some(clip),
+                points: Vec::new(),
+                rate: 1.0,
+                fixed: true,
+                cast: false,
+                halved: false,
+                blend: 0.2,
+                stand_in: false,
+            });
+        let here = crate::iso::ground(2.5, 5.5);
+        // 1.5 cells ≈ 80.5 world units along row 5, within `80 ± 10`.
+        let there = crate::iso::ground(4.0, 5.5);
+        stage
+            .app
+            .world_mut()
+            .get_mut::<Transform>(stage.hero)
+            .unwrap()
+            .translation = here;
+        let target = stage.creature(there, true, 100);
+        stage
+            .app
+            .world_mut()
+            .entity_mut(target)
+            .insert(crate::crowd::InTheWay::of(0, 0, target_level));
+        stage.app.world_mut().entity_mut(stage.hero).insert(Making {
+            art: 1059,
+            target,
+            point: Some(there),
+            level: None,
+        });
+        stage.app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+        stage.app.update();
+        let world = stage.app.world();
+        (
+            world.get::<Playing>(stage.hero).is_some(),
+            world.get::<OnTheWay>(stage.hero).is_some(),
+        )
+    };
+    assert_eq!(run(None), (true, false));
+    assert_eq!(run(Some((0, 0, 1))), (false, true));
+}
+
+#[test]
+fn dual_kind_zero_clips_and_backbreaker_1010_halve_under_dual_wield() {
+    // #7516 (a) & (b): `choosing::clips` carries `two_weapons_of` (`halved`) even when `class == 0`,
+    // and `making::order` halves Backbreaker 1010's factor when `action.halved` is true.
+    let slots = crate::motions::Slots::of([(210, "GLAD_MULTI"), (202, "GLAD_BB")]);
+    let points = std::collections::HashMap::new();
+    let dual_kind_zero = choosing::clips(2, 0, true, Some(&slots), &points);
+    let single_kind_zero = choosing::clips(2, 0, false, Some(&slots), &points);
+    assert!(
+        dual_kind_zero
+            .iter()
+            .find(|c| c.style == Style::Attacke)
+            .is_some_and(|c| c.halved)
+    );
+    assert!(
+        single_kind_zero
+            .iter()
+            .find(|c| c.style == Style::Attacke)
+            .is_some_and(|c| !c.halved)
+    );
+
+    let run_backbreaker = |halved: bool| -> f32 {
+        let record = weapon_art(1010, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+        let mut stage = Stage::new(2, record);
+        let clip = {
+            let world = stage.app.world_mut();
+            let mut clip = AnimationClip::default();
+            clip.set_duration(1.0);
+            world.resource_mut::<Assets<AnimationClip>>().add(clip)
+        };
+        stage
+            .app
+            .world_mut()
+            .resource_mut::<Clips>()
+            .arts
+            .push(hero::ArtNode {
+                style: Style::Backbreaker,
+                node: Some(AnimationNodeIndex::new(STAGE_NODE)),
+                clip: Some(clip),
+                points: Vec::new(),
+                rate: 1.0,
+                fixed: true,
+                cast: false,
+                halved,
+                blend: 0.2,
+                stand_in: false,
+            });
+        let target = stage.creature(Vec3::X * 50.0, true, 100);
+        stage.app.world_mut().entity_mut(stage.hero).insert(Making {
+            art: 1010,
+            target,
+            point: None,
+            level: None,
+        });
+        stage.app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+        stage.app.update();
+        stage
+            .app
+            .world()
+            .get::<Playing>(stage.hero)
+            .expect("backbreaker starts playing")
+            .factor
+    };
+    let single = run_backbreaker(false);
+    let dual = run_backbreaker(true);
+    let expected = arts::backbreaker_factor(1);
+    assert!((single - expected).abs() < 1e-6, "{single} vs {expected}");
+    assert!((dual - expected * 0.5).abs() < 1e-6, "{dual} vs {expected}");
 }
 
 mod effects;

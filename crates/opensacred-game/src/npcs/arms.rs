@@ -48,6 +48,13 @@ impl Arms {
         class_of(&in_hands)
     }
 
+    /// Whether it holds two weapons (`0x427CD0`, [`two_weapons_of`]): class 8 or two non-shield
+    /// items (including two class-0 weapons).
+    pub fn two(&self) -> bool {
+        let in_hands: Vec<InHand> = self.holding.iter().map(|&(held, _)| held).collect();
+        two_weapons_of(&in_hands, class_of(&in_hands))
+    }
+
     /// Whether it holds a ranged weapon in a hand ([`ranged_of`], `0x54A2A0`).
     pub fn ranged(&self) -> bool {
         let in_hands: Vec<InHand> = self.holding.iter().map(|&(held, _)| held).collect();

@@ -609,7 +609,7 @@ fn load(
         assets,
         &model,
         [idle, walk, run],
-        (class.creature(), held_class, holding.0.gun),
+        (class.creature(), held_class, holding.0.gun, holding.0.two),
         &hits,
         &points,
     );
@@ -692,12 +692,12 @@ fn load(
                 half: None,
             });
             let (class_borne, _) = npcs.hero_gear(&bearing);
-            let gun = npcs.hero_holds(&bearing).gun;
+            let borne_holds = npcs.hero_holds(&bearing);
             let borne = clips_of(
                 assets,
                 &model,
                 presets,
-                (kind, class_borne, gun),
+                (kind, class_borne, borne_holds.gun, borne_holds.two),
                 &hits,
                 &points,
             );
@@ -709,12 +709,12 @@ fn load(
     let bolts = seraphim.then(|| {
         let bare = npcs.hero_put_away(&worn);
         let (class_bare, _) = npcs.hero_gear(&bare);
-        let gun = npcs.hero_holds(&bare).gun;
+        let bare_holds = npcs.hero_holds(&bare);
         let clips = clips_of(
             assets,
             &model,
             presets,
-            (kind, class_bare, gun),
+            (kind, class_bare, bare_holds.gun, bare_holds.two),
             &hits,
             &points,
         );
@@ -872,12 +872,18 @@ pub fn clips_of(
     assets: &Path,
     model: &str,
     presets: [&str; 3],
-    (kind, class, gun): (u32, u8, bool),
+    (kind, class, gun, two): (u32, u8, bool, bool),
     hits: &std::collections::HashMap<String, [f32; 2]>,
     points: &std::collections::HashMap<String, Vec<f32>>,
 ) -> forms::Clips {
     let slots = motions::Slots::read(&assets.join(model)).ok();
-    clips_of_slots(slots.as_ref(), presets, (kind, class, gun), hits, points)
+    clips_of_slots(
+        slots.as_ref(),
+        presets,
+        (kind, class, gun, two),
+        hits,
+        points,
+    )
 }
 
 /// Pure helper backing [`clips_of`]: builds [`forms::Clips`] (including `0x5467A0` walk/run gait
@@ -885,7 +891,7 @@ pub fn clips_of(
 pub(crate) fn clips_of_slots(
     slots: Option<&motions::Slots>,
     presets: [&str; 3],
-    (kind, class, gun): (u32, u8, bool),
+    (kind, class, gun, two): (u32, u8, bool, bool),
     hits: &std::collections::HashMap<String, [f32; 2]>,
     points: &std::collections::HashMap<String, Vec<f32>>,
 ) -> forms::Clips {
@@ -946,6 +952,7 @@ pub(crate) fn clips_of_slots(
     let arts = making::clips(
         kind,
         opensacred_rules::arts::executors_class(class, gun),
+        two,
         slots,
         points,
     );

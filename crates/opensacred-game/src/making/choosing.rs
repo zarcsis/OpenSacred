@@ -4,11 +4,13 @@
 
 use super::*;
 
-/// The clips of the arts' actions of a hero of type `kind` holding what is of `class`, by the
-/// slots of its model, `slots`, and the hit points of the motions, `points` (`npcs::hit_points`).
+/// The clips of the arts' actions of a hero of type `kind` holding what is of `class` (and
+/// dual-wielding where `halved`, `0x427CD0`, `Holds::two`), by the slots of its model, `slots`,
+/// and the hit points of the motions, `points` (`npcs::hit_points`).
 pub fn clips(
     kind: u32,
     class: u8,
+    halved: bool,
     slots: Option<&Slots>,
     points: &HashMap<String, Vec<f32>>,
 ) -> Vec<ArtClipName> {
@@ -121,7 +123,7 @@ pub fn clips(
             rate: action.rate,
             fixed: action.fixed,
             cast: action.cast,
-            halved: class == 8,
+            halved,
             blend: action.blend,
         })
     })
