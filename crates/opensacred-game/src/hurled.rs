@@ -171,13 +171,12 @@ fn dress(
 }
 
 /// Whether the hurled weapon's thrower is still in the art's action at its hit, by which the hit
-/// takes the arts' roll (`0x56BC81`, #3381): its clip still playing, `flown` seconds after the
-/// throw of `clip_left` seconds left, the thrower `alive` and `left` nothing for another action:
-/// a walk (whose click sets the action 1 at the next tick, `0x4EE289`), an attack (whose order
-/// sets it 0, `0x4E06DD`), a knock (the event 3, `0x54E6D0`). Another art ordered while the clip
-/// plays leaves the action as it is.
-fn in_the_art(flown: f32, clip_left: f32, alive: bool, left: bool) -> bool {
-    flown < clip_left && alive && !left
+/// takes the arts' roll (`0x56BC81`, #3381): `making::Playing` is still present (including during
+/// a queued `Attack` waiting for `lets_go` and during the 2-tick post-stance window until the art
+/// ends, and cleared as soon as a walk, engaged attack, or knock cancels the art) and the thrower
+/// is `alive`.
+fn in_the_art(playing: bool, alive: bool) -> bool {
+    playing && alive
 }
 
 /// The art of the hurled weapon, whose hit sparks its strike bursts.
@@ -250,6 +249,7 @@ fn throw(
     mut commands: Commands,
     mut sets: Option<ResMut<WeaponSets>>,
     (npcs, tables): (Option<Res<Npcs>>, Option<Res<Tables>>),
+    data: Option<Res<crate::game::Data>>,
     (heights, buildings): (
         Option<Res<Heights>>,
         Option<Res<crate::buildings::Buildings>>,
@@ -305,7 +305,12 @@ fn throw(
                 thrower: hero,
                 art: (hurls.level, hurls.factor),
                 clip_left: hurls.clip_left,
-                size: crate::arrows::size(0),
+                // `0x428CE0`: the hurled item's own `items.pak +0x14` size (`tables.item_size`),
+                // falling back to size 0 (`50`) when `items.ron` lacks it.
+                size: data
+                    .as_deref()
+                    .and_then(|data| data.0.tables.item_size(item_id))
+                    .unwrap_or_else(|| crate::arrows::size(0)),
             },
             DespawnOnExit(AppState::InGame),
         ));
@@ -331,7 +336,7 @@ fn fly(
     time: Res<Time>,
     (heights, buildings): (Res<Heights>, Option<Res<crate::buildings::Buildings>>),
     rules: Res<fight::Rules>,
-    arts: Option<Res<HeroArts>>,
+    (arts, experience): (Option<Res<HeroArts>>, Option<Res<fight::Experience>>),
     tables: Option<Res<Tables>>,
     mut dice: ResMut<Dice>,
     (mut hits, mut sparks): (
@@ -343,12 +348,7 @@ fn fly(
         &Combat,
         Option<&crate::fight::Base>,
         Option<&Health>,
-        Option<&Body>,
-        (
-            Has<crate::attack::Attack>,
-            Has<fight::Pushed>,
-            Has<fight::Downed>,
-        ),
+        Has<crate::making::Playing>,
     )>,
     creatures: Query<
         (
@@ -360,9 +360,17 @@ fn fly(
                 Option<&crate::ai::Mind>,
                 Option<&crate::npcs::Arms>,
                 Has<crate::riding::Ridden>,
+                Option<&crate::crowd::InTheWay>,
             ),
         ),
-        (Without<Dies>, Without<Body>, Without<Flying>),
+        (
+            Without<Dies>,
+            Without<Body>,
+            Without<Flying>,
+            Without<crate::backbreaker::TakenUp>,
+            Without<crate::carried::Carried>,
+            Without<crate::sectors::Unlinked>,
+        ),
     >,
 ) {
     for (entity, mut transform, mut flight) in &mut flying {
@@ -392,7 +400,9 @@ fn fly(
             let point = Vec2::from(point);
             creatures
                 .iter()
-                .filter(|(_, _, health, ..)| health.current > 0)
+                .filter(|(_, _, health, _, (_, _, _, way))| {
+                    health.current > 0 && way.and_then(|way| way.level) == flight.level
+                })
                 .find(|(_, place, _, size, _)| {
                     let size = size.map_or(crate::arrows::size(0), |size| size.0);
                     arts::blade_touches(
@@ -401,11 +411,17 @@ fn fly(
                         flight.size,
                     )
                 })
-                .map(|(target, _, _, _, (mind, arms, ridden))| {
-                    (target, struck_at(thrower_type, mind, arms, ridden), point)
+                .map(|(target, _, _, _, (mind, arms, ridden, _))| {
+                    let hostile = mind.is_some_and(|mind| mind.hostile());
+                    (
+                        target,
+                        struck_at(thrower_type, mind, arms, ridden),
+                        hostile,
+                        point,
+                    )
                 })
         });
-        if let (Some((target, struck_at, _)), Some(tables)) = (struck, tables.as_deref()) {
+        if let (Some((target, struck_at, hostile, _)), Some(tables)) = (struck, tables.as_deref()) {
             let item = tables.values(&flight.item);
             // Its own record (`0x5BEB30(-1)`), carrying flat scaled socketed damages (`0x5BFB60`)
             // and its own bonus slots (never socketed items' bonus records, `0x56ACD0`), by the
@@ -418,13 +434,35 @@ fn fly(
             let strength = thrower.map_or(0.0, |(combat, base, ..)| {
                 combat.attributes[0] + base.map_or(0.0, |base| f32::from(base.extras[0]))
             });
-            let in_art =
-                thrower.is_some_and(|(_, _, health, body, (attacking, pushed, downed))| {
-                    let alive = health.is_none_or(|health| health.current > 0);
-                    let walking = body.is_some_and(|body| body.moving().is_some());
-                    let left = walking || attacking || pushed || downed;
-                    in_the_art(flight.flown, flight.clip_left, alive, left)
-                });
+            let in_art = thrower.is_some_and(|(_, _, health, playing)| {
+                let alive = health.is_none_or(|health| health.current > 0);
+                in_the_art(playing, alive)
+            });
+            // Read `1013`'s level in play and factor at hit time (`0x56BE95`, `0x580A10`,
+            // `0x4D1AF0(1013)`), after the thrown weapon has left the hero's hand and its bonuses
+            // have been refitted out.
+            let (art_level, art_factor) = arts
+                .as_deref()
+                .and_then(|arts| {
+                    let record = arts
+                        .tables
+                        .weapon_arts
+                        .iter()
+                        .find(|record| record.id == HURLED)?;
+                    let level = arts
+                        .arts
+                        .level_in_play(
+                            HURLED,
+                            opensacred_rules::arts::Creature {
+                                kind: arts.kind,
+                                level: experience.as_deref().map_or(1, |e| e.level),
+                                player: true,
+                            },
+                        )
+                        .unwrap_or(0);
+                    Some((level, arts::factor(record, level)))
+                })
+                .unwrap_or(flight.art);
             let skills = arts
                 .as_deref()
                 .map(|arts| arts.skills.clone())
@@ -440,18 +478,20 @@ fn fly(
                 fixed.map(|d| d.round()),
                 if in_art { "the arts' roll" } else { "no roll" }
             );
-            if marks_undead(struck_at, &item) {
+            // Only mark undead when `0x548F60` admits the hit (`hostile`), never on peaceful
+            // undead whose hit `fight::resolve` drops (`0x56BC81`, `0x56AE38`).
+            if hostile && marks_undead(struck_at, &item) {
                 commands.entity(target).insert(crate::undead::Marked);
             }
             hits.write(fight::Hit {
                 attacker: flight.thrower,
                 target,
-                share: flight.art.1,
+                share: art_factor,
                 ranged: false,
                 // The arts' roll by the thrower's `A` of what he holds now, the weapon out of his
                 // hand, while his action is the art's; none after (the kind 3 never takes the
                 // plain one).
-                art: in_art.then_some(flight.art.0),
+                art: in_art.then_some(art_level),
                 fixed: None,
                 kind: fight::Kind::Hurled(fixed),
                 word: fight::Word::None,
@@ -466,7 +506,7 @@ fn fly(
             continue;
         }
         // It falls where it struck, or at its arc's end, the item on the ground.
-        let land = struck.map_or(at, |(_, _, hit_at)| hit_at);
+        let land = struck.map_or(at, |(_, _, _, hit_at)| hit_at);
         let ground_y = heights
             .standing(land.x, land.y, flight.level)
             .unwrap_or(ground);
@@ -496,7 +536,9 @@ impl Plugin for HurledPlugin {
         app.insert_resource(Dice(crate::seed::dice(1013)))
             .add_systems(
                 Update,
-                (throw, fly)
+                // `fly` runs before `throw` so a newly thrown weapon waits for `sets::Hurled` to
+                // unequip the hand and refit stats/skills/art levels before its first flight hit.
+                (fly, throw)
                     .chain()
                     .after(Step::Models)
                     .in_set(Playing)
@@ -511,13 +553,12 @@ mod tests {
 
     #[test]
     fn the_hit_takes_the_arts_roll_while_the_throwers_clip_plays_and_no_order_came() {
-        // Within the clip's last seconds the action is the art's; after its end, none.
-        assert!(in_the_art(0.1, 0.3, true, false));
-        assert!(!in_the_art(0.3, 0.3, true, false));
-        assert!(!in_the_art(0.5, 0.3, true, false));
-        // Another action, or the thrower's death, ends it at once.
-        assert!(!in_the_art(0.1, 0.3, true, true));
-        assert!(!in_the_art(0.1, 0.3, false, false));
+        // Takes the arts' roll while `making::Playing` is present and the thrower is alive
+        // (`0x56BC81`); none once `Playing` is gone or the thrower is dead.
+        assert!(in_the_art(true, true));
+        assert!(!in_the_art(false, true));
+        assert!(!in_the_art(true, false));
+        assert!(!in_the_art(false, false));
     }
 
     #[test]
@@ -964,5 +1005,338 @@ mod tests {
         // without the socket ring's +50 class-5 bonus slot.
         assert_eq!(damages[1], 108.0);
         assert!(app.world().get::<crate::undead::Marked>(target).is_none());
+    }
+
+    #[test]
+    fn hurled_weapon_uses_item_size_filters_floor_and_taken_up_checks_hostility_playing_and_live_level()
+     {
+        // #7535 (a)(b)(c) (`0x428CE0`, `0x600340`, `0x56BC81`–`0x56BE95`):
+        // 1. `throw` reads `data.0.tables.item_size(item_id)` instead of hardcoding size 50.
+        let mut throw_app = App::new();
+        let item_rec = opensacred_data::tables::Item {
+            slot: 7900,
+            kind: 2,
+            class: 0,
+            subclass: 0,
+            name: "TEST_SWORD".into(),
+            texture: 0,
+            sprite: 0,
+            byte_03: 0,
+            words_08: [0; 2],
+            words_14: [80, 0, 0, 0, 0, 0, 0, 0],
+            bytes_34: [0; 3],
+            byte_57: 0,
+            words_58: [0; 10],
+        };
+        let expected_size = crate::arrows::size(80);
+        assert_ne!(expected_size, crate::arrows::size(0));
+        let item_data = crate::game::Data(std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::from("no assets"),
+            world: opensacred_data::world::World {
+                sectors: Vec::new(),
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::with_items(vec![item_rec]),
+            shadows: None,
+        }));
+        let mut sets = WeaponSets::default();
+        sets.halves[0][1] = Some(Dropped {
+            kind: opensacred_rules::drops::Kind::Other,
+            item: 7900,
+            level: 1,
+            key: 0,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        });
+        throw_app
+            .add_plugins(MinimalPlugins)
+            .insert_resource(sets)
+            .insert_resource(Tables::of_items(&[]))
+            .insert_resource(item_data)
+            .add_message::<crate::sets::Hurled>()
+            .add_systems(Update, throw);
+        throw_app.world_mut().spawn((
+            Transform::default(),
+            Body::standing(),
+            Hurls {
+                at: Vec3::new(100.0, 0.0, 0.0),
+                level: 1,
+                factor: 3.0,
+                clip_left: 0.5,
+            },
+        ));
+        throw_app.update();
+        let mut q = throw_app.world_mut().query::<&Flying>();
+        let flight = q.iter(throw_app.world()).next().expect("weapon flying");
+        assert!(
+            (flight.size - expected_size).abs() < 1e-6,
+            "hurled weapon must use items.pak +0x14 size ({expected_size}), got {}",
+            flight.size
+        );
+
+        // 2. `fly` filters by `InTheWay.level == flight.level`, excludes `TakenUp`/`Carried`/
+        //    `Unlinked`, marks undead only when hostile, uses `Has<making::Playing>` for
+        //    `in_the_art` (true during queued Attack / post-stance window, false after canceled
+        //    walk), and reads live post-unequip `HeroArts` level/factor at hit time.
+        let mut app = App::new();
+        let entry_1013 = opensacred_data::heroes::HeroArt {
+            table: 2,
+            id: HURLED,
+            level: 2,
+            bonus: 0,
+            flags: 0,
+            time: 15.0,
+            factor: 1.0,
+            remaining: 0.0,
+        };
+        let mut hero_arts = HeroArts::new_game(
+            &crate::tables::Tables::new(std::path::Path::new("no assets")),
+            2,
+            &[entry_1013],
+            Vec::new(),
+            None,
+        );
+        let rec_1013 = opensacred_data::tables::WeaponArt {
+            id: HURLED,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [10.0, 2.0],
+            distance: 0,
+            launch: 1,
+            factor: [2.75, 0.25],
+            value_58: [0.0; 2],
+            value_60: [0; 2],
+            value_68: [0; 2],
+            classes: 0,
+            flags: 0,
+        };
+        hero_arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: Vec::new(),
+            weapon_arts: vec![rec_1013],
+        });
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Heights::row(&[0x40; 4]))
+            .init_resource::<fight::Rules>()
+            .init_resource::<fight::Experience>()
+            .insert_resource(hero_arts)
+            .insert_resource(Tables::of_items(&[]))
+            .insert_resource(Dice(crate::seed::dice(1)))
+            .add_message::<fight::Hit>()
+            .add_message::<crate::hit_sparks::Spark>()
+            .add_systems(Update, fly);
+
+        let mut undead_item = fight::ItemValues::default();
+        undead_item.damage[0] = [10.0, 10.0];
+        undead_item.bonuses[0] = opensacred_rules::fight::Bonus {
+            condition: u16::from(opensacred_rules::undead::CLASS),
+            effect: opensacred_rules::fight::CRITICAL,
+            value: 1,
+        };
+        let dropped_weapon = Dropped {
+            kind: opensacred_rules::drops::Kind::Other,
+            item: 7900,
+            level: 1,
+            key: 0,
+            quality: 0,
+            amount: 1,
+            values: Some(undead_item),
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        let combat = Combat(opensacred_rules::fight::combat(
+            &opensacred_rules::fight::Base::default(),
+            1,
+            Default::default(),
+            &[],
+            &opensacred_rules::fight::Rules::default(),
+        ));
+        let spawn_flight = |app: &mut App, thrower: Entity, flown: f32, clip_left: f32| {
+            app.world_mut()
+                .spawn((
+                    Transform::default(),
+                    Flying {
+                        item: dropped_weapon.clone(),
+                        from: Vec2::ZERO,
+                        to: Vec2::new(100.0, 0.0),
+                        height: 10.0,
+                        time: 10.0,
+                        flown,
+                        level: None,
+                        thrower,
+                        // Deliberately stale pre-unequip snapshot (level 9, factor 5.0):
+                        art: (9, 5.0),
+                        clip_left,
+                        size: 5.0,
+                    },
+                ))
+                .id()
+        };
+
+        // Thrower with `Playing` AND queued `Attack` AND `flown > clip_left` (post-stance window):
+        // `in_the_art` must still be `true`!
+        let thrower_playing = app
+            .world_mut()
+            .spawn((
+                combat,
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                crate::making::Playing::for_test(),
+                crate::attack::Attack::ordered(Entity::PLACEHOLDER),
+            ))
+            .id();
+        // Skipped creatures at `(5, 0)`: wrong floor, `TakenUp`, `Carried`, `Unlinked`.
+        let upstairs = Some((1, 2, 1));
+        let make_undead = |hostile: bool| {
+            let mut m = crate::ai::Mind::new(
+                Vec3::ZERO,
+                1,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (48, opensacred_rules::undead::CLASS),
+            );
+            m.side = opensacred_rules::undead::CLASS;
+            m.turned = !hostile;
+            m
+        };
+        app.world_mut().spawn((
+            GlobalTransform::from_translation(Vec3::new(5.0, 0.0, 0.0)),
+            Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+            crate::arrows::Size(10.0),
+            crate::crowd::InTheWay::of(0, 0, upstairs),
+            make_undead(true),
+        ));
+        app.world_mut().spawn((
+            GlobalTransform::from_translation(Vec3::new(5.0, 0.0, 0.0)),
+            Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+            crate::arrows::Size(10.0),
+            crate::backbreaker::TakenUp::for_test(thrower_playing),
+            make_undead(true),
+        ));
+        app.world_mut().spawn((
+            GlobalTransform::from_translation(Vec3::new(5.0, 0.0, 0.0)),
+            Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+            crate::arrows::Size(10.0),
+            crate::sectors::Unlinked,
+            make_undead(true),
+        ));
+        // Peaceful undead on ground floor: touched, hit emitted (dropped later by `0x548F60`),
+        // MUST NOT receive `undead::Marked`.
+        let peaceful_undead = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(Vec3::new(5.0, 0.0, 0.0)),
+                Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+                crate::arrows::Size(10.0),
+                make_undead(false),
+            ))
+            .id();
+        spawn_flight(&mut app, thrower_playing, 2.0, 0.5);
+        app.update();
+        let hits: Vec<fight::Hit> = app
+            .world()
+            .resource::<Messages<fight::Hit>>()
+            .iter_current_update_messages()
+            .copied()
+            .collect();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].target, peaceful_undead);
+        // Live post-unequip `HeroArts` level = 2, factor = 2.75 + 0.25 * 2 = 3.25 (NOT stale 9/5.0).
+        assert_eq!(hits[0].art, Some(2));
+        assert!((hits[0].share - 3.25).abs() < 1e-6);
+        assert!(
+            app.world()
+                .get::<crate::undead::Marked>(peaceful_undead)
+                .is_none(),
+            "peaceful undead must not be marked by hurled weapon"
+        );
+
+        // Now despawn peaceful undead, spawn hostile undead, and test canceled-walk thrower
+        // (no `Playing` even though `flown < clip_left` and standing still) -> `art: None` AND
+        // hostile undead DOES get `undead::Marked`.
+        app.world_mut()
+            .resource_mut::<Messages<fight::Hit>>()
+            .clear();
+        app.world_mut().despawn(peaceful_undead);
+        let hostile_undead = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(Vec3::new(5.0, 0.0, 0.0)),
+                Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+                crate::arrows::Size(10.0),
+                make_undead(true),
+            ))
+            .id();
+        let thrower_canceled = app
+            .world_mut()
+            .spawn((
+                combat,
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                Body::standing(),
+            ))
+            .id();
+        spawn_flight(&mut app, thrower_canceled, 0.1, 1.0);
+        app.update();
+        let hits: Vec<fight::Hit> = app
+            .world()
+            .resource::<Messages<fight::Hit>>()
+            .iter_current_update_messages()
+            .copied()
+            .collect();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].target, hostile_undead);
+        assert_eq!(
+            hits[0].art, None,
+            "thrower without Playing must not get arts roll even when flown < clip_left"
+        );
+        assert!(
+            app.world()
+                .get::<crate::undead::Marked>(hostile_undead)
+                .is_some(),
+            "hostile undead must be marked by hurled weapon"
+        );
     }
 }

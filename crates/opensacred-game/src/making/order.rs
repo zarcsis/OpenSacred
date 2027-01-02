@@ -1021,10 +1021,22 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     } else {
         arts::strike_factor(arts.kind, record, level, action.halved)
     };
+    // The Gladiator's bare-handed `Attacke` (class 0, slot 210) holds its non-player target once
+    // on clip start without ending what it does (`0x502711`–`0x502772`; docs/re/arts.md, "The
+    // arts' clips", #3429).
+    if let Some(seconds) = arts::attacke_holds(making.art, holding.map(|holding| holding.0.class))
+        && creatures.contains(making.target)
+    {
+        commands
+            .entity(making.target)
+            .entry::<Mind>()
+            .and_modify(move |mut mind| mind.held_at_least(seconds));
+    }
     // The backbreaker tries the hold first (`0x502DF5`–`0x50317E`): where the target holds its
-    // neck bone and the Gladiator holds his right hand bone, it stops and holds the target and
-    // takes it up; else nothing is held or stunned and his clip plays alone (`0x4FF0B0`,
-    // `0x5030E4`, `backbreaker`).
+    // neck bone and the Gladiator holds his right hand bone, it stops and holds the target, sets
+    // `+0x200` bit `0x10` (`0x5030AF`), and takes it up; else nothing is held, stunned, or given
+    // bit `0x10` and his clip plays alone (`0x4FF0B0`, `0x5030E4`, `0x50317E`, `backbreaker`).
+    let mut held_target = style != Style::Backbreaker;
     if style == Style::Backbreaker
         && let Ok((_, at, _, health)) = creatures.get(making.target)
         && crate::backbreaker::can_hold(making.target, hero, children, (bones, worn))
@@ -1032,6 +1044,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         let seconds = arts::backbreaker_hold(experience.level, health.level);
         crate::making::stun(commands, making.target, seconds);
         crate::backbreaker::take_up(commands, making.target, hero, at.rotation());
+        held_target = true;
     }
     // A smite strikes at its own point of its clip, the hurled weapon throws at its own.
     if style == Style::Smite {
@@ -1142,6 +1155,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         stance: None,
         lost: false,
         blend: blend.as_secs_f32(),
+        held_target,
     });
     // The weapons' streaks of the arts that its executor streaks, for its clip (#3454).
     crate::weapon_streaks::lay(
@@ -1191,5 +1205,6 @@ pub(super) fn cast_playing(
         stance: None,
         lost: false,
         blend: arts::clip_blend(action_blend, arts::cast_rate(cast)),
+        held_target: true,
     }
 }

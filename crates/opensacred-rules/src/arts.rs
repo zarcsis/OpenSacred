@@ -1469,8 +1469,9 @@ pub fn first_run_tests_way(launch: u8, distance: i32, kind: u32, art: u16, range
 /// (`0x534FB2`; docs/re/fight.md, "A strike at a holder of the bit `0x10`"), the event `0x100`
 /// too (`0x52FA63`).
 /// The jumps 1003 and 1017 hold it from their first run to their landing, the Vampiress's 1022
-/// and 1023 until her change, the backbreaker 1010 until its let-go (`0x5019BD`) and the Daemon's
-/// 1094 until its point (`0x519B78`); the Seraphim's 1018 and 1019 and the Daemon's charge 1091
+/// and 1023 until her change, the backbreaker 1010 from a successful take-up (`0x5030AF`; skipped
+/// when attach fails at `0x50317E`) until its let-go (`0x5019BD`) and the Daemon's 1094 until its
+/// point (`0x519B78`); the Seraphim's 1018 and 1019 and the Daemon's charge 1091
 /// to their end; the Vampiress's bite 1030 from its act to its end, and the Dwarf's flamethrower
 /// 1085 from its flames to their end (`0x517212`). No other art sets it.
 pub fn holds_bit(art: u16, acts: usize) -> bool {

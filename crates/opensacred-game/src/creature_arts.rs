@@ -1024,6 +1024,12 @@ fn kick(
                             throw: None,
                             unheld: false,
                         });
+                } else {
+                    // Distance `<= 10` writes `+0x24D = -1` (`0x507C49`, `0x5126F1`), ending any
+                    // active knock-back slide (`0x594D59`).
+                    commands
+                        .entity(makes.target)
+                        .remove::<crate::making::Knocked>();
                 }
             }
             // Its distance −1 (`0x507C49`) ends a slide the hero is in (`0x594D59`, `0x594EFC`),
@@ -3499,6 +3505,93 @@ mod tests {
         assert_eq!(
             app.world().get::<npcs::AttackeEnded>(post_maker).copied(),
             Some(npcs::AttackeEnded(arts::attacke_end_blend(2)))
+        );
+    }
+
+    #[test]
+    fn creature_kick_passing_roll_at_short_distance_clears_active_knocked_slide() {
+        // #7535 (d) (`0x507C49`, `0x5126F1`, `0x594D59`): an NPC kick whose roll passes with
+        // knockback distance `<= 10` (`knockback == None`) removes an active `Knocked` slide.
+        let mut app = App::new();
+        let short_kick = opensacred_data::tables::WeaponArt {
+            id: 1068,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [10.0, 2.0],
+            distance: 0,
+            launch: 1,
+            factor: [0.8, 0.1],
+            value_58: [0.0; 2],
+            value_60: [10, 0],
+            value_68: [0; 2],
+            classes: 0,
+            flags: 0,
+        };
+        let mut hero_arts = crate::arts::HeroArts::new_game(
+            &crate::tables::Tables::new(std::path::Path::new("no assets")),
+            4,
+            &[],
+            Vec::new(),
+            None,
+        );
+        hero_arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: Vec::new(),
+            weapon_arts: vec![short_kick],
+        });
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<fight::Rules>()
+            .insert_resource(hero_arts)
+            .insert_resource(KickDice(crate::spawning::Rng::of(1, 2, 3)))
+            .add_message::<fight::Hit>()
+            .add_message::<crate::hit_sparks::Spark>()
+            .add_message::<crate::sfx::Blow>()
+            .add_systems(Update, kick);
+        let mut target_mind = Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 8),
+        );
+        target_mind.level = 1;
+        let target = app
+            .world_mut()
+            .spawn((
+                Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+                target_mind,
+                crate::making::Knocked {
+                    by: Entity::PLACEHOLDER,
+                    left: 80.0,
+                    held: 0.0,
+                    throw: None,
+                    unheld: false,
+                },
+            ))
+            .id();
+        app.world_mut().spawn((
+            Makes {
+                target,
+                art: 1068,
+                style: Style::Kick,
+                level: 1,
+                factor: 0.9,
+                boon: None,
+            },
+            npcs::ClipActs,
+        ));
+        app.update();
+        assert!(
+            app.world().get::<crate::making::Knocked>(target).is_none(),
+            "NPC kick passing roll with distance <= 10 must clear active Knocked slide"
         );
     }
 }

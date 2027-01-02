@@ -30,6 +30,7 @@ fn an_art_acts_only_once_its_first_clip_has_blended_in() {
         stance: None,
         lost: false,
         blend: 0.2,
+        held_target: true,
     };
     // Past its point at 0.1 s, but blending: it waits.
     assert!(!playing.blended(0.1 / 3.98));
@@ -256,6 +257,7 @@ fn an_art_playing_plays_its_clip_again_after_a_load_its_hits_counted_on() {
         stance: Some(1),
         lost: true,
         blend: 0.0,
+        held_target: true,
     };
     let saved = playing.saved(&Moment::default()).unwrap();
     let text = crate::saves::text_of(&saved).unwrap();
@@ -1707,7 +1709,7 @@ impl Stage {
             .add_message::<Spark>()
             .add_message::<crate::poison_rings::Made>()
             .add_message::<crate::gun_fires::Impact>()
-            .add_systems(Update, make);
+            .add_systems(Update, (make, leaps::jump_stuns).chain());
         let world = app.world_mut();
         let mut player = AnimationPlayer::default();
         let mut transitions = AnimationTransitions::new();
@@ -4088,6 +4090,462 @@ fn aiming_and_order_handle_corpses_hero_mount_raise_1034_and_mortar_1086_floors(
     stage.app.update();
     assert!(stage.app.world().get::<Playing>(stage.hero).is_none());
     assert!(stage.app.world().get::<Refused>(stage.hero).is_some());
+}
+
+#[test]
+fn smite_indexes_filtered_hostiles_attacke_210_holds_once_jump_1003_skips_killed_and_backbreaker_fixes()
+ {
+    // #7534 (a) (`0x4FF9EF`): `smite` assigns post-filter `Candidate.id` indices so dead/missing
+    // entries in `nearest.hostiles` neither shift targets nor drop trailing living hostiles.
+    let record_1012 = weapon_art(1012, [3.6, 0.4], [0.0; 2], ([0; 2], [0; 2]));
+    let mut smite_stage = Stage::new(2, record_1012);
+    let gone = smite_stage.app.world_mut().spawn_empty().id();
+    smite_stage.app.world_mut().despawn(gone);
+    let target = smite_stage.creature(Vec3::X * 20.0, true, 50);
+    let near_a = smite_stage.creature(Vec3::X * 30.0, true, 50);
+    let near_b = smite_stage.creature(Vec3::X * 35.0, true, 50);
+    smite_stage
+        .app
+        .world_mut()
+        .resource_mut::<crate::crowd::Nearest>()
+        .hostiles = vec![gone, target, near_a, near_b];
+    smite_stage.play(Playing {
+        style: Style::Smite,
+        points: vec![1.0 - arts::SMITE_LEFT],
+        ..Playing::stand_in(target)
+    });
+    smite_stage.run(0.7, true);
+    let mut struck = smite_stage.struck();
+    struck.sort();
+    let mut expected = vec![target, near_a, near_b];
+    expected.sort();
+    assert_eq!(
+        struck, expected,
+        "smite must hit exact living hostiles after filtered entries"
+    );
+
+    // #7534 (b) (`0x502711`–`0x502772`): bare-handed Gladiator `Attacke` `1059` (`210`) holds
+    // its target once on clip start (`order`), NOT on every hit point (`strikes::attacke`).
+    let record_1059 = weapon_art(1059, [0.75, 0.05], [0.0; 2], ([0; 2], [0; 2]));
+    let mut atk_stage = Stage::new(2, record_1059);
+    let clip_id = {
+        let mut clip = AnimationClip::default();
+        clip.set_duration(1.0);
+        atk_stage
+            .app
+            .world_mut()
+            .resource_mut::<Assets<AnimationClip>>()
+            .add(clip)
+    };
+    atk_stage
+        .app
+        .world_mut()
+        .resource_mut::<Clips>()
+        .arts
+        .push(hero::ArtNode {
+            style: Style::Attacke,
+            node: Some(AnimationNodeIndex::new(STAGE_NODE)),
+            clip: Some(clip_id),
+            points: vec![0.3, 0.7],
+            rate: 1.0,
+            fixed: false,
+            cast: false,
+            halved: false,
+            blend: 0.0,
+            stand_in: false,
+        });
+    let foe = atk_stage.creature(Vec3::X * 20.0, true, 100);
+    atk_stage
+        .app
+        .world_mut()
+        .entity_mut(atk_stage.hero)
+        .insert(Making {
+            art: 1059,
+            target: foe,
+            point: None,
+            level: None,
+        });
+    // Clip start (`order`): target is held once.
+    atk_stage.run(0.0, true);
+    assert!(
+        atk_stage.app.world().get::<Mind>(foe).unwrap().held(),
+        "bare-handed 1059 must hold target on clip start"
+    );
+    // Simulate hold expiring before hit points: subsequent hit points must NOT re-hold target.
+    let mut rng = crate::spawning::Rng::of(1, 2, 3);
+    {
+        let mut mind = atk_stage.app.world_mut().get_mut::<Mind>(foe).unwrap();
+        for _ in 0..30 {
+            mind.run_timer(0.3, (false, false), &mut rng);
+        }
+    }
+    assert!(!atk_stage.app.world().get::<Mind>(foe).unwrap().held());
+    atk_stage.run(0.35, true);
+    atk_stage.run(0.75, true);
+    assert_eq!(atk_stage.struck(), [foe, foe]);
+    assert!(
+        !atk_stage.app.world().get::<Mind>(foe).unwrap().held(),
+        "bare-handed 1059 hit points must not re-hold target"
+    );
+
+    // #7534 (c) (`0x5008BF`–`0x500978`): lethal Gladiator `1003` jump landing neither stuns nor
+    // spawns light `816` (`holding_sights::unmade`) on killed foes, while survivors still get
+    // stunned and burned.
+    let mut lethal_app = App::new();
+    let entry_1003 = opensacred_data::heroes::HeroArt {
+        table: 2,
+        id: 1003,
+        level: 5,
+        bonus: 0,
+        flags: 0,
+        time: 15.0,
+        factor: 1.0,
+        remaining: 0.0,
+    };
+    let mut jump_arts = HeroArts::new_game(
+        &crate::tables::Tables::new(std::path::Path::new("no assets")),
+        2,
+        &[entry_1003],
+        Vec::new(),
+        None,
+    );
+    jump_arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+        spells: Vec::new(),
+        weapon_arts: vec![weapon_art(
+            1003,
+            [190.0, 10.0],
+            [1.8, 0.2],
+            ([0; 2], [0; 2]),
+        )],
+    });
+    lethal_app
+        .add_plugins(MinimalPlugins)
+        .init_resource::<WorldTick>()
+        .insert_resource(GameSpeed(1.0))
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<fight::Rules>()
+        .init_resource::<Experience>()
+        .insert_resource(Dice(Rng::of(1, 2, 3)))
+        .init_resource::<Assets<AnimationClip>>()
+        .init_resource::<Assets<AnimationGraph>>()
+        .init_resource::<crate::motions::Factors>()
+        .init_resource::<crate::crowd::Nearest>()
+        .init_resource::<crate::crowd::Crowd>()
+        .init_resource::<crate::terrain::Heights>()
+        .insert_resource(jump_arts)
+        .add_message::<fight::Hit>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<crate::voices::BattleCry>()
+        .add_message::<crate::events::Made>()
+        .add_message::<crate::bolts::Launch>()
+        .add_message::<crate::spells::Acts>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_message::<crate::sfx::Gunfire>()
+        .add_message::<Spark>()
+        .add_message::<crate::poison_rings::Made>()
+        .add_message::<crate::gun_fires::Impact>()
+        .add_systems(
+            Update,
+            (
+                make,
+                // Simulate `fight::resolve` killing low-HP targets on hit before `jump_stuns`.
+                |mut hits: MessageReader<fight::Hit>, mut q: Query<&mut Health>| {
+                    for hit in hits.read() {
+                        if let Ok(mut h) = q.get_mut(hit.target) {
+                            h.current = h.current.saturating_sub(50);
+                        }
+                    }
+                },
+                leaps::jump_stuns,
+            )
+                .chain(),
+        );
+    let mut player = AnimationPlayer::default();
+    let mut transitions = AnimationTransitions::new();
+    transitions.play(
+        &mut player,
+        AnimationNodeIndex::new(STAGE_NODE),
+        Duration::ZERO,
+    );
+    let player_ent = lethal_app.world_mut().spawn((player, transitions)).id();
+    lethal_app.insert_resource(Clips::played_by(player_ent));
+    let hero = lethal_app
+        .world_mut()
+        .spawn((Transform::default(), Body::standing()))
+        .id();
+    let spawn_goblin = |app: &mut App, at: Vec3, hp: u32| {
+        let mut mind = Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8));
+        mind.thinks.level = 1;
+        app.world_mut()
+            .spawn((
+                GlobalTransform::from_translation(at),
+                mind,
+                Health {
+                    current: hp,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id()
+    };
+    let alive_foe = spawn_goblin(&mut lethal_app, Vec3::X * 50.0, 100);
+    let dead_foe = spawn_goblin(&mut lethal_app, Vec3::Z * 50.0, 10);
+    lethal_app
+        .world_mut()
+        .resource_mut::<crate::crowd::Nearest>()
+        .hostiles = vec![alive_foe, dead_foe];
+    let graph_id = lethal_app.world().resource::<Clips>().graph_id();
+    lethal_app.world_mut().entity_mut(hero).insert((
+        Making {
+            art: 1003,
+            target: alive_foe,
+            point: Some(Vec3::ZERO),
+            level: None,
+        },
+        Playing {
+            style: Style::Jump,
+            node: AnimationNodeIndex::new(STAGE_NODE),
+            graph: graph_id,
+            struck: 1,
+            level: 5,
+            ..Playing::stand_in(alive_foe)
+        },
+    ));
+    let [_, lands] = arts::jump_points(2);
+    lethal_app
+        .world_mut()
+        .get_mut::<AnimationPlayer>(player_ent)
+        .unwrap()
+        .animation_mut(AnimationNodeIndex::new(STAGE_NODE))
+        .unwrap()
+        .seek_to(1.05 - lands);
+    lethal_app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    lethal_app.update();
+    assert!(lethal_app.world().get::<Mind>(alive_foe).unwrap().held());
+    assert!(
+        !lethal_app.world().get::<Mind>(dead_foe).unwrap().held(),
+        "killed foe must not be stunned by 1003 landing"
+    );
+    let burned: Vec<Entity> = crate::holding_sights::unmade(lethal_app.world_mut())
+        .into_iter()
+        .filter(|(burning, _, _)| *burning)
+        .map(|(_, target, _)| target)
+        .collect();
+    assert_eq!(
+        burned,
+        [alive_foe],
+        "light 816 must spawn only on surviving stunned foes, not corpses"
+    );
+
+    // #7534 (d) (`0x5030AF`, `0x50317E`, `0x50182A`, `0x5016E1`):
+    // 1. Failed `1010` `can_hold` (neckless target) sets neither `holds_bit(1010)` nor target hold
+    //    (even after let-go runs).
+    let record_1010 = || weapon_art(1010, [70.0, 6.0], [0.0, 1.0], ([0; 2], [0; 2]));
+    let add_bb_clip = |stage: &mut Stage| {
+        let world = stage.app.world_mut();
+        let mut clip = AnimationClip::default();
+        clip.set_duration(1.0);
+        let clip = world.resource_mut::<Assets<AnimationClip>>().add(clip);
+        world.resource_mut::<Clips>().arts.push(hero::ArtNode {
+            style: Style::Backbreaker,
+            node: Some(AnimationNodeIndex::new(STAGE_NODE)),
+            clip: Some(clip),
+            points: Vec::new(),
+            rate: 1.0,
+            fixed: true,
+            cast: false,
+            halved: false,
+            blend: 0.0,
+            stand_in: false,
+        });
+    };
+    let mut neckless = Stage::new(2, record_1010());
+    add_bb_clip(&mut neckless);
+    let target = neckless.creature(Vec3::X * 50.0, true, 40);
+    neckless.app.world_mut().spawn((
+        Name::new("Bip01 R Hand"),
+        GlobalTransform::IDENTITY,
+        ChildOf(neckless.hero),
+    ));
+    neckless
+        .app
+        .world_mut()
+        .entity_mut(neckless.hero)
+        .insert(Making {
+            art: 1010,
+            target,
+            point: None,
+            level: None,
+        });
+    neckless.run(0.0, true);
+    let playing = neckless.app.world().get::<Playing>(neckless.hero).unwrap();
+    assert!(
+        !playing.holds_bit(1010),
+        "failed 1010 can_hold must not set bit 0x10"
+    );
+    assert!(!neckless.app.world().get::<Mind>(target).unwrap().held());
+    // Let-go on unheld target still leaves `!held`.
+    neckless.run(0.55, true);
+    assert!(
+        !neckless.app.world().get::<Mind>(target).unwrap().held(),
+        "let-go after failed 1010 can_hold must leave target unheld"
+    );
+
+    // 2. Successful `1010` let-go sets target's floor to `body.level()`.
+    let mut floored = Stage::new(2, record_1010());
+    add_bb_clip(&mut floored);
+    let upstairs = Some((1, 2, 1));
+    floored
+        .app
+        .world_mut()
+        .entity_mut(floored.hero)
+        .insert(Body::standing_on(upstairs));
+    let target = floored.creature(Vec3::X * 50.0, true, 40);
+    floored
+        .app
+        .world_mut()
+        .entity_mut(target)
+        .insert(crate::crowd::InTheWay::of(0, 0, None));
+    floored.app.world_mut().spawn((
+        Name::new("Bip01 R Hand"),
+        GlobalTransform::IDENTITY,
+        ChildOf(floored.hero),
+    ));
+    floored
+        .app
+        .world_mut()
+        .spawn((Name::new(NECK), GlobalTransform::IDENTITY, ChildOf(target)));
+    floored
+        .app
+        .world_mut()
+        .entity_mut(floored.hero)
+        .insert(Making {
+            art: 1010,
+            target,
+            point: None,
+            level: None,
+        });
+    floored.run(0.0, true);
+    assert!(
+        floored
+            .app
+            .world()
+            .get::<Playing>(floored.hero)
+            .unwrap()
+            .holds_bit(1010),
+        "successful 1010 can_hold must set bit 0x10 until let-go"
+    );
+    floored.run(0.55, true);
+    assert!(
+        !floored
+            .app
+            .world()
+            .get::<Playing>(floored.hero)
+            .unwrap()
+            .holds_bit(1010),
+        "1010 let-go must clear bit 0x10"
+    );
+    assert_eq!(
+        floored
+            .app
+            .world()
+            .get::<crate::crowd::InTheWay>(target)
+            .unwrap()
+            .level,
+        upstairs,
+        "1010 let-go must put target down on hero's body.level()"
+    );
+}
+
+#[test]
+fn hurled_1013_and_kicks_1060_1072_use_group_zero_and_short_kick_clears_knocked() {
+    // #7535 (d) (`0x4FFB5A`, `0x501CE9`, `0x50438A`, `0x507C49`, `0x5126F1`):
+    // 1. `1013` (Gladiator throw), `1060` (Gladiator kick), and `1072` (Seraphim kick) start
+    //    regeneration with group `None` (`0`), putting a `GROUPS` art (`1030`) on cooldown too.
+    for (kind, art, style, point) in [
+        (2, 1013, Style::Throw, 0.45),
+        (2, 1060, Style::Kick, 0.65),
+        (1, 1072, Style::Kick, 0.45),
+    ] {
+        let record = weapon_art(art, [1.0, 0.1], [0.0; 2], ([200, 0], [0; 2]));
+        let mut stage = Stage::new(kind, record.clone());
+        let grouped = opensacred_data::heroes::HeroArt {
+            table: 2,
+            id: 1030,
+            level: 1,
+            bonus: 0,
+            flags: 0,
+            time: 15.0,
+            factor: 1.0,
+            remaining: 0.0,
+        };
+        let own = opensacred_data::heroes::HeroArt {
+            table: 2,
+            id: art,
+            level: 1,
+            bonus: 0,
+            flags: 0,
+            time: 15.0,
+            factor: 1.0,
+            remaining: 0.0,
+        };
+        let mut arts = HeroArts::new_game(
+            &crate::tables::Tables::new(std::path::Path::new("no assets")),
+            kind,
+            &[own, grouped],
+            Vec::new(),
+            None,
+        );
+        arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: Vec::new(),
+            weapon_arts: vec![record],
+        });
+        stage.app.insert_resource(arts);
+        let foe = stage.creature(Vec3::X * 20.0, true, 50);
+        stage.play(Playing {
+            style,
+            points: vec![point - 0.05],
+            ..Playing::stand_in(foe)
+        });
+        stage.run(point, true);
+        let grouped_left = stage
+            .app
+            .world()
+            .resource::<HeroArts>()
+            .arts
+            .get(1030)
+            .unwrap()
+            .remaining;
+        assert!(
+            grouped_left > 0.0,
+            "art {art} must start regen group None (0), putting grouped art 1030 on cooldown"
+        );
+    }
+
+    // 2. Hero kick passing knockback roll at distance `<= 10` (`knockback(...) == None`) removes
+    //    an active `Knocked` slide from the target (`0x507C49`, `0x594D59`).
+    let short_kick = weapon_art(1060, [0.88, 0.12], [0.0; 2], ([10, 0], [0; 2]));
+    let mut stage = Stage::new(2, short_kick);
+    let foe = stage.creature(Vec3::X * 20.0, true, 100);
+    stage.app.world_mut().get_mut::<Mind>(foe).unwrap().level = 1;
+    stage.app.world_mut().entity_mut(foe).insert(Knocked {
+        by: stage.hero,
+        left: 80.0,
+        held: 0.0,
+        throw: None,
+        unheld: false,
+    });
+    stage.play(Playing {
+        style: Style::Kick,
+        points: vec![0.6],
+        level: 1,
+        ..Playing::stand_in(foe)
+    });
+    stage.run(0.65, true);
+    assert!(
+        stage.app.world().get::<Knocked>(foe).is_none(),
+        "kick passing roll with distance <= 10 must clear active Knocked slide"
+    );
 }
 
 mod effects;

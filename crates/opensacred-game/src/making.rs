@@ -150,6 +150,9 @@ pub struct Playing {
     /// ([`Playing::blended`]); none once that has run and for a loaded save's art, whose clip
     /// plays again with no blend.
     blend: f32,
+    /// Whether Backbreaker `1010` actually took its target up (`0x5030AF` vs `0x50317E`),
+    /// gating `+0x200` bit `0x10` in [`Playing::holds_bit`]; always `true` for other arts.
+    held_target: bool,
 }
 
 #[cfg(test)]
@@ -180,6 +183,7 @@ impl Playing {
             stance: None,
             lost: false,
             blend: 0.0,
+            held_target: true,
         }
     }
 }
@@ -324,6 +328,7 @@ impl crate::doings::Saves for Playing {
             stance: None,
             lost: false,
             blend: 0.0,
+            held_target: true,
         })
     }
 }
@@ -356,6 +361,7 @@ impl Playing {
             stance: None,
             lost: false,
             blend: 0.0,
+            held_target: true,
         }
     }
 
@@ -387,12 +393,14 @@ impl Playing {
     }
 
     /// Whether its maker, making `art`, holds `+0x200` bit `0x10` now: an art's by
-    /// [`arts::holds_bit`], a spell's from its cast's start to its act (`0x51D3CD`–`0x51D3E9`,
+    /// [`arts::holds_bit`] (gated on [`Self::held_target`] for Backbreaker `1010`, `0x5030AF` vs
+    /// `0x50317E`), a spell's from its cast's start to its act (`0x51D3CD`–`0x51D3E9`,
     /// cleared at the act by `0x5293E4`; docs/re/arts.md, "A click during the cast";
     /// docs/re/ai.md, "The creatures' spells").
     pub(crate) fn holds_bit(&self, art: u16) -> bool {
         match self.style {
             Style::Cast(_) => self.struck == 0,
+            Style::Backbreaker => self.held_target && arts::holds_bit(art, self.struck),
             _ => arts::holds_bit(art, self.struck),
         }
     }
@@ -610,6 +618,13 @@ impl Plugin for MakingPlugin {
                     .in_set(Step::HeroMove),
             )
             .add_systems(Update, knock.in_set(Unpaused).in_set(Step::HeroMove))
+            .add_systems(
+                Update,
+                leaps::jump_stuns
+                    .after(fight::resolve)
+                    .in_set(Unpaused)
+                    .in_set(crate::frame::Playing),
+            )
             .add_observer(held)
             .add_observer(ordered);
     }

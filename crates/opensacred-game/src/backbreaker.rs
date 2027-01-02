@@ -126,19 +126,26 @@ pub(crate) fn take_up(commands: &mut Commands, target: Entity, by: Entity, rotat
         .insert((TakenUp { by, rotation }, ScriptClip::fall(HANGS)));
 }
 
-/// Lets the creature `target` go at the point `hand`, its heading back, along `flight`, its
-/// dying clip playing.
-pub(crate) fn throw(commands: &mut Commands, target: Entity, hand: Vec3, flight: arts::Flight) {
+/// Lets the creature `target` go at the point `hand` on the thrower's floor `level` (`0x5016E1`,
+/// `0x50172E`), its heading back, along `flight`, its dying clip playing.
+pub(crate) fn throw(
+    commands: &mut Commands,
+    target: Entity,
+    hand: Vec3,
+    flight: arts::Flight,
+    level: Level,
+) {
     commands.queue(move |world: &mut World| {
-        let ground = world.get_entity(target).ok().and_then(|entity| {
-            let level = entity
-                .get::<InTheWay>()
-                .map(|way| way.level)
-                .or_else(|| entity.get::<crate::npcs::Stashed>().map(|s| s.way.level))
-                .flatten();
+        let ground = world
+            .get_resource::<Heights>()
+            .and_then(|heights| heights.standing(hand.x, hand.z, level));
+        let layered = world
+            .get_resource::<Heights>()
+            .map(|heights| crate::buildings::Layered::at(heights, hand.x, hand.z, level));
+        let visibility = layered.map(|layered| {
             world
-                .get_resource::<Heights>()
-                .and_then(|heights| heights.standing(hand.x, hand.z, level))
+                .get_resource::<crate::buildings::Buildings>()
+                .map_or(Visibility::Inherited, |b| layered.visibility(b))
         });
         let Ok(mut entity) = world.get_entity_mut(target) else {
             return;
@@ -150,9 +157,21 @@ pub(crate) fn throw(commands: &mut Commands, target: Entity, hand: Vec3, flight:
                 transform.rotation = rotation;
             }
         }
+        if let Some(mut way) = entity.get_mut::<InTheWay>() {
+            way.level = level;
+        }
+        if let Some(mut stashed) = entity.get_mut::<crate::npcs::Stashed>() {
+            stashed.way.level = level;
+        }
         entity
             .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
             .insert((Flung(flight), ScriptClip::fall(THROWN)));
+        if let Some(layered) = layered {
+            entity.insert(layered);
+        }
+        if let Some(visibility) = visibility {
+            entity.insert(visibility);
+        }
         if let Some(ground) = ground {
             entity.insert(crate::shadows::Plane(ground));
         }

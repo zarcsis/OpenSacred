@@ -198,24 +198,25 @@ pub(super) fn smite(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         let target = creatures.get(playing.target).ok();
         let within = target.map_or(0, |(_, _, mind, _)| reach(mind));
         let centre = target.map_or(here, |(_, at, ..)| at.translation());
-        let others: Vec<(Entity, Candidate)> = nearest
-            .hostiles
-            .iter()
-            .enumerate()
-            .filter_map(|(index, &entity)| {
-                let (_, at, mind, health) = creatures.get(entity).ok()?;
-                Some((
-                    entity,
-                    Candidate {
-                        id: u32::try_from(index).ok()?,
-                        distance: whole_distance(at.translation(), centre),
-                        reach: reach(mind),
-                        hostile: mind.hostile() && health.current > 0,
-                        alive: health.current > 0,
-                    },
-                ))
-            })
-            .collect();
+        let mut others: Vec<(Entity, Candidate)> = Vec::new();
+        for &entity in &nearest.hostiles {
+            let Ok((_, at, mind, health)) = creatures.get(entity) else {
+                continue;
+            };
+            let Ok(id) = u32::try_from(others.len()) else {
+                break;
+            };
+            others.push((
+                entity,
+                Candidate {
+                    id,
+                    distance: whole_distance(at.translation(), centre),
+                    reach: reach(mind),
+                    hostile: mind.hostile() && health.current > 0,
+                    alive: health.current > 0,
+                },
+            ));
+        }
         let target_id = others
             .iter()
             .find(|(entity, _)| *entity == playing.target)
@@ -281,7 +282,6 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let Parts {
         hero,
         making,
-        holding,
         here,
         clips,
         ref mut transform,
@@ -500,13 +500,6 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         by: hero,
         on: chosen,
     });
-    // The Gladiator's bare-handed one holds its creature, without ending what it does (#3429).
-    if let Some(seconds) = arts::attacke_holds(making.art, holding.map(|holding| holding.0.class)) {
-        commands
-            .entity(chosen)
-            .entry::<Mind>()
-            .and_modify(move |mut mind| mind.held_at_least(seconds));
-    }
     playing.struck += 1;
     if playing.struck >= playing.points.len() {
         playing.act();
