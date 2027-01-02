@@ -280,6 +280,14 @@ fn make(
                 ));
             }
         }
+        // A resumed charge past 3 s already has `lit == true` (`run` will not spawn its light).
+        if lit {
+            commands.spawn((
+                crate::fx_lights::child(crate::fx_lights::ICE_BLUE, crate::fx_lights::LOW, entity),
+                BoneMesh,
+                GlobalTransform::from_translation(at.translation()),
+            ));
+        }
     }
 }
 
@@ -499,6 +507,50 @@ mod tests {
                     (0.5, crate::sfx::Roll::None),
                 ),
             ]
+        );
+    }
+
+    #[test]
+    fn resumed_lit_sera_charge_spawns_fx_light() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_resource::<Looks>()
+            .init_resource::<Dice>()
+            .add_message::<crate::sfx::Play>()
+            .add_systems(Update, make);
+        let bearer = app
+            .world_mut()
+            .spawn(GlobalTransform::from_xyz(12.0, 0.0, 34.0))
+            .id();
+        let mut charge = SeraCharge::default();
+        let mut dice = crate::seed::dice(1);
+        for _ in 0..35 {
+            charge.update(0.1, [0.0; 3], &mut dice);
+        }
+        assert!(charge.lit());
+        let sight = app
+            .world_mut()
+            .spawn((
+                Unmade {
+                    bearer,
+                    bolts: None,
+                },
+                crate::fx::Resumes((Look::Charge(charge), true)),
+            ))
+            .id();
+        app.update();
+        let lights: Vec<_> = app
+            .world_mut()
+            .query::<(&crate::fx_lights::FxLight, &ChildOf)>()
+            .iter(app.world())
+            .filter(|(_, parent)| parent.parent() == sight)
+            .map(|(light, _)| (light.owner, light.colour, light.priority))
+            .collect();
+        assert_eq!(
+            lights,
+            vec![(sight, crate::fx_lights::ICE_BLUE, crate::fx_lights::LOW)]
         );
     }
 }

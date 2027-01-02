@@ -154,6 +154,7 @@ fn spawn_ring(
     made.with_child((
         crate::daynight::Light(CLUB_RING_LIGHT),
         Transform::from_translation(lamp),
+        Visibility::default(),
     ));
     if let Some(material) = material {
         made.with_child((
@@ -315,5 +316,11 @@ mod tests {
         let (layered, visibility) = rings.single(app.world()).expect("club ring spawned");
         assert_eq!(*layered, expected);
         assert_eq!(*visibility, Visibility::Hidden);
+        let light_has_vis = app
+            .world_mut()
+            .query_filtered::<Has<Visibility>, With<crate::daynight::Light>>()
+            .single(app.world())
+            .expect("club ring child light spawned");
+        assert!(light_has_vis);
     }
 }

@@ -262,6 +262,12 @@ pub(crate) fn again(world: &mut World, looks: Vec<SavedLook>) {
     }
 }
 
+/// The curse's drops' material: laid over by its alpha among the world camera's objects
+/// (`Layer::Objects`).
+fn drops_material(image: Handle<Image>) -> Effect {
+    crate::fx::among_objects(particle_material(image, AlphaMode::Blend))
+}
+
 /// Finds the materials and the model at the first sight (`0x792890`).
 fn find_looks(looks: &mut Looks, data: &Data, server: &AssetServer, effects: &mut Assets<Effect>) {
     looks.made = true;
@@ -275,8 +281,7 @@ fn find_looks(looks: &mut Looks, data: &Data, server: &AssetServer, effects: &mu
     };
     looks.star = texture(BITE_GLOW).map(|image| effects.add(whole_material(image)));
     looks.ghost = texture(GHOST_TEXTURE).map(|image| effects.add(whole_material(image)));
-    looks.drops =
-        texture(CURSE_DROPS).map(|image| effects.add(particle_material(image, AlphaMode::Blend)));
+    looks.drops = texture(CURSE_DROPS).map(|image| effects.add(drops_material(image)));
     looks.glow = texture(CURSE_GLOW).map(|image| effects.add(whole_material(image)));
     looks.model = crate::npcs::model_files(assets)
         .ok()
@@ -822,5 +827,11 @@ mod tests {
         }
         assert!(!quads_of(world, &necked).is_empty());
         assert!(quads_of(world, &neckless).is_empty());
+    }
+
+    #[test]
+    fn curse_drops_material_uses_objects_layer_bias() {
+        let mat = drops_material(Handle::default());
+        assert_eq!(mat.base.depth_bias, crate::blended::Layer::Objects.bias());
     }
 }

@@ -5,8 +5,8 @@
 //! confusion 871 of 1051, a turning rune circle, a small one flying up from it and a helix
 //! sliding up about it (`ConfusionCircle`); and the ground's poison 792 of 1052, a green stain
 //! with a circle turning under it where a hero threw the ball and green smoke rising
-//! (`GroundPoison`, #2746). The glows and the smoke are added and untinted by the night; the
-//! stain lies over the ground in the world's camera.
+//! (`GroundPoison`, #2746). All are untinted by the night; the poison's circle, stain and smoke
+//! sort in that draw order on `iso::UNTINTED`.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -18,6 +18,10 @@ use crate::fx::{Effect, Quads, empty, particle_material, particle_texture, whole
 use crate::game::{AppState, Data};
 use crate::iso;
 use crate::spawning::Rng;
+
+/// How much nearer the poison's stain sorts than its circle, and its smoke than its stain, on
+/// `iso::UNTINTED` (`0x778980`; docs/re/effects.md, "The traps' landings").
+const POISON_STEP: f32 = 1.0;
 
 /// What a trap's ball made where it landed, which takes its look: the pentagram of its seconds,
 /// the confusion or the ground's poison, whether a hero threw it (`spells`).
@@ -50,6 +54,29 @@ struct Looks {
     poison: [Option<Handle<Effect>>; 3],
 }
 
+/// The ground poison's three materials in ascending `depth_bias` order on `iso::UNTINTED`:
+/// circle (0), stain (`POISON_STEP`), and smoke (`2 * POISON_STEP`).
+fn poison_materials(
+    [circle, stain, smoke]: [Option<Handle<Image>>; 3],
+    effects: &mut Assets<Effect>,
+) -> [Option<Handle<Effect>>; 3] {
+    let stain_mat = |image| {
+        let mut material = particle_material(image, AlphaMode::Blend);
+        material.base.depth_bias = POISON_STEP;
+        material
+    };
+    let smoke_mat = |image| {
+        let mut material = particle_material(image, AlphaMode::Add);
+        material.base.depth_bias = 2.0 * POISON_STEP;
+        material
+    };
+    [
+        circle.map(|image| effects.add(whole_material(image))),
+        stain.map(|image| effects.add(stain_mat(image))),
+        smoke.map(|image| effects.add(smoke_mat(image))),
+    ]
+}
+
 impl Looks {
     /// Finds the looks' textures at the first look asked.
     fn make(&mut self, data: Option<&Data>, assets: &AssetServer, effects: &mut Assets<Effect>) {
@@ -60,15 +87,17 @@ impl Looks {
         let Some(data) = data else {
             return;
         };
-        let mut material = |name: &str, make: fn(Handle<Image>) -> Effect| {
+        let texture = |name: &str| {
             let image = particle_texture(&data.0.assets, assets, name);
             if image.is_none() {
                 warn!("trap landings: no texture {name}; it is not drawn");
             }
-            image.map(|image| effects.add(make(image)))
+            image
+        };
+        let mut material = |name: &str, make: fn(Handle<Image>) -> Effect| {
+            texture(name).map(|image| effects.add(make(image)))
         };
         let added = |image| particle_material(image, AlphaMode::Add);
-        let blended = |image| particle_material(image, AlphaMode::Blend);
         self.pentagram = [
             material(particles::PENTAGRAM_GLOW, whole_material),
             material(particles::PENTAGRAM_SPARK, added),
@@ -79,11 +108,14 @@ impl Looks {
             material(particles::CONFUSION_SPINNER, whole_material),
             material(particles::CONFUSION_HELIX, added),
         ];
-        self.poison = [
-            material(particles::POISON_CIRCLE, whole_material),
-            material(particles::POISON_STAIN, blended),
-            material(particles::POISON_SMOKE, added),
-        ];
+        self.poison = poison_materials(
+            [
+                texture(particles::POISON_CIRCLE),
+                texture(particles::POISON_STAIN),
+                texture(particles::POISON_SMOKE),
+            ],
+            effects,
+        );
     }
 }
 
@@ -205,12 +237,12 @@ fn show(
             continue;
         };
         looks.make(data.as_deref(), &assets, &mut effects);
-        let (materials, stain) = match landing {
-            Landing::Pentagram(_) => (looks.pentagram.clone(), None),
-            Landing::Confusion => (looks.confusion.clone(), None),
+        let materials = match landing {
+            Landing::Pentagram(_) => looks.pentagram.clone(),
+            Landing::Confusion => looks.confusion.clone(),
             Landing::Poison { by_hero } => {
                 let [circle, stain, smoke] = looks.poison.clone();
-                ([circle.filter(|_| by_hero), stain, smoke], Some(1))
+                [circle.filter(|_| by_hero), stain, smoke]
             }
         };
         let system = match (resumed, landing) {
@@ -236,22 +268,17 @@ fn show(
                 owner,
             ));
         }
-        for (k, (mesh, material)) in parts.iter().zip(materials).enumerate() {
+        for (mesh, material) in parts.iter().zip(materials) {
             let Some(material) = material else {
                 continue;
             };
-            let part = (
+            shown.with_child((
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(material),
                 Transform::IDENTITY,
                 NoFrustumCulling,
-            );
-            // The poison's stain darkens the ground under it, as the ground takes the night.
-            if stain == Some(k) {
-                shown.with_child(part);
-            } else {
-                shown.with_child((part, RenderLayers::layer(iso::UNTINTED)));
-            }
+                RenderLayers::layer(iso::UNTINTED),
+            ));
         }
         shown.insert(Shown {
             landing: (!alone).then_some(entity),
@@ -481,5 +508,51 @@ mod tests {
         look_again(&mut object, with_object);
         assert_eq!(object.get::<Landing>(), Some(&Landing::Pentagram(2.0)));
         assert!(object.contains::<crate::fx::Resumes<SavedLook>>());
+    }
+
+    #[test]
+    fn ground_poison_parts_sit_on_untinted_with_ascending_depth_bias() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_resource::<Dice>()
+            .add_systems(Update, show);
+        let poison = {
+            let mut effects = app.world_mut().resource_mut::<Assets<Effect>>();
+            poison_materials(
+                [
+                    Some(Handle::default()),
+                    Some(Handle::default()),
+                    Some(Handle::default()),
+                ],
+                &mut effects,
+            )
+        };
+        let [circle_h, stain_h, smoke_h] = poison.clone().map(|m| m.expect("poison material"));
+        app.insert_resource(Looks {
+            made: true,
+            poison,
+            ..default()
+        });
+        app.world_mut()
+            .spawn((Landing::Poison { by_hero: true }, Transform::default()));
+        app.update();
+
+        let effects = app.world().resource::<Assets<Effect>>();
+        let circle_bias = effects.get(&circle_h).unwrap().base.depth_bias;
+        let stain_bias = effects.get(&stain_h).unwrap().base.depth_bias;
+        let smoke_bias = effects.get(&smoke_h).unwrap().base.depth_bias;
+        assert!(
+            circle_bias < stain_bias && stain_bias < smoke_bias,
+            "expected circle ({circle_bias}) < stain ({stain_bias}) < smoke ({smoke_bias})"
+        );
+        let layers: Vec<_> = app
+            .world_mut()
+            .query_filtered::<Option<&RenderLayers>, With<Mesh3d>>()
+            .iter(app.world())
+            .map(|l| l.cloned())
+            .collect();
+        assert_eq!(layers, vec![Some(RenderLayers::layer(iso::UNTINTED)); 3]);
     }
 }

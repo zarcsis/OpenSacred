@@ -313,9 +313,14 @@ pub(crate) fn home(
         } else {
             (fire.target, Vec3::ZERO)
         };
-        let aim = crate::making::bone(seeks, &[crate::making::NECK], &children, (&bones, &worn))
-            .or_else(|| places.get(seeks).ok().map(GlobalTransform::translation))
-            .map(|aim| aim + jitter);
+        let aim = crate::making::bone(
+            seeks,
+            &[crate::making::NECK, "__Root"],
+            &children,
+            (&bones, &worn),
+        )
+        .or_else(|| places.get(seeks).ok().map(GlobalTransform::translation))
+        .map(|aim| aim + jitter);
         let heading = fire.heading();
         let (turned, step) = match aim {
             Some(aim) => crate::spells::homing(
@@ -387,3 +392,87 @@ pub(crate) fn home(
 /// The bone in whose hand a homing fire charges (`Bip01 R Finger31`, the bone 14 of `0x44CBB0`'s
 /// table).
 pub(super) const FIRE_HAND: [&str; 1] = ["Bip01 R Finger31"];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fight::Health;
+    use crate::homing_fires::Bursts;
+    use crate::spells::Dice;
+
+    #[test]
+    fn homing_fire_falls_back_to_root_bone_when_neck_is_absent() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .insert_resource(crate::terrain::Heights::row(&[0x40; 8]))
+            .insert_resource(Dice(crate::seed::dice(1)))
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::sfx::PlayAt>()
+            .add_message::<Bursts>()
+            .add_systems(Update, home);
+        let caster_at = crate::iso::ground(0.5, 0.5);
+        let fire_at = crate::iso::ground(1.5, 0.5);
+        let target_at = crate::iso::ground(5.5, 0.5);
+        let caster = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(caster_at),
+                GlobalTransform::from_translation(caster_at),
+                Mind::new(caster_at, 0, (false, false), None, [70.0, 180.0], (76, 8)),
+                InTheWay::of(0, 0, None),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        let target = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(target_at),
+                GlobalTransform::from_translation(target_at),
+                Body::standing(),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        app.world_mut().spawn((
+            Name::new("__Root"),
+            GlobalTransform::from_translation(target_at + Vec3::Y * 20.0),
+            ChildOf(target),
+        ));
+        let dir = (target_at - fire_at).xz().normalize();
+        let fire = app
+            .world_mut()
+            .spawn((
+                HomingFire {
+                    caster,
+                    target,
+                    charge: 0.0,
+                    left: 5.0,
+                    direction: dir,
+                    rise: 0.0,
+                    size: 10.0,
+                    damages: [0.0; 4],
+                    level: None,
+                },
+                Transform::from_translation(fire_at),
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f32(0.05));
+        app.update();
+        let pos = app.world().get::<Transform>(fire).unwrap().translation;
+        assert!(
+            pos.y > fire_at.y,
+            "expected homing fire to climb toward __Root at y = {}, got {pos}",
+            target_at.y + 20.0
+        );
+    }
+}

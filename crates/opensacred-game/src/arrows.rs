@@ -215,6 +215,8 @@ pub struct SavedStuck {
     pointing: Quat,
     scale: Vec3,
     kind: u32,
+    #[serde(default)]
+    element: Option<crate::arrow_elements::Elemental>,
     left: f32,
     point: Vec3,
     direction: Vec3,
@@ -254,15 +256,22 @@ pub fn saved(world: &mut World) -> (Vec<SavedArrow>, Vec<SavedStuck>) {
             pointing: at.rotation,
         })
         .collect();
-    let mut stuck = world.query::<(&Stuck, &Transform, &Projectile, &ChildOf)>();
+    let mut stuck = world.query::<(
+        &Stuck,
+        &Transform,
+        &Projectile,
+        &ChildOf,
+        Option<&crate::arrow_elements::Elemental>,
+    )>();
     let stuck = stuck
         .iter(world)
-        .map(|(stuck, at, kind, holder)| SavedStuck {
+        .map(|(stuck, at, kind, holder, element)| SavedStuck {
             holder: holder.parent(),
             at: at.translation,
             pointing: at.rotation,
             scale: at.scale,
             kind: kind.0,
+            element: element.copied(),
             left: stuck.left,
             point: stuck.point,
             direction: stuck.direction,
@@ -372,6 +381,9 @@ pub fn again(world: &mut World, (arrows, stuck): (Vec<SavedArrow>, Vec<SavedStuc
         ));
         if let Some(texture) = texture {
             arrow.insert(Retexture::load(&assets, &texture));
+        }
+        if let Some(element) = saved.element {
+            arrow.insert(element);
         }
     }
     debug!(
@@ -1438,6 +1450,60 @@ mod tests {
         );
         // Neither neck nor root: the place.
         assert_eq!(aim(place, None), place);
+    }
+
+    #[test]
+    fn saved_stuck_arrow_preserves_elemental_across_save_and_load() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .insert_resource(Npcs::with_arrow(1, "models/arrow.glb"));
+
+        let holder = app
+            .world_mut()
+            .spawn(GlobalTransform::from_xyz(5.0, 0.0, 8.0))
+            .id();
+        let elemental = crate::arrow_elements::Elemental {
+            element: opensacred_rules::arrows::Element::Fire,
+            share: 0.75,
+        };
+        app.world_mut().spawn((
+            Stuck::for_test(),
+            Transform::from_xyz(1.0, 2.0, 3.0),
+            Projectile(1),
+            elemental,
+            ChildOf(holder),
+        ));
+        let (flying, stuck) = saved(app.world_mut());
+        assert!(flying.is_empty());
+        assert_eq!(stuck.len(), 1);
+        assert_eq!(stuck[0].element, Some(elemental));
+
+        // Round-trip through RON, and ensure older saves without `element` default to `None`.
+        let text = crate::saves::text_of(&stuck).unwrap();
+        let mut reloaded: Vec<SavedStuck> = ron::from_str(&text).unwrap();
+        assert_eq!(reloaded[0].element, Some(elemental));
+
+        let mut loaded_app = App::new();
+        loaded_app
+            .add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .insert_resource(Npcs::with_arrow(1, "models/arrow.glb"));
+        let new_holder = loaded_app
+            .world_mut()
+            .spawn(GlobalTransform::from_xyz(5.0, 0.0, 8.0))
+            .id();
+        reloaded[0].holder = new_holder;
+        again(loaded_app.world_mut(), (Vec::new(), reloaded));
+        let elements: Vec<Option<crate::arrow_elements::Elemental>> = loaded_app
+            .world_mut()
+            .query_filtered::<Option<&crate::arrow_elements::Elemental>, With<Stuck>>()
+            .iter(loaded_app.world())
+            .map(|e| e.copied())
+            .collect();
+        assert_eq!(elements, vec![Some(elemental)]);
     }
 
     /// The levels at the cells that an arrow loosed at the height 40 from the centre of cell

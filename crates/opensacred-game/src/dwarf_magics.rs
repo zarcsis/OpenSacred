@@ -76,8 +76,7 @@ fn show(
         }
         // Its light in the world's table, at its place on the ground (`+0x9C`, `0x5A9C50`).
         commands.spawn((
-            daynight::Light(particles::dwarf_magic_light(variant)),
-            Transform::IDENTITY,
+            daynight::lamp(particles::dwarf_magic_light(variant)),
             ChildOf(entity),
         ));
         commands.entity(entity).insert(Shown {
@@ -143,5 +142,29 @@ impl Plugin for DwarfMagicsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dwarf_magic_child_light_has_visibility() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_resource::<Looks>()
+            .add_systems(Update, show);
+        app.world_mut()
+            .spawn((Magic(0), Transform::default(), Visibility::Hidden));
+        app.update();
+        let has_vis = app
+            .world_mut()
+            .query_filtered::<Has<Visibility>, With<daynight::Light>>()
+            .single(app.world())
+            .expect("dwarf magic child light spawned");
+        assert!(has_vis);
     }
 }

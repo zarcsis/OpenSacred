@@ -193,12 +193,24 @@ fn follow(
 /// steel's change theirs.
 fn shine(
     slots: Res<Slots>,
-    lights: Query<(&FxLight, &GlobalTransform, &InheritedVisibility)>,
+    lights: Query<(
+        &FxLight,
+        &GlobalTransform,
+        &InheritedVisibility,
+        Option<&ChildOf>,
+    )>,
+    owners: Query<&InheritedVisibility>,
     mut anchors: ResMut<Anchors>,
 ) {
     anchors.effect_lights(slots.0.iter().flatten().filter_map(|&(entity, _)| {
-        let (light, place, visible) = lights.get(entity).ok()?;
-        visible.get().then(|| (place.translation(), light.colour))
+        let (light, place, visible, parent) = lights.get(entity).ok()?;
+        let owner_visible = parent.is_some_and(|p| p.parent() == light.owner)
+            || owners
+                .get(light.owner)
+                .ok()
+                .copied()
+                .is_none_or(InheritedVisibility::get);
+        (visible.get() && owner_visible).then(|| (place.translation(), light.colour))
     }));
 }
 
@@ -331,5 +343,45 @@ mod tests {
         let next = app.world_mut().spawn(child(FIRE, LOW, owner)).id();
         app.update();
         assert!(lit(&app, next));
+    }
+
+    #[test]
+    fn unparented_fx_light_hides_when_owner_is_hidden() {
+        let mut app = App::new();
+        app.init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<Anchors>()
+            .init_resource::<Slots>()
+            .add_systems(Update, (kindle, shine).chain());
+        let place = Vec3::new(30.0, 5.0, 40.0);
+        let owner = app
+            .world_mut()
+            .spawn((Visibility::Visible, InheritedVisibility::VISIBLE))
+            .id();
+        let fx_light = app
+            .world_mut()
+            .spawn((
+                light(FIRE, LOW, place, owner, (None, Vec3::ZERO)),
+                GlobalTransform::from_translation(place),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        app.update();
+        assert!(lit(&app, fx_light));
+        let mut expected = Anchors::from_world(app.world_mut());
+        expected.effect_lights([(place, FIRE)]);
+        assert_eq!(
+            app.world().resource::<Anchors>().effects(),
+            expected.effects()
+        );
+        // Hide the unparented light's owner (e.g. closed floor): `shine` omits the light.
+        app.world_mut()
+            .entity_mut(owner)
+            .insert(InheritedVisibility::HIDDEN);
+        app.update();
+        expected.effect_lights([]);
+        assert_eq!(
+            app.world().resource::<Anchors>().effects(),
+            expected.effects()
+        );
     }
 }

@@ -199,7 +199,19 @@ pub(crate) fn objects_again(world: &mut World, objects: Vec<SavedCastObject>) {
                 world.spawn((summoning, Transform::from_translation(at), gone));
             }
             SavedCastObject::SprintersAura { aura, at } => {
-                world.spawn((aura, Transform::from_translation(at), gone));
+                let bearer = aura.mage;
+                let seconds = aura.left;
+                world.spawn((aura, Transform::from_translation(at), gone.clone()));
+                world.spawn((
+                    crate::terror_sprinters::Aura {
+                        bearer,
+                        copy: false,
+                        seconds,
+                    },
+                    Transform::default(),
+                    Visibility::default(),
+                    gone,
+                ));
             }
             SavedCastObject::Ball {
                 ball,
@@ -221,5 +233,33 @@ pub(crate) fn objects_again(world: &mut World, objects: Vec<SavedCastObject>) {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loaded_sprinters_aura_spawns_terror_sprinters_visual() {
+        let mut world = World::new();
+        let mage = world.spawn_empty().id();
+        let aura = SprintersAura {
+            mage,
+            left: 5.5,
+            cooldown: 0.25,
+            given: Vec::new(),
+        };
+        let place = Vec3::new(10.0, 0.0, 20.0);
+        objects_again(
+            &mut world,
+            vec![SavedCastObject::SprintersAura { aura, at: place }],
+        );
+        let visuals: Vec<_> = world
+            .query::<&crate::terror_sprinters::Aura>()
+            .iter(&world)
+            .map(|a| (a.bearer, a.copy, a.seconds))
+            .collect();
+        assert_eq!(visuals, vec![(mage, false, 5.5)]);
     }
 }

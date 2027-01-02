@@ -51,6 +51,10 @@ impl Gate {
 /// some 150,000 units out is good to some 0.05 units; 0.5 is a hundredth of a cell's depth.
 const UNDER_WHIRLS: f32 = 0.5;
 
+/// How much nearer the second crossfade window copy sorts than the first (`0x780790`), staying
+/// behind [`WHIRLS_AFTER`] so both crossfading windows sort cleanly behind the whirls.
+const WINDOW_AFTER: f32 = 0.5;
+
 /// How much nearer the whirls sort than the window, and the added whirl than the laid one, in
 /// world units of the blended meshes' distance (`StandardMaterial::depth_bias`; it also biases
 /// their depth by as many of its least steps, which changes nothing that shows).
@@ -66,12 +70,13 @@ impl Default for Dice {
     }
 }
 
-/// The materials of a kind of gate: its sixteen pictures', laid over by their alpha and writing
-/// no depth (docs/decisions/drawing.md, "Stargates' window writes no depth"), and its whirls', the
-/// first laid over and the second added, both at the gate's depth in the order.
+/// The materials of a kind of gate: its sixteen pictures' in two depth-bias tiers (for the two
+/// crossfading window copies), laid over by their alpha and writing no depth
+/// (docs/decisions/drawing.md, "Stargates' window writes no depth"), and its whirls', the first
+/// laid over and the second added, both at the gate's depth in the order.
 #[derive(Clone, Default)]
 struct Materials {
-    pictures: Vec<Option<Handle<Effect>>>,
+    pictures: [Vec<Option<Handle<Effect>>>; 2],
     whirls: [Option<Handle<Effect>>; 2],
 }
 
@@ -141,8 +146,8 @@ pub(crate) fn again(world: &mut World, looks: Vec<SavedLook>) {
             .as_ref()
             .map(|made| made.pictures.clone())
             .unwrap_or_default();
-        for (window, picture) in windows.into_iter().zip(pictures) {
-            if let Some(Some(material)) = made.get(picture)
+        for (k, (window, picture)) in windows.into_iter().zip(pictures).enumerate() {
+            if let Some(Some(material)) = made[k].get(picture)
                 && let Some(mut drawn) = world.get_mut::<MeshMaterial3d<Effect>>(window)
             {
                 drawn.0 = material.clone();
@@ -162,6 +167,26 @@ fn window_mesh() -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0_f32; 4]; 3]);
     mesh.insert_indices(Indices::U32(vec![0, 1, 2]));
     mesh
+}
+
+/// Makes the two crossfade tiers of window materials for `images` (`0.0` for copy 0,
+/// [`WINDOW_AFTER`] for copy 1, both behind [`WHIRLS_AFTER`]).
+fn picture_materials(
+    images: &[Option<Handle<Image>>],
+    effects: &mut Assets<Effect>,
+) -> [Vec<Option<Handle<Effect>>>; 2] {
+    [0.0, WINDOW_AFTER].map(|bias| {
+        images
+            .iter()
+            .map(|image| {
+                image.clone().map(|image| {
+                    let mut material = particle_material(image, AlphaMode::Blend);
+                    material.base.depth_bias = bias;
+                    effects.add(material)
+                })
+            })
+            .collect()
+    })
 }
 
 /// Gives each new gate its look (`0x77FBE0`, `0x780BB0`): its window's copies, its whirls and its
@@ -194,13 +219,11 @@ fn show(
                     }
                     image
                 };
-                let pictures = particles::STARGATE_PICTURES[kind]
+                let images: Vec<_> = particles::STARGATE_PICTURES[kind]
                     .iter()
-                    .map(|name| {
-                        texture(name)
-                            .map(|image| effects.add(particle_material(image, AlphaMode::Blend)))
-                    })
+                    .map(|name| texture(name))
                     .collect();
+                let pictures = picture_materials(&images, &mut effects);
                 // The whirls after the window, the laid one first, as the original draws them
                 // (`0x780790`): all of a gate stand at its one place, so that the blended meshes'
                 // sort by their distance ties and drew them in either order, the window over the
@@ -227,7 +250,8 @@ fn show(
         );
         // Its two copies of the window, the shown picture and the next over it, and its whirls,
         // all untinted by the night (`+0xA0` unread).
-        let windows = look.pictures.map(|picture| {
+        let windows = std::array::from_fn(|k| {
+            let picture = look.pictures[k];
             let mesh = meshes.add(window_mesh());
             let mut drawn = commands.spawn((
                 Mesh3d(mesh.clone()),
@@ -237,7 +261,7 @@ fn show(
                 RenderLayers::layer(iso::UNTINTED),
                 ChildOf(entity),
             ));
-            if let Some(Some(material)) = made.pictures.get(picture) {
+            if let Some(Some(material)) = made.pictures[k].get(picture) {
                 drawn.insert(MeshMaterial3d(material.clone()));
             }
             (mesh, drawn.id())
@@ -257,11 +281,7 @@ fn show(
             mesh
         });
         // Its light in the world's table, at its point (`+0x9C`, `0x5A9C50`).
-        commands.spawn((
-            daynight::Light(particles::STARGATE_LIGHT),
-            Transform::IDENTITY,
-            ChildOf(entity),
-        ));
+        commands.spawn((daynight::lamp(particles::STARGATE_LIGHT), ChildOf(entity)));
         commands
             .entity(entity)
             .remove::<crate::fx::Resumes<Stargate>>()
@@ -310,7 +330,7 @@ fn turn(
                     && let Some(mut material) = material
                     && let Some(Some(made)) = looks.0[usize::from(look.underworld)]
                         .as_ref()
-                        .and_then(|made| made.pictures.get(picture))
+                        .and_then(|made| made.pictures[k].get(picture))
                 {
                     material.0 = made.clone();
                 }
@@ -377,5 +397,62 @@ impl Plugin for StargatesPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crossfade_windows_have_distinct_depth_bias_and_light_has_visibility() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_resource::<Dice>()
+            .add_systems(Update, show);
+        let pictures = {
+            let mut effects = app.world_mut().resource_mut::<Assets<Effect>>();
+            let images = vec![Some(Handle::default()); 16];
+            picture_materials(&images, &mut effects)
+        };
+        app.insert_resource(Looks([
+            Some(Materials {
+                pictures,
+                whirls: [None, None],
+            }),
+            None,
+        ]));
+        app.world_mut().spawn((
+            Gate { underworld: false },
+            Transform::default(),
+            Visibility::Hidden,
+        ));
+        app.update();
+
+        let shown = app
+            .world_mut()
+            .query::<&Shown>()
+            .single(app.world())
+            .expect("stargate Shown");
+        let effects = app.world().resource::<Assets<Effect>>();
+        let [b0, b1] = shown.windows.each_ref().map(|(_, entity)| {
+            let mat = app
+                .world()
+                .get::<MeshMaterial3d<Effect>>(*entity)
+                .expect("window material");
+            effects.get(&mat.0).unwrap().base.depth_bias
+        });
+        assert!(
+            b0 < b1 && b1 < WHIRLS_AFTER,
+            "expected {b0} < {b1} < {WHIRLS_AFTER}"
+        );
+        let light_has_vis = app
+            .world_mut()
+            .query_filtered::<Has<Visibility>, With<daynight::Light>>()
+            .single(app.world())
+            .expect("stargate child light spawned");
+        assert!(light_has_vis);
     }
 }

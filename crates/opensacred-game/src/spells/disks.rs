@@ -8,7 +8,7 @@ use super::*;
 
 /// The bone a soul turns toward, its target's or its caster's, else the root: `0x44CBB0`'s bone of
 /// the kind 3, the neck, its second argument 1 asking for no jitter of its own (#4229).
-pub(super) const SOUL_AIM: [&str; 1] = [crate::making::NECK];
+pub(super) const SOUL_AIM: [&str; 2] = [crate::making::NECK, "__Root"];
 
 /// The Daemon's hell disk, the Mage's purgatory or a lost soul of the Wood Elf's: its caster, the
 /// creature it homes on, the one it struck last, its damages, its level, its time left, its
@@ -528,5 +528,31 @@ pub(super) fn quench(
             quenched.write(crate::purgatories::Quenched(entity));
             commands.entity(entity).despawn();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn soul_aim_falls_back_to_root_bone_when_neck_is_absent() {
+        type BonesParam<'w, 's> = (
+            Query<'w, 's, &'static Children>,
+            Query<'w, 's, (&'static Name, &'static GlobalTransform)>,
+            crate::making::Worn<'w, 's>,
+        );
+        let mut world = World::new();
+        let target = world.spawn(GlobalTransform::from_xyz(10.0, 0.0, 10.0)).id();
+        world.spawn((
+            Name::new("__Root"),
+            GlobalTransform::from_xyz(10.0, 20.0, 10.0),
+            ChildOf(target),
+        ));
+        let mut state: bevy::ecs::system::SystemState<BonesParam> =
+            bevy::ecs::system::SystemState::new(&mut world);
+        let (children, bones, worn) = state.get(&world).unwrap();
+        let aim = crate::making::bone(target, &SOUL_AIM, &children, (&bones, &worn));
+        assert_eq!(aim, Some(Vec3::new(10.0, 20.0, 10.0)));
     }
 }

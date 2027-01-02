@@ -179,10 +179,7 @@ fn show(
         ResMut<Assets<ModelMaterial>>,
         ResMut<Dice>,
     ),
-    settings: Option<Res<crate::settings::Settings>>,
 ) {
-    // The spikes' shadows at the highest detail alone (`DETAILLEVEL` 2, `0x7C46FD`).
-    let shadowed = crate::settings::detail(settings.as_deref()) == 2;
     for (entity, object) in &objects {
         if !looks.made {
             let Some(data) = data.as_deref() else {
@@ -229,9 +226,11 @@ fn show(
                 .iter()
                 .filter_map(|_| {
                     let model = model(&mut commands, DOOR_SPIKE_MODEL)?;
-                    if shadowed {
-                        commands.entity(model).insert(crate::shadows::Casts);
-                    }
+                    // The spikes' shadows at the highest detail alone (`DETAILLEVEL` 2,
+                    // `0x7C46C8`, `0x7C46FD`).
+                    commands
+                        .entity(model)
+                        .insert((crate::shadows::Casts, crate::shadows::AtTopDetail));
                     Some((model, false))
                 })
                 .collect();
@@ -529,5 +528,58 @@ impl Plugin for UnderworldGlyphsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    #[test]
+    fn door_spikes_attach_casts_and_at_top_detail_for_runtime_toggles() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_asset::<Image>()
+            .init_asset::<ModelMaterial>()
+            .init_resource::<Anchors>()
+            .init_resource::<Dice>()
+            .insert_resource(Looks {
+                made: true,
+                models: HashMap::from([(
+                    DOOR_SPIKE_MODEL.to_owned(),
+                    "models/door_spike.glb".to_owned(),
+                )]),
+                ..default()
+            })
+            .add_systems(Update, show);
+        app.world_mut().spawn((
+            Underworld {
+                kind: DOOR_SPIKES,
+                name: None,
+            },
+            Transform::default(),
+        ));
+        app.update();
+        let shown = app
+            .world_mut()
+            .query::<&Shown>()
+            .single(app.world())
+            .expect("door spikes Shown");
+        assert!(!shown.models.is_empty());
+        for &(model, _) in &shown.models {
+            assert!(app.world().get::<crate::shadows::Casts>(model).is_some());
+            assert!(
+                app.world()
+                    .get::<crate::shadows::AtTopDetail>(model)
+                    .is_some()
+            );
+        }
     }
 }

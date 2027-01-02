@@ -173,6 +173,12 @@ pub struct NoShadow;
 #[derive(Component)]
 pub struct AtEveryDetail;
 
+/// A caster whose shadow the original draws at the highest detail alone (`DETAILLEVEL` 2): the
+/// spikes of `spikes` (`0x7C03A3`, `0x7C0BB3`) and `underworld_glyphs` (`0x7C46C8`;
+/// docs/re/effects.md, "The effects' models' shadows") ([`detail`]).
+#[derive(Component)]
+pub struct AtTopDetail;
+
 /// The copy of a model's mesh that draws its shadow into the [`ShadowMask`].
 #[derive(Component)]
 pub struct MaskCopy;
@@ -734,7 +740,7 @@ pub fn cast(
     >,
     parents: Query<&ChildOf>,
     models: Query<Option<&OrderedWith>, Model>,
-    casters: Query<(Has<Sunk>, Has<AtEveryDetail>), (With<Casts>, With<Ordered>)>,
+    casters: Query<(Has<Sunk>, Has<AtEveryDetail>, Has<AtTopDetail>), (With<Casts>, With<Ordered>)>,
 ) {
     for (entity, mesh, skinned, tag, transform, parent) in &meshes {
         let Some(root) = parents
@@ -748,7 +754,7 @@ pub fn cast(
             .ok()
             .flatten()
             .map_or(root, |&OrderedWith(holder)| holder);
-        let Ok((sunk, always)) = casters.get(caster) else {
+        let Ok((sunk, always, top)) = casters.get(caster) else {
             continue;
         };
         let mut shadow = commands.spawn((
@@ -767,6 +773,9 @@ pub fn cast(
         }
         if always {
             shadow.insert(AtEveryDetail);
+        }
+        if top {
+            shadow.insert(AtTopDetail);
         }
         // And into the mask, for its edges (#2624).
         let mut copy = commands.spawn((
@@ -788,6 +797,13 @@ pub fn cast(
 
 /// A shadow's copies: the one drawn, and the one in the mask.
 type Copies = Or<(With<Shadow>, With<MaskCopy>)>;
+/// A shadow copy's visibility and detail-tier flags ([`detail`]).
+type CopyDetail = (
+    &'static mut Visibility,
+    Has<MaskCopy>,
+    Has<AtEveryDetail>,
+    Has<AtTopDetail>,
+);
 
 /// Hides the models' shadows at the options' lowest detail, where `shadow_dots` lays the dots of
 /// `0x407960` in their place, but those of the casters drawn [`AtEveryDetail`], and shows them
@@ -795,15 +811,19 @@ type Copies = Or<(With<Shadow>, With<MaskCopy>)>;
 /// hidden, and with their soft edges at the highest (#2628), which pays for that camera.
 fn detail(
     settings: Option<Res<crate::settings::Settings>>,
-    mut copies: Query<(&mut Visibility, Has<MaskCopy>, Has<AtEveryDetail>), Copies>,
+    mut copies: Query<CopyDetail, Copies>,
     mut cameras: Query<&mut Camera, With<MaskCamera>>,
     shared: Option<Res<Shared>>,
     mut materials: ResMut<Assets<ShadowMaterial>>,
 ) {
     let detail = crate::settings::detail(settings.as_deref());
     let soft = detail >= 2;
-    for (mut visibility, masked, always) in &mut copies {
-        let shown = if masked { soft } else { always || detail >= 1 };
+    for (mut visibility, masked, always, top) in &mut copies {
+        let shown = if masked || top {
+            soft
+        } else {
+            always || detail >= 1
+        };
         visibility.set_if_neq(if shown {
             Visibility::Inherited
         } else {
@@ -2462,5 +2482,87 @@ mod tests {
         assert_eq!(always_mask, Some((Visibility::Hidden, false)));
         assert_eq!(plain_shadow, Some((Visibility::Hidden, false)));
         assert_eq!(plain_mask, Some((Visibility::Hidden, false)));
+    }
+
+    #[test]
+    fn at_top_detail_shows_shadow_at_detail_2_only_and_toggles_at_runtime() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<ShaderBuffer>()
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<ModelMaterial>()
+            .init_asset::<ShadowMaterial>()
+            .init_asset::<MaskMaterial>()
+            .init_resource::<Anchors>()
+            .init_resource::<Grounds>()
+            .insert_resource(crate::settings::Settings {
+                graphics: crate::settings::Graphics {
+                    detail: 1,
+                    ..default()
+                },
+                ..default()
+            })
+            .insert_resource(Shared {
+                dry: Handle::default(),
+                wet: Handle::default(),
+                mask: Handle::default(),
+            })
+            .add_systems(Update, (cast, detail).chain());
+
+        let mesh = app
+            .world_mut()
+            .resource_mut::<Assets<Mesh>>()
+            .add(Mesh::new(
+                bevy::mesh::PrimitiveTopology::TriangleList,
+                RenderAssetUsages::default(),
+            ));
+        let mat = app
+            .world_mut()
+            .resource_scope(|world, anchors: Mut<Anchors>| {
+                let mat = crate::models::in_order(
+                    StandardMaterial::default(),
+                    &anchors,
+                    crate::models::Pass::Tested,
+                );
+                world.resource_mut::<Assets<ModelMaterial>>().add(mat)
+            });
+
+        let root = app
+            .world_mut()
+            .spawn((Casts, Ordered::default(), AtTopDetail))
+            .id();
+        app.world_mut().spawn((
+            Mesh3d(mesh),
+            MeshMaterial3d(mat),
+            MeshTag::new(0),
+            Transform::default(),
+            ChildOf(root),
+        ));
+
+        app.update();
+        app.update();
+
+        let shadow_vis = |app: &mut App| {
+            *app.world_mut()
+                .query_filtered::<&Visibility, With<Shadow>>()
+                .single(app.world())
+                .expect("AtTopDetail shadow spawned")
+        };
+        // Spawned at detail 1: hidden until raised to detail 2.
+        assert_eq!(shadow_vis(&mut app), Visibility::Hidden);
+        app.world_mut()
+            .resource_mut::<crate::settings::Settings>()
+            .graphics
+            .detail = 2;
+        app.update();
+        assert_eq!(shadow_vis(&mut app), Visibility::Inherited);
+        // Lowering back to detail 1 hides it again.
+        app.world_mut()
+            .resource_mut::<crate::settings::Settings>()
+            .graphics
+            .detail = 1;
+        app.update();
+        assert_eq!(shadow_vis(&mut app), Visibility::Hidden);
     }
 }

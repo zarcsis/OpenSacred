@@ -76,6 +76,7 @@ pub(crate) fn again(world: &mut World, looks: Vec<SavedLook>) {
     for saved in looks {
         world.spawn((
             Unmade(saved.landing),
+            crate::daynight::Light(GOBLIN_IMPACT_LIGHT),
             Transform::from_translation(saved.at),
             Visibility::default(),
             crate::fx::Resumes(saved.look),
@@ -271,5 +272,35 @@ impl Plugin for GoblinImpactsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn goblin_impact_again_restores_world_light() {
+        let mut world = World::new();
+        let look = GoblinImpact::new(GoblinLanding::Hit);
+        let place = Vec3::new(10.0, 2.0, 30.0);
+        world.spawn((
+            Impact {
+                landing: GoblinLanding::Hit,
+                look: look.clone(),
+                meshes: [Handle::default(), Handle::default()],
+            },
+            Transform::from_translation(place),
+        ));
+        let kept = saved(&mut world);
+        assert_eq!(kept.len(), 1);
+        let mut loaded = World::new();
+        again(&mut loaded, kept);
+        let lights: Vec<(f32, Vec3)> = loaded
+            .query_filtered::<(&crate::daynight::Light, &Transform), With<Unmade>>()
+            .iter(&loaded)
+            .map(|(light, at)| (light.0, at.translation))
+            .collect();
+        assert_eq!(lights, vec![(GOBLIN_IMPACT_LIGHT, place)]);
     }
 }

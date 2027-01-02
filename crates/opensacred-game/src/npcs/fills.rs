@@ -724,6 +724,16 @@ pub(super) fn factors(balance: Option<&opensacred_data::tables::Balance>) -> spa
 
 #[cfg(test)]
 impl Npcs {
+    /// The tables of no placement and no record of the tests with one arrow kind's model alone.
+    pub(crate) fn with_arrow(kind: u32, model: &str) -> Self {
+        let mut npcs = super::tests::bare_npcs();
+        npcs.arrows.insert(
+            kind,
+            (model.to_owned(), None, opensacred_rules::arrows::SIZE),
+        );
+        npcs
+    }
+
     /// The tables of no placement and no record of the tests with the items `gear` alone, each
     /// its type, its category and whether its values count, of no model.
     pub(crate) fn with_gear(gear: &[(u32, u8, bool)]) -> Self {
