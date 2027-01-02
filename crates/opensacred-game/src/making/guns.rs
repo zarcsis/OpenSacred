@@ -49,6 +49,7 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         dice,
         creatures,
         dying,
+        corpses,
         children,
         bones,
         worn,
@@ -68,6 +69,7 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         making,
         combat,
         here,
+        point_level,
         ref mut transform,
         ref mut body,
         ref mut arts,
@@ -242,12 +244,23 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 }
                 return;
             }
-            let aim = target.unwrap_or(playing.point);
-            // Takes the target's floor if alive, else the order point's (docs/re/arts.md, "The
-            // Dwarf's"), then resolves the impact's floor at the landing cell (`0x5FCCB0`, #5915).
-            let target_level = target
-                .and_then(|_| ways.get(playing.target).ok().map(|way| way.level))
-                .unwrap_or_else(|| body.level());
+            // Takes the target's place and floor whether living or dead (`0x5168E8`–`0x5168FD`),
+            // else the order point and its floor (`PointLevel`, `0x5168FF`–`0x516913`;
+            // docs/re/arts.md, "The Dwarf's"), then resolves the impact's floor at the landing cell
+            // (`0x5FCCB0`, #5915).
+            let (aim, target_level) = if let Some(at) = target {
+                let on = ways.get(playing.target).ok().map_or_else(
+                    || point_level.unwrap_or_else(|| body.level()),
+                    |way| way.level,
+                );
+                (at, on)
+            } else if playing.target != hero
+                && let Ok((at, corpse)) = corpses.get(playing.target)
+            {
+                (at.translation(), corpse.level)
+            } else {
+                (playing.point, point_level.unwrap_or_else(|| body.level()))
+            };
             let at = arts::mortar_point(here.xz().into(), aim.xz().into(), facing.into());
             let landing = heights.impact_level(crate::paths::cell_of(at[0], at[1]), target_level);
             let damages = [

@@ -3775,4 +3775,319 @@ fn empty_points_attacke_still_ends_on_target_gone_or_no_hostile_in_reach() {
     assert_ne!(main_clip, Some(AnimationNodeIndex::new(STAGE_NODE)));
 }
 
+#[test]
+fn aiming_keeps_follower_target_halts_on_may_make_walks_on_unready_nothing_and_turns_daemon() {
+    // #7528 (`0x51D840`, `0x51BC5E`, `0x51BE8D`–`0x51C586`, `0x4FE81A`):
+    // 1. Launch-2 `1015`/`1016` on a living follower keeps `Making.target == follower`.
+    let here = crate::iso::ground(5.5, 5.5);
+    let over = crate::iso::ground(7.5, 5.5);
+    for art in [1015, 1016] {
+        let (mut app, hero) = right_button(here, over, crate::terrain::Heights::row(&[0x40; 32]));
+        let mut arts = app.world_mut().resource_mut::<HeroArts>();
+        arts.kind = 2;
+        arts.arts.entries[0].art = art;
+        let mut rec = weapon_art(art, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+        rec.launch = 2;
+        arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: Vec::new(),
+            weapon_arts: vec![rec],
+        });
+        app.world_mut().resource_mut::<Selected>().0 = Some(art);
+        let follower = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(over),
+                Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 1)),
+                Health {
+                    current: 50,
+                    most: 100,
+                    level: 1,
+                },
+                crate::followers::Follower::of(hero),
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = Some(follower);
+        let (made, ..) = press_right(&mut app, hero, (true, false), None);
+        assert_eq!(made.expect("follower boon made").target, follower, "{art}");
+    }
+
+    // 2. Walking hero right-clicking refused `1083` (no 2H weapon), `1085` (no cannon), or `1094`
+    //    (building footprint) halts via `stand_refused`.
+    for (kind, art, launch, in_building) in
+        [(8, 1083, 1, false), (8, 1085, 0, false), (9, 1094, 5, true)]
+    {
+        let (heights, at_here, at_over) = if in_building {
+            let p = crate::paths::centre((5, 5));
+            let q = crate::paths::centre((6, 5));
+            (
+                crate::terrain::Heights::built_house(),
+                Vec3::new(p.x, 0.0, p.y),
+                Vec3::new(q.x, 0.0, q.y),
+            )
+        } else {
+            (crate::terrain::Heights::row(&[0x40; 32]), here, over)
+        };
+        let (mut app, hero) = right_button(at_here, at_over, heights);
+        app.init_resource::<crate::pickup::Pack>();
+        let mut arts = app.world_mut().resource_mut::<HeroArts>();
+        arts.kind = kind;
+        arts.arts.entries[0].art = art;
+        let mut rec = weapon_art(art, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+        rec.launch = launch;
+        if art == 1083 {
+            rec.flags = 4;
+        }
+        arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: Vec::new(),
+            weapon_arts: vec![rec],
+        });
+        app.world_mut().resource_mut::<Selected>().0 = Some(art);
+        let foe = goblin_under_cursor(&mut app, at_over, None);
+        let (made, attacking, (walk_order, halted)) =
+            press_right(&mut app, hero, (true, false), Some((foe, at_over)));
+        assert!(
+            made.is_none() && !attacking && walk_order.is_none() && halted,
+            "art {art} must halt walking hero on may_make refusal"
+        );
+    }
+
+    // 3. Unready launch-1 ground click (`Aim::Nothing`) walks to cursor without Ctrl, does nothing
+    //    with Ctrl, and stops when ready.
+    let (mut app, hero) = right_button(here, over, crate::terrain::Heights::row(&[0x40; 32]));
+    let dummy = app.world_mut().spawn_empty().id();
+    let (made, attacking, (walk_order, _)) =
+        press_right(&mut app, hero, (false, false), Some((dummy, Vec3::ZERO)));
+    assert!(made.is_none() && !attacking && walk_order.is_some());
+    assert!((walk_order.unwrap().xz() - over.xz()).length() < 1.0);
+    let (made, attacking, _) =
+        press_right(&mut app, hero, (false, true), Some((dummy, Vec3::ZERO)));
+    assert!(made.is_none() && attacking);
+    let (made, attacking, (walk_order, halted)) =
+        press_right(&mut app, hero, (true, false), Some((dummy, Vec3::ZERO)));
+    assert!(made.is_none() && !attacking && walk_order.is_none() && halted);
+
+    // 4. Daemon `1094` (over creature -> `Aim::Itself`) and `1097` (over creature -> `Aim::At`)
+    //    preserve `Some(ground)` and turn on foot toward cursor point rather than creature target.
+    for (art, launch) in [(1094, 5), (1097, 2)] {
+        let cursor = crate::iso::ground(5.5, 9.5);
+        let foe_at = crate::iso::ground(9.5, 5.5);
+        let (mut app, hero) = right_button(here, cursor, crate::terrain::Heights::row(&[0x40; 32]));
+        let mut arts = app.world_mut().resource_mut::<HeroArts>();
+        arts.kind = 9;
+        arts.arts.entries[0].art = art;
+        let mut rec = weapon_art(art, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+        rec.launch = launch;
+        arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: Vec::new(),
+            weapon_arts: vec![rec.clone()],
+        });
+        app.world_mut().resource_mut::<Selected>().0 = Some(art);
+        let foe = goblin_under_cursor(&mut app, foe_at, None);
+        let (made, ..) = press_right(&mut app, hero, (true, false), None);
+        let making = made.expect("daemon art ordered");
+        assert!(making.point.is_some(), "art {art} must keep cursor point");
+
+        // Now execute `order` on foot and verify she turns toward `cursor` (not `foe_at`).
+        let mut stage = Stage::new(9, rec);
+        let clip = {
+            let world = stage.app.world_mut();
+            let mut clip = AnimationClip::default();
+            clip.set_duration(1.0);
+            world.resource_mut::<Assets<AnimationClip>>().add(clip)
+        };
+        stage
+            .app
+            .world_mut()
+            .resource_mut::<Clips>()
+            .arts
+            .push(hero::ArtNode {
+                style: Style::Form,
+                node: Some(AnimationNodeIndex::new(STAGE_NODE)),
+                clip: Some(clip),
+                points: Vec::new(),
+                rate: 1.0,
+                fixed: true,
+                cast: false,
+                halved: false,
+                blend: 0.2,
+                stand_in: false,
+            });
+        stage
+            .app
+            .world_mut()
+            .get_mut::<Transform>(stage.hero)
+            .unwrap()
+            .translation = here;
+        let target = if art == 1094 {
+            stage.hero
+        } else {
+            stage.creature(foe_at, true, 100)
+        };
+        let _ = foe;
+        stage.app.world_mut().entity_mut(stage.hero).insert(Making {
+            art,
+            target,
+            point: Some(cursor),
+            level: None,
+        });
+        stage.app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+        stage.app.update();
+        let facing = stage
+            .app
+            .world()
+            .get::<Transform>(stage.hero)
+            .unwrap()
+            .rotation;
+        let expected = hero::facing((cursor - here).with_y(0.0));
+        assert!(
+            (facing * Vec3::X - expected * Vec3::X).length() < 1e-4,
+            "art {art} must turn to cursor point"
+        );
+    }
+}
+
+#[test]
+fn aiming_and_order_handle_corpses_hero_mount_raise_1034_and_mortar_1086_floors() {
+    // #7529 (`0x51D840`, `0x61762A`, `0x51DF69`, `0x5168E8`):
+    let here = crate::iso::ground(5.5, 5.5);
+    let over = crate::iso::ground(7.5, 5.5);
+
+    // 1. Launch-2 (1015) over a corpse refuses (`stand_refused`), and over hero's own ridden horse
+    //    targets `hero`.
+    let (mut app, hero) = right_button(here, over, crate::terrain::Heights::row(&[0x40; 32]));
+    {
+        let mut arts = app.world_mut().resource_mut::<HeroArts>();
+        arts.kind = 2;
+        arts.arts.entries[0].art = 1015;
+        let mut rec = weapon_art(1015, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+        rec.launch = 2;
+        arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: Vec::new(),
+            weapon_arts: vec![rec],
+        });
+    }
+    app.world_mut().resource_mut::<Selected>().0 = Some(1015);
+    let corpse = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::from_translation(over),
+            Dies::default(),
+            crate::npcs::Corpse {
+                creature: 76,
+                class: 8,
+                dialogue: false,
+                level: None,
+                hostile: true,
+                flags: 0,
+                spell: 0,
+            },
+        ))
+        .id();
+    app.world_mut()
+        .resource_mut::<crate::under_cursor::UnderCursor>()
+        .0 = Some(corpse);
+    let (made, _, (_, halted)) = press_right(&mut app, hero, (true, false), None);
+    assert!(made.is_none() && halted);
+
+    let own_horse = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::from_translation(over),
+            Mind::new(over, 0, (false, true), None, [70.0, 180.0], (56, 4)),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+            crate::riding::Ridden::by(hero, None),
+        ))
+        .id();
+    app.world_mut()
+        .resource_mut::<crate::under_cursor::UnderCursor>()
+        .0 = Some(own_horse);
+    let (made, ..) = press_right(&mut app, hero, (true, false), None);
+    assert_eq!(made.expect("hero mount targets hero").target, hero);
+
+    // 2. 1034 (Style::Raise) refuses dead follower and off-floor corpse in `order`.
+    let mut rec = weapon_art(1034, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+    rec.launch = 4;
+    for (flags, level, with_follower) in [
+        (opensacred_rules::minds::FOLLOWS, None, true),
+        (0, Some((0, 0, 1)), false),
+    ] {
+        let mut stage = Stage::new(7, rec.clone());
+        let mut night = crate::effects::Effects::default();
+        night.add(opensacred_rules::fight::Effect::new(22, 0.0), 30.0);
+        stage.app.world_mut().entity_mut(stage.hero).insert(night);
+        let dead = stage
+            .app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(here),
+                Dies::default(),
+                crate::npcs::Corpse {
+                    creature: 76,
+                    class: 8,
+                    dialogue: false,
+                    level,
+                    hostile: false,
+                    flags,
+                    spell: 0,
+                },
+            ))
+            .id();
+        if with_follower {
+            stage
+                .app
+                .world_mut()
+                .entity_mut(dead)
+                .insert(crate::followers::Follower::of(stage.hero));
+        }
+        stage.app.world_mut().entity_mut(stage.hero).insert(Making {
+            art: 1034,
+            target: dead,
+            point: None,
+            level: None,
+        });
+        stage.app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+        stage.app.update();
+        assert!(stage.app.world().get::<Playing>(stage.hero).is_none());
+        assert!(stage.app.world().get::<Refused>(stage.hero).is_some());
+    }
+
+    // 3. Mortar 1086 refuses an off-floor corpse in `order`.
+    let mut mortar = weapon_art(1086, [10.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+    mortar.launch = 0;
+    let mut stage = Stage::new(8, mortar);
+    let off_corpse = stage
+        .app
+        .world_mut()
+        .spawn((
+            GlobalTransform::from_translation(over),
+            Dies::default(),
+            crate::npcs::Corpse {
+                creature: 76,
+                class: 8,
+                dialogue: false,
+                level: Some((0, 0, 1)),
+                hostile: true,
+                flags: 0,
+                spell: 0,
+            },
+        ))
+        .id();
+    stage.app.world_mut().entity_mut(stage.hero).insert(Making {
+        art: 1086,
+        target: off_corpse,
+        point: Some(over),
+        level: None,
+    });
+    stage.app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    stage.app.update();
+    assert!(stage.app.world().get::<Playing>(stage.hero).is_none());
+    assert!(stage.app.world().get::<Refused>(stage.hero).is_some());
+}
+
 mod effects;

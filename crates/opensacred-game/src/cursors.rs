@@ -303,25 +303,38 @@ struct Under {
     /// but the Daemon's forms (`making::aim`).
     creature: bool,
     dead: bool,
+    /// A corpse refused by `arts::raises` (`0x51DF69`: follower, dialogue, class 10, creature 55).
+    unraisable: bool,
     /// The level of the creature picked, or of the corpse where it lies.
     level: Option<Level>,
 }
 
-/// Whether an art of the launch type `launch` (`making::launch`) admits what lies `under` the
-/// cursor (`0x51D840`), as the right button makes it there (`making::aim`): an art on an enemy a
-/// foe; on a friend (the type 2) the hero himself, his follower (#3124) or no creature, where the
-/// launch test makes the hero its target (#4046), and any creature for the Daemon's forms
-/// (`opensacred_rules::arts::forms`, its type 2 case); on the dead (the type 4) a dead creature
-/// (#2938); one on the ground, on its maker or of any target anything (`opensacred_rules::arts::aim`).
-/// The hero stands on the level `maker`, and `point` is the floor under the cursor; the launch
-/// test refuses a target or a point on another level (`opensacred_rules::arts::launch_refused`).
-fn admits(art: u16, launch: Option<u8>, under: Under, (maker, point): (Level, Level)) -> bool {
+/// Whether an art of the launch type `launch` (`making::launch`), by a hero of kind `kind`, admits
+/// what lies `under` the cursor (`0x51D840`), as the right button makes it there (`making::aim`):
+/// an art on an enemy a foe; on a friend (the type 2) the hero himself, his follower (#3124) or no
+/// creature, where the launch test makes the hero its target (#4046), and any living creature for
+/// the Daemon's forms (`kind == 9`, `opensacred_rules::arts::forms`, its type 2 case); on the dead
+/// (the type 4) a raisable corpse (`arts::raises`, #2938); one on the ground, on its maker or of
+/// any target anything (`opensacred_rules::arts::aim`). The hero stands on the level `maker`, and
+/// `point` is the floor under the cursor; the launch test refuses a target or a point on another
+/// level (`opensacred_rules::arts::launch_refused`).
+fn admits(
+    art: u16,
+    launch: Option<u8>,
+    kind: u32,
+    under: Under,
+    (maker, point): (Level, Level),
+) -> bool {
     let Some(launch) = launch else {
         return false;
     };
+    if launch == 4 && under.unraisable {
+        return false;
+    }
     let aimed = opensacred_rules::arts::aim(
         art,
         Some(launch),
+        kind,
         false,
         opensacred_rules::arts::Under {
             maker: under.hero,
@@ -329,7 +342,7 @@ fn admits(art: u16, launch: Option<u8>, under: Under, (maker, point): (Level, Le
             dead: under.dead.then_some(()),
             alive: under.creature.then_some(()),
             friend: under.friend.then_some(()),
-            creature: under.creature,
+            creature: under.creature || under.dead,
         },
     );
     let target = match launch {
@@ -494,15 +507,22 @@ fn choose(
         Query<&crate::containers::Container>,
         Query<&crate::npcs::Special>,
         Query<(Entity, &crate::stashes::Stash)>,
-        Query<(&crate::npcs::Corpse, Option<&Talk>, Option<&Trades>)>,
+        Query<(
+            &crate::npcs::Corpse,
+            Option<&GlobalTransform>,
+            Option<&Talk>,
+            Option<&Trades>,
+        )>,
     ),
-    (heights, buildings, data, dungeons, ways, ridden): (
+    (heights, buildings, data, dungeons, ways, ridden, experience, ranks): (
         Option<Res<Heights>>,
         Option<Res<Buildings>>,
         Option<Res<crate::game::Data>>,
         Option<Res<crate::daynight::Dungeons>>,
         Query<&crate::crowd::InTheWay>,
         Query<&crate::riding::Ridden>,
+        Option<Res<crate::fight::Experience>>,
+        Query<&crate::fight::Ranked>,
     ),
     heroes: Query<(
         Option<&Holding>,
@@ -555,14 +575,13 @@ fn choose(
             let (holding, _, hero_body, ..) = hero;
             let picked = under_cursor.0;
             let by_night = forms.as_deref().is_some_and(Forms::by_night);
-            // A living creature that the cursor picks: a ridden horse whose rider is not the hero
-            // redirects to its rider (`0x611E70`; docs/re/cursor.md), so picking a mounted foe's
-            // horse or Alt label sets `Foe` on the rider.
+            // Redirect any ridden horse (or its Alt label) to its rider (`0x611E70`, `0x61762A`):
+            // picking a mounted foe's horse sets `Foe` on the rider, and picking the hero's own
+            // ridden horse redirects to the hero (`under.hero`).
             let target = picked.map(|entity| {
                 ridden
                     .get(entity)
                     .ok()
-                    .filter(|ridden| !hero_ids.contains(ridden.rider))
                     .map_or(entity, |ridden| ridden.rider)
             });
             target_under = target;
@@ -610,7 +629,7 @@ fn choose(
             });
             under = Under {
                 foe: raw_foe.is_some(),
-                hero: picked.is_some_and(|entity| hero_ids.contains(entity)),
+                hero: target.is_some_and(|entity| hero_ids.contains(entity)),
                 friend: creature.is_some_and(|(entity, ..)| {
                     followers
                         .get(entity)
@@ -618,6 +637,18 @@ fn choose(
                 }),
                 creature: creature.is_some_and(|(entity, ..)| !hero_ids.contains(entity)),
                 dead: picked.is_some_and(|entity| corpses.contains(entity)),
+                unraisable: picked.is_some_and(|entity| {
+                    corpses.get(entity).is_ok_and(|(corpse, ..)| {
+                        let follower = followers.contains(entity)
+                            || corpse.flags & opensacred_rules::minds::FOLLOWS != 0;
+                        !opensacred_rules::arts::raises(
+                            corpse.class,
+                            corpse.creature,
+                            corpse.dialogue,
+                            follower,
+                        )
+                    })
+                }),
                 level: under_level,
             };
             let living_look =
@@ -663,7 +694,7 @@ fn choose(
                 if !floor_ok {
                     return None;
                 }
-                let (corpse, talk, trades) = corpses.get(picked?).ok()?;
+                let (corpse, _, talk, trades) = corpses.get(picked?).ok()?;
                 let dialogue = corpse.flags & NO_DIALOGUE_CURSOR == 0 && talk.is_some();
                 creature_look(trades.map_or(0, |trades| trades.0), dialogue)
             };
@@ -844,11 +875,24 @@ fn choose(
                         (flown, walkable),
                     );
                 }
-                let point = foe_under
-                    .and_then(|foe| {
-                        let (_, at, ..) = creatures.get(foe).ok()?;
-                        let on = ways.get(foe).map_or(level, |way| way.level);
-                        Some((at.translation(), on))
+                let point = target_under
+                    .filter(|&entity| !hero_ids.contains(entity))
+                    .and_then(|entity| {
+                        creatures
+                            .get(entity)
+                            .ok()
+                            .map(|(_, at, ..)| {
+                                let on = ways.get(entity).map_or(level, |way| way.level);
+                                (at.translation(), on)
+                            })
+                            .or_else(|| {
+                                corpses.get(entity).ok().map(|(corpse, at, ..)| {
+                                    let pos = at
+                                        .map(GlobalTransform::translation)
+                                        .unwrap_or_else(|| ground().0);
+                                    (pos, corpse.level)
+                                })
+                            })
                     })
                     .unwrap_or_else(ground);
                 crate::making::mortar_reaches((here, level), point, dungeon, flown)
@@ -901,6 +945,40 @@ fn choose(
                 effects,
                 target.map(|entity| bearers.get(entity).ok()),
             );
+            // The stone, the cage, 19, 36 and the master's bite 1031 are refused at a creature
+            // above their bound of levels (`0x51D840` at `0x51D90D`, `0x612E28`).
+            let level_ok = || {
+                if launch != Some(1) {
+                    return true;
+                }
+                let Some(foe) = foe_under else {
+                    return true;
+                };
+                let Ok((_, _, mind, ..)) = creatures.get(foe) else {
+                    return true;
+                };
+                let hero_level = experience
+                    .as_deref()
+                    .map_or(1, |experience| experience.level);
+                let Some(art_level) = arts.arts.level_in_play(
+                    art,
+                    opensacred_rules::arts::Creature {
+                        kind: arts.kind,
+                        level: hero_level,
+                        player: true,
+                    },
+                ) else {
+                    return true;
+                };
+                let boss = ranks
+                    .get(foe)
+                    .is_ok_and(|rank| rank.0 == crate::fight::Rank::Boss);
+                opensacred_rules::spells::level_admits(
+                    art,
+                    (mind.level, boss),
+                    (hero_level, art_level),
+                )
+            };
             crate::making::may_make(
                 arts,
                 art,
@@ -908,9 +986,10 @@ fn choose(
                 standing,
             )
             .is_ok()
-                && admits(art, launch, under, (level, point))
+                && admits(art, launch, arts.kind, under, (level, point))
                 && (!(mortar || launch == Some(3)) || reached())
                 && (launch != Some(1) || foe_reached())
+                && level_ok()
         });
     glow.set_if_neq(Glow(glows));
 }
@@ -1090,36 +1169,44 @@ mod tests {
         let nothing = Under::default();
         const PLAIN: u16 = 1059;
         const FORM: u16 = 1097;
-        assert!(admits(PLAIN, Some(1), foe, GROUND));
-        assert!(!admits(PLAIN, Some(1), nothing, GROUND));
+        assert!(admits(PLAIN, Some(1), 2, foe, GROUND));
+        assert!(!admits(PLAIN, Some(1), 2, nothing, GROUND));
         assert!(
-            admits(PLAIN, Some(3), nothing, GROUND)
-                && admits(PLAIN, Some(5), nothing, GROUND)
-                && admits(PLAIN, Some(0), nothing, GROUND)
+            admits(PLAIN, Some(3), 2, nothing, GROUND)
+                && admits(PLAIN, Some(5), 2, nothing, GROUND)
+                && admits(PLAIN, Some(0), 2, nothing, GROUND)
         );
         // On a friend the hero himself, or the ground, where the launch test makes him its target
-        // (#4046, #5365); no other creature; on the dead a corpse (#2938).
+        // (#4046, #5365); no other creature (living or dead); on the dead a corpse (#2938).
         let other = Under {
             creature: true,
             ..Under::default()
         };
         assert!(
-            admits(PLAIN, Some(2), hero, GROUND)
-                && !admits(PLAIN, Some(2), foe, GROUND)
-                && !admits(PLAIN, Some(2), other, GROUND)
-                && admits(PLAIN, Some(2), nothing, GROUND)
+            admits(PLAIN, Some(2), 2, hero, GROUND)
+                && !admits(PLAIN, Some(2), 2, foe, GROUND)
+                && !admits(PLAIN, Some(2), 2, other, GROUND)
+                && !admits(PLAIN, Some(2), 2, dead, GROUND)
+                && admits(PLAIN, Some(2), 2, nothing, GROUND)
         );
-        // The Daemon's forms over any creature (#5365).
-        assert!(admits(FORM, Some(2), foe, GROUND) && admits(FORM, Some(2), other, GROUND));
+        // The Daemon's forms over any living creature (kind == 9 alone, #5365, #7528).
+        assert!(
+            admits(FORM, Some(2), 9, foe, GROUND)
+                && admits(FORM, Some(2), 9, other, GROUND)
+                && !admits(FORM, Some(2), 2, foe, GROUND)
+                && !admits(FORM, Some(2), 9, dead, GROUND)
+        );
         // The hero's follower too, his friend (#3124).
         let friend = Under {
             friend: true,
             creature: true,
             ..Under::default()
         };
-        assert!(admits(PLAIN, Some(2), friend, GROUND) && !admits(PLAIN, Some(1), friend, GROUND));
-        assert!(admits(PLAIN, Some(4), dead, GROUND) && !admits(PLAIN, Some(4), foe, GROUND));
-        assert!(!admits(PLAIN, None, foe, GROUND));
+        assert!(
+            admits(PLAIN, Some(2), 2, friend, GROUND) && !admits(PLAIN, Some(1), 2, friend, GROUND)
+        );
+        assert!(admits(PLAIN, Some(4), 7, dead, GROUND) && !admits(PLAIN, Some(4), 7, foe, GROUND));
+        assert!(!admits(PLAIN, None, 2, foe, GROUND));
     }
 
     #[test]
@@ -1144,28 +1231,28 @@ mod tests {
             ..Under::default()
         });
         assert!(
-            !admits(PLAIN, Some(1), foe, (None, None))
-                && admits(PLAIN, Some(1), foe, (floor, None))
+            !admits(PLAIN, Some(1), 2, foe, (None, None))
+                && admits(PLAIN, Some(1), 2, foe, (floor, None))
         );
-        assert!(!admits(PLAIN, Some(2), friend, (None, None)));
+        assert!(!admits(PLAIN, Some(2), 2, friend, (None, None)));
         assert!(
-            !admits(PLAIN, Some(4), dead, (None, None))
-                && admits(PLAIN, Some(4), dead, (floor, floor))
+            !admits(PLAIN, Some(4), 7, dead, (None, None))
+                && admits(PLAIN, Some(4), 7, dead, (floor, floor))
         );
         // The hero himself is on his own level, whatever the picked level says.
         let hero = upstairs(Under {
             hero: true,
             ..Under::default()
         });
-        assert!(admits(PLAIN, Some(2), hero, (None, None)));
+        assert!(admits(PLAIN, Some(2), 2, hero, (None, None)));
         // A point on the floor under the cursor, not the hero's.
-        assert!(!admits(PLAIN, Some(3), Under::default(), (None, floor)));
-        assert!(!admits(PLAIN, Some(3), Under::default(), (floor, None)));
-        assert!(admits(PLAIN, Some(3), Under::default(), (floor, floor)));
+        assert!(!admits(PLAIN, Some(3), 2, Under::default(), (None, floor)));
+        assert!(!admits(PLAIN, Some(3), 2, Under::default(), (floor, None)));
+        assert!(admits(PLAIN, Some(3), 2, Under::default(), (floor, floor)));
         // An art on its maker or of any target asks no level.
         assert!(
-            admits(PLAIN, Some(0), foe, (None, floor))
-                && admits(PLAIN, Some(5), foe, (None, floor))
+            admits(PLAIN, Some(0), 2, foe, (None, floor))
+                && admits(PLAIN, Some(5), 2, foe, (None, floor))
         );
     }
 
@@ -2727,5 +2814,234 @@ mod tests {
             .insert(crate::effects::Effects::default());
         lock_app.update();
         assert!(lock_app.world().resource::<Glow>().0);
+    }
+
+    #[test]
+    fn cursor_glow_handles_corpses_hero_mount_raise_mortar_target_and_level_admits() {
+        // #7529 (`0x51D840`, `0x61762A`, `0x611E70`, `0x612E28`):
+        let spot = crate::paths::centre((2, 0));
+        let at = Vec3::new(spot.x, 0.0, spot.y);
+
+        // 1. Launch-2 over a corpse unlights Glow, and over the hero's own ridden horse lights Glow.
+        let mut app = choose_test_app(at);
+        app.insert_resource(Heights::row(&[0x40; 16]))
+            .insert_resource(ready_hero_arts(2, vec![weapon_art_record(1015, 2)], vec![]))
+            .insert_resource(crate::making::Selected(Some(1015)));
+        let hero = app
+            .world_mut()
+            .spawn((Transform::from_translation(at), Body::standing()))
+            .id();
+        let corpse = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(at),
+                Dies::default(),
+                crate::npcs::Corpse {
+                    creature: 76,
+                    class: 8,
+                    dialogue: false,
+                    level: None,
+                    hostile: true,
+                    flags: 0,
+                    spell: 0,
+                },
+            ))
+            .id();
+        let own_horse = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(at),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                Mind::new(at, 0, (false, true), None, [70.0, 180.0], (56, 4)),
+                crate::riding::Ridden::by(hero, None),
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = Some(corpse);
+        app.update();
+        assert!(!app.world().resource::<Glow>().0);
+        app.world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = Some(own_horse);
+        app.update();
+        assert!(app.world().resource::<Glow>().0);
+
+        // 2. 1034 (launch 4) unlights over a dead follower or off-floor corpse, lights on same-floor
+        //    raisable corpse.
+        let mut raise_app = choose_test_app(at);
+        raise_app
+            .insert_resource(Heights::row(&[0x40; 16]))
+            .insert_resource(ready_hero_arts(7, vec![weapon_art_record(1034, 4)], vec![]))
+            .insert_resource(crate::making::Selected(Some(1034)));
+        let vamp = raise_app
+            .world_mut()
+            .spawn((Transform::from_translation(at), Body::standing()))
+            .id();
+        let mut night = crate::effects::Effects::default();
+        night.add(opensacred_rules::fight::Effect::new(22, 0.0), 30.0);
+        raise_app.world_mut().entity_mut(vamp).insert(night);
+        let dead_follower = raise_app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(at),
+                Dies::default(),
+                crate::followers::Follower::of(vamp),
+                crate::npcs::Corpse {
+                    creature: 76,
+                    class: 8,
+                    dialogue: false,
+                    level: None,
+                    hostile: false,
+                    flags: opensacred_rules::minds::FOLLOWS,
+                    spell: 0,
+                },
+            ))
+            .id();
+        let off_floor_corpse = raise_app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(at),
+                Dies::default(),
+                crate::npcs::Corpse {
+                    creature: 76,
+                    class: 8,
+                    dialogue: false,
+                    level: Some((0, 0, 1)),
+                    hostile: true,
+                    flags: 0,
+                    spell: 0,
+                },
+            ))
+            .id();
+        let good_corpse = raise_app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(at),
+                Dies::default(),
+                crate::npcs::Corpse {
+                    creature: 76,
+                    class: 8,
+                    dialogue: false,
+                    level: None,
+                    hostile: true,
+                    flags: 0,
+                    spell: 0,
+                },
+            ))
+            .id();
+        for (entity, expected) in [
+            (dead_follower, false),
+            (off_floor_corpse, false),
+            (good_corpse, true),
+        ] {
+            raise_app
+                .world_mut()
+                .resource_mut::<crate::under_cursor::UnderCursor>()
+                .0 = Some(entity);
+            raise_app.update();
+            assert_eq!(raise_app.world().resource::<Glow>().0, expected);
+        }
+
+        // 3. Mortar 1086 tests `target_under` (non-hostile creature / corpse), unlighting when
+        //    off the hero's floor even while the picked ground under the cursor is on the hero's floor.
+        let mut mortar_app = choose_test_app(at);
+        let mut pack = crate::pickup::Pack::default();
+        pack.worn[usize::from(opensacred_rules::arts::CANNON_SLOT)] = Some((1, dummy_dropped()));
+        mortar_app
+            .insert_resource(Heights::row(&[0x40; 16]))
+            .insert_resource(pack)
+            .insert_resource(ready_hero_arts(8, vec![weapon_art_record(1086, 0)], vec![]))
+            .insert_resource(crate::making::Selected(Some(1086)));
+        mortar_app
+            .world_mut()
+            .spawn((Transform::from_translation(at), Body::standing()));
+        let off_corpse = mortar_app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(at),
+                Dies::default(),
+                crate::npcs::Corpse {
+                    creature: 76,
+                    class: 8,
+                    dialogue: false,
+                    level: Some((0, 0, 1)),
+                    hostile: true,
+                    flags: 0,
+                    spell: 0,
+                },
+            ))
+            .id();
+        let on_corpse = mortar_app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(at),
+                Dies::default(),
+                crate::npcs::Corpse {
+                    creature: 76,
+                    class: 8,
+                    dialogue: false,
+                    level: None,
+                    hostile: true,
+                    flags: 0,
+                    spell: 0,
+                },
+            ))
+            .id();
+        mortar_app
+            .world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = Some(off_corpse);
+        mortar_app.update();
+        assert!(!mortar_app.world().resource::<Glow>().0);
+        mortar_app
+            .world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = Some(on_corpse);
+        mortar_app.update();
+        assert!(mortar_app.world().resource::<Glow>().0);
+
+        // 4. `spells::level_admits` unlights Glow over a foe whose level exceeds spell 25's cap.
+        let mut level_app = choose_test_app(at);
+        level_app
+            .insert_resource(Heights::row(&[0x40; 16]))
+            .init_resource::<crate::fight::Experience>()
+            .insert_resource(ready_hero_arts(3, vec![], vec![spell_record(25, 1)]))
+            .insert_resource(crate::making::Selected(Some(25)));
+        level_app
+            .world_mut()
+            .spawn((Transform::from_translation(at), Body::standing()));
+        let mut high_mind = Mind::new(at, 0, (true, false), None, [70.0, 180.0], (76, 8));
+        high_mind.thinks.level = 50;
+        let high_foe = level_app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(at),
+                Health {
+                    current: 50,
+                    most: 50,
+                    level: 50,
+                },
+                high_mind,
+            ))
+            .id();
+        level_app
+            .world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = Some(high_foe);
+        level_app.update();
+        assert!(!level_app.world().resource::<Glow>().0);
+        level_app
+            .world_mut()
+            .get_mut::<Mind>(high_foe)
+            .unwrap()
+            .thinks
+            .level = 1;
+        level_app.update();
+        assert!(level_app.world().resource::<Glow>().0);
     }
 }
