@@ -1856,7 +1856,7 @@ fn a_body_that_its_dialogue_holds_lies_again_where_it_fell() {
     };
     let centre = paths::centre((5617, 2258));
     let at = Transform::from_xyz(centre.x, 0.0, centre.y);
-    let stood = |dying, held| stood_of((&at, None), Some(&health), (dying, held), None);
+    let stood = |dying, held| stood_of((&at, None), Some(&health), (dying, held), false, None);
     // Living, it stands with its health; dead, its body lies with none where its dialogue
     // holds it, and is killed for good where none does (#2457).
     let lying = Stood {

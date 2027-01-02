@@ -1124,27 +1124,27 @@ impl Mind {
         self.leaves_fight();
     }
 
-    /// A boss's or a champion's levelling marks it as fled (`+0x1F4` bit `0x200`, `0x550E50`;
-    /// docs/re/fight.md, "Bosses and champions"), so that it neither flees wounded ([`flees`])
-    /// nor backs off at range until it leaves its fight.
+    /// A boss's or a champion's levelling marks it with `+0x1F4` bit `0x200`
+    /// ([`crate::undead::RISEN`], `0x550E50`; docs/re/fight.md, "Bosses and champions"), so that
+    /// it neither flees wounded ([`flees`]), backs off at range, splits, nor rises again.
     pub fn levelled(&mut self) {
-        self.fled = true;
+        self.flags |= crate::undead::RISEN;
     }
 
-    /// Clears the fled mark (`+0x1F4` bit `0x200`) when `SetNPCState` (`0x46213D`) sets a
-    /// creature's level tag to `1000`, so its first fight levels it (`0x550E50`;
+    /// Clears `+0x1F4` bit `0x200` ([`crate::undead::RISEN`]) when `SetNPCState` (`0x46213D`) sets
+    /// a creature's level tag to `1000`, so its first fight levels it (`0x550E50`;
     /// docs/re/spawning.md, "`SetNPCState`'s level").
     pub fn unlevelled(&mut self) {
-        self.fled = false;
+        self.flags &= !crate::undead::RISEN;
     }
 
     /// Split by a hero's bonus 846, or made of the split, it splits no more (`+0x1FC` bit 2) and
-    /// counts as fled (`+0x1F4` bit `0x200`, `0x56F1C9`–`0x56F259`; docs/re/fight.md, "The rare
-    /// effects"), so that it neither flees wounded nor backs off at range until it leaves its
-    /// fight.
+    /// takes `+0x1F4` bit `0x200` ([`crate::undead::RISEN`], `0x56F1C9`–`0x56F259`;
+    /// docs/re/fight.md, "The rare effects"), so that it neither flees wounded, backs off at
+    /// range, nor rises again.
     pub fn split_off(&mut self) {
         self.split = true;
-        self.fled = true;
+        self.flags |= crate::undead::RISEN;
     }
 
     /// Whether a hero's bonus 846 split it, or it was made of a split ([`Self::split_off`]).
@@ -1152,10 +1152,11 @@ impl Mind {
         self.split
     }
 
-    /// Whether it counts as fled in its fight (`+0x1F4` bit `0x200`): fled wounded, or levelled
-    /// as a boss or a champion ([`Self::levelled`]), or split ([`Self::split_off`]).
+    /// Whether `+0x1F4` bit `0x200` ([`crate::undead::RISEN`]) is set: fled wounded, levelled as a
+    /// boss or a champion ([`Self::levelled`]), split ([`Self::split_off`]), or rolled to rise
+    /// (`0x53302E`).
     pub fn fled(&self) -> bool {
-        self.fled
+        self.flags & crate::undead::RISEN != 0
     }
 
     /// Clears `+0x200` bit `0x10` when a stop (`0x54E6D0`) cancels a non-idle action such as a
@@ -1184,7 +1185,6 @@ impl Mind {
         self.sixth = false;
         self.walks_on = false;
         self.in_flight = false;
-        self.fled = false;
         self.in_swoop = false;
         self.swoop = Swoop::Pass;
         self.dashing = false;

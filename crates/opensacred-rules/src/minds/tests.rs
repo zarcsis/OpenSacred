@@ -4004,6 +4004,76 @@ fn banished_enters_state_4_3_resets_shots_and_waits_while_walking_for_melee_and_
     assert!(!follower.melee_substate_2_or_3());
 }
 
+#[test]
+fn split_off_and_levelled_share_bit_200_with_risen_and_survive_leaves_fight() {
+    use crate::undead::RISEN;
+
+    // `levelled()` sets `+0x1F4` bit `0x200` (`RISEN`), survives `leaves_fight()`, and is
+    // cleared by `unlevelled()`.
+    let mut boss = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (48, 5));
+    assert!(!boss.fled());
+    assert_eq!(boss.flags & RISEN, 0);
+    boss.levelled();
+    assert!(boss.fled());
+    assert_ne!(boss.flags & RISEN, 0);
+    boss.leaves_fight();
+    assert!(boss.fled());
+    assert_ne!(boss.flags & RISEN, 0);
+    boss.unlevelled();
+    assert!(!boss.fled());
+    assert_eq!(boss.flags & RISEN, 0);
+
+    // `split_off()` sets `RISEN`, survives `leaves_fight()`, and keeps the creature from fleeing
+    // wounded again after combat ends.
+    let mut split = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 2));
+    split.split_off();
+    assert!(split.split());
+    assert!(split.fled());
+    assert_ne!(split.flags & RISEN, 0);
+    split.leaves_fight();
+    assert!(split.fled());
+    assert_ne!(split.flags & RISEN, 0);
+    assert!(!pursue::flees((1, 100), 50.0, &split, (false, false), 0));
+
+    // Setting `RISEN` directly in `flags` makes `fled()` true (blocking bonus 846 split on risen
+    // undead).
+    let mut risen = Mind::new(
+        Spot::default(),
+        0x1 | RISEN,
+        (true, false),
+        None,
+        SPEEDS,
+        (48, 5),
+    );
+    assert!(risen.fled());
+    assert!(!crate::fight::split::may_split(
+        true,
+        true,
+        (risen.split(), false, risen.fled()),
+        risen.size()
+    ));
+    risen.leaves_fight();
+    assert!(risen.fled());
+
+    // A levelled/split flying creature that is NOT in flight (`in_flight == false`) still lands in
+    // `decides_in_melee` on a normal walk instead of being mistaken for sub-state 3.
+    let mut flyer = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (186, 6));
+    flyer.levelled();
+    flyer.flying = true;
+    flyer.fighting = true;
+    let walking = Pursuit {
+        walk: Some(Walking {
+            target: at(200.0, 0.0),
+            next: at(100.0, 0.0),
+            comes_on: true,
+            runs: true,
+        }),
+        ..hornets_sight(100.0, false)
+    };
+    flyer.decides_in_melee(&walking);
+    assert!(!flyer.flying);
+}
+
 mod behaviour;
 mod casters;
 mod combat;

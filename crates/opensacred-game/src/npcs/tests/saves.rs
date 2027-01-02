@@ -205,3 +205,105 @@ fn a_saved_follower_preserves_its_current_dialogue_or_absence() {
     assert_eq!(talk_of(cleared), (None, Some(false)));
     assert_eq!(talk_of(legacy), (Some("dialog_recruit".into()), Some(true)));
 }
+
+#[test]
+fn saving_followers_and_lying_bodies_preserves_undead_marked() {
+    let mut world = bevy::prelude::World::new();
+    let hero = world.spawn(hero::Body::standing()).id();
+    let mind = ai::Mind::new(
+        Vec3::ZERO,
+        minds::FOLLOWS,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (48, opensacred_rules::undead::CLASS),
+    );
+    let way = crowd::InTheWay::of(0, 0, None);
+    let health = fight::Health {
+        current: 100,
+        most: 100,
+        level: 5,
+    };
+    let arms = || Arms {
+        base: fight::Base::default(),
+        plain: false,
+        model: String::new(),
+        holding: Vec::new(),
+        worn: Vec::new(),
+        mounted: false,
+    };
+
+    // Living follower with `undead::Marked`.
+    let living = world
+        .spawn((
+            arms(),
+            Transform::from_xyz(1_000.0, 0.0, 1_000.0),
+            mind.clone(),
+            way,
+            health,
+            crate::undead::Marked,
+        ))
+        .id();
+    crate::followers::rehire(&mut world, living, hero, (false, true));
+
+    // Dead rising follower with `undead::Marked`.
+    let dead_follower = world
+        .spawn((
+            arms(),
+            Transform::from_xyz(1_100.0, 0.0, 1_000.0),
+            Stashed {
+                mind: mind.clone(),
+                way,
+                lain: 3.0,
+            },
+            health,
+            Dies::default(),
+            RisesAgain,
+            crate::undead::Marked,
+        ))
+        .id();
+    crate::followers::rehire(&mut world, dead_follower, hero, (false, true));
+
+    let saved_followers = following(&mut world);
+    assert_eq!(saved_followers.len(), 2);
+    assert!(saved_followers.iter().all(|f| f.stood.marked));
+
+    // Lying rising non-follower body with `undead::Marked` and an unmarked control.
+    let dies = Dies {
+        rises: true,
+        ..Dies::default()
+    };
+    world.spawn((
+        Named(Id::Born(1)),
+        Transform::from_xyz(1_200.0, 0.0, 1_000.0),
+        Stashed {
+            mind: mind.clone(),
+            way,
+            lain: 1.0,
+        },
+        health,
+        dies,
+        crate::undead::Marked,
+    ));
+    let dies_unmarked = Dies {
+        rises: true,
+        ..Dies::default()
+    };
+    world.spawn((
+        Named(Id::Born(2)),
+        Transform::from_xyz(1_300.0, 0.0, 1_000.0),
+        Stashed {
+            mind,
+            way,
+            lain: 1.0,
+        },
+        health,
+        dies_unmarked,
+    ));
+
+    let saved_bodies = bodies(&mut world);
+    assert_eq!(saved_bodies.len(), 2);
+    let marked_count = saved_bodies.iter().filter(|b| b.stood.marked).count();
+    let unmarked_count = saved_bodies.iter().filter(|b| !b.stood.marked).count();
+    assert_eq!((marked_count, unmarked_count), (1, 1));
+}

@@ -642,7 +642,8 @@ fn a_flyer_in_melee_is_no_flyer_but_in_its_flight_and_comes_down() {
     // Fled and walking its flight, it keeps it; a hornet always.
     let mut fleeing = fighting(513);
     fleeing.flying = true;
-    fleeing.fled = true;
+    fleeing.in_flight = true;
+    fleeing.flags |= crate::undead::RISEN;
     let walking = Pursuit {
         walk: Some(Walking {
             target: Spot::new(10.0, 0.0),

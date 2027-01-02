@@ -86,9 +86,9 @@ pub fn creatures(world: &mut bevy::prelude::World) -> Option<Creatures> {
             (at, level),
             health,
             (dying, body_held(talk, corpse)),
+            marked,
             heights,
-        )
-        .map(|stood| Stood { marked, ..stood });
+        );
         // A kept one leaves the death's functions it still has, as [`keep`] notes them, and the
         // scripts' mark to rise again as a hero's strike may have cleared it or Sharifa taken it
         // (`fight::marked_after`, #3294).
@@ -200,16 +200,15 @@ pub(super) fn entered_of(world: &mut bevy::prelude::World) -> Vec<(usize, Option
         .map(
             |(index, (at, way, ridden, corpse, changed), health, (dying, talk, marked))| {
                 let way = way.or_else(|| changed.map(crate::spells::Changed::way));
-                let stood = level_of(way, ridden, corpse)
-                    .and_then(|level| {
-                        stood_of(
-                            (at, level),
-                            health,
-                            (dying, body_held(talk, corpse)),
-                            heights,
-                        )
-                    })
-                    .map(|stood| Stood { marked, ..stood });
+                let stood = level_of(way, ridden, corpse).and_then(|level| {
+                    stood_of(
+                        (at, level),
+                        health,
+                        (dying, body_held(talk, corpse)),
+                        marked,
+                        heights,
+                    )
+                });
                 (index.0, stood)
             },
         )
@@ -396,7 +395,12 @@ pub fn following(world: &mut bevy::prelude::World) -> Vec<Following> {
             ),
             Option<&crate::effects::Effects>,
         ),
-        (Has<RisesAgain>, Option<&ScriptQueue>, Option<&Talk>),
+        (
+            Has<RisesAgain>,
+            Option<&ScriptQueue>,
+            Option<&Talk>,
+            Has<crate::undead::Marked>,
+        ),
     ), Without<Dies>>();
     let mut lying = world.query_filtered::<(
         (
@@ -413,7 +417,7 @@ pub fn following(world: &mut bevy::prelude::World) -> Vec<Following> {
             ),
             Option<&crate::effects::Effects>,
         ),
-        Option<&Talk>,
+        (Option<&Talk>, Has<crate::undead::Marked>),
     ), (With<Dies>, With<RisesAgain>)>();
     let world = &*world;
     let heights = world.get_resource::<Heights>();
@@ -439,9 +443,15 @@ pub fn following(world: &mut bevy::prelude::World) -> Vec<Following> {
                 (transform, way, health),
                 (mind, arms, ranked),
                 extra,
-                (rises, queue, talk),
+                (rises, queue, talk, marked),
             )| {
-                let stood = stood_of((transform, way.level), health, (false, false), heights)?;
+                let stood = stood_of(
+                    (transform, way.level),
+                    health,
+                    (false, false),
+                    marked,
+                    heights,
+                )?;
                 let kept = (placed, ranked, arms, extra, rises, None, talk);
                 let mut following = followed(
                     (follower.escorted(), follower.listed()),
@@ -465,14 +475,20 @@ pub fn following(world: &mut bevy::prelude::World) -> Vec<Following> {
                 (transform, stashed, health),
                 (arms, ranked),
                 extra,
-                talk,
+                (talk, marked),
             )| {
                 let most = health.map(|health| fight::Health {
                     current: health.most,
                     ..*health
                 });
                 let level = stashed.way.level;
-                let stood = stood_of((transform, level), most.as_ref(), (false, false), heights)?;
+                let stood = stood_of(
+                    (transform, level),
+                    most.as_ref(),
+                    (false, false),
+                    marked,
+                    heights,
+                )?;
                 let kept = (placed, ranked, arms, extra, true, Some(stashed.lain), talk);
                 let mind = (&stashed.mind, stashed.way.stands);
                 Some((
@@ -518,7 +534,12 @@ pub fn bodies(world: &mut bevy::prelude::World) -> Vec<SavedBody> {
         (Option<&Placed>, Option<&crate::names::Named>),
         (&Transform, Option<&Corpse>, Option<&Stashed>),
         (&Dies, Option<&fight::Health>, Option<&fight::Ranked>),
-        (Option<&ai::Mind>, Option<&crowd::InTheWay>, Has<Talk>),
+        (
+            Option<&ai::Mind>,
+            Option<&crowd::InTheWay>,
+            Has<Talk>,
+            Has<crate::undead::Marked>,
+        ),
     ), Without<crate::followers::Follower>>();
     let world = &*world;
     let heights = world.get_resource::<Heights>();
@@ -528,7 +549,7 @@ pub fn bodies(world: &mut bevy::prelude::World) -> Vec<SavedBody> {
         (placed, named),
         (at, corpse, stashed),
         (dies, health, ranked),
-        (mind, way, talk),
+        (mind, way, talk, marked),
     ) in dead.iter(world)
     {
         if named.is_none() || (body_held(talk, corpse) && placed.is_some_and(Placed::persistent)) {
@@ -546,7 +567,8 @@ pub fn bodies(world: &mut bevy::prelude::World) -> Vec<SavedBody> {
             current: 0,
             ..*health
         });
-        let Some(stood) = stood_of((at, level), health.as_ref(), (true, true), heights) else {
+        let Some(stood) = stood_of((at, level), health.as_ref(), (true, true), marked, heights)
+        else {
             continue;
         };
         let corpse = corpse.copied().unwrap_or(Corpse {
@@ -646,14 +668,19 @@ pub struct SavedAnimal {
 pub fn animals(world: &mut bevy::prelude::World) -> Vec<SavedAnimal> {
     let mut animals = world.query_filtered::<(
         (&Named, &ai::Mind, Option<&fight::Ranked>),
-        (&Transform, &crowd::InTheWay, Option<&fight::Health>),
+        (
+            &Transform,
+            &crowd::InTheWay,
+            Option<&fight::Health>,
+            Has<crate::undead::Marked>,
+        ),
     ), (With<crate::spells::Changeling>, Without<Dies>)>();
     let world = &*world;
     let heights = world.get_resource::<Heights>();
     animals
         .iter(world)
-        .filter_map(|((named, mind, ranked), (at, way, health))| {
-            let stood = stood_of((at, way.level), health, (false, false), heights)?;
+        .filter_map(|((named, mind, ranked), (at, way, health, marked))| {
+            let stood = stood_of((at, way.level), health, (false, false), marked, heights)?;
             Some(SavedAnimal {
                 made: made_of((None, Some(named)), mind, ranked),
                 stood,
@@ -739,13 +766,20 @@ pub fn mount_of(world: &mut bevy::prelude::World) -> Option<Following> {
         ),
         (&ai::Mind, Option<&fight::Ranked>, Option<&Arms>),
         Option<&crate::effects::Effects>,
+        Has<crate::undead::Marked>,
     ), (With<crate::riding::OwnHorse>, Without<Dies>)>();
     let world = &*world;
     let heights = world.get_resource::<Heights>();
-    let (placed, (transform, way, ridden, health), (mind, ranked, arms), effects) =
+    let (placed, (transform, way, ridden, health), (mind, ranked, arms), effects, marked) =
         horses.iter(world).next()?;
     let way = way.or_else(|| ridden.and_then(crate::riding::Ridden::way))?;
-    let stood = stood_of((transform, way.level), health, (false, false), heights)?;
+    let stood = stood_of(
+        (transform, way.level),
+        health,
+        (false, false),
+        marked,
+        heights,
+    )?;
     bevy::log::debug!("npcs: the hero's horse saved standing {stood:?}");
     Some(Following {
         made: made_of(placed, mind, ranked),

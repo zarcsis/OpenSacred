@@ -348,6 +348,7 @@ pub(super) fn throw_rider(
             (&spot, way.level),
             Some(health),
             (false, false),
+            false,
             Some(heights),
         )
     }) else {
