@@ -194,9 +194,13 @@ fn ends(
         let walkable = heights.walkable_on(cell, body.level());
         let after = left - seconds;
         if let Some((number, colour)) = rules::countdown(left, after, walkable) {
-            commands
-                .entity(hero)
-                .insert(Says::own(number.to_string(), argb(colour)).higher(UNWORDED_HIGHER));
+            // Drawn as the original's `" %d "` (`0x8EB478`) and appended without wiping active
+            // lines (`Says::add`).
+            Says::add(
+                &mut commands,
+                hero,
+                Says::own(format!(" {number} "), argb(colour)).higher(UNWORDED_HIGHER),
+            );
         }
         // The drowning holds while the form does, 5 s more each time while she lives.
         if effects
@@ -449,19 +453,25 @@ mod tests {
     #[test]
     fn her_forms_last_seconds_count_down_over_her() {
         use bevy::ecs::system::RunSystemOnce;
-        // 3.02 s left, the tick of 0.1 s crosses the third second: a 3 over her, yellow on
-        // ground she may walk on.
+        // 3.02 s left, the tick of 0.1 s crosses the third second: a `" 3 "` appended after any
+        // active line without wiping it, yellow on ground she may walk on (`0x8EB478`).
         let (mut world, hero) = daemon_on(
             Heights::row(&[]),
             (5, 5),
             &[(keyed(FORMED, u32::from(FORM)), 3.02)],
         );
+        world
+            .entity_mut(hero)
+            .insert(Says::own("active", Color::WHITE));
         world.run_system_once(ends).unwrap();
         let says = world.get::<Says>(hero).expect("a number over her");
         let (number, colour) = rules::countdown(3.02, 2.92, true).unwrap();
         assert_eq!(
             says.shown(),
-            [(number.to_string(), UNWORDED_HIGHER, argb(colour))]
+            [
+                ("active".to_owned(), 0.0, Color::WHITE),
+                (format!(" {number} "), UNWORDED_HIGHER, argb(colour)),
+            ]
         );
         assert_eq!(number, 3);
         // None between the whole seconds.

@@ -307,7 +307,11 @@ fn hornet_flanks_on_targets_floor_and_princes_guard_walks_on_first_members_floor
     // #5548): hornet 190 flanks on its target's floor, and a prince's guard walks to its place on
     // its group's first member's floor.
     let upper = Some((0, 0, 1));
-    let walk_level = |app: &App, entity: Entity| app.world().get::<Walk>(entity).map(Walk::level);
+    let walk_levels = |app: &App, entity: Entity| {
+        app.world()
+            .get::<Walk>(entity)
+            .map(|walk| (walk.level(), walk.onto_level()))
+    };
 
     // 1. Hornet 190 on ground flanking the hero on `upper`.
     let mut app = App::new();
@@ -387,9 +391,9 @@ fn hornet_flanks_on_targets_floor_and_princes_guard_walks_on_first_members_floor
     app.world_mut().resource_mut::<Nearest>().hostiles = vec![ally, hornet];
     let flanked = (0..10).find_map(|_| {
         app.update();
-        walk_level(&app, hornet)
+        walk_levels(&app, hornet)
     });
-    assert_eq!(flanked, Some(upper));
+    assert_eq!(flanked, Some((None, Some(upper))));
 
     // 2. Prince's guard 205 on ground walking to its place beside its group's first member on
     // `upper`.
@@ -455,9 +459,9 @@ fn hornet_flanks_on_targets_floor_and_princes_guard_walks_on_first_members_floor
         .id();
     let placed = (0..10).find_map(|_| {
         app.update();
-        walk_level(&app, guard)
+        walk_levels(&app, guard)
     });
-    assert_eq!(placed, Some(upper));
+    assert_eq!(placed, Some((None, Some(upper))));
 }
 
 #[test]
@@ -5126,4 +5130,116 @@ fn townsperson_walking_mid_strike_via_behave_cuts_strikes_and_leaves_fight() {
     assert!(!after.fighting());
     assert_eq!(after.foe(), None);
     assert!(!after.active);
+}
+
+#[test]
+fn behave_appends_child_and_onlooker_lines_without_wiping_active_says() {
+    // #7453 (b): `behaviours::behave` must append via `Says::add` rather than wiping existing
+    // floating lines with `.insert(Says::new(...))`.
+    let at = at_cell(10.5, 10.5);
+    let mut found_onlooker = false;
+    let mut found_child = false;
+    for seed in 1..40_usize {
+        if found_onlooker && found_child {
+            break;
+        }
+        let mut nearest = Nearest::default();
+        nearest.looked = true;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Minds {
+                rng: crate::seed::dice(seed),
+                specials_origin: None,
+            })
+            .init_resource::<Crowd>()
+            .insert_resource(nearest)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Clock>()
+            .insert_resource(Daemon(true))
+            .insert_resource(open_field())
+            .add_systems(Update, behave);
+        app.world_mut()
+            .spawn((Transform::from_translation(at), Body::standing()));
+        // Townsperson before the Daemon (`onlooks` speaks on roll 0 of 3).
+        let mut townie_mind = Mind::new(at, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+        townie_mind.side = 7;
+        townie_mind.active = true;
+        let townie = app
+            .world_mut()
+            .spawn((
+                townie_mind,
+                Transform::from_translation(at + Vec3::X * 150.0),
+                InTheWay::of(0, 0, None),
+                Says::own("keep_townie", Color::WHITE),
+            ))
+            .id();
+        app.update();
+        let shown = app.world().get::<Says>(townie).unwrap().shown();
+        assert_eq!(shown[0].0, "keep_townie");
+        if shown.len() > 1 {
+            found_onlooker = true;
+        }
+
+        // Child speaking to a non-Daemon hero on settlement ground (`Child::Speaks`).
+        let mut nearest = Nearest::default();
+        nearest.looked = true;
+        let mut child_app = App::new();
+        let cell = opensacred_data::world::Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0x2,
+            ground: 0x40,
+        };
+        let mut settled_heights = Heights::default();
+        settled_heights.add(&opensacred_data::world::Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![cell; opensacred_data::world::SIDE * opensacred_data::world::SIDE],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        child_app
+            .add_plugins(MinimalPlugins)
+            .insert_resource(Minds {
+                rng: crate::seed::dice(seed),
+                specials_origin: None,
+            })
+            .init_resource::<Crowd>()
+            .insert_resource(nearest)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Clock>()
+            .insert_resource(Daemon(false))
+            .insert_resource(settled_heights)
+            .add_systems(Update, behave);
+        child_app
+            .world_mut()
+            .spawn((Transform::from_translation(at), Body::standing()));
+        let mut child_mind = Mind::new(at, 0x8, (true, true), None, [70.0, 180.0], (702, 3));
+        child_mind.side = 7;
+        child_mind.active = true;
+        let kid = child_app
+            .world_mut()
+            .spawn((
+                child_mind,
+                Transform::from_translation(at + Vec3::X * 120.0),
+                InTheWay::of(0, 0, None),
+                Says::own("keep_child", Color::WHITE),
+            ))
+            .id();
+        child_app.update();
+        let shown = child_app.world().get::<Says>(kid).unwrap().shown();
+        assert_eq!(shown[0].0, "keep_child");
+        if shown.len() > 1 {
+            found_child = true;
+        }
+    }
+    assert!(found_onlooker, "expected onlooker to append a line");
+    assert!(found_child, "expected child to append a line");
 }

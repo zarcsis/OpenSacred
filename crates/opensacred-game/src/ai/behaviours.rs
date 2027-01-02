@@ -882,7 +882,7 @@ pub(super) fn behave(
                     Shade::Yellow => ONLOOKERS_YELLOW,
                     Shade::Green => ONLOOKERS_GREEN,
                 };
-                commands.entity(entity).insert(Says::new(line, shade));
+                Says::add(&mut commands, entity, Says::new(line, shade));
             }
             if let Some(to) = walks_up {
                 let target = point(to, hero.y);
@@ -1112,7 +1112,7 @@ pub(super) fn behave(
                         Child::LooksUp => turns.push((entity, hero)),
                         Child::Speaks(line) => {
                             turns.push((entity, hero));
-                            commands.entity(entity).insert(Says::new(line, CHILD_GREEN));
+                            Says::add(&mut commands, entity, Says::new(line, CHILD_GREEN));
                         }
                         // docs/decisions/ai.md, "Town children flee the Daemon and night Vampiress without cancelling in melee"
                         Child::RunsUp(to) | Child::Flees(to) => {
