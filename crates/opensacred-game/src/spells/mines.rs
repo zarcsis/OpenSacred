@@ -102,7 +102,7 @@ pub(super) const MINE_BLAST: u32 = 2111;
 )]
 pub(super) fn mine(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, data): (Res<Time>, Option<Res<crate::game::Data>>),
     mut signs: Query<(Entity, &mut MineSign, &mut Transform), Without<Mine>>,
     mut mines: Query<(Entity, &mut Mine, &Transform), Without<MineSign>>,
     casters: Query<(&GlobalTransform, &Body), Without<Dies>>,
@@ -178,16 +178,14 @@ pub(super) fn mine(
             })
             .map(|(target, ..)| target)
     };
+    let mine_reach = crate::tables::fx_size(data.as_deref(), spells::MINE_ITEM, spells::MINE_REACH);
     for (entity, mut mine, at) in &mut mines {
         mine.left -= dt;
         let centre = at.translation.xz();
         let away = casters.get(mine.caster).map_or(true, |(caster, _)| {
             (caster.translation().xz() - centre).length() >= spells::MINE_SAFE
         });
-        let touched = away
-            && near(mine.level, centre, spells::MINE_REACH)
-                .next()
-                .is_some();
+        let touched = away && near(mine.level, centre, mine_reach).next().is_some();
         if !touched && mine.left > 0.0 {
             continue;
         }

@@ -21,8 +21,8 @@
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
 use opensacred_rules::script_traps::{
-    self, LASER_DAMAGES, LASER_GLOW_TEXTURE, LASER_HALF_WIDTH, LASER_SIZE, LASER_TEXTURE, Laser,
-    Segment,
+    self, LASER_DAMAGES, LASER_GLOW_TEXTURE, LASER_HALF_WIDTH, LASER_ITEM, LASER_SIZE,
+    LASER_TEXTURE, Laser, Segment,
 };
 use opensacred_rules::spawning::Rng;
 
@@ -297,9 +297,10 @@ fn make(
 fn fly(
     mut commands: Commands,
     time: Res<Time>,
-    (bodies, hero): (
+    (bodies, hero, data): (
         Query<&Transform, (With<crate::hero::Body>, Without<Flying>)>,
         Option<Res<crate::hero::Hero>>,
+        Option<Res<Data>>,
     ),
     mut lasers: Query<(
         Entity,
@@ -335,6 +336,7 @@ fn fly(
 ) {
     let dt = time.delta_secs().min(0.1);
     let own = opensacred_rules::arrows::size(0);
+    let laser_size = crate::tables::fx_size(data.as_deref(), LASER_ITEM, LASER_SIZE);
     let hero_at =
         crate::sectors::hero_point(bodies.iter().map(|at| at.translation), hero.as_deref());
     for (entity, mut flying, mut at, mut light) in &mut lasers {
@@ -352,7 +354,7 @@ fn fly(
         light.0 = flying.laser.light();
         let here = at.translation.xz();
         let within = |place: &Transform, size: Option<&crate::arrows::Size>| {
-            let reach = LASER_SIZE + size.map_or(own, |size| size.0);
+            let reach = laser_size + size.map_or(own, |size| size.0);
             (place.translation.xz() - here).length() < reach
         };
         let creatures = creatures

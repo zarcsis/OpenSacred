@@ -223,8 +223,9 @@ fn shaddars_held_clip_leaps_back_to_its_half_outside_its_stretch() {
 
 #[test]
 fn a_slave_touches_within_both_sizes_and_hunts_the_nearest_within_its_reach() {
-    assert!(touches(99.9, 50.0) && !touches(100.0, 50.0));
-    assert!(touches(49.9, 0.0));
+    assert!(touches(99.9, SLAVE_SIZE, 50.0) && !touches(100.0, SLAVE_SIZE, 50.0));
+    assert!(touches(49.9, SLAVE_SIZE, 0.0));
+    assert!(touches(149.9, 100.0, 50.0) && !touches(150.0, 100.0, 50.0));
     let living = [
         ("far", 90_000.0),
         ("near", 400.0),

@@ -395,13 +395,15 @@ type Meets<'a> = (
     ),
 );
 
-/// The creatures on `level` alive and hostile to the hero, not in `touched`, nearer `at` than 50
-/// and their sizes, but those that hold the effect 38, which the fires spare (`0x5539D0`, #3438).
+/// The creatures on `level` alive and hostile to the hero, not in `touched`, nearer `at` than
+/// `reach` (`items.pak +0x14` of 1006/1007) and their sizes, but those that hold the effect 38,
+/// which the fires spare (`0x5539D0`, #3438).
 fn met<'a>(
     creatures: impl Iterator<Item = Meets<'a>>,
     at: Vec2,
     level: Level,
     touched: &[Entity],
+    reach: f32,
 ) -> Vec<Entity> {
     creatures
         .filter(|(entity, place, way, mind, health, (size, effects))| {
@@ -413,7 +415,7 @@ fn met<'a>(
                 && !effects
                     .is_some_and(|effects| effects.holds(opensacred_rules::fight::SPARED_BY_FIRE))
                 && (place.translation.xz() - at).length()
-                    < arrows::size(0) + size.map_or(arrows::size(0), |size| size.0)
+                    < reach + size.map_or(arrows::size(0), |size| size.0)
         })
         .map(|(entity, ..)| entity)
         .collect()
@@ -627,7 +629,7 @@ pub(crate) fn wall_quads(fire: &particles::Fire, flames: &System) -> Quads {
 )]
 fn breathe(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, data): (Res<Time>, Option<Res<Data>>),
     heights: Res<Heights>,
     looks: Res<Looks>,
     (mut meshes, mut small_fires): (ResMut<Assets<Mesh>>, MessageWriter<crate::fx::SmallFire>),
@@ -719,7 +721,9 @@ fn breathe(
                 crate::puffs::On::Level(breath.level),
             );
         }
-        let burned = met(creatures.iter(), at, breath.level, &breath.touched);
+        let reach =
+            crate::tables::fx_size(data.as_deref(), breath::WALLOFFIRE_ITEM, arrows::size(0));
+        let burned = met(creatures.iter(), at, breath.level, &breath.touched, reach);
         breath.touched.extend(&burned);
         burn(&mut commands, breath.fire, burned);
         // Its way from its start in three dimensions of the frame, its hop's height too
@@ -761,7 +765,7 @@ fn full_share() -> f32 {
 )]
 fn flare(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, data): (Res<Time>, Option<Res<Data>>),
     looks: Res<Looks>,
     (mut meshes, orders): (ResMut<Assets<Mesh>>, Orders),
     mut fires: Query<(Entity, &mut WallFire)>,
@@ -800,7 +804,12 @@ fn flare(
             }
             continue;
         }
-        let burned = met(creatures.iter(), fire.at, fire.level, &fire.touched);
+        let reach = crate::tables::fx_size(
+            data.as_deref(),
+            breath::WALLOFFIRE_LINE_ITEM,
+            arrows::size(0),
+        );
+        let burned = met(creatures.iter(), fire.at, fire.level, &fire.touched, reach);
         fire.touched.extend(&burned);
         burn(&mut commands, fire.fire, burned);
     }

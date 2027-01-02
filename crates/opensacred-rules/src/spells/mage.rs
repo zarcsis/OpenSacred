@@ -19,6 +19,8 @@ pub const WATER_AFTER: f32 = 2.0;
 pub const FROST_FROM: f32 = 170.0;
 pub const FROST_ANGLE: f32 = std::f32::consts::PI - 0.5;
 pub const FROST_STEP: f32 = std::f32::consts::FRAC_PI_4;
+/// The ring of frost's FX object slot in `items.pak` (`FX_CIRCLEOFICE`, `0x428CE0`).
+pub const FROST_ITEM: u32 = 840;
 pub const FROST_REACH: f32 = 60.0;
 pub const FROST_LIFE: f32 = 25.0;
 
@@ -72,6 +74,8 @@ pub const SPIRAL_FLAMES: u8 = 5;
 pub const SPIRAL_TURNS: f32 = 3.054;
 pub const SPIRAL_GROWS: f32 = 150.0;
 pub const SPIRAL_MOST: f32 = 175.0;
+/// The fire spiral's FX object slot in `items.pak` (`FX_FIRE_CIRCLE`, `0x428CE0`).
+pub const SPIRAL_ITEM: u32 = 790;
 pub const SPIRAL_REACH: f32 = 50.0;
 /// The seconds a creature's fire spiral emits its flames, whatever its record's value
 /// (`0x775DF0`, `+0xA9`); the hero's emits for its value 0 at its level. Each flame's object then
@@ -82,16 +86,22 @@ pub const SPIRAL_CREATURE_SECONDS: f32 = 3.0;
 /// for a creature as far as the hell disk does and strikes one as near ([`DISK_LOOKS`],
 /// [`DISK_REACH`]).
 pub const PURGATORY_SPEED: f32 = 40.0;
+/// The purgatory's FX object slot in `items.pak` (`FX_HELLFIRE`, `0x428CE0`).
+pub const PURGATORY_ITEM: u32 = 820;
 /// The meteors (`0x524A83`, `0x7866C0`): how far from the point each lands along each axis, its
 /// most wait in milliseconds, its fall's time, and its reach with the creature's size.
 pub const METEOR_SCATTER: i32 = 120;
 pub const METEOR_WAIT: u32 = 800;
 pub const METEOR_FALLS: f32 = 0.625;
+/// The meteor's FX object slot in `items.pak` (`FX_METEOR`, `0x428CE0`).
+pub const METEOR_ITEM: u32 = 823;
 pub const METEOR_REACH: f32 = 65.0;
 /// The whirlwinds' speed and time, and the splinters' (`0x78A170`, `0x78D640`), with their
 /// reaches: the whirlwind's time is its puffs', and it flies on while the last of them lives
 /// ([`crate::particles::WINDSTRIKE_LIVES`]); the splinters fly one update past theirs.
+pub const WHIRLWIND_ITEM: u32 = 831;
 pub const WHIRLWIND_COURSE: (f32, f32, f32) = (200.0, 2.0, 50.0);
+pub const SPLINTERS_ITEM: u32 = 839;
 pub const SPLINTERS_COURSE: (f32, f32, f32) = (150.0, 3.0, 40.0);
 /// The zones (`0xAD2530`): the reach of a zone's record, below which a cell's difference from
 /// the zone's along each axis stands it in the zone ([`in_zone`]); and how far beyond its place a

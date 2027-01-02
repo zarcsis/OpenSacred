@@ -218,11 +218,14 @@ fn the_stone_skin_and_the_regeneration_give_their_records_effects_for_their_valu
 #[test]
 fn the_seraphims_lights_strike_about_them_once_a_second() {
     assert_eq!(
-        [HOLY_LIGHT, BLADES_OF_LIGHT, LIGHT].map(|s| area(s).map(|a| (a.reach, a.follows))),
+        [HOLY_LIGHT, BLADES_OF_LIGHT, LIGHT, FIRE_SKIN, GUST]
+            .map(|s| area(s).map(|a| (a.item, a.reach, a.follows))),
         [
-            Some((150.0, false)),
-            Some((110.0, true)),
-            Some((200.0, true))
+            Some((804, 150.0, false)),
+            Some((814, 110.0, true)),
+            Some((817, 200.0, true)),
+            Some((821, 120.0, true)),
+            Some((826, 125.0, true)),
         ]
     );
     assert_eq!(area(LIGHT).unwrap().classes, [5, 9, 11]);

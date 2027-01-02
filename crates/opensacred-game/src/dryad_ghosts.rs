@@ -19,8 +19,8 @@
 
 use bevy::prelude::*;
 use opensacred_rules::particles::{
-    DRYAD_GHOST_BEAT, DRYAD_GHOST_HOVER, DRYAD_GHOST_LOOKS, DRYAD_GHOST_LOOP, DRYAD_GHOST_SIZE,
-    DRYAD_GHOST_SPEED, DRYAD_GHOST_TURN,
+    DRYAD_GHOST, DRYAD_GHOST_BEAT, DRYAD_GHOST_HOVER, DRYAD_GHOST_LOOKS, DRYAD_GHOST_LOOP,
+    DRYAD_GHOST_SIZE, DRYAD_GHOST_SPEED, DRYAD_GHOST_TURN,
 };
 
 use crate::crowd::InTheWay;
@@ -249,7 +249,11 @@ fn fly(
         Query<(&Name, &GlobalTransform)>,
         crate::making::Worn,
     ),
-    (heights, rules): (Option<Res<Heights>>, Option<Res<crate::fight::Rules>>),
+    (heights, rules, data): (
+        Option<Res<Heights>>,
+        Option<Res<crate::fight::Rules>>,
+        Option<Res<crate::game::Data>>,
+    ),
 ) {
     let dt = time.delta_secs();
     for (entity, mut ghost, mut transform) in &mut ghosts {
@@ -372,10 +376,11 @@ fn fly(
         if ghost.cooldown > 0.0 {
             continue;
         }
+        let ghost_size = crate::tables::fx_size(data.as_deref(), DRYAD_GHOST, DRYAD_GHOST_SIZE);
         let struck: Vec<Entity> = prey
             .iter()
             .filter(|(_, at, _, size)| {
-                distance(at) < DRYAD_GHOST_SIZE + size.map_or(arrows::size(0), |size| size.0)
+                distance(at) < ghost_size + size.map_or(arrows::size(0), |size| size.0)
             })
             .map(|&(p, ..)| p)
             .collect();

@@ -369,7 +369,11 @@ pub const HOMING_SPEED: f32 = 250.0;
 pub const HOMING_FLIGHT: f32 = 5.0;
 pub const HOMING_TURN: f32 = 3.0;
 pub const DEMON_FIRE_CHARGE: f32 = 2.5;
+/// The big demons' homing fire's FX object slot in `items.pak` (`FX_DAEMONFIRE`, `0x428CE0`).
+pub const DEMON_FIRE_ITEM: u32 = 910;
 pub const DEMON_FIRE_SIZE: f32 = 70.0;
+/// Anducar's guard's homing fire's FX object slot in `items.pak` (`FX_ANDUCAR_GARDE`, `0x428CE0`).
+pub const GUARDS_FIRE_ITEM: u32 = 1164;
 
 /// The slot of a spell's cast that no list names, Anducar's and his demon's always (`0x522030`).
 pub const CAST_SLOT: u16 = 154;
@@ -933,12 +937,14 @@ pub fn raisable(caster: u32, (creature, class): (u32, u8), hostile: bool, spell:
 pub const RINGS_OF_FLAMES: [(f32, u16); 3] = [(0.0, 1), (160.0, 8), (320.0, 12)];
 /// Reach of each flame of Anducar's demon's rings, striking once a second while its spikes'
 /// `0x400` window holds (`0x7C04B0`, `0x5B1947`).
+pub const FLAMES_ITEM: u32 = 1163;
 pub const FLAMES_SIZE: f32 = 90.0;
 
 /// The terror sprinter mage's aura (`0x7C1390`, `0x7C1120`): its active seconds, its phase-2
 /// fade seconds after them while the object still lives and spreads, its reach, the sprinters it
 /// gives its copy (211, 349), the effect it gives the mage for its life (35, keyed by 72) and the
 /// copy's physical damage's effect (3 of 4.0).
+pub const SPRINTERS_AURA_ITEM: u32 = 1167;
 pub const SPRINTERS_AURA_LIFE: f32 = 8.0;
 pub const SPRINTERS_AURA_FADE: f32 = 1.0 / crate::particles::TERROR_FADE_RATE;
 pub const SPRINTERS_AURA_REACH: f32 = 270.0;
@@ -1912,6 +1918,7 @@ const FAN_STEP: f32 = 100.0;
 /// `0x529102`).
 const FAN_TURN: f32 = 0.25;
 /// Reach of each flame of the demon prince's fan (`0x7C0CC0`, `0x5B1AF0`).
+pub const FAN_ITEM: u32 = 1166;
 pub const FAN_SIZE: f32 = 70.0;
 /// The prince's types and the one kind of damage of each one's fan (the byte table `0x5B25BC`):
 /// 185 poison, 250 fire, 251 magic, 252 physical.

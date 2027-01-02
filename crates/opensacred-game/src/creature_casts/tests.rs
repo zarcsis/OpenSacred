@@ -108,10 +108,21 @@ fn a_sprinters_aura_reaches_within_its_size_and_the_sprinters() {
     assert!(in_aura(
         Vec2::ZERO,
         Vec2::new(reach + size - 1.0, 0.0),
+        reach,
         size
     ));
-    assert!(!in_aura(Vec2::ZERO, Vec2::new(reach + size, 0.0), size));
-    assert!(in_aura(Vec2::ZERO, Vec2::new(0.0, reach + 19.0), 20.0));
+    assert!(!in_aura(
+        Vec2::ZERO,
+        Vec2::new(reach + size, 0.0),
+        reach,
+        size
+    ));
+    assert!(in_aura(
+        Vec2::ZERO,
+        Vec2::new(0.0, reach + 19.0),
+        reach,
+        20.0
+    ));
 }
 
 #[test]

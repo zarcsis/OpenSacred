@@ -287,6 +287,7 @@ const SEGMENTS: u8 = 8;
 /// A segment's strike (`0x5ABD80`, the case `0x37F`): 200 physical and 100 magic, from nobody,
 /// to every living creature nearer its start than its size, 20, and the creature's, at most once
 /// a second for each segment.
+pub const LASER_ITEM: u32 = 895;
 pub const LASER_DAMAGES: [f32; 4] = [200.0, 0.0, 100.0, 0.0];
 pub const LASER_SIZE: f32 = 20.0;
 const LASER_PERIOD: f32 = 1.0;

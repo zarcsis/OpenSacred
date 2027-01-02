@@ -24,13 +24,18 @@ pub(crate) struct Thorn {
 /// sounding at its place (#2104).
 pub(crate) fn thorns(
     commands: &mut Commands,
-    (dice, heights): (&mut Dice, &crate::terrain::Heights),
+    (dice, heights, data): (
+        &mut Dice,
+        &crate::terrain::Heights,
+        Option<&crate::game::Data>,
+    ),
     points: &mut MessageWriter<crate::sfx::PlayAt>,
     (record, level): (&opensacred_data::tables::Spell, u32),
     (caster, on, hero): (Entity, Level, bool),
     (centre, (from, span)): (Vec3, (f32, u32)),
     damages: [f32; 4],
 ) {
+    let reach = crate::tables::fx_size(data, spells::THORNS_ITEM, spells::THORNS_REACH);
     let seconds = spells::thorn_seconds(record, level, hero);
     let stands = spells::thorn_stands(record, level, hero);
     for thorn in 0..spells::count(record, level) {
@@ -52,7 +57,7 @@ pub(crate) fn thorns(
             Aura {
                 caster,
                 follows: None,
-                reach: spells::THORNS_REACH,
+                reach,
                 classes: &[],
                 damages: Some(damages),
                 gives: Vec::new(),

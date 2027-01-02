@@ -125,7 +125,7 @@ pub(super) const POISON_LOOP: u32 = 2054;
 )]
 pub(super) fn balls(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, data): (Res<Time>, Option<Res<crate::game::Data>>),
     arts: Option<Res<crate::arts::HeroArts>>,
     heights: Res<crate::terrain::Heights>,
     experience: Res<fight::Experience>,
@@ -231,11 +231,16 @@ pub(super) fn balls(
                 ));
             }
             1052 => {
+                let reach = crate::tables::fx_size(
+                    data.as_deref(),
+                    opensacred_rules::arts::POISON_ITEM,
+                    opensacred_rules::arts::POISON_REACH,
+                );
                 commands.spawn((
                     Aura {
                         caster: ball.caster,
                         follows: None,
-                        reach: opensacred_rules::arts::POISON_REACH,
+                        reach,
                         classes: &[],
                         damages: Some(damages),
                         gives: Vec::new(),
@@ -292,7 +297,7 @@ pub(super) fn balls(
 )]
 pub(super) fn pentagrams(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, data): (Res<Time>, Option<Res<crate::game::Data>>),
     (mut hits, mut deaths, mut sounds, mut bursts): (
         MessageWriter<fight::Hit>,
         MessageWriter<fight::SuddenDeath>,
@@ -331,11 +336,15 @@ pub(super) fn pentagrams(
                 .insert(crate::hums::Hum(PENTAGRAM_LOOP));
         }
         let here = at.translation;
+        let pentagram_reach = crate::tables::fx_size(
+            data.as_deref(),
+            opensacred_rules::arts::PENTAGRAM_ITEM,
+            opensacred_rules::arts::PENTAGRAM_REACH,
+        );
         let near: Vec<(Entity, u32)> = creatures
             .iter()
             .filter(|(_, there, way, mind, health, size)| {
-                let reach = opensacred_rules::arts::PENTAGRAM_REACH
-                    + size.map_or(arrows::size(0), |size| size.0);
+                let reach = pentagram_reach + size.map_or(arrows::size(0), |size| size.0);
                 way.creature
                     && way.level == pentagram.level
                     && mind.hostile()
@@ -396,7 +405,7 @@ pub(super) fn pentagrams(
 )]
 pub(super) fn confusions(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, data): (Res<Time>, Option<Res<crate::game::Data>>),
     mut dice: ResMut<Dice>,
     mut clouds: Query<(Entity, &mut Confusion, &Transform)>,
     creatures: Query<
@@ -425,10 +434,14 @@ pub(super) fn confusions(
             continue;
         }
         let here = at.translation;
+        let confusion_reach = crate::tables::fx_size(
+            data.as_deref(),
+            opensacred_rules::arts::CONFUSION_ITEM,
+            opensacred_rules::arts::CONFUSION_REACH,
+        );
         let mut gathered = false;
         for (target, there, way, mind, health, rank, effects, size) in &creatures {
-            let reach = opensacred_rules::arts::CONFUSION_REACH
-                + size.map_or(arrows::size(0), |size| size.0);
+            let reach = confusion_reach + size.map_or(arrows::size(0), |size| size.0);
             if !way.creature
                 || way.level != cloud.level
                 || !mind.hostile()

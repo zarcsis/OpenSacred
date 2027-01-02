@@ -109,10 +109,12 @@ pub(super) fn area_loop(spell: u16) -> Option<u32> {
 /// it, as long as its system lives (`spells::FEAR_FADES`, `0x5AFD26`).
 pub(super) fn fear_objects(
     commands: &mut Commands,
+    data: Option<&crate::game::Data>,
     (caster, here, on): (Entity, Vec3, Level),
     seconds: f32,
     gives: Vec<(Effect, f32)>,
 ) {
+    let reach = crate::tables::fx_size(data, spells::FEAR_ITEM, spells::FEAR_REACH);
     for k in 0..5u8 {
         let angle = spells::FEAR_ANGLE + spells::FEAR_STEP * f32::from(k);
         let at = here + Vec3::new(angle.cos(), 0.0, angle.sin()) * spells::FEAR_FROM;
@@ -120,7 +122,7 @@ pub(super) fn fear_objects(
             Aura {
                 caster,
                 follows: None,
-                reach: spells::FEAR_REACH,
+                reach,
                 classes: &[],
                 damages: None,
                 gives: gives.clone(),
@@ -144,6 +146,7 @@ pub(super) fn fear_objects(
 /// seconds what is hostile to its caster, its loop at it ([`area_loop`]).
 pub(crate) fn strikes_about(
     commands: &mut Commands,
+    data: Option<&crate::game::Data>,
     (record, level): (&opensacred_data::tables::Spell, u32),
     (caster, follows, on): (Entity, Option<Entity>, Level),
     centre: Vec3,
@@ -152,6 +155,7 @@ pub(crate) fn strikes_about(
     let Some(area) = spells::area(record.id) else {
         return;
     };
+    let reach = crate::tables::fx_size(data, area.item, area.reach);
     let seconds = fight_seconds(spells::value(record, 0, level));
     let left = if record.id == spells::HOLY_LIGHT {
         opensacred_rules::particles::holy_light_life(seconds)
@@ -162,7 +166,7 @@ pub(crate) fn strikes_about(
         Aura {
             caster,
             follows,
-            reach: area.reach,
+            reach,
             classes: area.classes,
             damages: Some(damages),
             gives: Vec::new(),

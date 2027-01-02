@@ -8,6 +8,7 @@ use super::*;
 /// The hell disk (`0x7AE040`, `0x5A7DEC`, `0x5AF93F`): its speed, how far it looks for a
 /// creature to home on (a squared 100,000), and how near it strikes one, with the creature's
 /// size.
+pub const DISK_ITEM: u32 = 1005;
 pub const DISK_SPEED: f32 = 250.0;
 pub const DISK_LOOKS: f32 = 316.2;
 pub const DISK_REACH: f32 = 50.0;
@@ -82,6 +83,7 @@ pub const TENTACLED: u32 = 41;
 /// steps between them, their reach with the creature's size, their life, how long their look
 /// then fades out from whole, striking the while, and how long the effects they give hold
 /// (`0x528024`, `0x7B0AF0`, `0x7B07B0`, `0x5AFD26`).
+pub const FEAR_ITEM: u32 = 1012;
 pub const FEAR_FROM: f32 = 160.0;
 pub const FEAR_ANGLE: f32 = 0.733;
 pub const FEAR_STEP: f32 = std::f32::consts::TAU / 5.0;
@@ -91,6 +93,7 @@ pub const FEAR_FADES: f32 = 1.0 / crate::particles::FEAR_FADE_OUT;
 pub const FEAR_HOLDS: f32 = 1.0;
 /// A tentacle's reach with the creature's size (`0x5AFE9C`), and how long it sinks after its
 /// seconds, striking the while (`0x7B1480`: its sink from 0 to −3 at 3 a second).
+pub const TENTACLE_ITEM: u32 = 1013;
 pub const TENTACLE_REACH: f32 = 120.0;
 pub const TENTACLE_SINKS: f32 = 1.0;
 

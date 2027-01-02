@@ -240,10 +240,10 @@ pub fn line_strikes((at, size): (Spot, f32), foe: bool, (from, to): (Spot, Spot)
 }
 
 /// Whether the mortar's shell bursting at `shell` strikes a creature at `at` of the size `size`
-/// on its level, hostile to its thrower and alive (`foe`): nearer than [`super::MORTAR_REACH`] and
-/// its size (`0x5B05E3`).
-pub fn shell_strikes((at, size): (Spot, f32), foe: bool, shell: Spot) -> bool {
-    foe && (at - shell).length() < super::MORTAR_REACH + size
+/// on its level, hostile to its thrower and alive (`foe`): nearer than `reach` (the impact 1020's
+/// `items.pak +0x14` size, fallback [`super::MORTAR_REACH`]) and its size (`0x5B05E3`).
+pub fn shell_strikes((at, size): (Spot, f32), foe: bool, shell: Spot, reach: f32) -> bool {
+    foe && (at - shell).length() < reach + size
 }
 
 /// Whether a creature thrown at `here`, of the size `size`, meets another at `at` of the size
@@ -387,14 +387,29 @@ mod tests {
         assert!(shell_strikes(
             (Spot::new(reach + 9.0, 0.0), 10.0),
             true,
-            shell
+            shell,
+            reach,
         ));
         assert!(!shell_strikes(
             (Spot::new(reach + 11.0, 0.0), 10.0),
             true,
-            shell
+            shell,
+            reach,
         ));
-        assert!(!shell_strikes((shell, 10.0), false, shell));
+        assert!(!shell_strikes((shell, 10.0), false, shell, reach));
+        // Patched reach shifts the strike boundary accordingly.
+        assert!(shell_strikes(
+            (Spot::new(249.0, 0.0), 10.0),
+            true,
+            shell,
+            240.0,
+        ));
+        assert!(!shell_strikes(
+            (Spot::new(250.0, 0.0), 10.0),
+            true,
+            shell,
+            240.0,
+        ));
         let near = Spot::new(60.0 + 29.0, 0.0);
         assert!(thrown_meets((shell, 30.0), (near, 60.0), (false, true)));
         assert!(!thrown_meets((shell, 28.0), (near, 60.0), (false, true)));
@@ -617,17 +632,24 @@ mod tests {
         // The shell's and the thrown one's from their own points, and their bounds out.
         let reach = super::super::MORTAR_REACH;
         let shell = Spot::new(1000.0, 0.0);
-        assert!(shell_strikes((Spot::new(1100.0, 0.0), 10.0), true, shell));
+        assert!(shell_strikes(
+            (Spot::new(1100.0, 0.0), 10.0),
+            true,
+            shell,
+            reach,
+        ));
         assert!(!shell_strikes(
             (Spot::new(1010.0 + reach, 0.0), 10.0),
             true,
-            shell
+            shell,
+            reach,
         ));
         let origin = Spot::new(0.0, 0.0);
         assert!(!shell_strikes(
             (Spot::new(reach + 10.0, 0.0), 10.0),
             true,
-            origin
+            origin,
+            reach,
         ));
         assert!(thrown_meets(
             (shell, 30.0),

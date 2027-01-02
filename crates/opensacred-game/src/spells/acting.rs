@@ -62,10 +62,11 @@ pub(super) fn changeling_candidates(
 pub(super) fn act(
     mut commands: Commands,
     mut acts: MessageReader<Acts>,
-    (arts, rules, experience): (
+    (arts, rules, experience, data): (
         Option<Res<crate::arts::HeroArts>>,
         Res<crate::fight::Rules>,
         Res<fight::Experience>,
+        Option<Res<crate::game::Data>>,
     ),
     casters: Query<(&Transform, &Body, Option<&Combat>, Option<&fight::Holding>)>,
     places: Query<&GlobalTransform>,
@@ -190,6 +191,7 @@ pub(super) fn act(
             }
             spells::FEAR => fear_objects(
                 &mut commands,
+                data.as_deref(),
                 (act.caster, here, body.level()),
                 fight_seconds(spells::value(record, 0, act.level)),
                 spells::fear(record, act.level),
@@ -254,7 +256,7 @@ pub(super) fn act(
                     .map_or(act.point, GlobalTransform::translation);
                 thorns(
                     &mut commands,
-                    (&mut dice, &heights),
+                    (&mut dice, &heights, data.as_deref()),
                     &mut points,
                     (record, act.level),
                     (act.caster, body.level(), true),
@@ -291,6 +293,11 @@ pub(super) fn act(
                         continue;
                     };
                     let place = place.with_y(ground);
+                    let reach = crate::tables::fx_size(
+                        data.as_deref(),
+                        spells::SOULS_ITEM,
+                        spells::SOULS_REACH,
+                    );
                     commands.spawn((
                         Disk {
                             caster: act.caster,
@@ -301,7 +308,7 @@ pub(super) fn act(
                             left: seconds,
                             cooldown: 0.0,
                             speed: spells::SOULS_SPEED,
-                            reach: spells::SOULS_REACH,
+                            reach,
                             all: false,
                             flight: Flight::Soul {
                                 heading: Vec3::Y,
@@ -538,11 +545,16 @@ pub(super) fn act(
                         continue;
                     };
                     let at = at.with_y(ground);
+                    let reach = crate::tables::fx_size(
+                        data.as_deref(),
+                        spells::FROST_ITEM,
+                        spells::FROST_REACH,
+                    );
                     commands.spawn((
                         Aura {
                             caster: act.caster,
                             follows: None,
-                            reach: spells::FROST_REACH,
+                            reach,
                             classes: &[],
                             damages: Some(damages),
                             gives: Vec::new(),
@@ -635,6 +647,7 @@ pub(super) fn act(
             spells::PURGATORY => {
                 purgatory(
                     &mut commands,
+                    data.as_deref(),
                     true,
                     (record, act.level),
                     (act.caster, body.level()),
@@ -644,6 +657,8 @@ pub(super) fn act(
             }
             spells::DISK => {
                 let damages = bolt_damages(record, level, multipliers);
+                let reach =
+                    crate::tables::fx_size(data.as_deref(), spells::DISK_ITEM, spells::DISK_REACH);
                 commands.spawn((
                     Disk {
                         caster: act.caster,
@@ -654,7 +669,7 @@ pub(super) fn act(
                         left: fight_seconds(spells::value(record, 0, act.level)),
                         cooldown: 0.0,
                         speed: spells::DISK_SPEED,
-                        reach: spells::DISK_REACH,
+                        reach,
                         all: false,
                         // From his feet, straight up (`0x527BA9`, `0x5A55F8`, #2115).
                         flight: Flight::HellDisk { heading: Vec3::Y },
@@ -1010,12 +1025,11 @@ pub(super) fn act(
                     None => act.point,
                 };
                 let damages = bolt_damages(record, level, multipliers);
-                info!(
-                    "spells: {spell} strikes within {} for {seconds} s with {damages:?}",
-                    area.reach
-                );
+                let reach = crate::tables::fx_size(data.as_deref(), area.item, area.reach);
+                info!("spells: {spell} strikes within {reach} for {seconds} s with {damages:?}",);
                 strikes_about(
                     &mut commands,
+                    data.as_deref(),
                     (record, act.level),
                     (act.caster, follows, body.level()),
                     centre,

@@ -116,13 +116,19 @@ fn explode(
         ),
         (Without<Body>, Without<Dies>),
     >,
-    (mut hits, mut points, heights): (
+    (mut hits, mut points, heights, data): (
         MessageWriter<fight::Hit>,
         MessageWriter<crate::sfx::PlayAt>,
         Res<crate::terrain::Heights>,
+        Option<Res<crate::game::Data>>,
     ),
 ) {
     let dt = time.delta_secs();
+    let impact_reach = crate::tables::fx_size(
+        data.as_deref(),
+        opensacred_rules::arts::MORTAR_IMPACT_ITEM,
+        opensacred_rules::arts::MORTAR_REACH,
+    );
     let mut strike = |entity: Entity, by: Entity, at: Vec2, level: Level, damages: [f32; 4]| {
         let mut struck = false;
         for (target, place, way, mind, health, size) in &creatures {
@@ -135,6 +141,7 @@ fn explode(
                     && mind.hostile()
                     && health.current > 0,
                 flat(at),
+                impact_reach,
             ) {
                 debug!("guns: {entity} of {by} strikes {target}");
                 hits.write(fight::Hit {
@@ -450,5 +457,69 @@ mod tests {
         assert_eq!(struck, [same_floor_other_bldg]);
         assert!(!struck.contains(&other_floor_other_bldg));
         assert!(!struck.contains(&on_ground));
+    }
+
+    #[test]
+    fn mortar_impact_reads_hit_size_from_tables_items_ron() {
+        // #7389 (`0x428CE0`): mortar impact 1020 reads `items.pak +0x14` from `tables/items.ron`.
+        let data = crate::game::Data(std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::from("no assets"),
+            world: opensacred_data::world::World {
+                sectors: Vec::new(),
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::with_items(vec![opensacred_data::tables::Item {
+                slot: opensacred_rules::arts::MORTAR_IMPACT_ITEM,
+                kind: 2,
+                class: 0,
+                subclass: 0,
+                name: "FX_GRENADEIMPACT".into(),
+                texture: 0,
+                sprite: 0,
+                byte_03: 0,
+                words_08: [0; 2],
+                words_14: [320, 0, 0, 0, 0, 0, 0, 0],
+                bytes_34: [0; 3],
+                byte_57: 0,
+                words_58: [0; 10],
+            }]),
+            shadows: None,
+        }));
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<Messages<fight::Hit>>();
+        world.init_resource::<Messages<crate::sfx::PlayAt>>();
+        world.insert_resource(crate::terrain::Heights::default());
+        world.insert_resource(data);
+        let dwarf = world.spawn_empty().id();
+        let at = Vec2::new(1_000.0, 500.0);
+        world.spawn(Shell::thrown(dwarf, at, None, [31.0, 0.0, 31.0, 0.0]));
+        let far_foe = world
+            .spawn((
+                Transform::from_xyz(at.x + 340.0, 0.0, at.y),
+                InTheWay::of(0, 0, None),
+                Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8)),
+                Health {
+                    current: 40,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        world
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f32(MORTAR_DELAY + 0.05));
+        world.run_system_once(explode).expect("explode runs");
+        let hits: Vec<Entity> = world
+            .resource_mut::<Messages<fight::Hit>>()
+            .drain()
+            .map(|h| h.target)
+            .collect();
+        assert_eq!(hits, vec![far_foe]);
     }
 }

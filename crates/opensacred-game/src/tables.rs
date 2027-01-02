@@ -51,6 +51,8 @@ pub struct Tables {
     hero: Parsed<Hero>,
     arts: Parsed<Arts>,
     items: Parsed<Vec<Item>>,
+    /// `items.pak +0x14` sizes indexed by slot, built lazily from [`Self::items`].
+    item_sizes: OnceLock<HashMap<u32, f32>>,
     weapons: Parsed<Vec<Weapon>>,
     creatures: Parsed<Vec<Creature>>,
     motions: Parsed<Vec<Motion>>,
@@ -90,6 +92,7 @@ impl Tables {
             hero: OnceLock::new(),
             arts: OnceLock::new(),
             items: OnceLock::new(),
+            item_sizes: OnceLock::new(),
             weapons: OnceLock::new(),
             creatures: OnceLock::new(),
             motions: OnceLock::new(),
@@ -145,11 +148,17 @@ impl Tables {
     /// The `items.pak +0x14` size (`opensacred_rules::arrows::size`) of item type `slot`, read
     /// from `items.ron`; none when `items.ron` is absent or lacks `slot`.
     pub fn item_size(&self, slot: u32) -> Option<f32> {
-        self.items()
-            .ok()?
-            .iter()
-            .find(|item| item.slot == slot)
-            .map(|item| crate::arrows::size(item.words_14[0]))
+        let sizes = self.item_sizes.get_or_init(|| {
+            self.items()
+                .map(|items| {
+                    items
+                        .iter()
+                        .map(|item| (item.slot, crate::arrows::size(item.words_14[0])))
+                        .collect()
+                })
+                .unwrap_or_default()
+        });
+        sizes.get(&slot).copied()
     }
 
     /// Builds a [`Tables`] pre-populated with `items` in memory for tests.
@@ -159,7 +168,16 @@ impl Tables {
         let _ = tables.items.set(Ok(items));
         tables
     }
+}
 
+/// The `items.pak +0x14` hit size of FX object `slot` from `tables/items.ron`, falling back to
+/// `fallback` when [`crate::game::Data`] or `slot` is absent (`0x428CE0`).
+pub(crate) fn fx_size(data: Option<&crate::game::Data>, slot: u32, fallback: f32) -> f32 {
+    data.and_then(|data| data.0.tables.item_size(slot))
+        .unwrap_or(fallback)
+}
+
+impl Tables {
     /// `weapons.ron`, `Weapon.pak`'s records.
     pub fn weapons(&self) -> Result<&[Weapon]> {
         self.parsed(&self.weapons, WEAPONS).map(Vec::as_slice)

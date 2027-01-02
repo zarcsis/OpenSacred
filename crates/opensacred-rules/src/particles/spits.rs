@@ -22,6 +22,8 @@ pub fn spit_part(dice: &mut impl Dice) -> u32 {
 pub const SPIT_TEXTURES: [&str; 2] = ["PARTICLE_BLOB01", "FX_BLOB_ALL"];
 pub const SPIT_GRID: u8 = 2;
 pub const SPIT_SCALE: f32 = 2.0;
+/// The spit's FX object slot in `items.pak` (`FX_SPIDERPUKE`, `0x428CE0`).
+pub const SPIT_ITEM: u32 = 880;
 pub const SPIT_SIZE: f32 = 40.0;
 const SPIT_COOLDOWN: f32 = 1.0;
 /// Its blobs at most (`0x77B040`).

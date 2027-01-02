@@ -8,6 +8,10 @@ use crate::arrows::{Frame, Point};
 use crate::flight;
 use crate::minds::Spot;
 
+/// The breath's and its wall fires' FX object slots in `items.pak` (`FX_WALLOFFIRE`,
+/// `FX_WALLOFFIRE_LINE`, `0x428CE0`).
+pub const WALLOFFIRE_ITEM: u32 = 1006;
+pub const WALLOFFIRE_LINE_ITEM: u32 = 1007;
 /// How far the breath flies at most, of the effects' frame (`cParticleSystem_walloffire`).
 pub const MOST: f32 = 650.0;
 

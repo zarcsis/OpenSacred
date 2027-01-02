@@ -87,10 +87,15 @@ pub fn changed_seconds(spell: &Spell, level: u32, rank: Rank) -> f32 {
 /// length, `FX_C_IDLE_BH`'s 7.35 s), how often and how near it
 /// strikes, and its burst's reach and factor (906, `0x5AEE99`), which an arrow coming on it
 /// makes (`0x5BD149`–`0x5BD180`), not a cell that stops it.
+/// The bubble's and its burst's FX object slots in `items.pak` (`FX_BUBBLETRAP`,
+/// `FX_BUBBLETRAP_EXPLO`, `0x428CE0`).
+pub const BUBBLE_ITEM: u32 = 847;
+pub const BUBBLE_BURST_ITEM: u32 = 906;
 pub const BUBBLE_COURSE: (f32, f32, f32) = (100.0, 7.35, 25.0);
 pub const BUBBLE_BEAT: f32 = 0.5;
 pub const BURST: (f32, f32) = (300.0, 2.0);
 /// The thorns about their centre along each axis, and their reach (`0x5260CB`, `0x5ADBCF`).
+pub const THORNS_ITEM: u32 = 848;
 pub const THORNS_SCATTER: u32 = 75;
 pub const THORNS_REACH: f32 = 50.0;
 /// A thorn rises for a second before it stands and sinks for one after, striking the while
@@ -113,7 +118,8 @@ pub const SOULS_FROM: f32 = 50.0;
 /// How fast a soul's heading turns toward its target, in radians a second (`+0xE0`, `0x5A8204`);
 /// it heads straight up at its start (the FX event `0x4A`, `0x5A4D2D`).
 pub const SOULS_TURN: f32 = 3.0;
-/// The souls' first angle, their speed and their reach.
+/// The souls' FX object slot (`FX_LOSTSOULS`, `0x428CE0`), first angle, speed and fallback reach.
+pub const SOULS_ITEM: u32 = 850;
 pub const SOULS_ANGLE: f32 = 2.6416;
 pub const SOULS_SPEED: f32 = 150.0;
 pub const SOULS_REACH: f32 = 20.0;

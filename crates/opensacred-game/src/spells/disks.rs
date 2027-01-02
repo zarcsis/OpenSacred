@@ -58,12 +58,14 @@ pub(super) const HELLFIRE_LOOP: u32 = 2006;
 /// on the ground under it (`purgatories`).
 pub(crate) fn purgatory(
     commands: &mut Commands,
+    data: Option<&crate::game::Data>,
     hero: bool,
     (record, level): (&opensacred_data::tables::Spell, u32),
     (caster, on): (Entity, Level),
     point: Vec3,
     damages: [f32; 4],
 ) {
+    let reach = crate::tables::fx_size(data, spells::PURGATORY_ITEM, spells::DISK_REACH);
     commands.spawn((
         Disk {
             caster,
@@ -74,7 +76,7 @@ pub(crate) fn purgatory(
             left: fight_seconds(spells::value(record, 0, level)),
             cooldown: 0.0,
             speed: spells::PURGATORY_SPEED,
-            reach: spells::DISK_REACH,
+            reach,
             all: true,
             flight: Flight::Homes,
         },

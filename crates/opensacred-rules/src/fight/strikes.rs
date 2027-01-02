@@ -1221,6 +1221,7 @@ pub fn nobodys_strike_with(
 
 /// How far the steps' small fire reaches beyond a creature's size, and how often it strikes, in
 /// seconds (`0x5AB490`, `0x5AE436`; #1808).
+pub const SMALL_FIRE_ITEM: u32 = 878;
 pub const SMALL_FIRE_REACH: f32 = 30.0;
 pub const SMALL_FIRE_PERIOD: f32 = 1.0;
 
