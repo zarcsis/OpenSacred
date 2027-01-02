@@ -398,7 +398,7 @@ pub struct StaticPlayer;
 pub fn animate(
     mut commands: Commands,
     data: Res<Npcs>,
-    mut npcs: Query<(&mut Npc, Option<&Walk>, Option<&Lay>)>,
+    mut npcs: Query<(&mut Npc, Option<&Walk>, Option<&Lay>, Option<&ScriptClip>)>,
     (gltfs, clip_assets): (Res<Assets<Gltf>>, Res<Assets<AnimationClip>>),
     mut graphs: ResMut<Assets<AnimationGraph>>,
     mut players: Query<
@@ -420,7 +420,7 @@ pub fn animate(
                 Err(_) => break None,
             }
         };
-        let Some((mut npc, walk, lay)) = npc else {
+        let Some((mut npc, walk, lay, script_clip)) = npc else {
             continue;
         };
         let lay = lay.copied();
@@ -520,8 +520,16 @@ pub fn animate(
                     .map(AnimationClip::duration)?;
                 Some((node, length))
             });
+            // An emerging NPC (`EMERGING`, slot 154) starts with no prior clip so `script_clips`
+            // plays slot 154 unblended at `GameSpeed * 1.0` (`0x544BAA`).
+            let emerging_first = lay.is_none()
+                && script_clip.is_some_and(|c| c.slot == EMERGING && c.playing.is_none());
             let transitions = match lying {
                 Some(lying) => rise_from(&mut player, lying, node, speed.0 * rate * factor),
+                None if emerging_first => {
+                    player.stop_all();
+                    AnimationTransitions::new()
+                }
                 None => first_clip(&mut player, node, speed.0 * rate * factor),
             };
             if lay.is_some() {
@@ -824,7 +832,10 @@ pub(super) fn script_clips(
         // standing-action clip with no prior clip starts unblended at 1.0, and carried slot 175
         // cuts in unblended (`0x5930B0`).
         let no_prior = transitions.get_main_animation().is_none();
-        let unblended_standing = no_prior && clip.ticks && clip.rate.is_none() && !clip.unblended;
+        let unblended_standing = no_prior
+            && clip.ticks
+            && (clip.rate.is_none() || clip.slot == EMERGING)
+            && !clip.unblended;
         let slot_factor = if clip.slot == PICKUP_SLOT {
             PICKUP_RATE
         } else {
@@ -1055,14 +1066,45 @@ pub(super) struct Emerged;
 /// Turns each big demon whose clip of [`EMERGING`] has ended hostile (the standing action's
 /// sub-state `0x66`, `0x544EAE`, #2461): its side 2 and its flags word's bit 0, by which the hero's
 /// look wakes it and takes the hero for its foe; its kept placement with it, so that it comes back
-/// so with its sector or a save. Quest 74's Sakkara demon, which `HornTot74` makes peaceful with
-/// [`EMERGES`], fights so some 7 s after it is made. Another type stays as it was.
+/// so with its sector or a save; and if still [`fight::Unfought`] (quest 74's Sakkara demon 53),
+/// levels it from the hero's level (`0x547377`, `0x550E50`). Another type stays as it was.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components and filters"
+)]
 pub(super) fn turn_emerged(
     mut commands: Commands,
     mut npcs: ResMut<Npcs>,
-    mut emerged: Query<(Entity, &mut ai::Mind, Option<&Placed>), With<Emerged>>,
+    (experience, played): (Option<Res<fight::Experience>>, Option<Res<drops::Survival>>),
+    heroes: Query<Option<&fight::Holding>, With<hero::Body>>,
+    mut emerged: Query<
+        (
+            Entity,
+            &mut ai::Mind,
+            Option<&Placed>,
+            Option<(
+                &fight::Unfought,
+                &fight::Ranked,
+                &Transform,
+                &mut fight::Health,
+                &mut fight::Combat,
+                &mut Arms,
+                &mut Npc,
+                Option<&crate::effects::Effects>,
+            )>,
+        ),
+        With<Emerged>,
+    >,
 ) {
-    for (entity, mut mind, placed) in &mut emerged {
+    let opponent = experience.as_deref().and_then(|experience| {
+        heroes.iter().next().map(|holding| {
+            let time = played
+                .as_deref()
+                .map_or_else(fight::Played::default, |played| played.time(holding));
+            (experience.level, time)
+        })
+    });
+    for (entity, mut mind, placed, unfought) in &mut emerged {
         commands.entity(entity).remove::<Emerged>();
         if mind.creature != BIG_DEMON {
             continue;
@@ -1075,6 +1117,29 @@ pub(super) fn turn_emerged(
             placement.side = 2;
             placement.creature.2 |= 1;
             placement.emerges = false;
+        }
+        if let (
+            Some(opponent),
+            Some((unfought, rank, transform, mut health, mut combat, mut arms, mut npc, effects)),
+        ) = (opponent, unfought)
+        {
+            levels::level_unfought(
+                &mut commands,
+                entity,
+                opponent,
+                (
+                    unfought,
+                    rank,
+                    transform,
+                    &mut mind,
+                    &mut health,
+                    &mut combat,
+                    &mut arms,
+                    &mut npc,
+                    effects,
+                ),
+                &npcs,
+            );
         }
         bevy::log::info!("npcs: {entity}, a big demon, has emerged and turns hostile");
     }

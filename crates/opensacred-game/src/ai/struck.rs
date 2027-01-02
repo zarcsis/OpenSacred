@@ -42,7 +42,7 @@ pub(super) fn turn_on_attackers(
         (
             &mut Mind,
             (
-                Has<crate::creature_casts::Casting>,
+                Option<&crate::creature_casts::Casting>,
                 Has<crate::creature_arts::Ordered>,
                 Option<&crate::creature_arts::Makes>,
                 Option<&crate::npcs::ScriptQueue>,
@@ -91,8 +91,9 @@ pub(super) fn turn_on_attackers(
             continue;
         };
         // A holder of its `+0x200` bit `0x10` is spared the tail: the handler returns at its test
-        // (`0x534FB2`; docs/re/fight.md, "A strike at a holder of the bit `0x10`").
-        if casting
+        // (`0x534FB2`, cleared on cast act at `0x5293E4`; docs/re/fight.md, "A strike at a holder
+        // of the bit `0x10`").
+        if casting.is_some_and(crate::creature_casts::Casting::holds_bit)
             || makes.is_some_and(crate::creature_arts::Makes::bars_walks)
             || mind.thinks.deaf()
         {

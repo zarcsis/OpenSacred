@@ -112,7 +112,8 @@ pub fn casts(creature: u32) -> bool {
 }
 
 /// A creature's cast in course, until its clip ends: its spell and its variant, its target and
-/// the target's place as the cast was ordered, and whether its clip has begun.
+/// the target's place as the cast was ordered, whether its clip has begun, and whether its act
+/// has already fired (`0x5293E4` clears `+0x200` bit `0x10` at the act).
 #[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Casting {
     spell: u16,
@@ -121,6 +122,8 @@ pub struct Casting {
     target: Entity,
     point: Vec3,
     begun: bool,
+    #[serde(default)]
+    acted: bool,
 }
 
 impl bevy::ecs::entity::MapEntities for Casting {
@@ -153,7 +156,19 @@ impl Casting {
             target,
             point,
             begun: false,
+            acted: false,
         }
+    }
+
+    /// Whether this cast still holds `+0x200` bit `0x10` (true from cast start until [`act`]
+    /// clears it at `0x5293E4`; docs/re/fight.md, "A strike at a holder of the bit `0x10`").
+    pub fn holds_bit(&self) -> bool {
+        !self.acted
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mark_acted(&mut self) {
+        self.acted = true;
     }
 
     #[cfg(test)]
@@ -315,7 +330,7 @@ fn act(
     mut acting: Query<
         (
             Entity,
-            &Casting,
+            &mut Casting,
             &Transform,
             (&mut Mind, &InTheWay),
             Option<&crate::fight::Ranked>,
@@ -327,12 +342,13 @@ fn act(
     arts: Option<Res<crate::arts::HeroArts>>,
     mut acts: Acts,
 ) {
-    for (entity, cast, at, (mut mind, way), rank, (combat, arms), clip) in &mut acting {
+    for (entity, mut cast, at, (mut mind, way), rank, (combat, arms), clip) in &mut acting {
         acts.commands.entity(entity).remove::<ClipActs>();
+        cast.acted = true;
         mind.thinks.cast_acts();
         let caster = Caster {
             entity,
-            cast,
+            cast: &cast,
             at,
             mind: &mind,
             way,

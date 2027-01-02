@@ -3618,6 +3618,7 @@ fn bit_0x80_mid_shot_strike_hired_bow_follower_mid_shot_alarms_and_ranged_guard(
         most: 100,
         shooter: None,
         through: None,
+        between: false,
     });
     app.update();
     let mate_wait = app
@@ -4472,6 +4473,7 @@ fn group_alarms_and_lists_follow_original() {
         most: 100,
         shooter: None,
         through: None,
+        between: false,
     });
     alarm_app.world_mut().write_message(crate::fight::Struck {
         attacker: Some(alarm_hero),
@@ -4481,6 +4483,7 @@ fn group_alarms_and_lists_follow_original() {
         most: 100,
         shooter: None,
         through: None,
+        between: false,
     });
     alarm_app.update();
     assert_eq!(
@@ -5526,4 +5529,169 @@ fn ranged_intruder_exits_awake_at_full_health_and_shoots_when_damaged() {
     let native_mind = app.world().get::<Mind>(native_full).unwrap();
     assert!(native_mind.fighting());
     assert!(app.world().get::<Strikes>(native_full).is_some());
+}
+
+#[test]
+fn animal_with_foe_of_bearer_targets_nearer_hero_and_post_act_caster_turns_on_attacker() {
+    // #7292: an animal (`side 6`) hostile to the hero via bonus 864 (`foe_of_bearer`) must add
+    // the hero to `foes` in `ai::think`. Putting a tagged NPC foe before the hero in the sector
+    // list and running identical RNG streams with and without `Striking` (`hero_fights`) proves
+    // the hero is in `foes`: when `hero_fights`, `picks_foe` admits the hero and overrides the
+    // NPC foe back to `None` (`foe == None`), yielding strictly fewer NPC-foe picks.
+    let count_npc_picks = |hero_striking: bool| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(open_field())
+            .init_resource::<Minds>()
+            .init_resource::<FightRules>()
+            .init_resource::<crate::fight::Experience>()
+            .init_resource::<crate::fight::Rules>()
+            .init_resource::<crate::crowd::Nearest>()
+            .init_resource::<crate::frame::WorldTick>()
+            .init_resource::<SectorLists>()
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::voices::Speak>()
+            .add_systems(Update, think);
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        app.world_mut()
+            .resource_mut::<crate::crowd::Nearest>()
+            .looked = true;
+
+        let layered = || crate::buildings::Layered {
+            building: None,
+            layer: 0,
+            open: false,
+        };
+        let hero_at = at_cell(10.5, 10.5);
+        let rabbit_at = at_cell(12.5, 10.5);
+        let npc_foe_at = at_cell(14.5, 10.5);
+        // Spawn hero in sector (1, 0) on tick 1 so `hostile_npc` enters sector (0, 0) first.
+        let mut hero_cmd = app.world_mut().spawn((
+            Transform::from_translation(at_cell(70.5, 10.5)),
+            Body::standing(),
+        ));
+        if hero_striking {
+            hero_cmd.insert(crate::attack::Striking::stand_in());
+        }
+        let hero = hero_cmd.id();
+        let mut hostile_npc = Mind::new(
+            npc_foe_at,
+            0x1 | opensacred_rules::minds::TAGGED,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 13),
+        );
+        hostile_npc.side = 13;
+        let npc_foe = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(npc_foe_at),
+                InTheWay::of(0, 0, None),
+                layered(),
+                hostile_npc,
+            ))
+            .id();
+        let mut rabbit_mind = Mind::new(
+            rabbit_at,
+            0x1,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (516, 6),
+        );
+        rabbit_mind.side = 6;
+        rabbit_mind.foe_of_bearer = true;
+        let rabbit = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(rabbit_at),
+                InTheWay::of(0, 0, None),
+                layered(),
+                rabbit_mind,
+            ))
+            .id();
+        app.update();
+        // Move hero into sector (0, 0) so sector list order is [hostile_npc, rabbit, hero].
+        app.world_mut()
+            .get_mut::<Transform>(hero)
+            .unwrap()
+            .translation = hero_at;
+
+        let mut npc_picks = 0_u32;
+        let mut hero_picks = 0_u32;
+        for _ in 0..30 {
+            {
+                let mut mind = app.world_mut().get_mut::<Mind>(rabbit).unwrap();
+                mind.stop();
+                mind.wake();
+            }
+            app.update();
+            let mind = app.world().get::<Mind>(rabbit).unwrap();
+            assert!(
+                mind.fighting(),
+                "woken animal with foe_of_bearer must fight"
+            );
+            if mind.foe() == Some(npc_foe) {
+                npc_picks += 1;
+            } else if mind.foe().is_none() {
+                hero_picks += 1;
+            }
+        }
+        assert!(hero_picks > 0, "animal must engage the hero");
+        npc_picks
+    };
+    let idle_hero_npc_picks = count_npc_picks(false);
+    let fighting_hero_npc_picks = count_npc_picks(true);
+    assert!(
+        fighting_hero_npc_picks < idle_hero_npc_picks,
+        "when hero is in `foes` (`mind.hostile()`), fighting hero overrides tagged NPC foe: \
+         fighting={fighting_hero_npc_picks} vs idle={idle_hero_npc_picks}"
+    );
+
+    // #7273 (a): `turn_on_attackers` spares pre-act `Casting` and turns post-act `Casting`.
+    let run_turn = |acted: bool| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Minds>()
+            .add_message::<crate::fight::Hit>()
+            .add_systems(Update, turn_on_attackers);
+        let hero = app.world_mut().spawn(Body::standing()).id();
+        let mut caster_mind = Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (266, 2),
+        );
+        caster_mind.side = 2;
+        let mut cast = crate::creature_casts::Casting::new(5, 0, hero, Vec3::ZERO);
+        if acted {
+            cast.mark_acted();
+        }
+        let caster = app.world_mut().spawn((caster_mind, cast)).id();
+        app.world_mut().write_message(crate::fight::Hit {
+            attacker: hero,
+            target: caster,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: None,
+            kind: crate::fight::Kind::Plain,
+            word: crate::fight::Word::None,
+            ward: false,
+            object: false,
+            weapon: None,
+        });
+        app.update();
+        app.world().get::<Mind>(caster).unwrap().fighting()
+    };
+    assert!(
+        !run_turn(false),
+        "pre-act Casting must spare turn_on_attackers"
+    );
+    assert!(run_turn(true), "post-act Casting must turn on attacker");
 }

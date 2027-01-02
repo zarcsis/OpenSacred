@@ -224,21 +224,38 @@ fn spread(
             ) && opensacred_rules::arts::knock_plays_hit_clip(blasting.blast.strength)
             {
                 // Its hit clip `0xAF` at three times the rate (#3141) and event 3 from the FX
-                // object's fixed point `blasting.at` (`0x5B1F91`), only when strength > 10.
+                // object's fixed point `blasting.at` (`0x5B1F91`), deferred past `hit_clips::ask`
+                // so the strike reaction plays its own slot-175 layer before the knock holds
+                // `mind.held` (`0x5B1F6C`; docs/re/fight.md, "The struck creature's hit clip").
                 crate::making::hit_clip(&mut commands, target, blasting.blast.strength);
                 commands
                     .entity(target)
-                    .queue(crate::making::stop)
-                    .insert(crate::making::Knocked {
+                    .insert(BlastKnock(crate::making::Knocked {
                         by: blasting.caster,
                         origin: Some(blasting.at),
                         left: blasting.blast.strength,
                         held: 0.0,
                         throw: None,
                         unheld: false,
-                    });
+                    }));
             }
         }
+    }
+}
+
+/// Knock-back queued by [`spread`] so [`crate::hit_clips::ask`] runs on the blast's strike before
+/// [`crate::making::Knocked`] sets `mind.held` (`0x5B1F6C`–`0x5B1F91`).
+#[derive(Component, Clone, Copy, Debug)]
+struct BlastKnock(crate::making::Knocked);
+
+/// Applies each [`BlastKnock`] after [`crate::hit_clips::ask`] has laid the strike's hit clip.
+fn apply_knocks(mut commands: Commands, knocked: Query<(Entity, &BlastKnock)>) {
+    for (entity, knock) in &knocked {
+        commands
+            .entity(entity)
+            .remove::<BlastKnock>()
+            .queue(crate::making::stop)
+            .insert(knock.0);
     }
 }
 
@@ -247,14 +264,25 @@ pub struct BlastPlugin;
 
 impl Plugin for BlastPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Dice(crate::seed::dice(5))).add_systems(
-            Update,
-            (show, spread)
-                .chain()
-                .after(Step::Npcs)
-                .in_set(Playing)
-                .in_set(crate::frame::Unpaused),
-        );
+        app.insert_resource(Dice(crate::seed::dice(5)))
+            .add_systems(
+                Update,
+                (show, spread)
+                    .chain()
+                    .after(Step::HeroMove)
+                    .before(crate::fight::resolve)
+                    .in_set(Playing)
+                    .in_set(crate::frame::Unpaused),
+            )
+            .add_systems(
+                Update,
+                apply_knocks
+                    .after(spread)
+                    .after(crate::hit_clips::ask)
+                    .before(Step::Sectors)
+                    .in_set(Playing)
+                    .in_set(crate::frame::Unpaused),
+            );
     }
 }
 
@@ -290,7 +318,7 @@ mod tests {
             .init_resource::<Seen>()
             .add_message::<fight::Hit>()
             .add_message::<crate::poison_rings::Made>()
-            .add_systems(Update, (show, spread, seen).chain());
+            .add_systems(Update, (show, spread, apply_knocks, seen).chain());
         app
     }
 
@@ -688,5 +716,108 @@ mod tests {
             x > 50.0,
             "target must slide away from blasting.at (0) toward +X, not away from moved Daemon (+500); got x={x}"
         );
+    }
+
+    #[test]
+    fn blast_spread_resolve_and_hit_clips_yields_two_layers_before_knock_hold() {
+        // #7274 (a) (`0x5B1F6C`–`0x5B1F91`): blast spread -> fight::resolve -> hit_clips::ask
+        // must lay 2 slot-175 layers before `BlastKnock` applies `Knocked` (`mind.held = true`).
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+                0.5,
+            )))
+            .init_resource::<fight::Experience>()
+            .init_resource::<fight::Rules>()
+            .insert_resource(fight::Dice::fixed())
+            .add_message::<fight::Hit>()
+            .add_message::<fight::Struck>()
+            .add_message::<fight::SetBlow>()
+            .add_message::<fight::Kill>()
+            .add_message::<crate::sfx::Blow>()
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::voices::Speak>()
+            .add_message::<crate::remarks::Remark>()
+            .add_message::<crate::drops::PileFromHit>()
+            .add_message::<crate::poison_rings::Made>()
+            .add_plugins(BlastPlugin)
+            .add_observer(crate::making::held)
+            .add_systems(
+                Update,
+                (
+                    fight::resolve.after(Step::HeroMove).before(Step::Sectors),
+                    crate::hit_clips::ask
+                        .after(fight::resolve)
+                        .before(Step::Sectors),
+                ),
+            );
+        let daemon = app
+            .world_mut()
+            .spawn((
+                Body::standing(),
+                Transform::from_xyz(0.0, 0.0, 0.0),
+                GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+                fight::Combat(opensacred_rules::fight::combat(
+                    &opensacred_rules::fight::Base {
+                        id: 9,
+                        attributes: [20; 6],
+                        ..opensacred_rules::fight::Base::default()
+                    },
+                    10,
+                    opensacred_rules::fight::Holds::default(),
+                    &[],
+                    &opensacred_rules::fight::Rules::default(),
+                )),
+                Health {
+                    current: 200,
+                    most: 200,
+                    level: 10,
+                },
+            ))
+            .id();
+        let target = creature(&mut app, (2, 1), Vec3::new(50.0, 0.0, 0.0), None, true);
+        app.world_mut().entity_mut(target).insert((
+            GlobalTransform::from_xyz(50.0, 0.0, 0.0),
+            Health {
+                current: 500,
+                most: 500,
+                level: 1,
+            },
+            fight::Combat(opensacred_rules::fight::combat(
+                &opensacred_rules::fight::Base {
+                    id: 76,
+                    attributes: [10; 6],
+                    ..opensacred_rules::fight::Base::default()
+                },
+                1,
+                opensacred_rules::fight::Holds::default(),
+                &[],
+                &opensacred_rules::fight::Rules::default(),
+            )),
+        ));
+        app.world_mut().spawn(Blasting::new(
+            daemon,
+            Blast {
+                most: 200.0,
+                factor: 1.0,
+                strength: 20.0,
+            },
+            None,
+            20,
+            Vec3::ZERO,
+        ));
+        app.update();
+        app.update();
+
+        let asked = app
+            .world()
+            .get::<crate::hit_clips::HitClipAsked>(target)
+            .expect("blast strike + knock must ask hit clip");
+        assert_eq!(
+            asked.layers, 2,
+            "blast 1168 must lay 2 slot-175 layers before Knocked sets mind.held"
+        );
+        assert!(app.world().get::<crate::making::Knocked>(target).is_some());
+        assert!(app.world().get::<Mind>(target).unwrap().held());
     }
 }

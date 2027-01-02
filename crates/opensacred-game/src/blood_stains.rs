@@ -702,6 +702,7 @@ mod tests {
             most,
             shooter: None,
             through: None,
+            between: false,
         }
     }
 

@@ -6,25 +6,100 @@
 
 use super::*;
 
+/// Levels a single [`fight::Unfought`] creature `who` from `opponent` (`0x550E50`): refills its
+/// health, remakes its items at the new level, marks `mind.levelled()`, and removes `Unfought`
+/// and `Points`.
+pub(super) fn level_unfought(
+    commands: &mut Commands,
+    who: Entity,
+    opponent: (u32, fight::Played),
+    (unfought, rank, transform, mind, health, combat, arms, npc, effects): (
+        &fight::Unfought,
+        &fight::Ranked,
+        &Transform,
+        &mut ai::Mind,
+        &mut fight::Health,
+        &mut fight::Combat,
+        &mut Arms,
+        &mut Npc,
+        Option<&crate::effects::Effects>,
+    ),
+    npcs: &Npcs,
+) {
+    let here = transform.translation;
+    let (x, y) = paths::cell_of(here.x, here.z);
+    let side = i32::try_from(SIDE).unwrap_or(64);
+    let at = (
+        u32::try_from(x.div_euclid(side)).unwrap_or(0),
+        u32::try_from(y.div_euclid(side)).unwrap_or(0),
+    );
+    let values = npcs.values.get(&at).copied().unwrap_or_default();
+    let rules = &npcs.fight;
+    let grade = rank.0.level(1, opponent, &values, unfought.big, rules);
+    let creature = mind.creature;
+    let mut dice = spawning::Rng::of(
+        u32::try_from(x).unwrap_or(0),
+        u32::try_from(y).unwrap_or(0),
+        usize::try_from(creature).unwrap_or(0),
+    );
+    // Its items, held and worn, made again at the new level in the order its making made them.
+    for (held, values) in &mut arms.holding {
+        *values = npcs
+            .items
+            .make_or_kept(held.item, grade, (rules.difficulty(), 0), &mut dice);
+    }
+    for (item, _, values) in &mut arms.worn {
+        *values = npcs
+            .items
+            .make_or_kept(*item, grade, (rules.difficulty(), 0), &mut dice);
+    }
+    let regenerates = relevel(
+        grade,
+        rank.0,
+        (mind, health, combat, npc),
+        arms,
+        rules,
+        &effects
+            .map(crate::effects::Effects::list)
+            .unwrap_or_default(),
+    );
+    // The level's setter starts its experience anew at its level (#690); the levelling marks it as
+    // fled (`0x550E50`, #4365).
+    mind.levelled();
+    commands
+        .entity(who)
+        .remove::<(fight::Unfought, fight::Points)>()
+        .insert(regenerates);
+    bevy::log::info!(
+        "npcs: {who}, a {creature} of rank {:?}, levelled at its first fight to {grade} by \
+         its opponent's {} and {} % of the survival counter, health {}",
+        rank.0,
+        opponent.0,
+        opponent.1.per_cent(),
+        health.most
+    );
+}
+
 /// Levels each boss, champion or creature of a champion's levelling still unfought
 /// (`fight::Unfought`) at its first strike or hit, as the hit is sent and before it is resolved
-/// (`0x56B130` for both sides, `0x550E50`, #630), or a boss's or champion's at its decision at
-/// range by the hero whatever its target (`fight::DecidesAtRange`): its opponent's level, a
-/// creature's or the hero's, plus `LevelUpBoss` or `LevelUpChamp`, held within the levels of the
-/// sector it stands in, then through the difficulty's scaling with the survival counter and the
-/// hero's sets' part where its opponent is the hero (`0x5510C5`, #1761;
-/// `opensacred_rules::fight::Rank::level`); its health refilled to its new most, its items held
-/// and worn made again at its new level, and its attack, defence, damage, resistances,
-/// regeneration and pace made anew.
+/// (`0x56B130` for both sides, `0x550E50`, #630), at its decision at range by the hero whatever
+/// its target (`fight::DecidesAtRange`), or when the hero first sees it hostile (`fight::HeroSees`,
+/// `0x547377`, `0x599B03`): its opponent's level, a creature's or the hero's, plus `LevelUpBoss`
+/// or `LevelUpChamp`, held within the levels of the sector it stands in, then through the
+/// difficulty's scaling with the survival counter and the hero's sets' part where its opponent is
+/// the hero (`0x5510C5`, #1761; `opensacred_rules::fight::Rank::level`); its health refilled to
+/// its new most, its items held and worn made again at its new level, and its attack, defence,
+/// damage, resistances, regeneration and pace made anew.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
 )]
 pub(super) fn first_fight(
     mut commands: Commands,
-    (mut hits, mut decisions): (
+    (mut hits, mut decisions, mut sees): (
         MessageReader<fight::Hit>,
         MessageReader<fight::DecidesAtRange>,
+        Option<ResMut<bevy::ecs::message::Messages<fight::HeroSees>>>,
     ),
     npcs: Option<Res<Npcs>>,
     (experience, played): (Res<fight::Experience>, Option<Res<drops::Survival>>),
@@ -46,6 +121,10 @@ pub(super) fn first_fight(
         return;
     };
     let mut levelled = HashSet::new();
+    let seen: Vec<(Entity, Entity)> = sees
+        .as_deref_mut()
+        .map(|sees| sees.drain().map(|s| (s.creature, s.hero)).collect())
+        .unwrap_or_default();
     let fights: Vec<(Entity, Entity)> = hits
         .read()
         .flat_map(|hit| [(hit.attacker, hit.target), (hit.target, hit.attacker)])
@@ -54,6 +133,7 @@ pub(super) fn first_fight(
                 .read()
                 .map(|decision| (decision.creature, decision.hero)),
         )
+        .chain(seen)
         .collect();
     for (who, opponent) in fights {
         if levelled.contains(&who) || !unfought.contains(who) {
@@ -86,60 +166,24 @@ pub(super) fn first_fight(
         else {
             continue;
         };
-        let here = transform.translation;
-        let (x, y) = paths::cell_of(here.x, here.z);
-        let side = i32::try_from(SIDE).unwrap_or(64);
-        let at = (
-            u32::try_from(x.div_euclid(side)).unwrap_or(0),
-            u32::try_from(y.div_euclid(side)).unwrap_or(0),
+        level_unfought(
+            &mut commands,
+            who,
+            opponent,
+            (
+                unfought,
+                rank,
+                transform,
+                &mut mind,
+                &mut health,
+                &mut combat,
+                &mut arms,
+                &mut npc,
+                effects,
+            ),
+            &npcs,
         );
-        let values = npcs.values.get(&at).copied().unwrap_or_default();
-        let rules = &npcs.fight;
-        let grade = rank.0.level(1, opponent, &values, unfought.big, rules);
-        let creature = mind.creature;
-        let mut dice = spawning::Rng::of(
-            u32::try_from(x).unwrap_or(0),
-            u32::try_from(y).unwrap_or(0),
-            usize::try_from(creature).unwrap_or(0),
-        );
-        // Its items, held and worn, made again at the new level in the order its making made
-        // them.
-        for (held, values) in &mut arms.holding {
-            *values = npcs
-                .items
-                .make_or_kept(held.item, grade, (rules.difficulty(), 0), &mut dice);
-        }
-        for (item, _, values) in &mut arms.worn {
-            *values = npcs
-                .items
-                .make_or_kept(*item, grade, (rules.difficulty(), 0), &mut dice);
-        }
-        let regenerates = relevel(
-            grade,
-            rank.0,
-            (&mut *mind, &mut *health, &mut *combat, &mut *npc),
-            &arms,
-            rules,
-            &effects
-                .map(crate::effects::Effects::list)
-                .unwrap_or_default(),
-        );
-        // The level's setter starts its experience anew at its level (#690); the levelling
-        // marks it as fled (`0x550E50`, #4365).
-        mind.levelled();
-        commands
-            .entity(who)
-            .remove::<(fight::Unfought, fight::Points)>()
-            .insert(regenerates);
         levelled.insert(who);
-        bevy::log::info!(
-            "npcs: {who}, a {creature} of rank {:?}, levelled at its first fight to {grade} by \
-             its opponent's {} and {} % of the survival counter, health {}",
-            rank.0,
-            opponent.0,
-            opponent.1.per_cent(),
-            health.most
-        );
     }
 }
 

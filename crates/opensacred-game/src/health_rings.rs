@@ -241,6 +241,7 @@ fn mark(
 fn draw(
     mut commands: Commands,
     mut rings: Query<(
+        Entity,
         &mut Ring,
         &GlobalTransform,
         &crate::fight::Health,
@@ -249,6 +250,8 @@ fn draw(
             Option<&crate::arrows::Size>,
             Option<&crate::shadows::Plane>,
             Option<&InheritedVisibility>,
+            Option<&crate::fight::Ranked>,
+            Has<crate::fight::Unfought>,
         ),
         (
             Has<Body>,
@@ -260,7 +263,11 @@ fn draw(
             Option<&crate::spider_leaps::Hops>,
         ),
     )>,
-    mut looks: Query<&Look>,
+    (mut looks, heroes, mut sees): (
+        Query<&Look>,
+        Query<Entity, (With<Body>, Without<Dies>)>,
+        Option<ResMut<Messages<crate::fight::HeroSees>>>,
+    ),
     (data, assets, mut materials): (Option<Res<Data>>, Res<AssetServer>, ResMut<Materials>),
     (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
     (rules, experience): (Res<crate::fight::Rules>, Res<crate::fight::Experience>),
@@ -281,15 +288,36 @@ fn draw(
             )
         })
         .unwrap_or((HERO_FILL, HERO_FRAME));
+    let living_hero = heroes.iter().next();
     for (
+        entity,
         mut ring,
         at,
         health,
         mind,
-        (size, plane, visibility),
+        (size, plane, visibility, ranked, unfought),
         (hero, dying, horse, knocked, flung, leap, hops),
     ) in &mut rings
     {
+        // `cCreature_render` (`0x599B03`–`0x599B6C`) levels an `Unfought` boss or champion (not
+        // `Rank::Levelled`) whose ring timer is active and which takes the living hero for a foe.
+        if !hero
+            && !horse
+            && !dying
+            && health.current > 0
+            && ring.timer > 0.0
+            && unfought
+            && ranked.is_some_and(|r| {
+                matches!(r.0, crate::fight::Rank::Boss | crate::fight::Rank::Champion)
+            })
+            && mind.is_some_and(|mind| mind.hostile())
+            && let (Some(the_hero), Some(sees)) = (living_hero, sees.as_deref_mut())
+        {
+            sees.write(crate::fight::HeroSees {
+                creature: entity,
+                hero: the_hero,
+            });
+        }
         // `cCreature_render` (`0x599910`) draws health rings only for creatures drawn by
         // `0x62AE90`'s walk, skipping creatures on hidden building floors (docs/re/drawing.md,
         // "Buildings: masks and layers"), and skips creatures thrown through the air (`+0x14`

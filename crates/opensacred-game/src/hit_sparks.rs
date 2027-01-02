@@ -364,6 +364,7 @@ mod tests {
                 most: 50,
                 shooter: None,
                 through: None,
+                between: false,
             });
         }
         app.update();
@@ -396,6 +397,7 @@ mod tests {
                 most: 50,
                 shooter: None,
                 through: None,
+                between: false,
             });
         }
         both.update();
@@ -421,6 +423,7 @@ mod tests {
             most: 50,
             shooter: None,
             through: None,
+            between: false,
         });
         alone_app.update();
         assert_eq!(bursts(&mut alone_app), 0);
@@ -451,6 +454,7 @@ mod tests {
                 most: 50,
                 shooter: None,
                 through: None,
+                between: false,
             });
         }
         app.update();

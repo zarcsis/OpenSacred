@@ -352,6 +352,17 @@ pub struct DecidesAtRange {
     pub hero: Entity,
 }
 
+/// An [`Unfought`] hostile creature spotted by the hero's look (`0x547377`, `crowd::look`) or
+/// whose health ring is drawn (`0x599B03`, `health_rings::draw`), requesting levelling from `hero`
+/// in `npcs::first_fight`.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeroSees {
+    /// The unfought creature to level.
+    pub creature: Entity,
+    /// The hero by whose level it is levelled.
+    pub hero: Entity,
+}
+
 /// What a creature is worth: `Creature.pak`'s experience `a + E·b` (`+0x08`, `+0x0A`).
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Worth(pub [u16; 2]);
@@ -382,6 +393,9 @@ pub struct Struck {
     /// What of each kind of damage came through the target's resistances, before the sum's
     /// factors that make `damage` (`opensacred_rules::fight::Landed::through`), none for a miss.
     pub through: Option<[f32; 4]>,
+    /// Whether the strike came from an object, hurled item, or non-gun ranged shot (for follower
+    /// fight entry timing, `ai::hit_entry`).
+    pub between: bool,
 }
 
 /// The Daemon's creature type (`0x4D22B0`), the only type whose weapon magic multiplier
@@ -693,8 +707,8 @@ pub(crate) struct Around<'w, 's> {
     /// The creatures making a weapon art, some of which hold `+0x200` bit `0x10`
     /// (`creature_arts::Makes::bars_walks`).
     makes: Query<'w, 's, &'static crate::creature_arts::Makes>,
-    /// The creatures mid-cast, which hold `+0x200` bit `0x10` until their cast acts.
-    casting: Query<'w, 's, (), With<crate::creature_casts::Casting>>,
+    /// The creatures mid-cast, which hold `+0x200` bit `0x10` until their cast acts (`0x5293E4`).
+    casting: Query<'w, 's, &'static crate::creature_casts::Casting>,
     /// The heroes that talk, and what each talks with.
     talking: Query<'w, 's, (Entity, &'static crate::talk::Talking)>,
     /// Every ridden horse (`Ridden`), whether ridden by a hero or an NPC.
@@ -1164,6 +1178,7 @@ fn apply_hit(
             most: health.most,
             shooter: shooter(hit),
             through: None,
+            between: hit.object || hit.hurled().is_some() || hit.ranged,
         });
         wound(commands, (hit.target, hit.attacker), 0, rolls, &mut dice.0);
         if let Some(blow) = set_blow(&strike, around, false) {
@@ -1399,15 +1414,30 @@ fn enters(strike: &Strike, around: &Around) -> bool {
         );
         return false;
     }
-    let striking = (
-        striker.hero || around.hero_ridden(hit.attacker),
-        striker.mind.map(std::ops::Deref::deref),
-    );
-    let struck_one = (
-        struck.hero || around.hero_ridden(hit.target),
-        struck.mind.map(std::ops::Deref::deref),
-    );
-    if hit.attacker != hit.target && !foe(striking, struck_one) {
+    // `0x423580(a, b)` takes the rider's side for `b` (`struck_one`) alone (`0x42381F`–`0x423846`),
+    // replacing prior type and bonus-864 rules with the table lookup against the rider's side
+    // whenever `a` is friendly to the horse's own side, then XORing `(a.turned || horse.turned)`
+    // (`0x4238C2`); a striking ridden horse answers by its own side 4 and its own `turned`.
+    let hostile = if hit.attacker == hit.target {
+        true
+    } else if around.hero_ridden(hit.target)
+        && let Some(horse) = struck.mind
+    {
+        if striker.hero {
+            opensacred_rules::minds::hostile(1, 0, horse.side, 0) != horse.turned
+        } else if let Some(attacker) = striker.mind {
+            (opensacred_rules::minds::hostile(attacker.side, 0, horse.side, 0)
+                || opensacred_rules::minds::hostile(attacker.side, 0, 1, 0))
+                != (attacker.turned || horse.turned)
+        } else {
+            true
+        }
+    } else {
+        let striking = (striker.hero, striker.mind.map(std::ops::Deref::deref));
+        let struck_one = (struck.hero, struck.mind.map(std::ops::Deref::deref));
+        foe(striking, struck_one)
+    };
+    if !hostile {
         debug!(
             "fight: {} hits {}, which it takes for no foe",
             hit.attacker, hit.target
@@ -2106,13 +2136,19 @@ fn wound_rolls(strike: &Strike, around: &Around, cleared: bool) -> WoundRolls {
 }
 
 /// Whether the struck one of `strike` holds `+0x200` bit `0x10`, by an art that sets it (a hero's
-/// or a creature's) or as a mind deaf to its foes, by which the event 5's handler returns before
-/// its extras (`0x534FB2`).
+/// or a creature's), a pre-act cast (`0x5293E4`), a mounting/dismounting seat (`0x53D1FE`,
+/// `0x53AD4D`), or as a mind deaf to its foes, by which the event 5's handler returns before its
+/// extras (`0x534FB2`).
 fn spared(strike: &Strike, around: &Around) -> bool {
     around
         .spared
         .get(strike.hit.target)
         .is_ok_and(|(making, playing)| playing.holds_bit(making.art))
+        || around
+            .casting
+            .get(strike.hit.target)
+            .is_ok_and(crate::creature_casts::Casting::holds_bit)
+        || strike.struck.seat.is_some_and(crate::riding::Seat::busy)
         || around
             .makes
             .get(strike.hit.target)
@@ -2760,6 +2796,7 @@ fn show(
         most: health.most,
         shooter: shooter(hit),
         through: Some(landed.through),
+        between: hit.object || hit.hurled().is_some() || hit.ranged,
     });
     if damage > 0 && !hit.object {
         signs.lines.write(crate::voices::Speak::hit(
@@ -3424,6 +3461,7 @@ pub(crate) fn burn(
                 most: health.most,
                 shooter: None,
                 through: None,
+                between: false,
             });
             continue;
         }
@@ -3511,6 +3549,7 @@ pub(crate) fn burn(
             most: health.most,
             shooter: None,
             through: Some(landed.through),
+            between: false,
         });
         // A strike from nobody is an FX object's, of the category 12: no line of the struck one
         // (`0x5320D2`, #3471).
@@ -4759,6 +4798,7 @@ impl Plugin for FightPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Hit>()
             .add_message::<DecidesAtRange>()
+            .add_message::<HeroSees>()
             .add_message::<Gift>()
             .add_message::<Burn>()
             .add_message::<Slay>()

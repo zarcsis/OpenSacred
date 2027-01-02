@@ -161,6 +161,7 @@ fn a_strike_is_recorded_with_its_attacker_its_damages_and_the_health_after_it() 
         most: 42,
         shooter: None,
         through: Some([10.0, 2.0, 0.0, 0.0]),
+        between: false,
     });
     app.world_mut().write_message(Struck {
         target,
@@ -170,6 +171,7 @@ fn a_strike_is_recorded_with_its_attacker_its_damages_and_the_health_after_it() 
         most: 42,
         shooter: None,
         through: None,
+        between: false,
     });
     app.update();
     let events = app.world().resource::<Events>();
@@ -211,6 +213,7 @@ fn the_fights_messages_are_not_recorded_while_it_is_off() {
         most: 4,
         shooter: None,
         through: Some([3.0, 0.0, 0.0, 0.0]),
+        between: false,
     });
     app.update();
     assert_eq!(app.world().resource::<Events>().last(), 0);

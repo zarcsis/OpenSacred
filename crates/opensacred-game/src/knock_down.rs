@@ -46,6 +46,7 @@ impl Plugin for KnockDownPlugin {
                 (knocks, fall, lie, pushed, slide, unhold, clear)
                     .chain()
                     .after(crate::fight::resolve)
+                    .after(crate::hit_clips::ask)
                     .after(crate::hero::run)
                     .before(crate::frame::Step::Sectors)
                     .in_set(Unpaused),
@@ -1123,5 +1124,88 @@ mod tests {
         assert!(app.world().get::<Pushed>(hero).is_none());
         app.update();
         assert!(app.world().get::<KnockHeld>(hero).is_none());
+    }
+
+    #[test]
+    fn type_56_dash_at_idle_hero_plays_hit_clip_before_knock_held() {
+        // #7274 (b): `KnockDownPlugin` runs `.after(hit_clips::ask)` so a same-frame type-56 dash
+        // strike + `Knock` plays the idle hero's slot-175 hit clip before `KnockHeld` is inserted.
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<crate::frame::WorldTick>()
+            .init_resource::<crate::crowd::Nearest>()
+            .init_resource::<crate::hero::GameSpeed>()
+            .insert_resource(Heights::row(&[]))
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::fight::Struck>()
+            .add_message::<crate::fight::SetBlow>()
+            .add_message::<crate::fight::Kill>()
+            .add_message::<crate::sfx::Blow>()
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::voices::Speak>()
+            .add_message::<crate::remarks::Remark>()
+            .add_message::<crate::drops::PileFromHit>()
+            .init_resource::<crate::fight::Experience>()
+            .init_resource::<crate::fight::Rules>()
+            .insert_resource(crate::fight::Dice::fixed())
+            .add_plugins(KnockDownPlugin)
+            .add_systems(
+                Update,
+                (
+                    crate::fight::resolve
+                        .after(crate::frame::Step::HeroMove)
+                        .before(crate::frame::Step::Sectors),
+                    crate::hit_clips::ask
+                        .after(crate::fight::resolve)
+                        .before(crate::frame::Step::Sectors),
+                ),
+            );
+        let dasher = app
+            .world_mut()
+            .spawn((
+                Transform::from_xyz(100.0, 0.0, 0.0),
+                GlobalTransform::from_xyz(100.0, 0.0, 0.0),
+            ))
+            .id();
+        let hero = app
+            .world_mut()
+            .spawn((
+                Body::standing(),
+                Transform::from_xyz(0.0, 0.0, 0.0),
+                GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        app.world_mut().write_message(crate::fight::Struck {
+            target: hero,
+            attacker: Some(dasher),
+            damage: 10,
+            health: 90,
+            most: 100,
+            shooter: None,
+            through: Some([10.0, 0.0, 0.0, 0.0]),
+            between: false,
+        });
+        app.world_mut().write_message(Knock {
+            hero,
+            by: dasher,
+            left: 60.0,
+        });
+        app.update();
+
+        assert!(
+            app.world()
+                .get::<crate::hit_clips::HitClipAsked>(hero)
+                .is_some(),
+            "idle hero must play slot-175 hit clip before KnockHeld is inserted"
+        );
+        assert!(
+            app.world().get::<KnockHeld>(hero).is_some(),
+            "KnockDownPlugin must still apply KnockHeld after hit_clips::ask"
+        );
     }
 }
