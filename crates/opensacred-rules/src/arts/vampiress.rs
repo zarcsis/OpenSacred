@@ -90,6 +90,15 @@ pub fn bleed(whole: i32, value: f32, dt: f32) -> (i32, Option<u32>) {
     }
 }
 
+/// The final physical fixed damage that an expiring effect [`BLEEDS`] deals its bearer from its
+/// gathered `whole` (`0x586D80`, `0x5879CB`, `0x587A25`; docs/re/fight.md, "The strikes' kinds"):
+/// `whole / 100` where `whole >= 100` (signed), else none.
+pub fn bleed_expiry(whole: i32) -> Option<u32> {
+    (whole >= 100)
+        .then(|| u32::try_from(whole / 100).ok())
+        .flatten()
+}
+
 /// The value of the effects 1 and 2 that the death's kiss of `record` at the level in play
 /// `level` gives its target (`0x50E6C0`): `−1/(L·[+0x54] + [+0x50])`, `−1/(1 + 0.1·L)` (seen:
 /// −0.909 at level 1 and −0.526 at level 9), its attack and defence multiplied by

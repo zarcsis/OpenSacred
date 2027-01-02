@@ -176,7 +176,7 @@ impl Casting {
         self.spell
     }
 
-    #[cfg(test)]
+    /// The cast's target (`+0x158`), read by group fellow checks (`0x46B370`).
     pub(crate) fn target(&self) -> Entity {
         self.target
     }

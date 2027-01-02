@@ -1753,6 +1753,18 @@ fn the_kiss_sends_a_skull_whose_curse_bleeds_its_value_about_once_a_second() {
 }
 
 #[test]
+fn bleed_expiry_deals_whole_over_100_from_100_up() {
+    // `0x586D80`, `0x5879CB`, `0x587A25`: signed `whole >= 100` deals `whole / 100`.
+    assert_eq!(bleed_expiry(-200), None);
+    assert_eq!(bleed_expiry(0), None);
+    assert_eq!(bleed_expiry(99), None);
+    assert_eq!(bleed_expiry(100), Some(1));
+    assert_eq!(bleed_expiry(101), Some(1));
+    assert_eq!(bleed_expiry(250), Some(2));
+    assert_eq!(bleed_expiry(1999), Some(19));
+}
+
+#[test]
 fn the_master_bite_turns_a_weak_creature_over_for_its_seconds() {
     assert_eq!(style(1031), Some(Style::MasterBite));
     assert_eq!(

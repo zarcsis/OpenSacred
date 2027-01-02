@@ -468,8 +468,6 @@ struct Other {
     size: u32,
     /// Whether its sides are turned over (`minds::Mind::turned`).
     turned: bool,
-    /// Whether it fights, the AI's state 4 or 8 (`minds::Mind::fighting`).
-    fighting: bool,
     /// Whether its flags hold the scripts' tag `0x50` (`minds::TAGGED`).
     tagged: bool,
     /// Whether this entry is the player's hero, whose hostility reads [`minds::Mind::hostile`]
@@ -488,7 +486,6 @@ impl Other {
             level: mind.level,
             size: mind.size(),
             turned: mind.turned,
-            fighting: mind.fighting(),
             tagged: mind.flags & minds::TAGGED != 0,
             hero: false,
         }
@@ -1596,15 +1593,11 @@ fn think(
             Without<crate::sectors::OffTimer>,
         ),
     >,
-    acting: Query<
-        (),
-        Or<(
-            With<Strikes>,
-            With<crate::creature_casts::Casting>,
-            With<crate::creature_arts::Ordered>,
-            With<crate::creature_arts::Makes>,
-        )>,
-    >,
+    acting: Query<(
+        Option<&crate::creature_casts::Casting>,
+        Option<&crate::creature_arts::Ordered>,
+        Option<&crate::creature_arts::Makes>,
+    )>,
     (queued, npcs, mut shots, heroes, mut waits, ridden): (
         Query<
             Option<&crate::npcs::ScriptClip>,
@@ -1657,29 +1650,52 @@ fn think(
             follower.is_some_and(|follower| heroes.contains(follower.master))
                 && minds::stops_looks(mind.flags)
         });
-    // Whether a creature counts as fighting for the sector look (`0x5434C2`–`0x543508`) and for
-    // group fellow checks (`0x46B370`): AI state 4 or 8 (excluding dormant post-shot AI state 0),
-    // or a strike/shot/cast/art action (`Strikes`, `Casting`, `Ordered`, `Makes`).
-    let is_fighting = |entity: Entity, fighting: bool| {
-        (fighting && !waits.get(entity).is_ok_and(crate::npcs::ShotEnded::dormant))
-            || acting.contains(entity)
+    // The creatures that fight, with their current group and target (`0x46B370`; AI state 4 or 8
+    // excluding dormant post-shot AI state 0, or a strike/shot/cast/art action; `None` represents
+    // the player's hero).
+    let fighters: Vec<(Option<u32>, Entity, Option<Entity>)> = {
+        let fight_target =
+            |entity: Entity, fighting: bool, foe: Option<Entity>| -> Option<Option<Entity>> {
+                if fighting && !waits.get(entity).is_ok_and(crate::npcs::ShotEnded::dormant) {
+                    return Some(foe);
+                }
+                if let Ok(strikes) = shots.get(entity) {
+                    let target = strikes.target();
+                    return Some((target != the_hero).then_some(target));
+                }
+                if let Ok((casting, ordered, makes)) = acting.get(entity) {
+                    let target = casting
+                        .map(crate::creature_casts::Casting::target)
+                        .or_else(|| ordered.map(|ordered| ordered.target))
+                        .or_else(|| makes.map(crate::creature_arts::Makes::target));
+                    if let Some(target) = target {
+                        return Some((target != the_hero).then_some(target));
+                    }
+                }
+                None
+            };
+        creatures
+            .iter()
+            .filter_map(|(entity, _, _, mind, ..)| {
+                fight_target(entity, mind.fighting(), mind.foe())
+                    .map(|target| (mind.group, entity, target))
+            })
+            .collect()
     };
+    let fighter_target: std::collections::HashMap<Entity, Option<Entity>> = fighters
+        .iter()
+        .map(|&(_, entity, target)| (entity, target))
+        .collect();
     let looked = |other: &Other, takes_on| Foe {
         at: spot(other.at),
         takes_on,
         size: other.size,
         creature: other.creature,
         side: other.side,
-        fights: is_fighting(other.entity, other.fighting),
+        fights: fighter_target.contains_key(&other.entity),
         marked: other.tagged || other.turned,
         hero: false,
     };
-    // The creatures that fight, with their current groups (`0x46B370`).
-    let fighters: Vec<(Option<u32>, Entity)> = creatures
-        .iter()
-        .filter(|&(entity, _, _, mind, ..)| is_fighting(entity, mind.fighting()))
-        .map(|(entity, _, _, mind, ..)| (mind.group, entity))
-        .collect();
     // The hero's list of hostiles, nearest first, among which the Underworld's pairs look for
     // each other (`0xAD3CE0`, #2905).
     let listed_others: Vec<Other> = nearest
@@ -1816,6 +1832,22 @@ fn think(
             .find(|other| other.entity == entity)
             .or(listed_others.first())
             .map_or(0.0, |other| (other.at - hero).xz().length());
+        // The first fighting fellow in the creature's group and its target (`0x46B370`, scanned in
+        // group-list order where `groups::Lists` is present).
+        let fellow_target: Option<Option<Entity>> = mind.group.and_then(|group| {
+            if let Some(lists) = lists.as_deref() {
+                lists
+                    .members(group)
+                    .iter()
+                    .copied()
+                    .filter(|&fellow| fellow != entity)
+                    .find_map(|fellow| fighter_target.get(&fellow).copied())
+            } else {
+                fighters.iter().find_map(|&(fellow_group, fellow, target)| {
+                    (fellow != entity && fellow_group == Some(group)).then_some(target)
+                })
+            }
+        });
         // No creature sees the hero in its water form for a foe (`0x54A6D0`); one confused by
         // the effect 13 sees it, takes it for its target and stands in its melee (`pursue`).
         let senses = Senses {
@@ -1846,16 +1878,7 @@ fn think(
                     crate::fight::Rank::Boss | crate::fight::Rank::Champion
                 )
             }),
-            fellow_fights: mind.group.is_some_and(|group| {
-                fighters.iter().any(|&(fellow_group, fellow)| {
-                    fellow != entity
-                        && lists
-                            .as_deref()
-                            .map_or(fellow_group == Some(group), |lists| {
-                                lists.holds(group, fellow)
-                            })
-                })
-            }),
+            fellow_fights: fellow_target.is_some(),
             followed,
             settled: Settled {
                 here: settled(&heights, (here.x, here.z)),
@@ -1929,6 +1952,23 @@ fn think(
         if thought.stops {
             debug!("ai: {entity} stops near its home, leaving the settlement");
             commands.entity(entity).remove::<Walk>();
+        }
+        if let Some(joined) = thought.joined {
+            let target = match joined {
+                minds::Joined::Hero => None,
+                minds::Joined::Fellows => fellow_target.flatten(),
+            };
+            mind.foe = target;
+            if let Ok(mut strikes) = shots.get_mut(entity)
+                && strikes.is_shot()
+            {
+                if let Some(aim) = target.or(Some(the_hero)).filter(|&aim| aim != entity) {
+                    strikes.retarget(aim);
+                }
+            } else {
+                commands.entity(entity).remove::<crate::npcs::ShotEnded>();
+            }
+            debug!("ai: {entity} joined its group fellow's fight against {target:?}");
         }
         if thought.attacks {
             // A sector-list foe (`entries`, aligned 1-to-1 with `foes`), else one of the hero's
