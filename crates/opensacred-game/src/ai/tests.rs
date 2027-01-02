@@ -891,7 +891,6 @@ fn a_guard_takes_the_nearest_creature_hostile_to_it_of_the_sectors_about_it() {
         level: 11,
         size: 130,
         turned: false,
-        fighting: false,
         tagged: false,
         hero: false,
     };
@@ -3970,6 +3969,161 @@ fn launch_2_non_friend_spell_refuses_cross_floor_from_spells_table() {
     assert!(
         !run_spell_17(Some((0, 0, 1))),
         "launch-2 non-friend spell must be refused across floors via tables/spells.ron launch"
+    );
+}
+
+#[test]
+fn mode_2_group_member_joins_fighting_fellow_and_stays_awake_when_none_fights() {
+    // #7319 (`0x544303`–`0x5443F5`, `0x46B370`): a woken mode-2 (`+0x1F4` bit `0x2`) group member
+    // stays awake when no fellow fights, and joins a fighting fellow's target (or the hero in one
+    // case of three) once a fellow enters combat.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<Minds>()
+        .init_resource::<Nearest>()
+        .init_resource::<FightRules>()
+        .init_resource::<crate::fight::Experience>()
+        .init_resource::<crate::frame::WorldTick>()
+        .insert_resource(open_field())
+        .add_systems(Update, think);
+    app.world_mut()
+        .resource_mut::<crate::frame::WorldTick>()
+        .seconds = Some(0.1);
+    app.world_mut().spawn((
+        Transform::from_translation(at_cell(10.0, 10.0)),
+        Body::standing(),
+    ));
+
+    let foe_creature = app
+        .world_mut()
+        .spawn((
+            Mind::new(
+                at_cell(16.0, 10.0),
+                0x1,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (76, 3),
+            ),
+            Transform::from_translation(at_cell(16.0, 10.0)),
+            InTheWay::of(16, 10, None),
+            crate::buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+        ))
+        .id();
+
+    let fellow_mind = Mind::new(
+        at_cell(12.0, 10.0),
+        0x1,
+        (false, false),
+        Some(76132),
+        [70.0, 180.0],
+        (197, 2),
+    );
+    let fellow = app
+        .world_mut()
+        .spawn((
+            fellow_mind,
+            Transform::from_translation(at_cell(12.0, 10.0)),
+            InTheWay::of(12, 10, None),
+            crate::buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+        ))
+        .id();
+
+    let mut mode2_mind = Mind::new(
+        at_cell(14.0, 10.0),
+        0x2,
+        (false, false),
+        Some(76132),
+        [70.0, 180.0],
+        (197, 2),
+    );
+    mode2_mind.thinks.wake();
+    let mode2 = app
+        .world_mut()
+        .spawn((
+            mode2_mind,
+            Transform::from_translation(at_cell(14.0, 10.0)),
+            InTheWay::of(14, 10, None),
+            crate::buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+        ))
+        .id();
+
+    // Tick 1: fellow is idle -> mode-2 member does not fight and stays awake.
+    app.update();
+    let m = app.world().get::<Mind>(mode2).unwrap();
+    assert!(
+        !m.fighting() && m.awake(),
+        "must stay awake while no fellow fights"
+    );
+
+    // Fellow enters combat against `foe_creature` -> next tick mode-2 member joins immediately
+    // (taking either `foe_creature` or the hero depending on `rand() % 3 == 2`).
+    assert!(
+        app.world_mut()
+            .get_mut::<Mind>(fellow)
+            .unwrap()
+            .send_at(foe_creature)
+    );
+    app.update();
+    let m = app.world().get::<Mind>(mode2).unwrap();
+    assert!(m.fighting() && m.deciding());
+    assert!(
+        m.foe() == Some(foe_creature) || m.foe().is_none(),
+        "unexpected target {:?}",
+        m.foe()
+    );
+
+    // Repeat across fresh mode-2 members to verify both fellow's target and 1-in-3 hero override.
+    let mut took_fellow = false;
+    let mut took_hero = false;
+    for _ in 0..24 {
+        let mut joiner_mind = Mind::new(
+            at_cell(14.0, 10.0),
+            0x2,
+            (false, false),
+            Some(76132),
+            [70.0, 180.0],
+            (197, 2),
+        );
+        joiner_mind.thinks.wake();
+        let joiner = app
+            .world_mut()
+            .spawn((
+                joiner_mind,
+                Transform::from_translation(at_cell(14.0, 10.0)),
+                InTheWay::of(14, 10, None),
+                crate::buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+            ))
+            .id();
+        app.update();
+        let m = app.world().get::<Mind>(joiner).unwrap();
+        assert!(m.fighting());
+        if m.foe() == Some(foe_creature) {
+            took_fellow = true;
+        } else if m.foe().is_none() {
+            took_hero = true;
+        }
+        app.world_mut().despawn(joiner);
+    }
+    assert!(
+        took_fellow && took_hero,
+        "fellow={took_fellow}, hero={took_hero}"
     );
 }
 

@@ -2464,6 +2464,31 @@ fn the_effect_31_of_the_art_0_or_1_glows_at_its_one_pass_and_one_of_more_does_no
 }
 
 #[test]
+fn the_effect_31_step_7_holds_when_whole_exceeds_120() {
+    // `0x562FBD`–`0x563043`: signed `whole > 120` holds for unsigned `floor((art - 120) / 11)` s.
+    let ko = |whole, art| Effect {
+        whole,
+        art,
+        ..Effect::new(effects::KNOCKOUT, 0.0)
+    };
+    assert_eq!(knockout_hold(&ko(-1, 500)), None);
+    assert_eq!(knockout_hold(&ko(0, 500)), None);
+    assert_eq!(knockout_hold(&ko(120, 500)), None);
+    assert_eq!(knockout_hold(&ko(121, 120)), Some(0.0));
+    assert_eq!(knockout_hold(&ko(121, 130)), Some(0.0));
+    assert_eq!(knockout_hold(&ko(121, 131)), Some(1.0));
+    assert_eq!(knockout_hold(&ko(121, 230)), Some(10.0));
+    // Art below 120 wraps unsigned before dividing by 11 (`0x562FBD`–`0x563043`).
+    let expected_wrap = to_f32(119_u32.wrapping_sub(120) / 11);
+    assert_eq!(knockout_hold(&ko(121, 119)), Some(expected_wrap));
+    // Combined with `knockout_pass`: art decrements by 1 in step 3 before step 7 divides.
+    let mut effect = ko(120, 231);
+    assert_eq!(knockout_pass(&mut effect), KNOCKOUT_PASS_SECONDS);
+    assert_eq!((effect.whole, effect.art), (121, 230));
+    assert_eq!(knockout_hold(&effect), Some(10.0));
+}
+
+#[test]
 fn a_scald_reaches_within_fifty_and_the_creatures_size_and_cools_by_the_frames() {
     assert!(scalds(99.9, 50.0) && !scalds(100.0, 50.0));
     assert!(scalds(69.9, 20.0) && !scalds(70.0, 20.0));

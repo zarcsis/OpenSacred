@@ -374,8 +374,6 @@ impl Mind {
         // (`0x542CAE`–`0x542CD4`; docs/re/ai.md, "Dormant and awake").
         let woke = std::mem::take(&mut self.awake);
         if woke && (self.flags & 0x3 != 0 || self.has_behaviour()) {
-            // Not followed (#7319): woken mode-2 (+0x1F4 bit 0x2) group members query 0x46B370 for
-            // a fighting fellow to join and stay awake when none fights (0x544303–0x5443F5).
             let away = (here - hero).abs();
             let far = away.x > FAR_X || away.y > FAR_Y;
             // A creature of bit 0 and of a behaviour, a fill's hostile guard of the word `0x4001`,
@@ -394,8 +392,45 @@ impl Mind {
             {
                 self.flags &= !0x1;
             }
+            // Woken without bit 0 or while its strike or shot plays (`0x543069`–`0x54308B`), a
+            // mode-2 (`+0x1F4` bit `0x2`) creature asks its group for a fighting fellow
+            // (`0x544303`–`0x5443F5`, `0x46B370`; docs/re/fight.md, "At range: the AI's state 8"):
+            // on an answer it takes that fellow's target, or the local hero in one case of three
+            // (`rand() % 3 == 2`, `0x544338`–`0x54434A`), in state 8 with a ranged weapon in hand
+            // else 4, sub-state 0; with no group or no fighting fellow it stays awake for its next
+            // tick.
+            let joins_mode_2 = !far
+                && self.flags & 0x2 != 0
+                && (striking || (self.flags & 0x1 == 0 && (!self.fighting || self.after_shot())));
             if far {
                 self.clock = FAR_CLOCK;
+            } else if joins_mode_2 {
+                if self.group.is_some() && fellow_fights {
+                    let target = if rng.below(3) == 2 {
+                        Joined::Hero
+                    } else {
+                        Joined::Fellows
+                    };
+                    thought.joined = Some(target);
+                    if striking && self.ranged {
+                        self.fighting = true;
+                        self.deciding = true;
+                        self.shot = true;
+                        self.struck_mid_shot();
+                    } else if striking {
+                        self.fighting = true;
+                        self.deciding = true;
+                        self.mid_strike_4 = true;
+                        self.shot = false;
+                    } else {
+                        self.fighting = true;
+                        self.deciding = true;
+                        self.shot = false;
+                        self.enters(Entry::Own, true);
+                    }
+                } else {
+                    self.awake = true;
+                }
             } else if self.after_shot() && !striking {
                 // Dormant after its shot, the AI's state 0, it takes its target up in its fight's
                 // update, which has the shot's end (`0x542B20`; docs/re/fight.md, "At range: the
@@ -1382,6 +1417,16 @@ pub struct Foe {
     pub hero: bool,
 }
 
+/// Whose target a woken mode-2 (`+0x1F4` bit `0x2`) group member took when joining a fighting
+/// fellow (`0x544303`–`0x5443F5`, `0x46B370`; docs/re/fight.md, "At range: the AI's state 8").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Joined {
+    /// The fighting fellow's target (`0x46B370`), taken in two cases of three.
+    Fellows,
+    /// The local hero, taken in one case of three (`rand() % 3 == 2`, `0x544338`–`0x54434A`).
+    Hero,
+}
+
 /// What a creature's thought makes it do this tick ([`Mind::think`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Thought {
@@ -1391,6 +1436,8 @@ pub struct Thought {
     pub stops: bool,
     /// It comes at its target (the AI's state 4).
     pub attacks: bool,
+    /// It joined a fighting group fellow by mode 2 (`+0x1F4` bit `0x2`, `0x544303`–`0x5443F5`).
+    pub joined: Option<Joined>,
     /// It raises its group's alarm (`0x46AE70`): at its target where it attacks, else standing
     /// by its idle action, which only wakes the group's idle members (`0x54EB19`).
     pub alarm: bool,

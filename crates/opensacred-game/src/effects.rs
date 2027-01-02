@@ -445,43 +445,61 @@ impl Effects {
         marks
     }
 
-    /// Takes `seconds` off each effect's time and those whose time is out off the list, then
-    /// passes over each effect 31 as the stats' update does
-    /// (`opensacred_rules::fight::knockout_pass`): whether one went, and whether a pass made the
-    /// poison's glow (`opensacred_rules::fight::knockout_glows`).
+    /// Takes `seconds` off each effect's time and those whose time is out off the list (recording
+    /// any final bleeding strike from expiring effect 23, `opensacred_rules::arts::bleed_expiry`,
+    /// `0x586D80`, `0x5879CB`, `0x587A25`), then passes over each effect 31 as the stats' update
+    /// does (`opensacred_rules::fight::knockout_pass`, `knockout_glows`, `knockout_hold`,
+    /// `0x562E84`–`0x563043`).
     fn wear(&mut self, seconds: f32) -> Worn {
         let before = self.0.len();
         for timed in &mut self.0 {
             timed.left -= seconds;
         }
-        self.0.retain(|timed| timed.left > 0.0);
-        // Not followed (#7323): ending effect 23 sends a final kind-0, word-17 bleeding strike
-        // (0x586D80, 0x5879CB).
+        let mut bled_out = Vec::new();
+        self.0.retain(|timed| {
+            if timed.left > 0.0 {
+                return true;
+            }
+            if timed.effect.id == opensacred_rules::arts::BLEEDS
+                && let Some(strike) = opensacred_rules::arts::bleed_expiry(timed.effect.whole)
+            {
+                bled_out.push(strike);
+            }
+            false
+        });
         // Not followed (#7463): effect 27 (0x1B) holds a creature without calling the stop handler.
-        // The stats' update's pass over each effect 31, after its taker (`0x562E84`).
-        // Not followed (#7321): effect 31 step 7 stops an unheld bearer, plays slot 228, and holds
-        // floor((whole - 120)/11) s when whole > 120 (0x562FBD–0x563043).
+        // The stats' update's pass over each effect 31, after its taker (`0x562E84`–`0x563043`).
         let mut glows = false;
+        let mut knock_out = None;
         for timed in &mut self.0 {
             if timed.effect.id == opensacred_rules::fight::effects::KNOCKOUT {
                 timed.left = opensacred_rules::fight::knockout_pass(&mut timed.effect);
                 glows |= opensacred_rules::fight::knockout_glows(&timed.effect);
+                if knock_out.is_none() {
+                    knock_out = opensacred_rules::fight::knockout_hold(&timed.effect);
+                }
             }
         }
         Worn {
             went: self.0.len() != before,
             glows,
+            knock_out,
+            bled_out,
         }
     }
 }
 
 /// What a tick's wear of a creature's effects did ([`Effects::wear`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Worn {
     /// Whether an effect's time ran out.
     went: bool,
     /// Whether an effect 31's pass made the poison's glow at its bearer (`0x562F0B`).
     glows: bool,
+    /// Hold seconds from effect 31 step 7 (`whole > 120`, `0x562FBD`–`0x563043`), if triggered.
+    knock_out: Option<f32>,
+    /// Final physical fixed damages sent on effect 23 expiry (`0x586D80`, `0x5879CB`, `0x587A25`).
+    bled_out: Vec<u32>,
 }
 
 /// The seconds that an effect 30 cured wholly keeps (the float `0x3A83126F`), so that it goes at
@@ -508,10 +526,14 @@ pub(crate) fn heal_cures(commands: &mut Commands, target: Entity) {
 pub const LIFETIME: u32 = 29;
 
 /// Counts each creature's effects down by the tick's seconds; the list counts as changed only
-/// when one runs out, so that the values are made anew then. An NPC whose effect 29 goes dies,
-/// its health set to 0 (`0x586D80`). An effect 31's pass makes the poison's glow at its living
-/// bearer where `opensacred_rules::fight::knockout_glows` holds (`0x562F0B`;
-/// `group_looks::poison_glow`).
+/// when one runs out, so that the values are made anew then. An expiring effect 23 with
+/// `whole >= 100` sends its bearer a final kind-0, word-17 physical fixed strike (`0x586D80`,
+/// `0x5879CB`, `0x587A25`). An NPC whose effect 29 goes dies, its health set to 0 (`0x586D80`).
+/// An effect 31's pass makes the poison's glow at its living bearer where
+/// `opensacred_rules::fight::knockout_glows` holds (`0x562F0B`; `group_looks::poison_glow`), and
+/// on `whole > 120` stops an unheld bearer (`0x54E6D0(1, 1)`), plays slot 228 (`*_DYING_C`) once
+/// at rate `1.0`, and holds it for `opensacred_rules::fight::knockout_hold` seconds
+/// (`0x562FBD`–`0x563043`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -519,13 +541,20 @@ pub const LIFETIME: u32 = 29;
 fn wear(
     mut commands: Commands,
     tick: Res<WorldTick>,
+    mut hits: MessageWriter<fight::Hit>,
     mut creatures: Query<
         (
             Entity,
             &mut Effects,
             Option<&mut fight::Health>,
+            Option<&mut crate::ai::Mind>,
             Has<Body>,
-            Has<npcs::Dies>,
+            (
+                Has<npcs::Dies>,
+                Has<crate::hero::Fallen>,
+                Has<crate::knock_down::KnockHeld>,
+                Has<fight::Downed>,
+            ),
         ),
         Without<crate::sectors::OffTimer>,
     >,
@@ -533,14 +562,40 @@ fn wear(
     let Some(seconds) = tick.seconds else {
         return;
     };
-    for (entity, mut effects, health, hero, dead) in &mut creatures {
+    for (entity, mut effects, health, mind, hero, (dead, fallen, knock_held, downed)) in
+        &mut creatures
+    {
         let lived = effects.holds(LIFETIME);
         let worn = effects.bypass_change_detection().wear(seconds);
-        if worn.glows && !dead {
-            // At the bearer alone, not at its horse as a poison's strike (`0x562F0B`).
-            commands.queue(move |world: &mut World| {
-                crate::group_looks::poison_glow(world, entity);
-            });
+        if !dead && !fallen {
+            for strike in worn.bled_out {
+                // `0x586D80`, `0x5879CB`, `0x587A25`: bearer strikes itself, kind 0, word 17
+                // unconditionally (including death's kiss 1033).
+                debug!("effects: {entity}'s bleeding ends with a final {strike}");
+                hits.write(bled(entity, entity, strike, true));
+            }
+            if worn.glows {
+                // At the bearer alone, not at its horse as a poison's strike (`0x562F0B`).
+                commands.queue(move |world: &mut World| {
+                    crate::group_looks::poison_glow(world, entity);
+                });
+            }
+            if let Some(hold) = worn.knock_out {
+                if hero {
+                    if !knock_held && !downed {
+                        commands.queue(move |world: &mut World| {
+                            crate::knock_down::knockout_hero(world, entity, hold);
+                        });
+                    }
+                } else if let Some(mut mind) = mind
+                    && !mind.held()
+                {
+                    mind.held_for(hold);
+                    commands.entity(entity).queue(crate::making::stop).insert(
+                        npcs::ScriptClip::fall(opensacred_rules::fight::KNOCKED_DOWN_SLOT),
+                    );
+                }
+            }
         }
         if worn.went {
             effects.set_changed();
@@ -1313,6 +1368,7 @@ mod tests {
         tick.seconds = Some(0.1);
         app.add_plugins(MinimalPlugins)
             .insert_resource(tick)
+            .add_message::<fight::Hit>()
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
             .add_systems(Update, wear);
@@ -1689,5 +1745,187 @@ mod tests {
         assert!((effects.raise_keyed(&raise_both, 30.0) - 0.6).abs() < 1e-6);
         assert_eq!(effects.timed()[1].effect.value, 1.0);
         assert_eq!(effects.timed()[1].left, 18.0);
+    }
+
+    #[test]
+    fn effect_31_step_7_stops_holds_and_plays_slot_228_on_unheld_npc_and_hero() {
+        // #7321 (`0x562FBD`–`0x563043`): when `whole > 120` after steps 1–4, an unheld bearer is
+        // stopped, plays slot 228 (`*_DYING_C`) once at rate 1.0, and is held for
+        // `floor((art - 120)/11)` s; an already-held or dying bearer is untouched.
+        let mut app = App::new();
+        let mut tick = WorldTick::default();
+        tick.seconds = Some(0.1);
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(tick)
+            .init_resource::<crate::hero::GameSpeed>()
+            .add_message::<fight::Hit>()
+            .add_systems(Update, wear);
+
+        let ko_effects = |whole, art| {
+            let mut effects = Effects::default();
+            effects.0.push(Timed {
+                effect: Effect {
+                    whole,
+                    art,
+                    ..Effect::new(opensacred_rules::fight::effects::KNOCKOUT, 0.0)
+                },
+                left: 10.0,
+                source: None,
+            });
+            effects
+        };
+        let npc_mind = || {
+            let mut mind = crate::ai::Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (76, 2),
+            );
+            assert!(mind.send_at_hero());
+            mind
+        };
+        let world = app.world_mut();
+        // Unheld fighting NPC with `whole = 120, art = 231` -> after pass: `whole = 121, art = 230`
+        // -> hold `(230 - 120) / 11 = 10` s, stopped, slot 228 played.
+        let npc = world
+            .spawn((
+                ko_effects(120, 231),
+                npc_mind(),
+                fight::Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+                npcs::Walk::to(Vec3::new(100.0, 0.0, 0.0), None, 70.0),
+            ))
+            .id();
+        // Already-held NPC must not be re-held or given slot 228.
+        let mut held_mind = npc_mind();
+        held_mind.thinks.held_for(3.0);
+        let held_npc = world
+            .spawn((
+                ko_effects(120, 231),
+                held_mind,
+                fight::Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+            ))
+            .id();
+        // Unheld hero stops attack, takes `KnockHeld(10.0)`, and plays `clips.knocked`.
+        let player_entity = world
+            .spawn((AnimationPlayer::default(), AnimationTransitions::new()))
+            .id();
+        let knocked_node = AnimationNodeIndex::new(9);
+        let mut clips = crate::hero::Clips::played_by(player_entity);
+        clips.knocked = Some((knocked_node, Handle::default()));
+        world.insert_resource(clips);
+        let foe = world.spawn_empty().id();
+        let hero = world
+            .spawn((
+                Body::standing(),
+                ko_effects(120, 231),
+                fight::Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+                crate::attack::Attack::ordered(foe),
+            ))
+            .id();
+
+        app.update();
+
+        let world = app.world();
+        let mind = world.get::<crate::ai::Mind>(npc).unwrap();
+        assert!(mind.held() && !mind.fighting());
+        assert!(world.get::<npcs::Walk>(npc).is_none());
+        let clip = world.get::<npcs::ScriptClip>(npc).expect("slot 228 clip");
+        assert_eq!(clip.slot(), opensacred_rules::fight::KNOCKED_DOWN_SLOT);
+        assert_eq!(clip.rate(), Some(1.0));
+        // Already-held NPC got no slot 228.
+        assert!(world.get::<npcs::ScriptClip>(held_npc).is_none());
+        // Hero stopped attack, received `KnockHeld(10.0)`, and started `knocked_node`.
+        assert!(world.get::<crate::attack::Attack>(hero).is_none());
+        assert_eq!(
+            world.get::<crate::knock_down::KnockHeld>(hero),
+            Some(&crate::knock_down::KnockHeld(10.0))
+        );
+        let transitions = world.get::<AnimationTransitions>(player_entity).unwrap();
+        assert_eq!(transitions.get_main_animation(), Some(knocked_node));
+    }
+
+    #[test]
+    fn effect_23_expiry_sends_final_self_tick_strike_including_kiss_1033() {
+        // #7323 (`0x586D80`, `0x5879CB`, `0x587A25`): expiring effect 23 with `whole >= 100`
+        // sends a final kind-0, word-17 physical fixed strike from bearer to bearer (even for key
+        // 1033), while `whole < 100`, dying bearers, and `Effects::rise` send none.
+        #[derive(Resource, Default)]
+        struct Fired(Vec<fight::Hit>);
+        fn collect(mut hits: MessageReader<fight::Hit>, mut fired: ResMut<Fired>) {
+            fired.0.extend(hits.read().copied());
+        }
+        let mut app = App::new();
+        let mut tick = WorldTick::default();
+        tick.seconds = Some(0.1);
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(tick)
+            .init_resource::<Fired>()
+            .add_message::<fight::Hit>()
+            .add_systems(Update, (wear, collect).chain());
+
+        let giver = app.world_mut().spawn_empty().id();
+        let bleed_effects = |whole, art, left| {
+            let mut effects = Effects::default();
+            effects.0.push(Timed {
+                effect: Effect {
+                    whole,
+                    art,
+                    ..Effect::new(opensacred_rules::arts::BLEEDS, 10.0)
+                },
+                left,
+                source: Some(giver),
+            });
+            effects
+        };
+        let world = app.world_mut();
+        let wound = world.spawn(bleed_effects(350, 0, 0.05)).id();
+        let kiss = world
+            .spawn(bleed_effects(240, opensacred_rules::arts::KISS, 0.05))
+            .id();
+        let small = world.spawn(bleed_effects(99, 0, 0.05)).id();
+        let dying = world
+            .spawn((bleed_effects(500, 0, 0.05), npcs::Dies::unkilled()))
+            .id();
+
+        app.update();
+
+        let fired = &app.world().resource::<Fired>().0;
+        assert_eq!(fired.len(), 2, "{fired:?}");
+        let by_target = |target| fired.iter().find(|hit| hit.target == target);
+
+        let wound_hit = by_target(wound).expect("wound final strike");
+        assert_eq!(wound_hit.attacker, wound);
+        assert_eq!(wound_hit.fixed, Some([3.0, 0.0, 0.0, 0.0]));
+        assert_eq!(wound_hit.kind, fight::Kind::Plain);
+        assert_eq!(wound_hit.word, fight::Word::Tick);
+
+        let kiss_hit = by_target(kiss).expect("kiss final strike");
+        assert_eq!(kiss_hit.attacker, kiss);
+        assert_eq!(kiss_hit.fixed, Some([2.0, 0.0, 0.0, 0.0]));
+        assert_eq!(kiss_hit.kind, fight::Kind::Plain);
+        assert_eq!(kiss_hit.word, fight::Word::Tick);
+
+        assert!(by_target(small).is_none());
+        assert!(by_target(dying).is_none());
+
+        // `Effects::rise` (`0x582B30`) purges effect 23 directly without firing `wear`'s expiry.
+        let mut risen = bleed_effects(500, 0, 5.0);
+        risen.rise();
+        assert!(!risen.holds(opensacred_rules::arts::BLEEDS));
+        assert!(risen.wear(10.0).bled_out.is_empty());
     }
 }

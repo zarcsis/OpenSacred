@@ -3027,3 +3027,200 @@ fn sync_arms_reconciles_ranged_armed_and_takes_bow() {
     archer.sync_arms(true, true);
     assert!(archer.ranged && archer.armed && !archer.takes_bow());
 }
+
+#[test]
+fn mode_2_awake_group_members_join_fighting_fellow_and_stay_awake_when_none_fights() {
+    let base_senses = |fellow_fights, striking, hero| Senses {
+        dt: 0.1,
+        seen: false,
+        here: at(0.0, 0.0),
+        hero,
+        hero_moves: false,
+        hero_held: false,
+        looked_held: false,
+        hero_idle: true,
+        takes_on: true,
+        walking: striking,
+        striking,
+        hero_down: false,
+        sliding: false,
+        flight: false,
+        hero_size: SIZE,
+        foes: &[],
+        listed: &[],
+        own: 0.0,
+        ranked: false,
+        fellow_fights,
+        followed: false,
+        settled: Settled::default(),
+    };
+    let make = |flags, group| {
+        let mut mind = Mind::new(
+            Spot::default(),
+            flags,
+            (false, true),
+            group,
+            SPEEDS,
+            (197, 2),
+        );
+        mind.awake = true;
+        mind
+    };
+
+    // 1. Mode-2 with a group and no fighting fellow stays awake without entering a fight.
+    let mut waiting = make(0x2, Some(76132));
+    let mut rolls = crate::spawning::Script::new(vec![0; 4]);
+    let thought = waiting.think(
+        &base_senses(false, false, at(300.0, 0.0)),
+        |_| true,
+        || false,
+        |_| true,
+        &mut rolls,
+    );
+    assert_eq!(thought.joined, None);
+    assert!(!waiting.fighting() && waiting.awake());
+
+    // 2. Mode-2 with no group stays awake even when `fellow_fights` is true.
+    let mut lone = make(0x2, None);
+    let thought = lone.think(
+        &base_senses(true, false, at(300.0, 0.0)),
+        |_| true,
+        || false,
+        |_| true,
+        &mut rolls,
+    );
+    assert_eq!(thought.joined, None);
+    assert!(!lone.fighting() && lone.awake());
+
+    // 3. Mode-2 beyond far box (|dx| > 1500) goes dormant with FAR_CLOCK instead of joining.
+    let mut far_npc = make(0x2, Some(76132));
+    let thought = far_npc.think(
+        &base_senses(true, false, at(1_600.0, 0.0)),
+        |_| true,
+        || false,
+        |_| true,
+        &mut rolls,
+    );
+    assert_eq!(thought.joined, None);
+    assert!(!far_npc.fighting() && !far_npc.awake());
+    assert_eq!(far_npc.clock, FAR_CLOCK);
+
+    // 4. Mode-2 with a fighting fellow joins: roll 0 and 1 take fellow's target, roll 2 takes hero.
+    for (roll, expected) in [
+        (0, Joined::Fellows),
+        (1, Joined::Fellows),
+        (2, Joined::Hero),
+    ] {
+        let mut npc = make(0x2, Some(76132));
+        let mut rng = crate::spawning::Script::new(vec![roll]);
+        let thought = npc.think(
+            &base_senses(true, false, at(300.0, 0.0)),
+            |_| true,
+            || false,
+            |_| true,
+            &mut rng,
+        );
+        assert_eq!(thought.joined, Some(expected), "roll {roll}");
+        assert!(npc.fighting() && npc.deciding() && !npc.after_shot() && !npc.awake());
+        assert_eq!(
+            (npc.takes_up(), npc.takes_up(), npc.takes_up()),
+            (TakeUp::Waits, TakeUp::Decides, TakeUp::Acts)
+        );
+    }
+
+    // 5. Mode-2 + behaviour bit (0x4002) skips behaviour (`active == false`) and stays awake when
+    // no fellow fights; mode-2 + bit 0 + guard behaviour (0x4003) with hero down clears bit 0 and
+    // enters the mode-2 join path.
+    let mut guarded = make(0x4002, Some(76132));
+    let thought = guarded.think(
+        &base_senses(false, false, at(300.0, 0.0)),
+        |_| true,
+        || false,
+        |_| true,
+        &mut rolls,
+    );
+    assert_eq!(thought.joined, None);
+    assert!(!guarded.active && guarded.awake());
+
+    let mut hero_dead_guard = make(0x4003, Some(76132));
+    let mut senses = base_senses(true, false, at(300.0, 0.0));
+    senses.hero_down = true;
+    let thought = hero_dead_guard.think(
+        &senses,
+        |_| true,
+        || false,
+        |_| true,
+        &mut crate::spawning::Script::new(vec![0]),
+    );
+    assert_eq!(hero_dead_guard.flags & 0x1, 0);
+    assert_eq!(thought.joined, Some(Joined::Fellows));
+    assert!(hero_dead_guard.fighting() && hero_dead_guard.deciding());
+
+    // 6. Bit 0 + bit 2 (`0x3`) idle with hero alive uses bit-0 take-up, not mode-2 join.
+    let mut bit0_and_2 = make(0x3, Some(76132));
+    let thought = bit0_and_2.think(
+        &base_senses(true, false, at(300.0, 0.0)),
+        |_| true,
+        || false,
+        |_| true,
+        &mut crate::spawning::Script::new(vec![0, 0, 0]),
+    );
+    assert_eq!(thought.joined, None);
+    assert!(thought.attacks);
+
+    // 7. Bit 0 + bit 2 (`0x3`) woken in mid-strike melee joins via mode-2 (`mid_strike_4 = true`).
+    let mut mid_melee = make(0x3, Some(76132));
+    let thought = mid_melee.think(
+        &base_senses(true, true, at(300.0, 0.0)),
+        |_| true,
+        || false,
+        |_| true,
+        &mut crate::spawning::Script::new(vec![1]),
+    );
+    assert_eq!(thought.joined, Some(Joined::Fellows));
+    assert!(mid_melee.fighting() && mid_melee.deciding() && !mid_melee.after_shot());
+    assert!(mid_melee.mid_strike_4 && !mid_melee.dormant(true));
+
+    // 8. Mode-2 woken in mid-shot ranged joins and raises shots' chain (`0x544303` -> `0x4DC556`).
+    let mut mid_shot = make(0x3, Some(76132));
+    mid_shot.ranged = true;
+    let thought = mid_shot.think(
+        &base_senses(true, true, at(300.0, 0.0)),
+        |_| true,
+        || false,
+        |_| true,
+        &mut crate::spawning::Script::new(vec![2]),
+    );
+    assert_eq!(thought.joined, Some(Joined::Hero));
+    assert!(mid_shot.fighting() && mid_shot.deciding() && mid_shot.after_shot());
+    assert!(mid_shot.chain() > 1.0);
+
+    // 9. Mode-2 standing dormant after a shot (`after_shot() && !striking`) joins fellow on wake
+    // and clears `shot`; already in state 4/8 (`fighting && !shot`) does not re-join.
+    let mut post_shot = make(0x2, Some(76132));
+    post_shot.ranged = true;
+    post_shot.fighting = true;
+    post_shot.shot = true;
+    let thought = post_shot.think(
+        &base_senses(true, false, at(300.0, 0.0)),
+        |_| true,
+        || false,
+        |_| true,
+        &mut crate::spawning::Script::new(vec![0]),
+    );
+    assert_eq!(thought.joined, Some(Joined::Fellows));
+    assert!(post_shot.fighting() && post_shot.deciding() && !post_shot.after_shot());
+    assert_eq!(post_shot.takes_up(), TakeUp::Waits);
+
+    let mut already_fighting = make(0x2, Some(76132));
+    already_fighting.fighting = true;
+    let thought = already_fighting.think(
+        &base_senses(true, false, at(300.0, 0.0)),
+        |_| true,
+        || false,
+        |_| true,
+        &mut crate::spawning::Script::new(vec![0]),
+    );
+    assert_eq!(thought.joined, None);
+    assert!(!already_fighting.awake());
+}

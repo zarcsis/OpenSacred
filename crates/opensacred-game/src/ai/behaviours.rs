@@ -259,7 +259,6 @@ pub(super) fn behave(
             level: 0,
             size: minds::SIZE,
             turned: false,
-            fighting: false,
             tagged: false,
             hero: true,
         }))

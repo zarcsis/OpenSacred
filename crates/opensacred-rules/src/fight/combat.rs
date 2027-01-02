@@ -353,8 +353,6 @@ pub(super) const KNOCKOUT_PASS_SECONDS: f32 = 0.005;
 /// none where it did not come down again and its whole value is below 1. So it ends at the
 /// second pass after its adding.
 pub fn knockout_pass(effect: &mut Effect) -> f32 {
-    // Not followed (#7321): effect 31 step 7 stops an unheld bearer, plays slot 228, and holds
-    // floor((whole - 120)/11) s when whole > 120 (0x562FBD–0x563043).
     let mut whole = effect.whole.cast_unsigned();
     match whole.cmp(&effect.art) {
         std::cmp::Ordering::Less => whole = whole.wrapping_add(1),
@@ -383,6 +381,27 @@ pub(super) const KNOCKOUT_GLOWS_EVERY: i32 = 10;
 /// effect 31's glow"): its whole value a multiple of [`KNOCKOUT_GLOWS_EVERY`], 0 among them.
 pub fn knockout_glows(effect: &Effect) -> bool {
     effect.whole % KNOCKOUT_GLOWS_EVERY == 0
+}
+
+/// The signed whole value of an effect [`effects::KNOCKOUT`] above which step 7 knocks its
+/// bearer out (`0x562FBD`–`0x563043`; docs/re/fight.md, "The effect 31's knock-out").
+pub(super) const KNOCKOUT_HOLD_ABOVE: i32 = 120;
+
+/// The unsigned divisor of `art - 120` giving step 7's hold duration in whole seconds
+/// (`0x562FBD`–`0x563043`; docs/re/fight.md, "The effect 31's knock-out").
+pub(super) const KNOCKOUT_HOLD_DIVISOR: u32 = 11;
+
+/// The hold duration in seconds that step 7 of an effect [`effects::KNOCKOUT`] pass gives an
+/// unheld bearer (`0x562FBD`–`0x563043`; docs/re/fight.md, "The effect 31's knock-out"):
+/// `⌊(art − 120) / 11⌋` in unsigned 32-bit integers (`art` after step 3 of [`knockout_pass`])
+/// when `whole` exceeds [`KNOCKOUT_HOLD_ABOVE`] (signed), else `None`.
+pub fn knockout_hold(effect: &Effect) -> Option<f32> {
+    if effect.whole <= KNOCKOUT_HOLD_ABOVE {
+        return None;
+    }
+    let seconds =
+        effect.art.wrapping_sub(KNOCKOUT_HOLD_ABOVE.cast_unsigned()) / KNOCKOUT_HOLD_DIVISOR;
+    Some(to_f32(seconds))
 }
 
 /// The least and the most whole value of a struck one's effect [`effects::KNOCKOUT`] that

@@ -124,6 +124,64 @@ fn fall(
     }
 }
 
+/// Knocks out an unheld hero from effect 31 step 7 (`0x562FBD`–`0x563043`; docs/re/fight.md,
+/// "The effect 31's knock-out"): stops active actions (`0x54E6D0(1, 1)` when health is at least
+/// `making::STOPPED_FROM`), inserts [`KnockHeld`] for `hold` seconds (`+0x200` bit `0x40000`),
+/// and plays slot 228 (`clips.knocked`, `*_DYING_C`) once at rate `1.0` without blending
+/// (`0x5930B0`).
+pub(crate) fn knockout_hero(world: &mut World, hero: Entity, hold: f32) {
+    let Ok(mut entity) = world.get_entity_mut(hero) else {
+        return;
+    };
+    if entity.contains::<KnockHeld>() || entity.contains::<Downed>() {
+        return;
+    }
+    let can_stop = entity
+        .get::<Health>()
+        .is_none_or(|health| health.current >= crate::making::STOPPED_FROM);
+    if can_stop {
+        if let Some(mut body) = entity.get_mut::<Body>() {
+            body.stop();
+        }
+        entity
+            .remove::<(
+                crate::attack::Attack,
+                crate::attack::Striking,
+                crate::making::Making,
+                crate::making::Playing,
+                crate::making::PointLevel,
+                crate::pickup::Picks,
+                crate::pickup::Picking,
+                crate::pickup::Collects,
+                crate::doors::Opens,
+                crate::signposts::Reads,
+            )>()
+            .insert(crate::making::Cut);
+    }
+    entity.insert(KnockHeld(hold));
+    let knocked = world
+        .get_resource::<Clips>()
+        .and_then(|clips| Some((clips.player?, clips.knocked.clone()?)));
+    let speed = world
+        .get_resource::<GameSpeed>()
+        .map_or(1.0, |speed| speed.0);
+    if let Some((player_entity, (node, clip))) = knocked {
+        let factor = world
+            .get_resource::<crate::motions::Factors>()
+            .map_or(1.0, |factors| factors.of(&clip));
+        if let Ok(mut entity) = world.get_entity_mut(player_entity)
+            && let Some(mut transitions) = entity.take::<AnimationTransitions>()
+        {
+            if let Some(mut player) = entity.get_mut::<AnimationPlayer>() {
+                transitions
+                    .play(&mut player, node, std::time::Duration::ZERO)
+                    .set_speed(speed * factor);
+            }
+            entity.insert(transitions);
+        }
+    }
+}
+
 /// How long a knock-back holds the player's hero: its timer's 3 s, as a creature's (the event of
 /// the kind 3, `+0x208`, the float 3.0 at `0x890768`; #4147).
 pub const KNOCK_HOLD: f32 = 3.0;
