@@ -101,6 +101,12 @@ pub(crate) fn again(creature: &mut EntityWorldMut<'_>, saved: SavedUndead) {
 #[derive(Component, Clone, Copy, Debug)]
 struct BurnsAfterClip;
 
+/// A corpse whose burning flames have already played while held by a dialogue or a script's death
+/// function (`0x541653`, `0x5416DD`), waiting for the hold to clear before hiding and being
+/// destroyed ([`destroy`]).
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct Burnt;
+
 /// A creature at its last death whose body is hidden, the seconds left before it is destroyed
 /// ([`destroy`]).
 #[derive(Component, Clone, Copy, Debug)]
@@ -537,7 +543,11 @@ fn stand(world: &mut World, corpse: Entity, hostile: bool) {
             continue;
         };
         if let Some(mut mind) = risen.get_mut::<Mind>() {
-            mind.flags |= RISEN;
+            // Only magic skeletons and undead goblins take `+0x1F4` bit `0x200` (`0x53302E`);
+            // skeleton warriors (`0x532E3C` cases 0 and 2 to 5) leave it clear.
+            if !undead::warrior(dead.creature) {
+                mind.flags |= RISEN;
+            }
             mind.wake();
         }
         // Woken as it rises, its sight running where it sees the hero (`0x541A8F`, #3149).
@@ -631,7 +641,7 @@ pub fn change(world: &mut World, fallen: Entity, rises: Rises, by_creature: bool
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
 )]
-fn last(
+pub(crate) fn last(
     mut commands: Commands,
     lying: Query<
         (
@@ -643,7 +653,7 @@ fn last(
                 Has<Bursts>,
                 Option<&crate::bodies::PutBack>,
                 Option<&OnDeath>,
-                Has<Talk>,
+                (Has<Talk>, Has<crate::stables::Stabled>, Option<&Trades>),
             ),
         ),
         Added<Corpse>,
@@ -655,8 +665,14 @@ fn last(
         MessageWriter<crate::body_parts::Burst>,
     ),
 ) {
-    for (entity, corpse, dies, at, (bursts, put_back, on_death, talks)) in &lying {
-        let held = talks || on_death.is_some_and(|on_death| on_death.0.holds());
+    for (entity, corpse, dies, at, (bursts, put_back, on_death, (talks, stabled, trades))) in &lying
+    {
+        // `0x4E9869`: dialogue with an icon other than `0xFFFF` (`0x499E90`, including stables
+        // and traders) or a script's death function holds a bursting corpse.
+        let held = talks
+            || stabled
+            || trades.is_some_and(|trades| trades.0 & opensacred_rules::quests::TRADER != 0)
+            || on_death.is_some_and(|on_death| on_death.0.holds());
         if bursts {
             let set = gibs.as_ref().map_or(0, |gibs| gibs.of(corpse.creature));
             burst(
@@ -666,7 +682,12 @@ fn last(
                 (set, 2),
                 held,
             );
-            continue;
+            if !held
+                || dies.rises
+                || (corpse.class != undead::CLASS && corpse.creature != undead::FIRE_GHOUL)
+            {
+                continue;
+            }
         }
         if dies.rises {
             continue;
@@ -678,7 +699,8 @@ fn last(
         );
         if corpse.creature == undead::FIRE_GHOUL {
             // A fire ghoul kept by `LIES_ON` (`0x2000`, `0x53ECA0`, `0x542A14`) lies on without
-            // burning away.
+            // burning away; one held by `Talk` or `OnDeath` burns at clip end and stays visible
+            // until the hold ends (`burn_after_clip`, `destroy`).
             if corpse.flags & LIES_ON != 0 {
                 commands.entity(entity).insert(destroyed);
                 debug!("undead: {entity}, a fire ghoul, lies on");
@@ -704,6 +726,7 @@ fn last(
                     .entity(entity)
                     .insert(Burns(undead::FIRST_LYING_TICK));
             }
+            End::Bursts if bursts => {}
             End::Bursts => {
                 let set = undead::gib_set(corpse.creature);
                 burst(
@@ -829,7 +852,7 @@ pub(crate) fn burst_living(world: &mut World, at: Vec3, creature: u32, level: Le
 pub(crate) fn gone(commands: &mut Commands, entity: Entity) {
     commands
         .entity(entity)
-        .remove::<(Burns, BurnsAfterClip, Corpse)>()
+        .remove::<(Burns, BurnsAfterClip, Burnt, Corpse)>()
         .insert(Visibility::Hidden);
 }
 
@@ -898,7 +921,7 @@ fn burn(
             (&mut sounds, &mut dice),
         );
         if talks || on_death.is_some_and(|on_death| on_death.0.holds()) {
-            commands.entity(entity).remove::<Burns>();
+            commands.entity(entity).remove::<Burns>().insert(Burnt);
         } else {
             gone(&mut commands, entity);
         }
@@ -906,20 +929,32 @@ fn burn(
 }
 
 /// Burns each fire ghoul away once its dying clip has played (`0x541653`'s case 4, `0x5416DD`):
-/// its flames, its `DIEFLAMES` and its body gone in one step, as the original's.
+/// its flames, its `DIEFLAMES` and its body gone in one step (unless held by a dialogue or a
+/// death's function), using [`crate::npcs::dying_ended`] so off-screen corpses finish at their
+/// time (docs/decisions/fight.md, "Bodies off the screen end at their time").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries in groups"
 )]
 fn burn_after_clip(
     mut commands: Commands,
-    burning: Query<(Entity, &Npc, &Dies, &GlobalTransform, Option<&Layered>), With<BurnsAfterClip>>,
+    burning: Query<
+        (
+            Entity,
+            &Npc,
+            &Dies,
+            &GlobalTransform,
+            Option<&Layered>,
+            (Option<&OnDeath>, Has<Talk>),
+        ),
+        With<BurnsAfterClip>,
+    >,
     players: Query<&AnimationPlayer>,
     (shapes, meshes): (crate::vertices::ModelPoints, Res<Assets<Mesh>>),
     (mut sounds, mut dice): (MessageWriter<Play>, ResMut<Dice>),
 ) {
-    for (entity, npc, dies, at, layered) in &burning {
-        if dies.clipless || npc.died(dies.choice, &players) {
+    for (entity, npc, dies, at, layered, (on_death, talks)) in &burning {
+        if crate::npcs::dying_ended(npc, dies, &players) {
             debug!("undead: {entity}, a fire ghoul, burns away");
             burn_out(
                 &mut commands,
@@ -932,15 +967,23 @@ fn burn_after_clip(
                 (&shapes, &meshes),
                 (&mut sounds, &mut dice),
             );
-            gone(&mut commands, entity);
+            if talks || on_death.is_some_and(|on_death| on_death.0.holds()) {
+                commands
+                    .entity(entity)
+                    .remove::<BurnsAfterClip>()
+                    .insert(Burnt);
+            } else {
+                gone(&mut commands, entity);
+            }
         }
     }
 }
 
 /// Destroys each hidden body of a last death once its seconds have run out (`0x553DC0`), out of
-/// its sector's entities: a body still lying waits until it is hidden, and one kept by its flags
-/// word's `LIES_ON`, for which a death's function still stands or that has a dialogue stays
-/// (`0x542937`'s holds, #2501, #4397).
+/// its sector's entities: a body still lying waits until it is hidden (and a [`Burnt`] corpse
+/// hides as soon as its dialogue and death's function end), and one kept by its flags word's
+/// `LIES_ON`, for which a death's function still stands or that has a dialogue stays (`0x542937`'s
+/// holds, #2501, #4397), unless it died suddenly without a body (`Dies::vanishes`, `0x52FA42`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -951,7 +994,7 @@ pub(crate) fn destroy(
         (
             Entity,
             &mut Destroyed,
-            Has<Corpse>,
+            (Has<Corpse>, Has<Burnt>, Option<&Dies>),
             Option<&OnDeath>,
             Has<Talk>,
             Option<&crate::npcs::Stashed>,
@@ -962,11 +1005,20 @@ pub(crate) fn destroy(
     mut owned: Option<ResMut<crate::riding::Owned>>,
     time: Res<Time>,
 ) {
-    for (entity, mut destroyed, lying, on_death, talks, stashed) in &mut hidden {
+    for (entity, mut destroyed, (lying, burnt, dies), on_death, talks, stashed) in &mut hidden {
         destroyed.0 -= time.delta_secs();
-        let held = on_death.is_some_and(|on_death| on_death.0.holds())
-            || stashed.is_some_and(|stashed| stashed.mind.flags & LIES_ON != 0);
-        if destroyed.0 > 0.0 || lying || held || talks {
+        let sudden = dies.is_some_and(|dies| dies.vanishes);
+        let held = !sudden
+            && (talks
+                || on_death.is_some_and(|on_death| on_death.0.holds())
+                || stashed.is_some_and(|stashed| stashed.mind.flags & LIES_ON != 0));
+        let still_lying = if burnt && !held {
+            gone(&mut commands, entity);
+            false
+        } else {
+            lying
+        };
+        if destroyed.0 > 0.0 || still_lying || held {
             continue;
         }
         debug!("undead: {entity}'s hidden body is destroyed");
@@ -1414,5 +1466,165 @@ mod tests {
         world.run_system_once(destroy).expect("destroy runs");
         assert_eq!(world.resource::<crate::riding::Owned>().0, None);
         assert!(world.get_entity(horse).is_err());
+    }
+
+    #[test]
+    fn split_undead_shares_risen_bit_and_never_rises() {
+        let mut mind = undead(48);
+        mind.split_off();
+        assert_ne!(mind.flags & RISEN, 0);
+        assert!(mind.fled());
+        for game in 0..20 {
+            let mut dice = Rng::of(game, 0, 0x1199);
+            let fate = rolls(
+                &mut dice,
+                &mind,
+                Rank::Common,
+                (true, false, false),
+                (0, 0),
+                (None, (0.0, [0.0; 3])),
+            );
+            assert!(fate.rises().is_none());
+        }
+    }
+
+    #[test]
+    fn held_bursting_burning_and_offscreen_fire_ghoul_corpses_behave_cleanly() {
+        use bevy::time::TimeUpdateStrategy;
+        use std::time::Duration;
+
+        let streamer =
+            crate::sectors::Streamer::empty(std::sync::Arc::new(crate::sectors::Shared {
+                assets: std::path::PathBuf::new(),
+                world: opensacred_data::world::World {
+                    sectors: Vec::new(),
+                    sheets: Vec::new(),
+                    atlases: Vec::new(),
+                    assembled_from: Vec::new(),
+                },
+                sprites: opensacred_data::world::Sprites {
+                    sprites: Vec::new(),
+                },
+                tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
+                shadows: None,
+            }));
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1)))
+            .insert_resource(streamer)
+            .init_resource::<Dice>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
+            .add_message::<Play>()
+            .add_message::<crate::body_parts::Burst>()
+            .add_systems(Update, (last, burn, burn_after_clip, destroy).chain());
+
+        let corpse = |creature, class| Corpse {
+            creature,
+            class,
+            dialogue: false,
+            level: None,
+            hostile: true,
+            flags: 0,
+            spell: 0,
+            side: None,
+        };
+
+        // (a) Bursting stablemaster and trader stay lying instead of being destroyed.
+        let stablemaster = app
+            .world_mut()
+            .spawn((
+                corpse(76, 2),
+                Dies::default(),
+                GlobalTransform::default(),
+                crate::stables::Stabled {
+                    trader: String::new(),
+                },
+                Bursts,
+            ))
+            .id();
+        let trader = app
+            .world_mut()
+            .spawn((
+                corpse(76, 2),
+                Dies::default(),
+                GlobalTransform::default(),
+                Trades(opensacred_rules::quests::TRADER),
+                Bursts,
+            ))
+            .id();
+
+        // (c) Held burning skeleton burns, stays visible while Talk/OnDeath hold, then hides &
+        // despawns once the holds clear.
+        let mut deaths = opensacred_rules::quests::DeathFunctions::default();
+        deaths.add("on_kill");
+        let burning_held = app
+            .world_mut()
+            .spawn((
+                corpse(48, undead::CLASS),
+                Dies::default(),
+                GlobalTransform::default(),
+                Talk("quest".into()),
+                OnDeath(deaths),
+            ))
+            .id();
+
+        // (d) Off-screen fire ghoul (`graph: None`, `clipless: false`) burns via `dying_ended`,
+        // while a Talk-held fire ghoul burns without hiding early until Talk clears.
+        let offscreen_ghoul = app
+            .world_mut()
+            .spawn((
+                corpse(undead::FIRE_GHOUL, 2),
+                Dies::default(),
+                GlobalTransform::default(),
+                Npc::for_test(),
+            ))
+            .id();
+        let held_ghoul = app
+            .world_mut()
+            .spawn((
+                corpse(undead::FIRE_GHOUL, 2),
+                Dies::default(),
+                GlobalTransform::default(),
+                Npc::for_test(),
+                Talk("ghoul".into()),
+            ))
+            .id();
+
+        // First two ticks: `last` runs on tick 1; tick 2 elapses 1 s (> FIRST_LYING_TICK).
+        app.update();
+        app.update();
+
+        for kept in [stablemaster, trader] {
+            assert!(app.world().get::<Corpse>(kept).is_some());
+            assert!(app.world().get::<Visibility>(kept).is_none());
+            assert!(app.world().get::<Bursts>(kept).is_none());
+            assert!(app.world().get::<Destroyed>(kept).is_none());
+        }
+        // Off-screen fire ghoul hid via `dying_ended`, while Talk-held ghoul and skeleton stayed
+        // visible with `Corpse` + `Burnt`.
+        assert_eq!(
+            app.world().get::<Visibility>(offscreen_ghoul),
+            Some(&Visibility::Hidden)
+        );
+        assert!(app.world().get::<Corpse>(offscreen_ghoul).is_none());
+        for held in [burning_held, held_ghoul] {
+            assert!(app.world().get::<Visibility>(held).is_none());
+            assert!(app.world().get::<Corpse>(held).is_some());
+            assert!(app.world().get::<Burnt>(held).is_some());
+        }
+
+        // Clear Talk/OnDeath holds and shorten `Destroyed` to 0: both hide and despawn cleanly.
+        app.world_mut()
+            .entity_mut(burning_held)
+            .remove::<(Talk, OnDeath)>()
+            .insert(Destroyed(0.0));
+        app.world_mut()
+            .entity_mut(held_ghoul)
+            .remove::<Talk>()
+            .insert(Destroyed(0.0));
+        app.update();
+        assert!(app.world().get_entity(burning_held).is_err());
+        assert!(app.world().get_entity(held_ghoul).is_err());
     }
 }

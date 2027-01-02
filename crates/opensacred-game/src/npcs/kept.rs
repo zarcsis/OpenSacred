@@ -445,9 +445,9 @@ pub(super) fn keep(
             (transform, level),
             health,
             (dying, body_held(talk, corpse)),
+            marked,
             heights.as_deref(),
-        )
-        .map(|stood| Stood { marked, ..stood }),
+        ),
     );
     // Its queue's steps and what it did, which the original's spared object keeps off the timer
     // and takes up at its sector's return (docs/re/movement.md, "The active sectors"): a quest's
@@ -582,6 +582,7 @@ pub(super) fn stood_of(
     (transform, level): (&Transform, Level),
     health: Option<&fight::Health>,
     (dying, held): (bool, bool),
+    marked: bool,
     heights: Option<&Heights>,
 ) -> Option<Stood> {
     let (x, y) = paths::cell_of(transform.translation.x, transform.translation.z);
@@ -604,7 +605,7 @@ pub(super) fn stood_of(
         layer,
         heading: heading_of(transform.rotation),
         health,
-        marked: false,
+        marked,
     })
 }
 

@@ -254,7 +254,10 @@ fn a_flyer_comes_down_at_its_melees_decision_walking_but_not_fled_or_fled_but_st
     for (fled, sight) in [(false, walking), (true, sight)] {
         let mut crow = fighting(513);
         crow.flying = true;
-        crow.fled = fled;
+        crow.in_flight = fled;
+        if fled {
+            crow.flags |= crate::undead::RISEN;
+        }
         crow.pursue(&sight, || true, &mut crate::spawning::Rng::of(1, 2, 3));
         assert!(!crow.flying && crow.descends, "{fled}");
     }

@@ -645,7 +645,7 @@ impl Mind {
         if self.rides && d < RIDER_SHOOTS {
             return Some(self.shoot());
         }
-        if d < KEEPS.0 && !self.fled && self.mirrors < BACKS_OFF {
+        if d < KEEPS.0 && !self.fled() && self.mirrors < BACKS_OFF {
             if walk.is_some() {
                 return None;
             }
@@ -1556,7 +1556,7 @@ pub(super) fn flees(
         && distance <= FLEES_WITHIN
         && !boss
         && !matches!(mind.class, 1 | 5)
-        && !mind.fled
+        && !mind.fled()
         && !makes
         && roll == 0
 }

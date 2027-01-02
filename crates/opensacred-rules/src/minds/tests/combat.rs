@@ -687,10 +687,10 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
     );
     assert_eq!(mage.stands, 0);
     assert!(mage.fled());
-    // Fled already, it strikes at once wherever it stands, consuming no attack clip roll.
+    // Fled already, it strikes at once wherever it stands, consuming no flee coin.
     mage.stands = 2;
     assert_eq!(
-        decide(&mut mage, &sight(300.0, true), 12, vec![]),
+        decide(&mut mage, &sight(300.0, true), 12, vec![1]),
         Some(Pursues::Strikes(true))
     );
     // By the coin's 0 it strikes; a target one level above it, a boss and a target that makes an
@@ -708,7 +708,7 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
             ..sight(300.0, true)
         };
         assert_eq!(
-            decide(&mut mage, &sight, level, vec![]),
+            decide(&mut mage, &sight, level, vec![1]),
             Some(Pursues::Strikes(true))
         );
         assert!(!mage.fled());
@@ -1263,7 +1263,7 @@ fn a_creature_wounded_to_a_third_flees_once_near_a_hero_that_makes_no_art() {
     assert!(!flees(health(24), 150.0, &goblin, (false, false), 3));
     // Once a fight, and never a creature of the classes 1 and 5.
     let fled = Mind {
-        fled: true,
+        flags: goblin.flags | crate::undead::RISEN,
         ..goblin.clone()
     };
     assert!(!flees(health(10), 150.0, &fled, (false, false), 0));
@@ -1430,14 +1430,14 @@ fn the_hero_of_set_58_strikes_down_a_creature_that_would_flee_it() {
     // Struck down, it stops fighting (`0x54E6D0(1, 0)`) and has not fled, so if it survives
     // and fights again it may still flee or be struck down.
     assert!(!mind.fighting());
-    assert!(!mind.fled);
+    assert!(!mind.fled());
     mind.fighting = true;
     let mut rolls = crate::spawning::Script::new(vec![0; 4]);
     assert!(matches!(
         mind.pursue(&sight(false), || true, &mut rolls),
         Some(Pursues::Flees { .. })
     ));
-    assert!(mind.fled);
+    assert!(mind.fled());
     // The levels: the hero's, twice the difficulty's index and 2 at least the creature's on
     // bronze's scale.
     assert!(struck_down(10, Difficulty::Bronze, 12));
@@ -1491,13 +1491,16 @@ fn a_boss_never_flees_and_a_levelled_creature_counts_as_fled() {
     assert!(flees(&mut goblin(), false));
     // A boss never.
     assert!(!flees(&mut goblin(), true));
-    // A champion levelled at its first fight has fled, so flees no more in it; after the fight
-    // it may again.
+    // A champion levelled at its first fight takes `+0x1F4` bit `0x200` (`RISEN`), which survives
+    // leaving combat (`rises` / `leaves_fight`), so it flees no more unless `unlevelled()` clears
+    // the bit.
     let mut champion = goblin();
     champion.levelled();
     assert!(!flees(&mut champion, false));
     champion.rises();
     champion.fighting = true;
+    assert!(!flees(&mut champion, false));
+    champion.unlevelled();
     assert!(flees(&mut champion, false));
 }
 

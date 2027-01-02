@@ -1276,10 +1276,8 @@ pub struct Mind {
     /// Whether its type is a woman's: its `items.pak` name holds `_FEM` as written
     /// (`0x43CED0`, `strstr`), which a meeting's slap takes ([`Self::slaps`]).
     pub woman: bool,
-    /// Whether it fights (the AI's state 4, `0x4E0300`, or 8), the hero or a creature, and whether
-    /// it has fled in this fight (`+0x1F4` bit `0x200`).
+    /// Whether it fights (the AI's state 4, `0x4E0300`, or 8), the hero or a creature.
     fighting: bool,
-    fled: bool,
     /// The low bit of its word `+0x25D`, which each decision of its melee's sub-state 6 flips
     /// and its dodge then reads ([`dodges`]), cleared as it is made (`0x52DE40`) and written by
     /// [`Self::counts`].
@@ -1536,7 +1534,6 @@ impl Mind {
             woman: false,
             fighting: false,
             deaf: false,
-            fled: false,
             dodge_bit: false,
             sixth: false,
             stood: false,
@@ -2152,7 +2149,7 @@ impl Mind {
             self.stops();
             return Some(Pursues::StruckDown);
         }
-        self.fled = true;
+        self.flags |= crate::undead::RISEN;
         // On the ground outside a dungeon, a non-ghost whose model has slot 179 takes wing
         // (`0x4E1336`).
         if sight.takes_wing() {
@@ -2178,7 +2175,7 @@ impl Mind {
         self.walks_on = false;
         if self.flying
             && !casts::HORNETS.contains(&self.creature)
-            && !((self.fled || self.in_flight) && sight.walk.is_some())
+            && !(self.in_flight && sight.walk.is_some())
             && !self.in_swoop
         {
             self.flying = false;

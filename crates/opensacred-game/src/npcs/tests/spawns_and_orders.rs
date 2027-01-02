@@ -1076,7 +1076,7 @@ fn a_creature_comes_back_facing_as_it_faced() {
         most: 72,
         level: 3,
     };
-    let stood = stood_of((&at, None), Some(&health), (false, false), None).unwrap();
+    let stood = stood_of((&at, None), Some(&health), (false, false), false, None).unwrap();
     assert!((stood.heading - -160.0).abs() < 1e-3, "{}", stood.heading);
 }
 

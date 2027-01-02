@@ -1193,12 +1193,12 @@ impl Mind {
     fn stand_ends(&mut self, sight: &Pursuit, cast: &CastSight, rng: &mut impl Dice) -> Pursues {
         let (here, target) = (sight.here, sight.hero);
         let may_flee = !sight.boss
-            && !self.fled
+            && !self.fled()
             && cast.target_level >= self.level + STAND_FLEES_ABOVE
             && !sight.target_makes;
         if (may_flee && rng.below(2) == 1) || self.creature == casts::SHARIFO {
             self.decides_in_melee(sight);
-            self.fled = true;
+            self.flags |= crate::undead::RISEN;
             if sight.takes_wing() {
                 self.flying = true;
             }

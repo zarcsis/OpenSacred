@@ -2915,6 +2915,15 @@ fn death(
         commands.entity(hit.target).insert(crate::undead::Bursts);
     }
     let rises = fate.rises();
+    // Magic skeletons and undead goblins take `+0x1F4` bit `0x200` (`RISEN`) at their rise roll
+    // (`0x53302E`), before `npcs::dying::die` stashes `Mind`, so a script `SetHP` lift keeps it;
+    // skeleton warriors (`changes_into().is_some()`) leave the bit clear (`0x532E3C`).
+    if rises.is_some_and(|rises| rises.changes_into().is_none()) {
+        commands
+            .entity(hit.target)
+            .entry::<crate::ai::Mind>()
+            .and_modify(|mut mind| mind.flags |= opensacred_rules::undead::RISEN);
+    }
     // A creature that a raising stood up gives no experience (`0x534857`, #1856).
     let raised = struck
         .mind
@@ -3153,9 +3162,13 @@ pub(crate) fn die_suddenly(
             &mut Health,
             Option<&Worth>,
             Option<&Ranked>,
-            Has<Immortal>,
-            Has<crate::npcs::Talk>,
-            Has<QuestWeapon>,
+            (
+                Has<Immortal>,
+                Has<crate::npcs::Talk>,
+                Has<crate::stables::Stabled>,
+                Option<&crate::npcs::Trades>,
+                Has<QuestWeapon>,
+            ),
         ),
         (Without<Dies>, Without<Body>),
     >,
@@ -3168,10 +3181,19 @@ pub(crate) fn die_suddenly(
         ),
         With<Body>,
     >,
+    creatures: Query<
+        (),
+        Or<(
+            With<crate::ai::Mind>,
+            With<crate::npcs::Stashed>,
+            With<crate::npcs::Npc>,
+        )>,
+    >,
     mut kills: MessageWriter<Kill>,
 ) {
     for death in deaths.read() {
-        let Ok((mut health, worth, rank, immortal, talks, spared)) = targets.get_mut(death.target)
+        let Ok((mut health, worth, rank, (immortal, talks, stabled, trades, spared))) =
+            targets.get_mut(death.target)
         else {
             continue;
         };
@@ -3182,20 +3204,28 @@ pub(crate) fn die_suddenly(
         health.current = 0;
         let mut dies = Dies::default();
         dies.sudden = true;
-        dies.vanishes = !talks;
+        // `0x52F72A` / `0x499E90`: a dialogue, stablemaster or trader keeps its icon other than
+        // `0xFFFF` and enters its dying clip instead of vanishing at once.
+        let held = talks
+            || stabled
+            || trades.is_some_and(|trades| trades.0 & opensacred_rules::quests::TRADER != 0);
+        dies.vanishes = !held;
         match death.killer {
-            // Of no killer: no one's experience and no kill (`0x52F6CC`).
-            None => {
+            // Only an existing creature (hero or NPC, `0x52F414`) credits the kill; a missing or
+            // despawned sender falls into the unknown-killer branch (`0x52F6CC`).
+            Some(killer) if heroes.contains(killer) || creatures.contains(killer) => {
+                suddenly_killed(
+                    &mut commands,
+                    (&mut experience, &rules, &mut kills),
+                    (killer, heroes.get(killer).ok()),
+                    (death.target, &health, worth, rank),
+                    &mut dies,
+                )
+            }
+            _ => {
                 dies.by_creature = true;
                 dies.killed = false;
             }
-            Some(killer) => suddenly_killed(
-                &mut commands,
-                (&mut experience, &rules, &mut kills),
-                (killer, heroes.get(killer).ok()),
-                (death.target, &health, worth, rank),
-                &mut dies,
-            ),
         }
         info!(
             "fight: {} dies suddenly at {}'s hands",
@@ -3205,7 +3235,7 @@ pub(crate) fn die_suddenly(
                 .map_or_else(|| "nobody".to_owned(), |killer| killer.to_string())
         );
         commands.entity(death.target).insert(dies);
-        if !talks {
+        if !held {
             commands
                 .entity(death.target)
                 .insert((Vanishes::default(), Visibility::Hidden));
@@ -3510,6 +3540,12 @@ pub(crate) fn burn(
                 commands.entity(burn.target).insert(crate::undead::Bursts);
             }
             let rises = fate.rises();
+            if rises.is_some_and(|rises| rises.changes_into().is_none()) {
+                commands
+                    .entity(burn.target)
+                    .entry::<crate::ai::Mind>()
+                    .and_modify(|mut mind| mind.flags |= opensacred_rules::undead::RISEN);
+            }
             let mut dies = Dies::unkilled();
             dies.rises = rises.is_some();
             commands.entity(burn.target).insert(dies);
@@ -3884,6 +3920,12 @@ impl<'a> Slayer<'a> {
             commands.entity(entity).insert(crate::undead::Bursts);
         }
         let rises = fate.rises();
+        if rises.is_some_and(|rises| rises.changes_into().is_none()) {
+            commands
+                .entity(entity)
+                .entry::<crate::ai::Mind>()
+                .and_modify(|mut mind| mind.flags |= opensacred_rules::undead::RISEN);
+        }
         let gains = kills::gains(
             Killer::Hero,
             mind.flags & opensacred_rules::casts::RAISED != 0,

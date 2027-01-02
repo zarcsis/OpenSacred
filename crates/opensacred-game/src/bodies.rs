@@ -178,6 +178,12 @@ fn lie(
             &GlobalTransform,
             (Option<&Npc>, Option<&PutBack>, Option<&Resumed>),
             (Has<Bursts>, Has<RisesAgain>, Has<Vision>),
+            (
+                Has<Talk>,
+                Has<crate::stables::Stabled>,
+                Option<&Trades>,
+                Option<&OnDeath>,
+            ),
         ),
         Added<Corpse>,
     >,
@@ -192,8 +198,24 @@ fn lie(
     let violence = settings
         .as_deref()
         .is_some_and(|settings| settings.gameplay.violence);
-    for (entity, corpse, dies, at, (npc, put_back, resumed), (bursts, rises, vision)) in &lying {
-        if bursts
+    for (
+        entity,
+        corpse,
+        dies,
+        at,
+        (npc, put_back, resumed),
+        (bursts, rises, vision),
+        (talks, stabled, trades, on_death),
+    ) in &lying
+    {
+        // A bursting corpse held by a dialogue, stablemaster, trader or death function stays lying
+        // instead of being destroyed (`0x4E9869`; docs/re/fight.md, "The kill under the
+        // tentacles").
+        let burst_held = talks
+            || stabled
+            || trades.is_some_and(|trades| trades.0 & TRADER != 0)
+            || on_death.is_some_and(|on_death| on_death.0.holds());
+        if (bursts && !burst_held)
             || dies.rises
             || corpse.class == undead::CLASS
             || corpse.creature == undead::FIRE_GHOUL
@@ -1025,5 +1047,65 @@ mod tests {
             app.update();
         }
         assert!(app.world().get_entity(body_entity).is_err());
+    }
+
+    #[test]
+    fn held_non_undead_under_tentacles_keeps_lies_and_destroyed() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::body_parts::Burst>()
+            .add_systems(Update, (lie, crate::undead::last).chain());
+
+        let mut deaths = opensacred_rules::quests::DeathFunctions::default();
+        deaths.add("on_kill");
+        let spawn = |app: &mut App| {
+            app.world_mut()
+                .spawn((
+                    Corpse {
+                        creature: 76,
+                        ..corpse(0)
+                    },
+                    Dies::default(),
+                    GlobalTransform::default(),
+                    Bursts,
+                ))
+                .id()
+        };
+        let talker = spawn(&mut app);
+        app.world_mut()
+            .entity_mut(talker)
+            .insert(Talk("held".into()));
+        let stablemaster = spawn(&mut app);
+        app.world_mut()
+            .entity_mut(stablemaster)
+            .insert(crate::stables::Stabled {
+                trader: String::new(),
+            });
+        let trader = spawn(&mut app);
+        app.world_mut().entity_mut(trader).insert(Trades(TRADER));
+        let scripted = spawn(&mut app);
+        app.world_mut().entity_mut(scripted).insert(OnDeath(deaths));
+        let unheld = spawn(&mut app);
+
+        app.update();
+        for kept in [talker, stablemaster, trader, scripted] {
+            assert!(app.world().get::<Lies>(kept).is_some());
+            assert!(
+                app.world()
+                    .get::<Destroyed>(kept)
+                    .is_some_and(|d| d.0 > 0.0)
+            );
+            assert!(app.world().get::<Corpse>(kept).is_some());
+            assert!(app.world().get::<Bursts>(kept).is_none());
+            assert!(app.world().get::<Visibility>(kept).is_none());
+        }
+        assert!(app.world().get::<Lies>(unheld).is_none());
+        assert_eq!(app.world().get::<Destroyed>(unheld).map(|d| d.0), Some(0.0));
+        assert!(app.world().get::<Corpse>(unheld).is_none());
+        assert_eq!(
+            app.world().get::<Visibility>(unheld),
+            Some(&Visibility::Hidden)
+        );
     }
 }

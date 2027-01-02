@@ -262,3 +262,222 @@ fn dead_npc_caster_with_stashed_mind_keeps_its_level_and_side_in_wards_and_resol
         "dead caster's stashed mind must still damage the hero"
     );
 }
+
+#[test]
+fn sudden_death_holds_stabled_and_traders_rejects_gone_killer_and_despawns_with_on_death() {
+    let streamer = crate::sectors::Streamer::empty(std::sync::Arc::new(crate::sectors::Shared {
+        assets: std::path::PathBuf::new(),
+        world: opensacred_data::world::World {
+            sectors: Vec::new(),
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        },
+        sprites: opensacred_data::world::Sprites {
+            sprites: Vec::new(),
+        },
+        tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
+        shadows: None,
+    }));
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(streamer)
+        .add_message::<SuddenDeath>()
+        .add_message::<Kill>()
+        .insert_resource(Dice(Rng::of(0, 0, 0)))
+        .init_resource::<Experience>()
+        .init_resource::<Rules>()
+        .add_systems(
+            Update,
+            (die_suddenly, vanish, crate::undead::destroy).chain(),
+        );
+
+    let health = Health {
+        current: 100,
+        most: 100,
+        level: 5,
+    };
+    let hero = app.world_mut().spawn(Body::standing()).id();
+    let npc_killer = app
+        .world_mut()
+        .spawn(crate::ai::Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (true, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        ))
+        .id();
+    let gone_killer = app.world_mut().spawn_empty().id();
+    app.world_mut().despawn(gone_killer);
+
+    // (a) Stablemaster and trader enter dying clip instead of vanishing.
+    let stablemaster = app
+        .world_mut()
+        .spawn((
+            health,
+            Worth([100, 0]),
+            crate::stables::Stabled {
+                trader: String::new(),
+            },
+        ))
+        .id();
+    let trader = app
+        .world_mut()
+        .spawn((
+            health,
+            Worth([100, 0]),
+            crate::npcs::Trades(opensacred_rules::quests::TRADER),
+        ))
+        .id();
+    // (b) Despawned killer yields `killed: false` and no `Kill` message; live NPC killer credits.
+    let by_gone = app.world_mut().spawn((health, Worth([100, 0]))).id();
+    let by_npc = app.world_mut().spawn((health, Worth([100, 0]))).id();
+    // (c) Non-dialogue target with `OnDeath` vanishes and despawns through `undead::destroy`.
+    let mut deaths = opensacred_rules::quests::DeathFunctions::default();
+    deaths.add("on_kill");
+    let with_on_death = app
+        .world_mut()
+        .spawn((health, Worth([100, 0]), crate::npcs::OnDeath(deaths)))
+        .id();
+
+    for (killer, target) in [
+        (Some(hero), stablemaster),
+        (Some(hero), trader),
+        (Some(gone_killer), by_gone),
+        (Some(npc_killer), by_npc),
+        (Some(hero), with_on_death),
+    ] {
+        app.world_mut()
+            .write_message(SuddenDeath { killer, target });
+    }
+    app.update();
+
+    for held in [stablemaster, trader] {
+        let dies = app.world().get::<Dies>(held).unwrap();
+        assert!(dies.sudden && !dies.vanishes);
+        assert!(app.world().get::<Visibility>(held).is_none());
+        assert!(app.world().get::<Vanishes>(held).is_none());
+    }
+    assert!(!app.world().get::<Dies>(by_gone).unwrap().killed);
+    assert!(app.world().get::<Dies>(by_npc).unwrap().killed);
+    let kills: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<Kill>>()
+        .drain()
+        .collect();
+    assert_eq!(kills.len(), 1);
+    assert_eq!((kills[0].killer, kills[0].victim), (npc_killer, by_npc));
+
+    // Advance `VANISHES_AFTER` frames: `with_on_death` must despawn even while `OnDeath` holds.
+    for _ in 0..=VANISHES_AFTER {
+        app.update();
+    }
+    assert!(app.world().get_entity(with_on_death).is_err());
+    assert!(app.world().get_entity(stablemaster).is_ok());
+    assert!(app.world().get_entity(trader).is_ok());
+}
+
+#[test]
+fn magic_skeleton_takes_risen_bit_at_death_roll_for_script_lift() {
+    // `0x53302E`: a magic skeleton whose rise roll succeeds gets `RISEN` (`+0x1F4` bit `0x200`)
+    // immediately in `fight::death` (before `npcs::dying::die` stashes `Mind`), so even a script
+    // `SetHP` lift before `undead::stand` preserves it.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Dice(Rng::of(0, 0, 0)))
+        .init_resource::<Experience>()
+        .init_resource::<Rules>()
+        .add_message::<Hit>()
+        .add_message::<Kill>()
+        .add_message::<Struck>()
+        .add_message::<SetBlow>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::remarks::Remark>()
+        .add_message::<crate::voices::Speak>()
+        .add_message::<crate::drops::PileFromHit>()
+        .add_systems(Update, resolve);
+
+    let flat = Combat(opensacred_rules::fight::Combat {
+        attack: 100.0,
+        defence: 10.0,
+        damage: [[10.0, 10.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 100.0,
+        pace: 100.0,
+        multipliers: [1.0; 4],
+        base_multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attribute_blue: 0,
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+        attack_base: 100.0,
+        defence_base: 10.0,
+    });
+    let hero = app
+        .world_mut()
+        .spawn((
+            flat,
+            GlobalTransform::IDENTITY,
+            Body::standing(),
+            Health {
+                current: 100,
+                most: 100,
+                level: 5,
+            },
+        ))
+        .id();
+    let mut skel_mind = crate::ai::Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (48, opensacred_rules::undead::CLASS),
+    );
+    skel_mind.side = 2;
+    let skeleton = app
+        .world_mut()
+        .spawn((
+            flat,
+            GlobalTransform::IDENTITY,
+            skel_mind,
+            Health {
+                current: 1,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+
+    app.world_mut().write_message(Hit {
+        attacker: hero,
+        target: skeleton,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: Some([20.0, 0.0, 0.0, 0.0]),
+        kind: Kind::Plain,
+        word: Word::None,
+        ward: false,
+        object: false,
+        weapon: None,
+    });
+    app.update();
+
+    let dies = app.world().get::<Dies>(skeleton).expect("skeleton dies");
+    assert!(dies.rises, "plain kill of magic skeleton rolls to rise");
+    let mind = app.world().get::<crate::ai::Mind>(skeleton).unwrap();
+    assert_ne!(
+        mind.flags & opensacred_rules::undead::RISEN,
+        0,
+        "magic skeleton must take +0x1F4 bit 0x200 immediately at death roll"
+    );
+    assert!(mind.fled());
+}

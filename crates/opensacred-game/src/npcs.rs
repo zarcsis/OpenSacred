@@ -1045,25 +1045,6 @@ impl Npc {
             .map(|&(slot, _)| slot)
     }
 
-    /// Whether its dying clip `choice`, as [`die`] plays it, has played to its end: at once for
-    /// a model of none, never before its clips are made.
-    pub(crate) fn died(&self, choice: u32, players: &Query<&AnimationPlayer>) -> bool {
-        let (Some(graph), Some(player)) = (&self.graph, self.player) else {
-            return false;
-        };
-        let Some(&(_, node)) = graph
-            .dying
-            .get(usize::try_from(choice).unwrap_or(0) % graph.dying.len().max(1))
-        else {
-            return true;
-        };
-        players.get(player).is_ok_and(|player| {
-            player
-                .animation(node)
-                .is_some_and(|clip| clip.is_finished())
-        })
-    }
-
     /// The clip that its walk `walk` plays now, its animation player, its node and its name, and
     /// whether it runs (`steps`).
     pub(crate) fn walking(&self, walk: &Walk) -> Option<(Entity, AnimationNodeIndex, &str, bool)> {
