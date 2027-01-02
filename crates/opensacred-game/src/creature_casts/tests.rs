@@ -451,71 +451,215 @@ fn the_rings_and_the_fans_flames_strike_their_casters_foes_the_rings_only_those_
 
 #[test]
 fn a_rings_flame_waits_for_its_wave_then_strikes_once_a_second_until_its_life_ends() {
-    // docs/re/arts.md, "The creatures' own spells", 69: each object waits for the wave from the
-    // target's place (`casts::FLAMES_WAVE`), then rises, stands and sinks for its life
-    // (`casts::FLAMES_LIFE`), its hit once a second striking each creature hostile to the caster
-    // within its size and theirs that walks.
+    // #7495 (`0x7C04B0`, `0x7C0CC0`, `0x7C0150`, `0x7C0960`): flame-ring and flame-fan strike
+    // windows match their models'-frame spikes' earliest-rise to latest-sink (`0x400`) window for
+    // both cardinal and diagonal headings across ring radii (160, 320) and fan rows (`k = 0..=9`).
+    use opensacred_rules::particles::{Spikes, SpikesKind};
     use std::time::Duration;
-    let frame = 0.05;
-    let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-            Duration::from_millis(50),
-        ))
-        .add_message::<crate::fight::Hit>()
-        .add_systems(Update, burn);
-    let world = app.world_mut();
-    let caster = creature_at(world, 2, Vec3::new(500.0, 0.0, 0.0), false);
-    creature_at(world, 3, Vec3::new(50.0, 0.0, 0.0), true);
-    let (radius, _) = casts::RINGS_OF_FLAMES[1];
-    let wait = radius / casts::FLAMES_WAVE;
-    let flame = world
-        .spawn((
-            Flame {
-                caster,
-                wait,
-                left: casts::FLAMES_LIFE,
-                cooldown: 0.0,
-                damages: [1.0; 4],
-                level: None,
-                size: casts::FLAMES_SIZE,
-                moving_only: true,
-            },
-            Transform::default(),
-            Visibility::Hidden,
-        ))
-        .id();
-    let (mut strikes, mut alive_until) = (Vec::new(), 0.0);
-    for _ in 0..60 {
-        app.update();
-        let world = app.world();
-        let elapsed = world.resource::<Time>().elapsed_secs();
-        if world
-            .resource::<Messages<crate::fight::Hit>>()
-            .iter_current_update_messages()
-            .next()
-            .is_some()
-        {
-            strikes.push(elapsed);
+
+    let cardinal = Vec3::X;
+    let diagonal = Vec3::new(1.0, 0.0, 1.0).normalize();
+    let cardinal_m = crate::bolt_looks::models(cardinal * 320.0);
+    let diagonal_m = crate::bolt_looks::models(diagonal * 320.0);
+    let len = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let expected_m = 320.0 / crate::iso::MODEL_SCALE;
+    assert!(
+        (len(cardinal_m) - expected_m).abs() < 1e-3 && (len(diagonal_m) - expected_m).abs() < 1e-3,
+        "models() shrinks world distances by MODEL_SCALE along both cardinal and diagonal headings"
+    );
+
+    // Check ring radii 160 and 320 along cardinal & diagonal headings, and fan rows k = 0..=9.
+    let frame = 0.025_f32;
+    let run_window = |kind: SpikesKind, offset: Vec3, moving_only: bool| {
+        let mut dice = crate::spawning::Rng::of(14, 14, 1163);
+        let spikes = Spikes::new(kind, crate::bolt_looks::models(offset), &mut dice);
+        let (wait, left) = spikes.strike_window();
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_millis(25),
+            ))
+            .add_message::<crate::fight::Hit>()
+            .add_systems(Update, burn);
+        let world = app.world_mut();
+        let caster = creature_at(world, 2, Vec3::new(500.0, 0.0, 0.0), false);
+        creature_at(world, 3, Vec3::new(50.0, 0.0, 0.0), true);
+        let flame = world
+            .spawn((
+                Flame {
+                    caster,
+                    wait,
+                    left,
+                    cooldown: 0.0,
+                    damages: [1.0; 4],
+                    level: None,
+                    size: if moving_only {
+                        casts::FLAMES_SIZE
+                    } else {
+                        casts::FAN_SIZE
+                    },
+                    moving_only,
+                },
+                Transform::default(),
+                Visibility::Hidden,
+            ))
+            .id();
+        let mut sim_spikes = spikes;
+        let (mut strikes, mut alive_until) = (Vec::new(), 0.0_f32);
+        for _ in 0..180 {
+            app.update();
+            sim_spikes.update(frame);
+            let world = app.world();
+            let elapsed = world.resource::<Time>().elapsed_secs();
+            if world
+                .resource::<Messages<crate::fight::Hit>>()
+                .iter_current_update_messages()
+                .next()
+                .is_some()
+            {
+                assert!(
+                    sim_spikes.active(),
+                    "burn struck at {elapsed} while spikes 0x400 window was inactive"
+                );
+                strikes.push(elapsed);
+            }
+            if let Some(visibility) = world.get::<Visibility>(flame) {
+                alive_until = elapsed;
+                assert_eq!(
+                    *visibility == Visibility::Hidden,
+                    elapsed < wait + frame,
+                    "{elapsed} vs wait {wait}"
+                );
+            }
         }
-        if let Some(visibility) = world.get::<Visibility>(flame) {
-            alive_until = elapsed;
-            // Unseen while it waits for its wave.
-            assert_eq!(
-                *visibility == Visibility::Hidden,
-                elapsed < wait + frame,
-                "{elapsed}"
-            );
+        assert!(
+            strikes.len() >= 2,
+            "expected >= 2 strikes in window ({wait}, {left}), got {strikes:?}"
+        );
+        assert!(strikes[0] >= wait && strikes[0] <= wait + 2.0 * frame + 1e-4);
+        assert!((strikes[1] - strikes[0] - 1.0).abs() <= frame + 1e-4);
+        assert!((alive_until - (wait + left)).abs() <= frame + 1e-4);
+        (wait, left)
+    };
+
+    for &radius in &[160.0_f32, 320.0] {
+        for &dir in &[cardinal, diagonal] {
+            let (wait, left) = run_window(SpikesKind::Demon, dir * radius, true);
+            // Models'-frame distance shrinks world distance by 1.356x-1.516x, so wait arrives
+            // earlier than raw world `radius / 350.0` (even accounting for offset spread).
+            assert!(wait < radius / 350.0);
+            assert!(left > 1.75);
         }
     }
-    assert_eq!(strikes.len(), 2, "{strikes:?}");
-    assert!(strikes[0] > wait && strikes[0] <= wait + 2.0 * frame + 1e-4);
-    assert!(
-        (strikes[1] - strikes[0] - 1.0).abs() <= frame + 1e-4,
-        "{strikes:?}"
-    );
-    let ends = wait + casts::FLAMES_LIFE;
-    assert!((alive_until - ends).abs() <= frame + 1e-4, "{alive_until}");
+    for k in 0_u8..=9 {
+        let along = f32::from(k) * 100.0;
+        for &dir in &[cardinal, diagonal] {
+            let (wait, left) = run_window(SpikesKind::Prince, dir * along, false);
+            if k >= 3 {
+                assert!(
+                    wait < along / 550.0,
+                    "row {k} wait {wait} vs raw {}",
+                    along / 550.0
+                );
+            }
+            assert!(left > 1.5);
+        }
+    }
+
+    // End-to-end: `rings` and `fan_of_flames` attach `Resumes<Spikes>` matching `Flame.(wait, left)`.
+    let check_spawn = |spell: u16, creature: u32| {
+        let mut app = App::new();
+        let origin = crate::iso::ground(10.5, 10.5);
+        let target_pos = crate::iso::ground(14.5, 10.5);
+        let mut heights = Heights::default();
+        let cell = opensacred_data::world::Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        heights.add(&opensacred_data::world::Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![cell; opensacred_data::world::SIDE * opensacred_data::world::SIDE],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        let spell_record = |id: u16| opensacred_data::tables::Spell {
+            id,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            launch: 1,
+            regeneration: [0; 2],
+            effects: [[0; 2]; 13],
+            values: [[10, 0]; 3],
+            caps: [0; 3],
+            element: 1,
+            classes: 0,
+            flags: 0,
+        };
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(heights)
+            .init_resource::<crate::fight::Rules>()
+            .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+            .init_resource::<Assets<AnimationClip>>()
+            .insert_resource(crate::arts::HeroArts {
+                tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                    spells: vec![spell_record(spell)],
+                    weapon_arts: Vec::new(),
+                }),
+                ..default()
+            })
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::sfx::PlayAt>()
+            .add_message::<crate::bolts::Launch>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::spits::Spat>()
+            .add_message::<crate::fx::SmallFire>()
+            .add_systems(Update, act);
+        let target = app
+            .world_mut()
+            .spawn(GlobalTransform::from_translation(target_pos))
+            .id();
+        app.world_mut().spawn((
+            Casting::new(spell, 0, target, target_pos),
+            Transform::from_translation(origin),
+            Mind::new(
+                origin,
+                0x1,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (creature, 2),
+            ),
+            InTheWay::of(10, 10, None),
+            ClipActs,
+        ));
+        app.update();
+        let mut q = app
+            .world_mut()
+            .query::<(&Flame, &crate::spikes::Raise, &crate::fx::Resumes<Spikes>)>();
+        let flames: Vec<_> = q
+            .iter(app.world())
+            .map(|(f, r, s)| (f.wait, f.left, r.ground - r.origin, s.0.strike_window()))
+            .collect();
+        assert!(!flames.is_empty(), "spell {spell} must spawn flames");
+        for (wait, left, _, expected) in flames {
+            assert_eq!((wait, left), expected);
+        }
+    };
+    check_spawn(casts::RINGS, 200);
+    check_spawn(casts::FAN_OF_FLAMES, 250);
 }
 
 #[test]

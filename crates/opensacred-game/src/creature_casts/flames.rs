@@ -10,6 +10,7 @@ pub(super) fn fan_of_flames(acts: &mut Acts, caster: &Caster, spelled: &Spelled)
         commands,
         heights,
         sounds,
+        dice,
         ..
     } = acts;
     let Caster {
@@ -42,11 +43,25 @@ pub(super) fn fan_of_flames(acts: &mut Acts, caster: &Caster, spelled: &Spelled)
         if !heights.walkable_on(crate::paths::cell_of(at.x, at.z), way.level) {
             continue;
         }
+        let ground = Vec3::new(
+            at.x,
+            heights.standing(at.x, at.z, way.level).unwrap_or(at.y),
+            at.z,
+        );
+        // Compute the object's spikes in the models' frame (`0x7C0CC0`) so the damage strike
+        // window (`0x7C0960`, flag `0x400`) matches the earliest rise to latest sink of the
+        // rendered spikes.
+        let spikes = opensacred_rules::particles::Spikes::new(
+            SpikesKind::Prince,
+            crate::bolt_looks::models(ground - here),
+            &mut dice.0,
+        );
+        let (wait, left) = spikes.strike_window();
         let mut flame = commands.spawn((
             Flame {
                 caster: entity,
-                wait: fanned.wait,
-                left: casts::FAN_LIFE,
+                wait,
+                left,
                 cooldown: 0.0,
                 damages,
                 level: way.level,
@@ -58,23 +73,25 @@ pub(super) fn fan_of_flames(acts: &mut Acts, caster: &Caster, spelled: &Spelled)
             DespawnOnExit(AppState::InGame),
         ));
         // Its spikes, the wave from the prince, in his type's glow (`spikes`).
-        flame.insert(crate::spikes::Raise {
-            kind: SpikesKind::Prince,
-            ground: Vec3::new(
-                at.x,
-                heights.standing(at.x, at.z, way.level).unwrap_or(at.y),
-                at.z,
-            ),
-            origin: here,
-            glow: SpikesKind::prince_glow(mind.creature),
-        });
+        flame.insert((
+            crate::spikes::Raise {
+                kind: SpikesKind::Prince,
+                ground,
+                origin: here,
+                glow: SpikesKind::prince_glow(mind.creature),
+            },
+            crate::fx::Resumes(spikes),
+        ));
     }
 }
 
 /// Anducar's demon's rings of flames about the target's place as its cast acts ([`Flame`]).
 pub(super) fn rings(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     let Acts {
-        commands, heights, ..
+        commands,
+        heights,
+        dice,
+        ..
     } = acts;
     let Caster { entity, way, .. } = *caster;
     let Spelled {
@@ -92,11 +109,25 @@ pub(super) fn rings(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
             if !heights.walkable_on(crate::paths::cell_of(at.x, at.z), way.level) {
                 continue;
             }
+            let ground = Vec3::new(
+                at.x,
+                heights.standing(at.x, at.z, way.level).unwrap_or(at.y),
+                at.z,
+            );
+            // Compute the object's spikes in the models' frame (`0x7C04B0`) so the damage strike
+            // window (`0x7C0150`, flag `0x400`) matches the earliest rise to latest sink of the
+            // rendered spikes.
+            let spikes = opensacred_rules::particles::Spikes::new(
+                SpikesKind::Demon,
+                crate::bolt_looks::models(ground - place),
+                &mut dice.0,
+            );
+            let (wait, left) = spikes.strike_window();
             let mut flame = commands.spawn((
                 Flame {
                     caster: entity,
-                    wait: radius / casts::FLAMES_WAVE,
-                    left: casts::FLAMES_LIFE,
+                    wait,
+                    left,
                     cooldown: 0.0,
                     damages,
                     level: way.level,
@@ -108,16 +139,15 @@ pub(super) fn rings(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
                 DespawnOnExit(AppState::InGame),
             ));
             // Its spikes, the wave from its target's place, in white (`spikes`).
-            flame.insert(crate::spikes::Raise {
-                kind: SpikesKind::Demon,
-                ground: Vec3::new(
-                    at.x,
-                    heights.standing(at.x, at.z, way.level).unwrap_or(at.y),
-                    at.z,
-                ),
-                origin: place,
-                glow: [1.0; 4],
-            });
+            flame.insert((
+                crate::spikes::Raise {
+                    kind: SpikesKind::Demon,
+                    ground,
+                    origin: place,
+                    glow: [1.0; 4],
+                },
+                crate::fx::Resumes(spikes),
+            ));
         }
     }
 }

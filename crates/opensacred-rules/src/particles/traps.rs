@@ -489,6 +489,33 @@ impl Spikes {
             .iter()
             .all(|spike| spike.stage == SpikeStage::Gone)
     }
+
+    /// Whether the spikes' strike window (`+0x7C` bit `0x400`, `0x7C0150`, `0x7C0960`) is open:
+    /// at least one spike has finished waiting and not every spike is gone.
+    pub fn active(&self) -> bool {
+        !self.done()
+            && self
+                .spikes
+                .iter()
+                .any(|spike| spike.stage != SpikeStage::Waits)
+    }
+
+    /// The `(wait, left)` strike window of these spikes (`0x7C0150`, `0x7C0960`): `wait` is the
+    /// earliest spike's models'-frame delay until it starts rising (`0x7C04B0`, `0x7C0CC0`), and
+    /// `left` is the span from that rise until the latest spike finishes sinking (`0.5 s` rise +
+    /// `stands` + `0.5 s` sink).
+    pub fn strike_window(&self) -> (f32, f32) {
+        let Some(first) = self.spikes.first() else {
+            return (0.0, 0.0);
+        };
+        let mut earliest = first.wait;
+        let mut latest = first.wait;
+        for spike in &self.spikes[1..] {
+            earliest = earliest.min(spike.wait);
+            latest = latest.max(spike.wait);
+        }
+        (earliest, latest - earliest + 1.0 + first.stands)
+    }
 }
 
 /// The pentagram's textures, its glow's colour and half side, its sparks' colour and half side,

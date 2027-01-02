@@ -931,10 +931,8 @@ pub fn raisable(caster: u32, (creature, class): (u32, u8), hostile: bool, spell:
 /// Anducar's demon's rings of flames (`0x528B72`): their radii and counts about the target's
 /// place, one at the centre, 8 at 160 and 12 at 320.
 pub const RINGS_OF_FLAMES: [(f32, u16); 3] = [(0.0, 1), (160.0, 8), (320.0, 12)];
-/// How fast the flames' wave goes out from the target's place, how long a flame rises, burns and
-/// fades, and the reach of its strikes, once a second (`0x7C04B0`, `0x5B1947`).
-pub const FLAMES_WAVE: f32 = 350.0;
-pub const FLAMES_LIFE: f32 = 1.75;
+/// Reach of each flame of Anducar's demon's rings, striking once a second while its spikes'
+/// `0x400` window holds (`0x7C04B0`, `0x5B1947`).
 pub const FLAMES_SIZE: f32 = 90.0;
 
 /// The terror sprinter mage's aura (`0x7C1390`): its life, its reach, the sprinters it gives its
@@ -1911,10 +1909,7 @@ const FAN_STEP: f32 = 100.0;
 /// The turn between neighbouring flames of a row of the fan, in radians (the float `0x8907C4`, at
 /// `0x529102`).
 const FAN_TURN: f32 = 0.25;
-/// The demon prince's fan's wave, its flames' life (rise, burn, fade) and their size
-/// (`0x7C0CC0`).
-const FAN_WAVE: f32 = 550.0;
-pub const FAN_LIFE: f32 = 1.5;
+/// Reach of each flame of the demon prince's fan (`0x7C0CC0`, `0x5B1AF0`).
 pub const FAN_SIZE: f32 = 70.0;
 /// The prince's types and the one kind of damage of each one's fan (the byte table `0x5B25BC`):
 /// 185 poison, 250 fire, 251 magic, 252 physical.
@@ -1927,14 +1922,13 @@ pub struct FanFlame {
     pub turn: f32,
     /// Its distance out from the prince along the turned line, in world units.
     pub along: f32,
-    /// The seconds it waits for the wave from the prince to come to it.
-    pub wait: f32,
 }
 
 /// The flames of the demon prince's fan, row by row out from him (`0x528FD9`; docs/re/arts.md,
 /// "The creatures' own spells"): [`FAN_ROWS`] rows [`FAN_STEP`] apart, each widening by a flame on
-/// either side every [`FAN_WIDENS`] rows, its flames [`FAN_TURN`] apart; each waits its distance
-/// over [`FAN_WAVE`]. The caller lays one where it may be walked on.
+/// either side every [`FAN_WIDENS`] rows, its flames [`FAN_TURN`] apart. The caller lays one where
+/// it may be walked on and times its strike window from its spikes' models'-frame delays
+/// (`crate::particles::Spikes::strike_window`).
 pub fn fan_flames() -> impl Iterator<Item = FanFlame> {
     (0..FAN_ROWS).flat_map(|k| {
         let side = i8::try_from(k / FAN_WIDENS).unwrap_or(0);
@@ -1942,7 +1936,6 @@ pub fn fan_flames() -> impl Iterator<Item = FanFlame> {
         (-side..=side).map(move |j| FanFlame {
             turn: FAN_TURN * f32::from(j),
             along,
-            wait: along / FAN_WAVE,
         })
     })
 }
@@ -1975,7 +1968,6 @@ mod tests {
         );
         let last = flames.last().copied().expect("a flame");
         assert!((last.turn - 0.75).abs() < 1e-6 && (last.along - 900.0).abs() < 1e-3);
-        assert!((last.wait - 900.0 / super::FAN_WAVE).abs() < 1e-6);
         assert!(flames.iter().any(|f| (f.turn + 0.75).abs() < 1e-6));
         let damages = [1.0, 2.0, 3.0, 4.0];
         assert_eq!(super::fan_damages(185, damages), [0.0, 0.0, 0.0, 4.0]);

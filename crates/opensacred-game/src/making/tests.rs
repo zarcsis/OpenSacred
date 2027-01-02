@@ -3168,4 +3168,77 @@ fn right_click_art_order_is_accepted_while_hero_is_pushed() {
     assert_eq!((making.art, making.target), (1059, foe));
 }
 
+#[test]
+fn ranged_weapon_bypasses_first_run_way_for_wood_elf_daemon_and_gladiator_1057_1059() {
+    // #7499 (`0x54A2A0`, `0x502348`, `0x50BF36`, `0x51B38A`; docs/re/effects.md, "The arts'
+    // streaks"): launch-1 `distance > 0` arts with a ranged weapon (`holding.0.ranged`) bypass
+    // the blocked straight-way check for Wood Elf (5), Daemon (9), and Gladiator (2) arts
+    // `1057..=1059`, while melee weapons and all other classes/arts still cancel when blocked.
+    let run = |kind: u32, art: u16, distance: i32, ranged: bool, walled: bool| -> bool {
+        let mut record = weapon_art(art, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+        record.launch = 1;
+        record.distance = distance;
+        let mut stage = Stage::new(kind, record);
+        // Wall across column `x == 3` (`column_walled(None)`); hero at `(2, 5)`, target at
+        // `(4, 5)` (`d = 2 * 53.67 ≈ 107.3`, within reach `115 ± 10` for melee `distance = 130`).
+        let heights = column_walled(if walled { None } else { Some(5) });
+        let here = crate::iso::ground(2.5, 5.5);
+        let there = crate::iso::ground(4.5, 5.5);
+        assert_eq!(
+            first_run_way((here, None), there, false, (&heights, false), |cell, at| {
+                heights.walkable_on(cell, at)
+            }),
+            !walled
+        );
+        stage.app.insert_resource(heights);
+        stage
+            .app
+            .world_mut()
+            .get_mut::<Transform>(stage.hero)
+            .unwrap()
+            .translation = here;
+        let target = stage.creature(there, true, 100);
+        let holds = opensacred_rules::fight::Holds {
+            weapon: true,
+            ranged,
+            class: if ranged { 7 } else { 1 },
+            ..Default::default()
+        };
+        stage.app.world_mut().entity_mut(stage.hero).insert((
+            crate::fight::Holding(holds),
+            Making {
+                art,
+                target,
+                point: Some(there),
+                level: None,
+            },
+        ));
+        stage.app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+        stage.app.update();
+        let world = stage.app.world();
+        world.get::<crate::attack::Attack>(stage.hero).is_some()
+            || world.get::<Playing>(stage.hero).is_some()
+    };
+
+    // Wood Elf, Daemon, and Gladiator 1057–1059 with a ranged weapon bypass the blocking wall.
+    assert!(run(5, 1061, 130, true, true), "Wood Elf 1061 with bow");
+    assert!(run(5, 1063, 130, true, true), "Wood Elf 1063 with bow");
+    assert!(run(9, 1092, 130, true, true), "Daemon 1092 with bow");
+    assert!(run(2, 1057, 130, true, true), "Gladiator 1057 with bow");
+    assert!(run(2, 1058, 130, true, true), "Gladiator 1058 with bow");
+    assert!(run(2, 1059, 130, true, true), "Gladiator 1059 with bow");
+
+    // Non-bypassing classes succeed with a clear line (`walled = false`) and cancel when blocked.
+    assert!(run(1, 1071, 130, true, false), "Seraphim 1071 clear");
+    assert!(!run(1, 1071, 130, true, true), "Seraphim 1071 blocked");
+    assert!(!run(4, 1067, 130, true, true), "Dark Elf 1067 blocked");
+    assert!(!run(6, 1075, 130, true, true), "Vampiress 1075 blocked");
+    assert!(!run(8, 1080, 130, true, true), "Dwarf 1080 non-gun blocked");
+
+    // Melee weapons (`ranged = false`) cancel when blocked.
+    assert!(!run(2, 1059, 130, false, true), "Gladiator 1059 melee");
+    assert!(!run(5, 1063, 130, false, true), "Wood Elf 1063 melee");
+    assert!(!run(9, 1092, 130, false, true), "Daemon 1092 melee");
+}
+
 mod effects;
