@@ -333,10 +333,17 @@ fn run(
             (ELEMENT_SPARK_HALF + r) * s,
             [small; 4],
         );
+        // Its beam is depth-tested at its place (`orders.at`); its signs, large glow and spark are
+        // drawn without the depth test (`0x789310`), so they sort ahead of the stone's own model
+        // (`orders.before_at` + `Quads::at_order`).
         let order = orders.at(origin);
-        for (mut quads, mesh) in [signs, beam, glow, spark].into_iter().zip(&shown.meshes) {
+        let before = orders.before_at(origin);
+        beam.in_order(order, origin);
+        for quads in [&mut signs, &mut glow, &mut spark] {
+            quads.at_order(before, origin);
+        }
+        for (quads, mesh) in [signs, beam, glow, spark].into_iter().zip(&shown.meshes) {
             if let Some(mut mesh) = meshes.get_mut(mesh) {
-                quads.in_order(order, origin);
                 quads.into_mesh(&mut mesh);
             }
         }
@@ -401,6 +408,52 @@ mod tests {
             assert_eq!(
                 world.get::<RenderLayers>(part),
                 Some(&RenderLayers::layer(iso::UNTINTED))
+            );
+        }
+    }
+
+    #[test]
+    fn signs_and_glows_sort_at_before_at_ahead_of_model_while_beam_stays_at_order() {
+        let back = -iso::forward();
+        let looked = iso::ground(10.0, 10.0);
+        let origin = iso::ground(15.5, 12.5);
+        let mut app = crate::fx::tests::looks_app();
+        app.init_resource::<Dice>()
+            .init_resource::<crate::fx::Preroll>();
+        let world = app.world_mut();
+        world.spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(looked - iso::forward() * iso::DISTANCE),
+        ));
+        let meshes: [Handle<Mesh>; 4] =
+            std::array::from_fn(|_| world.resource_mut::<Assets<Mesh>>().add(empty()));
+        world.spawn((
+            Stone(1),
+            GlobalTransform::from_translation(origin),
+            Shown {
+                stone: ElementStone::default(),
+                model: None,
+                meshes: meshes.clone(),
+            },
+        ));
+        crate::fx::tests::tick(world, 0.05);
+        world.run_system_cached(run).unwrap();
+
+        let [signs, beam, glow, spark] = &meshes;
+        let depth_of = |handle: &Handle<Mesh>| {
+            let quads = crate::fx::tests::quads_of(world, handle);
+            assert!(!quads.is_empty());
+            let (corners, _) = quads[0];
+            (origin + corners[0] - looked).dot(back)
+        };
+        let beam_depth = depth_of(beam);
+        // `before_at` puts quads 400 * SQUEEZE (4.0) units nearer the camera than the model root
+        // (and 4.2 units nearer than `orders.at` which sits BODY behind root).
+        for (label, handle) in [("signs", signs), ("glow", glow), ("spark", spark)] {
+            let d = depth_of(handle);
+            assert!(
+                d > beam_depth + 3.0,
+                "{label} depth ({d}) must sort ahead of beam depth ({beam_depth})"
             );
         }
     }

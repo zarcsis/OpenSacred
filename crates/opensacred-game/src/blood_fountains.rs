@@ -130,8 +130,8 @@ pub(crate) fn spurt_at_hit(commands: &mut Commands, creature: Entity, count: u8)
 #[derive(Resource, Default)]
 struct Material(Option<Option<Handle<crate::fx::Effect>>>);
 
-/// A fountain that spurts: its drops in the frame of its entity's place, where its creature fell,
-/// the bone it keeps to and the mesh its drops go into.
+/// A fountain that spurts: its drops in the frame of [`Self::origin`], the creature and bone it
+/// keeps to, and the mesh its drops go into.
 #[derive(Component)]
 struct Fountain {
     fountain: BloodFountain,
@@ -139,6 +139,8 @@ struct Fountain {
     creature: Entity,
     bone_name: &'static str,
     bone: Entity,
+    /// World origin in whose models' frame the fountain's particles live.
+    origin: Vec3,
     mesh: Handle<Mesh>,
 }
 
@@ -163,13 +165,13 @@ impl bevy::ecs::entity::MapEntities for SavedFountain {
 
 /// The fountains in `world` as a save keeps them (#3812).
 pub(crate) fn saved(world: &mut World) -> Vec<SavedFountain> {
-    let mut fountains = world.query::<(&Fountain, &Transform)>();
+    let mut fountains = world.query::<&Fountain>();
     fountains
         .iter(world)
-        .map(|(fountain, at)| SavedFountain {
+        .map(|fountain| SavedFountain {
             creature: fountain.creature,
             bone: fountain.bone_name,
-            at: at.translation,
+            at: fountain.origin,
             fountain: fountain.fountain.clone(),
         })
         .collect()
@@ -209,6 +211,7 @@ fn fountains_again(
                 creature,
                 bone_name: saved.bone,
                 bone,
+                origin: saved.at,
                 mesh: meshes.add(empty()),
             },
             Transform::from_translation(saved.at),
@@ -345,6 +348,7 @@ fn spurt(
                         creature: entity,
                         bone_name: name,
                         bone,
+                        origin: at.translation(),
                         mesh: meshes.add(empty()),
                     },
                     Transform::from_translation(at.translation()),
@@ -434,6 +438,7 @@ fn spurt_hits(
                             creature,
                             bone_name: names[0],
                             bone,
+                            origin: at.translation(),
                             mesh: meshes.add(empty()),
                         },
                         Transform::from_translation(at.translation()),
@@ -499,23 +504,29 @@ fn make(
 }
 
 /// Runs each fountain a frame on at its bone (`0x77BA90`): its drops leave along the bone's
-/// axis, its own `x`, and die on the ground where the creature fell; a fountain ends as its
-/// strength runs out, or as its bone goes.
+/// axis, its own `x`, and die on the ground at its creature's current elevation; a fountain ends
+/// as its strength runs out, or as its bone goes.
 fn run(
     mut commands: Commands,
     time: Res<Time>,
-    mut fountains: Query<(Entity, &mut Fountain, &Transform)>,
-    places: Query<&GlobalTransform>,
+    mut fountains: Query<(Entity, &mut Fountain, &mut Transform)>,
+    places: Query<&GlobalTransform, Without<Fountain>>,
     (mut dice, mut meshes, orders): (ResMut<Dice>, ResMut<Assets<Mesh>>, crate::fx::Orders),
 ) {
     let dt = time.delta_secs().min(0.1);
-    for (entity, mut fountain, transform) in &mut fountains {
+    for (entity, mut fountain, mut transform) in &mut fountains {
         let Ok(bone) = places.get(fountain.bone) else {
             commands.entity(entity).despawn();
             continue;
         };
-        let origin = transform.translation;
+        let creature_at = places
+            .get(fountain.creature)
+            .map(GlobalTransform::translation)
+            .unwrap_or(fountain.origin);
+        transform.translation = creature_at;
+        let origin = fountain.origin;
         let to = bolt_looks::models(bone.translation() - origin);
+        let ground = bolt_looks::models(creature_at - origin)[2];
         let axis = Vec3::from(bolt_looks::models(bone.affine().transform_vector3(Vec3::X)))
             .normalize_or_zero();
         let Fountain {
@@ -523,15 +534,16 @@ fn run(
             mesh,
             ..
         } = &mut *fountain;
-        system.update(dt, to, (axis.to_array(), 0.0), &mut dice.0);
+        system.update(dt, to, (axis.to_array(), ground), &mut dice.0);
         if system.done() {
             commands.entity(entity).despawn();
             continue;
         }
+        let shift = origin - creature_at;
         let mut quads = Quads::default();
         for particle in &system.system.particles {
             quads.push(
-                bolt_looks::world(particle.place),
+                shift + bolt_looks::world(particle.place),
                 particle.size * iso::MODEL_SCALE,
                 particle.angle,
                 (Vec2::ZERO, 1.0),
@@ -540,7 +552,7 @@ fn run(
         }
         if let Some(mut mesh) = meshes.get_mut(&*mesh) {
             // At its object's place in the order, as the original draws the system (#2188).
-            quads.in_order(orders.at(origin), origin);
+            quads.in_order(orders.at(creature_at), creature_at);
             quads.into_mesh(&mut mesh);
         }
     }
@@ -1031,5 +1043,83 @@ mod tests {
             .map(|f| f.creature)
             .collect();
         assert_eq!(fountains, vec![creature; 3]);
+    }
+
+    #[test]
+    fn walking_target_climbing_slope_updates_transform_and_drop_ground_plane() {
+        let mut app = crate::fx::tests::looks_app();
+        app.init_resource::<Dice>();
+        let creature = app
+            .world_mut()
+            .spawn(GlobalTransform::from_xyz(0.0, 0.0, 0.0))
+            .id();
+        let bone = app
+            .world_mut()
+            .spawn(GlobalTransform::from_xyz(0.0, 20.0, 0.0))
+            .id();
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(empty());
+        let mut fountain_state = BloodFountain::new(0);
+        // Seed one drop sitting at world height y = 40 (above spawn y = 0, below sloped y = 80).
+        fountain_state.system.particles.push(particles::Particle {
+            place: bolt_looks::models(Vec3::new(0.0, 40.0, 0.0)),
+            velocity: [0.0; 3],
+            buoyancy: 0.0,
+            size: 5.0,
+            life: 200.0,
+            angle: 0.0,
+            spin: 0.0,
+            layer: 0,
+            frame: 0,
+            colour: [1.0; 3],
+        });
+        let fountain = app
+            .world_mut()
+            .spawn((
+                Fountain {
+                    fountain: fountain_state,
+                    creature,
+                    bone_name: particles::BLOOD_BONES[0],
+                    bone,
+                    origin: Vec3::ZERO,
+                    mesh,
+                },
+                Transform::IDENTITY,
+            ))
+            .id();
+
+        // Walk the target up a slope to y = 80 (bone at y = 110).
+        let sloped = Vec3::new(60.0, 80.0, 0.0);
+        app.world_mut()
+            .entity_mut(creature)
+            .insert(GlobalTransform::from_translation(sloped));
+        app.world_mut()
+            .entity_mut(bone)
+            .insert(GlobalTransform::from_translation(sloped + Vec3::Y * 30.0));
+
+        crate::fx::tests::tick(app.world_mut(), 0.05);
+        app.world_mut().run_system_cached(run).unwrap();
+
+        assert_eq!(
+            app.world().get::<Transform>(fountain).unwrap().translation,
+            sloped
+        );
+        // Every surviving drop must lie above the updated ground plane y = 80 (the seeded y = 40
+        // drop died on the raised slope instead of falling toward the frozen spawn height y = 0).
+        let ground_z = bolt_looks::models(sloped)[2];
+        let particles = &app
+            .world()
+            .get::<Fountain>(fountain)
+            .unwrap()
+            .fountain
+            .system
+            .particles;
+        assert!(!particles.is_empty());
+        for p in particles {
+            assert!(
+                p.place[2] > ground_z,
+                "drop at z={} should have died below sloped ground z={ground_z}",
+                p.place[2]
+            );
+        }
     }
 }

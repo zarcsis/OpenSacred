@@ -26,6 +26,7 @@ use crate::{daynight, iso};
 
 /// An illusion that a script made, at its record's point on the plane of height 0.
 #[derive(Component, Debug, Clone, Copy)]
+#[require(crate::sectors::EndsIdle)]
 pub(crate) struct Illusion;
 
 /// What the illusions take, found at the first: the model, relative to the asset directory, the
@@ -41,6 +42,7 @@ struct Looks {
 /// An illusion that shows: its model and its lamp, its material, its clip once it plays and its
 /// life then, and its clock.
 #[derive(Component)]
+#[require(crate::sectors::EndsIdle)]
 struct Shown {
     model: Option<Entity>,
     lamp: Entity,
@@ -386,5 +388,51 @@ mod tests {
             app.world().get::<RenderLayers>(again),
             Some(&RenderLayers::layer(iso::UNTINTED))
         );
+    }
+
+    #[test]
+    fn demon_illusions_and_parts_end_outside_active_sectors() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let size = iso::CELL * opensacred_data::world::SIDE as f32;
+        let at = |x: f32, y: f32| Vec3::new((x + 0.5) * size, 0.0, (y + 0.5) * size);
+        let mut world = World::new();
+        world.spawn((
+            Transform::from_translation(at(50.0, 50.0)),
+            crate::hero::Body::standing(),
+        ));
+        let far_illusion = world
+            .spawn((Illusion, Transform::from_translation(at(52.0, 50.0))))
+            .id();
+        let far_model = world.spawn_empty().id();
+        let far_lamp = world.spawn_empty().id();
+        let far_shown = world
+            .spawn((
+                Transform::from_translation(at(52.0, 50.0)),
+                Shown {
+                    model: Some(far_model),
+                    lamp: far_lamp,
+                    material: Handle::default(),
+                    life: None,
+                    clock: 0.0,
+                },
+            ))
+            .id();
+        world.entity_mut(far_model).insert(Of(far_shown));
+        world.entity_mut(far_lamp).insert(Of(far_shown));
+        let near_illusion = world
+            .spawn((Illusion, Transform::from_translation(at(50.0, 50.0))))
+            .id();
+
+        world
+            .run_system_once(crate::sectors::end_idle)
+            .expect("end_idle runs");
+        world.run_system_once(orphans).expect("orphans runs");
+
+        assert!(world.get_entity(far_illusion).is_err());
+        assert!(world.get_entity(far_shown).is_err());
+        assert!(world.get_entity(far_model).is_err());
+        assert!(world.get_entity(far_lamp).is_err());
+        assert!(world.get_entity(near_illusion).is_ok());
     }
 }

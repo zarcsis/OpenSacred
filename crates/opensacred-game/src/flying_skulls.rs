@@ -51,6 +51,10 @@ struct Shown {
 #[derive(Component)]
 struct Alone;
 
+/// Ends the skull look of `0` at once with no trail fade (`+0x74 = 1`, `0x5A7E16`–`0x5A7E29`).
+#[derive(Component)]
+pub(crate) struct EndNow(pub(crate) Entity);
+
 /// A flying skull's look as a save keeps it (#3779, the epic #3753): its state and its place.
 /// A load gives a flying skull's to its skull made again (`spells::SavedSkull`), and makes one
 /// that outlives its skull again on its own.
@@ -217,20 +221,36 @@ fn turned(heading: Vec3) -> Quat {
 }
 
 /// Runs each skull's look a frame on (`0x7A5F40`, `0x7A6040`): its model at its wobbling point,
-/// turned to its heading, while it flies, and its trail; it goes with its last glow.
+/// turned to its heading, while it flies, and its trail; it goes with its last glow, or at once
+/// without fading when [`EndNow`] marks a destroyed caster or target (`+0x74 = 1`).
 fn fly(
     mut commands: Commands,
     time: Res<Time>,
     mut shown: Query<(Entity, &mut Shown)>,
     skulls: Query<(&Skull, &Transform)>,
+    end_now: Query<(Entity, &EndNow)>,
     mut transforms: Query<&mut Transform, Without<Skull>>,
     (mut dice, mut meshes, orders): (ResMut<Dice>, ResMut<Assets<Mesh>>, crate::fx::Orders),
 ) {
     let dt = time.delta_secs().min(0.1);
     let s = iso::MODEL_SCALE;
     let ramp = FlyingSkull::ramp();
+    let immediate: Vec<Entity> = end_now
+        .iter()
+        .map(|(marker, &EndNow(skull))| {
+            commands.entity(marker).despawn();
+            skull
+        })
+        .collect();
     for (entity, mut look) in &mut shown {
         let look = &mut *look;
+        if look.skull.is_some_and(|skull| immediate.contains(&skull)) {
+            if let Some(model) = look.model {
+                commands.entity(model).try_despawn();
+            }
+            commands.entity(entity).despawn();
+            continue;
+        }
         let heading = match look.skull.map(|skull| skulls.get(skull)) {
             Some(Ok((skull, place))) => {
                 look.place = place.translation;
@@ -311,5 +331,47 @@ mod tests {
         let want = iso::model_turn(skull_turn([1.0, 1.0]));
         let off = turned(heading).angle_between(want);
         assert!(off < 0.1_f32.to_radians(), "{off}");
+    }
+
+    #[test]
+    fn end_now_despawns_skull_look_and_model_immediately_without_fading() {
+        let mut app = crate::fx::tests::looks_app();
+        app.init_resource::<Dice>().insert_resource(Looks {
+            made: true,
+            model: None,
+            trail: None,
+        });
+        let make_shown = |world: &mut World, skull: Entity| {
+            let model = world.spawn(Transform::default()).id();
+            let mesh = world.resource_mut::<Assets<Mesh>>().add(empty());
+            let mut look = FlyingSkull::new(10.0);
+            let mut dice = Rng::of(1, 2, 3);
+            look.update(0.05, [0.0; 3], &mut dice);
+            let shown = world
+                .spawn(Shown {
+                    skull: Some(skull),
+                    look,
+                    model: Some(model),
+                    place: Vec3::ZERO,
+                    mesh,
+                })
+                .id();
+            (shown, model)
+        };
+        let immediate_skull = app.world_mut().spawn_empty().id();
+        let fading_skull = app.world_mut().spawn_empty().id();
+        let (immediate_shown, immediate_model) = make_shown(app.world_mut(), immediate_skull);
+        let (fading_shown, fading_model) = make_shown(app.world_mut(), fading_skull);
+        app.world_mut().spawn(EndNow(immediate_skull));
+        app.world_mut().despawn(immediate_skull);
+        app.world_mut().despawn(fading_skull);
+        crate::fx::tests::tick(app.world_mut(), 0.05);
+        app.world_mut().run_system_cached(fly).unwrap();
+        // Immediate end despawns both `Shown` and its model at once with no trail fade.
+        assert!(app.world().get_entity(immediate_shown).is_err());
+        assert!(app.world().get_entity(immediate_model).is_err());
+        // Normal end despawns the model and keeps `Shown` alive while its trail fades.
+        assert!(app.world().get_entity(fading_shown).is_ok());
+        assert!(app.world().get_entity(fading_model).is_err());
     }
 }

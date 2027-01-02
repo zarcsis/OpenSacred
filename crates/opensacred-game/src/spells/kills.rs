@@ -19,7 +19,10 @@ use super::*;
 pub(super) fn killed(
     died: On<Insert<Dies>>,
     mut commands: Commands,
-    arts: Option<Res<crate::arts::HeroArts>>,
+    (arts, heights): (
+        Option<Res<crate::arts::HeroArts>>,
+        Option<Res<crate::terrain::Heights>>,
+    ),
     dead: Query<
         (
             (&Dies, Option<&crate::undead::Rises>),
@@ -53,9 +56,15 @@ pub(super) fn killed(
             rate: (0.5, crate::sfx::Roll::None),
             factor: 1.0,
         });
-        // Its sign at the corpse, of the dead type's size (`doom_signs`).
+        // Its sign on the ground at the corpse (`0x636310`), of the dead type's size
+        // (`doom_signs`).
         let size = size.map_or(opensacred_rules::arrows::SIZE, |size| size.0);
-        crate::doom_signs::show(&mut commands, at.translation(), size);
+        let place = at.translation();
+        let on_ground = heights
+            .as_deref()
+            .and_then(|heights| heights.standing(place.x, place.z, way.and_then(|way| way.level)))
+            .map_or(place, |y| place.with_y(y));
+        crate::doom_signs::show(&mut commands, on_ground, size);
     }
     let tentacles = effects
         .timed()
@@ -137,5 +146,48 @@ pub(super) fn doom(time: Res<Time>, mut heroes: Query<&mut Effects, With<Body>>)
             .change(spells::DOOMED, |doom| {
                 doom.value = spells::doom_fades(doom.value, doom.whole, dt);
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn doom_kill_of_airborne_creature_places_sign_on_ground() {
+        let mut app = App::new();
+        app.insert_resource(crate::terrain::Heights::row(&[0x40; 4]))
+            .add_message::<crate::sfx::PlayAt>()
+            .add_observer(killed);
+
+        let mut effects = Effects::default();
+        effects.add(
+            opensacred_rules::fight::Effect::new(spells::DOOMED, 10.0),
+            60.0,
+        );
+        app.world_mut().spawn((Body::standing(), effects));
+
+        let airborne = crate::iso::ground(1.5, 0.5) + Vec3::Y * 180.0;
+        let foe = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(airborne),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        app.world_mut().entity_mut(foe).insert(Dies::default());
+        app.update();
+
+        let sign = app
+            .world_mut()
+            .query::<&crate::doom_signs::Unmade>()
+            .single(app.world())
+            .expect("doom sign spawned");
+        assert!(
+            sign.place.y.abs() < 1e-3,
+            "doom sign must sit on ground height 0, got y={}",
+            sign.place.y
+        );
+        assert_eq!(sign.place.xz(), airborne.xz());
     }
 }

@@ -29,6 +29,10 @@ pub(crate) struct Look(pub f32);
 #[derive(Component)]
 pub(crate) struct Ghostly;
 
+/// Ends the soul look of `0` at once with no fade (`+0x74 = 1`, `0x5A7E16`, `0x5A9AE0`).
+#[derive(Component)]
+pub(crate) struct EndNow(pub(crate) Entity);
+
 /// A soul's look, which outlives its object while its dots fade: its object while it lives, its
 /// dots, their dice, its place, and its parts' meshes, the dots' and the
 /// glow's.
@@ -185,18 +189,34 @@ fn show(
 }
 
 /// Runs each soul's look a frame on (`0x79CEB0`, `0x79CFB0`): while its object lives, dots along
-/// its way; its glow at its wobbling point; then its dots fade out and it goes.
+/// its way; its glow at its wobbling point; then its dots fade out and it goes, or ends at once
+/// without fading when [`EndNow`] marks a destroyed dummy or target (`+0x74 = 1`).
 fn fly(
     mut commands: Commands,
     time: Res<Time>,
     mut shown: Query<(Entity, &mut Shown)>,
     objects: Query<&GlobalTransform, With<Look>>,
+    end_now: Query<(Entity, &EndNow)>,
     (mut meshes, orders): (ResMut<Assets<Mesh>>, crate::fx::Orders),
 ) {
     let dt = time.delta_secs().min(0.1);
     let s = iso::MODEL_SCALE;
+    let immediate: Vec<Entity> = end_now
+        .iter()
+        .map(|(marker, &EndNow(object))| {
+            commands.entity(marker).despawn();
+            object
+        })
+        .collect();
     for (entity, mut look) in &mut shown {
         let look = &mut *look;
+        if look
+            .object
+            .is_some_and(|object| immediate.contains(&object))
+        {
+            commands.entity(entity).despawn();
+            continue;
+        }
         let ramp = look.soul.ramp();
         match look.object.map(|object| objects.get(object)) {
             Some(Ok(place)) => look.place = place.translation(),
@@ -253,6 +273,55 @@ impl Plugin for LostSoulsPlugin {
                 .chain()
                 .in_set(Playing)
                 .run_if(in_state(AppState::InGame)),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn end_now_despawns_soul_look_immediately_without_fading() {
+        let mut app = crate::fx::tests::looks_app();
+        app.init_resource::<Materials>();
+        let immediate = app
+            .world_mut()
+            .spawn((
+                Look(10.0),
+                Ghostly,
+                GlobalTransform::from_xyz(10.0, 0.0, 0.0),
+            ))
+            .id();
+        let fading = app
+            .world_mut()
+            .spawn((Look(10.0), GlobalTransform::from_xyz(50.0, 0.0, 0.0)))
+            .id();
+        app.world_mut().run_system_cached(show).unwrap();
+        // Step once so both emit dots.
+        crate::fx::tests::tick(app.world_mut(), 0.05);
+        app.world_mut().run_system_cached(fly).unwrap();
+        assert_eq!(
+            app.world_mut().query::<&Shown>().iter(app.world()).count(),
+            2
+        );
+        // Despawn `immediate` with `EndNow` and `fading` normally.
+        app.world_mut().spawn(EndNow(immediate));
+        app.world_mut().despawn(immediate);
+        app.world_mut().despawn(fading);
+        crate::fx::tests::tick(app.world_mut(), 0.05);
+        app.world_mut().run_system_cached(fly).unwrap();
+        // Only the normally fading soul remains; the `EndNow` one despawned immediately.
+        let remaining: Vec<Option<Entity>> = app
+            .world_mut()
+            .query::<&Shown>()
+            .iter(app.world())
+            .map(|s| s.object)
+            .collect();
+        assert_eq!(remaining, vec![None]);
+        assert_eq!(
+            app.world_mut().query::<&EndNow>().iter(app.world()).count(),
+            0
         );
     }
 }

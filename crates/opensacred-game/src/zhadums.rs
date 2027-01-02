@@ -22,10 +22,12 @@ use crate::iso;
 
 /// A zhadum that a script made, at its record's point raised by its height.
 #[derive(Component, Debug, Clone, Copy)]
+#[require(crate::sectors::EndsIdle)]
 pub(crate) struct Zhadum;
 
 /// A zhadum on guard: its rules and its glow's mesh.
 #[derive(Component)]
+#[require(crate::sectors::EndsIdle)]
 struct Guarding {
     zhadum: zhadum::Zhadum,
     mesh: Handle<Mesh>,
@@ -223,6 +225,7 @@ fn guard(
         )
         .collect();
     for (entity, mut guarding, place) in &mut zhadums {
+        guarding.zhadum.update(dt);
         let here = place.translation();
         let near: Vec<(Entity, [Vec3; 2])> = living
             .iter()
@@ -248,7 +251,6 @@ fn guard(
             crate::beams::lay(&mut commands, (End::At(here), End::At(to)), ZHADUM_BEAM);
             slays.write(crate::fight::Slay { target });
         }
-        guarding.zhadum.update(dt);
     }
 }
 
@@ -373,5 +375,76 @@ mod tests {
                 .map(|guarding| &guarding.zhadum),
             Some(&state)
         );
+    }
+
+    #[test]
+    fn guard_updates_before_strike_and_zhadum_ends_outside_active_sectors() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<Dice>()
+            .add_message::<crate::fight::Slay>()
+            .add_systems(Update, guard);
+
+        let origin = Vec3::new(100.0, 0.0, 100.0);
+        app.world_mut().spawn((
+            crate::hero::Body::standing(),
+            Transform::from_translation(origin),
+            GlobalTransform::from_translation(origin),
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 10,
+            },
+        ));
+        let zhadum_entity = app
+            .world_mut()
+            .spawn((
+                Zhadum,
+                Guarding {
+                    zhadum: zhadum::Zhadum::default(),
+                    mesh: Handle::default(),
+                },
+                Transform::from_translation(origin),
+                GlobalTransform::from_translation(origin),
+            ))
+            .id();
+
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(50));
+        app.update();
+
+        let state = &app.world().get::<Guarding>(zhadum_entity).unwrap().zhadum;
+        assert!(
+            (state.cooldown - 1.0).abs() < 1e-6,
+            "cooldown={}",
+            state.cooldown
+        );
+        assert!((state.hold - 1.0).abs() < 1e-6, "hold={}", state.hold);
+
+        // Move hero outside active 3 x 3 sectors and run `sectors::end_idle`.
+        let size = iso::CELL * opensacred_data::world::SIDE as f32;
+        let far_hero = Vec3::new(50.5 * size, 0.0, 50.5 * size);
+        let mut world = World::new();
+        world.spawn((
+            Transform::from_translation(far_hero),
+            crate::hero::Body::standing(),
+        ));
+        let far_zhadum = world
+            .spawn((
+                Zhadum,
+                Transform::from_translation(Vec3::new(52.5 * size, 0.0, 50.5 * size)),
+            ))
+            .id();
+        let near_zhadum = world
+            .spawn((Zhadum, Transform::from_translation(far_hero)))
+            .id();
+        world
+            .run_system_once(crate::sectors::end_idle)
+            .expect("end_idle runs");
+        assert!(world.get_entity(far_zhadum).is_err());
+        assert!(world.get_entity(near_zhadum).is_ok());
     }
 }
