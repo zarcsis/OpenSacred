@@ -5243,3 +5243,187 @@ fn behave_appends_child_and_onlooker_lines_without_wiping_active_says() {
     assert!(found_onlooker, "expected onlooker to append a line");
     assert!(found_child, "expected child to append a line");
 }
+
+#[test]
+fn sector_look_follows_sector_list_order_instead_of_weighing_hero_last() {
+    // #7480 (`0x542B20`, `0x5FEAF0`, `0x5FCB70`, `0x602D10`): `think` scans the sector's living
+    // objects in FIFO-append / swap-remove sector-list order rather than forcing the hero last.
+    let sector_size = crate::iso::CELL * 64.0;
+    let in_s0 = Vec3::new(1_000.0, 0.0, 1_000.0);
+    let in_s1 = Vec3::new(sector_size + 1_000.0, 0.0, 1_000.0);
+
+    let make_app = |seed: usize| {
+        let mut app = App::new();
+        let mut nearest = Nearest::default();
+        nearest.looked = true;
+        nearest.hero_idle = true;
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<crate::frame::WorldTick>()
+            .insert_resource(Minds {
+                rng: crate::seed::dice(seed),
+                specials_origin: None,
+            })
+            .init_resource::<SectorLists>()
+            .insert_resource(nearest)
+            .insert_resource(open_field())
+            .init_resource::<FightRules>()
+            .init_resource::<crate::fight::Experience>()
+            .add_systems(Update, think);
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        app
+    };
+
+    // Part A: verify SectorLists FIFO-append, swap-remove, and fresh-load hero-first order.
+    let mut app = make_app(1);
+    let hero = app
+        .world_mut()
+        .spawn((Transform::from_translation(in_s0), Body::standing()))
+        .id();
+    let spawn_npc = |world: &mut World, pos: Vec3, side: u8| {
+        let mut m = Mind::new(pos, 0x1, (false, false), None, [70.0, 180.0], (76, 2));
+        m.side = side;
+        world
+            .spawn((
+                m,
+                Transform::from_translation(pos),
+                InTheWay::of(0, 0, None),
+                Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+            ))
+            .id()
+    };
+    let npc_a = spawn_npc(app.world_mut(), in_s0 + Vec3::X * 50.0, 2);
+    let npc_b = spawn_npc(app.world_mut(), in_s1, 13);
+    app.update();
+    assert_eq!(
+        app.world().resource::<SectorLists>().entries((0, 0)),
+        &[hero, npc_a],
+        "fresh sector load puts hero first (`0x602D10`)"
+    );
+    // `npc_b` crosses into sector (0, 0): appended at tail (`0x5FCB70`).
+    app.world_mut()
+        .get_mut::<Transform>(npc_b)
+        .unwrap()
+        .translation = in_s0 + Vec3::X * 80.0;
+    app.update();
+    assert_eq!(
+        app.world().resource::<SectorLists>().entries((0, 0)),
+        &[hero, npc_a, npc_b]
+    );
+    // Hero leaves (0, 0): swap-remove moves tail `npc_b` into index 0 (`[npc_b, npc_a]`).
+    app.world_mut()
+        .get_mut::<Transform>(hero)
+        .unwrap()
+        .translation = in_s1;
+    app.update();
+    assert_eq!(
+        app.world().resource::<SectorLists>().entries((0, 0)),
+        &[npc_b, npc_a]
+    );
+    // Hero re-enters (0, 0): appended at tail (`[npc_b, npc_a, hero]`).
+    app.world_mut()
+        .get_mut::<Transform>(hero)
+        .unwrap()
+        .translation = in_s0;
+    app.update();
+    assert_eq!(
+        app.world().resource::<SectorLists>().entries((0, 0)),
+        &[npc_b, npc_a, hero]
+    );
+
+    // Part B: with the same RNG seed where look succeeds and both candidates pass `rand() % 3 != 0`,
+    // `think` picks the later entry in the sector list: `fighter` when `[hero, looker, fighter]`,
+    // and the hero (`None`) when `[fighter, looker, hero]`.
+    let run_order = |seed: usize, hero_enters_last: bool| -> Option<Option<Entity>> {
+        let mut app = make_app(seed);
+        let hero_start = if hero_enters_last { in_s1 } else { in_s0 };
+        let fighter_start = if hero_enters_last {
+            in_s0 + Vec3::X * 60.0
+        } else {
+            in_s1
+        };
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(hero_start),
+                Body::standing(),
+                crate::attack::Attack::ordered(Entity::PLACEHOLDER),
+            ))
+            .id();
+        // Dormant looker (flags 0x1, side 2) starts in (0, 0) while `looked = false`.
+        let mut looker_mind = Mind::new(in_s0, 0x1, (false, false), None, [70.0, 180.0], (76, 2));
+        looker_mind.side = 2;
+        looker_mind.level = 10;
+        let looker = app
+            .world_mut()
+            .spawn((
+                looker_mind,
+                Transform::from_translation(in_s0),
+                InTheWay::of(0, 0, None),
+                Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+            ))
+            .id();
+        // Fighting rival (side 13, hostile to side 2), closer than the hero (`60 <= 120`).
+        let mut fighter_mind = Mind::new(
+            fighter_start,
+            0x1,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 13),
+        );
+        fighter_mind.side = 13;
+        fighter_mind.level = 1;
+        assert!(fighter_mind.send_at_hero());
+        let fighter = app
+            .world_mut()
+            .spawn((
+                fighter_mind,
+                Transform::from_translation(fighter_start),
+                InTheWay::of(0, 0, None),
+                Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+            ))
+            .id();
+        // Tick 1 (unseen): populates sector lists with the earlier occupant.
+        app.world_mut().resource_mut::<Nearest>().looked = false;
+        app.update();
+        // Tick 2: the later occupant moves into (0, 0), and looker wakes with hero at 120.
+        app.world_mut()
+            .get_mut::<Transform>(hero)
+            .unwrap()
+            .translation = in_s0 + Vec3::X * 120.0;
+        app.world_mut()
+            .get_mut::<Transform>(fighter)
+            .unwrap()
+            .translation = in_s0 + Vec3::X * 60.0;
+        app.world_mut().resource_mut::<Nearest>().looked = true;
+        app.world_mut().resource_mut::<Minds>().rng = crate::seed::dice(seed);
+        app.update();
+        let mind = app.world().get::<Mind>(looker).unwrap();
+        mind.fighting().then(|| mind.foe())
+    };
+
+    let flipped = (0_usize..128).any(|seed| {
+        let fighter_last = run_order(seed, false);
+        let hero_last = run_order(seed, true);
+        matches!((fighter_last, hero_last), (Some(Some(_)), Some(None)))
+    });
+    assert!(
+        flipped,
+        "expected a seed where both candidates pass their roll so the sector-list tail wins: \
+         fighter when [hero, looker, fighter] and hero when [fighter, looker, hero]"
+    );
+}
