@@ -15,7 +15,9 @@ use opensacred_rules::particles::{self, BurningBone};
 
 use crate::beams::BONES;
 use crate::frame::{Playing, Unpaused};
-use crate::fx::{Effect, Quads, empty, particle_texture, whole_material};
+use crate::fx::{
+    BoneMesh, BoneMeshes, Effect, LaidApart, Quads, empty, particle_texture, whole_material,
+};
 use crate::game::{AppState, Data};
 use crate::spawning::Rng;
 use crate::{bolt_looks, daynight, iso};
@@ -69,15 +71,16 @@ enum Kind {
     Again(usize, BurningBone),
 }
 
-/// A bone that burns: its flames in the frame of its entity's place, its creature, the bone of
-/// the table of bones' names (`beams::BONES`) and its node, and the mesh its flames go
-/// into.
+/// A bone that burns: its flames in the frame of [`Self::origin`], its creature, the bone of the
+/// table of bones' names (`beams::BONES`) and its node, and the mesh its flames go into.
 #[derive(Component)]
 struct Burning {
     bone: BurningBone,
     target: Entity,
     index: usize,
     joint: Option<Entity>,
+    /// World origin in whose models' frame the flames' particles live.
+    origin: Vec3,
     mesh: Handle<Mesh>,
 }
 
@@ -264,53 +267,103 @@ fn make(
                         Transform::IDENTITY,
                         NoFrustumCulling,
                         RenderLayers::layer(iso::UNTINTED),
+                        BoneMesh,
                     ));
                 });
             }
-            shown.insert(Burning {
-                bone,
-                target,
-                index,
-                joint,
-                mesh,
-            });
+            let shown_id = shown
+                .insert(Burning {
+                    bone,
+                    target,
+                    index,
+                    joint,
+                    origin: at.translation(),
+                    mesh,
+                })
+                .id();
+            crate::buildings::follow_layer(&mut commands, shown_id, vec![target]);
         }
     }
 }
 
-/// Burns each bone a frame on at its creature's bone (`0x7754B0`), its flames rising in the world;
-/// it goes with its last flame, or as its creature goes, a flame at the head giving its creature's
-/// [`Gates`] back.
+/// Burns each bone a frame on at its creature's bone (`0x7754B0`), its light moving with its
+/// bearer and hiding with it on closed floors, its flames rising in the world; it goes with its
+/// last flame, or as its creature goes, a flame at the head giving its creature's [`Gates`] back.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments, grouped"
+)]
 fn run(
     mut commands: Commands,
     (time, mut gates): (Res<Time>, ResMut<Gates>),
-    mut burning: Query<(Entity, &mut Burning, &Transform)>,
-    places: Query<&GlobalTransform>,
+    mut burning: Query<
+        (
+            Entity,
+            &mut Burning,
+            (&mut Transform, &mut GlobalTransform),
+            Option<&mut Visibility>,
+            Option<&crate::buildings::Layered>,
+        ),
+        LaidApart,
+    >,
+    places: Query<
+        (
+            &GlobalTransform,
+            Option<&Visibility>,
+            Option<&InheritedVisibility>,
+        ),
+        (Without<Burning>, Without<BoneMesh>),
+    >,
     (children, bones, worn): (
         Query<&Children>,
         Query<(&Name, &GlobalTransform)>,
         crate::making::Worn,
     ),
-    (mut dice, mut meshes, orders): (ResMut<Dice>, ResMut<Assets<Mesh>>, crate::fx::Orders),
+    (mut dice, mut meshes, orders, mut laid): (
+        ResMut<Dice>,
+        ResMut<Assets<Mesh>>,
+        crate::fx::Orders,
+        BoneMeshes,
+    ),
 ) {
     let dt = time.delta_secs().min(0.1);
     let s = iso::MODEL_SCALE;
     let grid = particles::BURNING_BONE_GRID;
-    for (entity, mut fire, place) in &mut burning {
-        if places.get(fire.target).is_err() {
+    for (entity, mut fire, (mut transform, mut global), vis, layered) in &mut burning {
+        let Ok((target_place, target_vis, target_inherited)) = places.get(fire.target) else {
             ends(&mut commands, entity, &fire, &mut gates);
             continue;
+        };
+        let target_at = target_place.translation();
+        let target_hidden = target_vis.is_some_and(|v| *v == Visibility::Hidden)
+            || target_inherited.is_some_and(|v| !v.get());
+        if let Some(mut vis) = vis {
+            if target_hidden {
+                vis.set_if_neq(Visibility::Hidden);
+            } else if layered.is_none() {
+                vis.set_if_neq(Visibility::Inherited);
+            }
         }
+        crate::fx::lay(
+            target_at,
+            (&mut transform, &mut global),
+            children.get(entity).ok(),
+            &mut laid,
+        );
         if fire.joint.is_none() {
             fire.joint = joint(fire.target, fire.index, &children, (&bones, &worn));
         }
         let at = fire
             .joint
-            .and_then(|joint| places.get(joint).ok())
-            .or_else(|| places.get(fire.target).ok())
-            .map(GlobalTransform::translation)
-            .unwrap_or(place.translation);
-        let to = bolt_looks::models(at - place.translation);
+            .and_then(|joint| {
+                places
+                    .get(joint)
+                    .ok()
+                    .map(|(place, ..)| place.translation())
+            })
+            .unwrap_or(target_at);
+        let origin = fire.origin;
+        let to = bolt_looks::models(at - origin);
         let Burning { bone, mesh, .. } = &mut *fire;
         bone.update(dt, to, &mut dice.0);
         if bone.done() {
@@ -318,13 +371,14 @@ fn run(
             continue;
         }
         let grey = bone.grey;
+        let shift = origin - target_at;
         let mut quads = Quads::default();
         for particle in &bone.system.particles {
             let frame = particles::age_frame(particle.life, grid);
             let side = f32::from(grid);
             let corner = Vec2::new(f32::from(frame % grid), f32::from(frame / grid)) / side;
             quads.push(
-                bolt_looks::world(particle.place),
+                shift + bolt_looks::world(particle.place),
                 particle.size * s,
                 particle.angle,
                 (corner, 1.0 / side),
@@ -334,7 +388,7 @@ fn run(
         if let Some(mut mesh) = meshes.get_mut(&*mesh) {
             // At the place of the creature it burns, each quad at its own depth from the root, as
             // the original draws the system after the creature it follows (#3458).
-            quads.in_order(orders.borne_by(fire.target), place.translation);
+            quads.in_order(orders.borne_by(fire.target), target_at);
             quads.into_mesh(&mut mesh);
         }
     }
@@ -403,6 +457,7 @@ mod tests {
             target,
             index: 3,
             joint: None,
+            origin: Vec3::ZERO,
             mesh: Handle::default(),
         });
         let ask = |world: &mut World, arrow: bool| {
@@ -452,6 +507,7 @@ mod tests {
             target,
             index,
             joint: None,
+            origin: Vec3::ZERO,
             mesh: Handle::default(),
         };
         for (index, held) in [(3, true), (HEAD, false)] {
@@ -501,5 +557,73 @@ mod tests {
             .filter(|&i| names.contains(&BONES[i]))
             .collect();
         assert_eq!(lit, expected);
+    }
+
+    #[test]
+    fn burning_bone_light_follows_moving_target_and_hides_on_closed_floor() {
+        let mut app = crate::fx::tests::looks_app();
+        app.init_resource::<Dice>()
+            .init_resource::<Material>()
+            .init_resource::<Gates>()
+            .add_message::<crate::sfx::Play>();
+        let floor_layer = crate::buildings::Layered {
+            building: Some((3, 4)),
+            layer: 2,
+            open: false,
+        };
+        let target = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_xyz(10.0, 0.0, 20.0),
+                Visibility::Inherited,
+                InheritedVisibility::VISIBLE,
+                floor_layer,
+            ))
+            .id();
+        app.world_mut().spawn(Unmade {
+            target,
+            kind: Kind::Head,
+        });
+        app.world_mut().run_system_cached(make).unwrap();
+        let (burning_entity, layered, layer_of) = app
+            .world_mut()
+            .query_filtered::<(
+                Entity,
+                Option<&crate::buildings::Layered>,
+                Option<&crate::buildings::LayerOf>,
+            ), With<Burning>>()
+            .single(app.world())
+            .expect("Burning spawned");
+        assert_eq!(layered, Some(&floor_layer));
+        assert_eq!(layer_of, Some(&crate::buildings::LayerOf(target)));
+
+        // Move target and hide it (as on a closed building floor).
+        let moved = Vec3::new(150.0, 20.0, 240.0);
+        app.world_mut().entity_mut(target).insert((
+            GlobalTransform::from_translation(moved),
+            Visibility::Hidden,
+            InheritedVisibility::HIDDEN,
+        ));
+        crate::fx::tests::tick(app.world_mut(), 0.05);
+        app.world_mut().run_system_cached(run).unwrap();
+
+        assert_eq!(
+            app.world()
+                .get::<Transform>(burning_entity)
+                .unwrap()
+                .translation,
+            moved
+        );
+        assert_eq!(
+            app.world()
+                .get::<GlobalTransform>(burning_entity)
+                .unwrap()
+                .translation(),
+            moved
+        );
+        assert_eq!(
+            *app.world().get::<Visibility>(burning_entity).unwrap(),
+            Visibility::Hidden
+        );
     }
 }

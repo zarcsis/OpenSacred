@@ -318,8 +318,15 @@ fn home(
         let neck = crate::making::bone(soul.to, &NECK, &children, (&bones, &worn))
             .unwrap_or(at.translation);
         let way = neck - transform.translation;
-        let step = (soul_speed(soul.age) * dt).min(way.length());
-        let next = transform.translation + way.normalize_or_zero() * step;
+        let dir = way.normalize_or_zero();
+        let ground = dir.xz().normalize_or_zero();
+        let scale = if ground != Vec2::ZERO {
+            opensacred_rules::flight::scale(crate::iso::fx_frame(), crate::iso::spot(ground))
+        } else {
+            crate::iso::MODEL_SCALE
+        };
+        let step = (soul_speed(soul.age) * scale * dt).min(way.length());
+        let next = transform.translation + dir * step;
         if !heights.walkable_on(paths::cell_of(next.x, next.z), soul.level) {
             commands.entity(entity).despawn();
             commands.spawn((
@@ -488,11 +495,13 @@ mod tests {
         // `⌊2.5⌋`, `⌊5⌋`, `⌊7.5⌋`, … times 0.25.
         let start = Vec3::new(100.0, 0.0, 100.0);
         let (mut world, _, soul) = flying(Vec3::new(100.0, 0.0, 3000.0), start);
+        let scale =
+            opensacred_rules::flight::scale(crate::iso::fx_frame(), crate::iso::spot(Vec2::Y));
         let mut at = start;
         for step in [0.5, 1.25, 1.75, 2.5, 3.0, 3.75, 4.25, 5.0] {
             let next = flown(&mut world, soul, 0.25);
             assert!(
-                (next - at - Vec3::Z * step).length() < 1e-3,
+                (next - at - Vec3::Z * (step * scale)).length() < 1e-3,
                 "{step}: {at} to {next}"
             );
             at = next;
@@ -766,5 +775,51 @@ mod tests {
             .advance_by(std::time::Duration::from_millis(50));
         world.run_system_once(home).unwrap();
         assert_eq!(world.get::<Health>(elf).unwrap().current, 0);
+    }
+
+    #[test]
+    fn homing_soul_scales_speed_by_flight_scale_along_screen_x() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.insert_resource(open_ground());
+        let start = crate::iso::ground(8.0, 8.0);
+        let screen_x = crate::iso::right().xz().normalize();
+        let target_pos = start + Vec3::new(screen_x.x, 0.0, screen_x.y) * 500.0;
+        let elf = world
+            .spawn((
+                Body::standing(),
+                Transform::from_translation(target_pos),
+                Health {
+                    current: 100,
+                    most: 200,
+                    level: 10,
+                },
+            ))
+            .id();
+        let soul = world
+            .spawn((
+                Soul {
+                    to: elf,
+                    level: None,
+                    age: 4.0,
+                    heals: 50,
+                },
+                Transform::from_translation(start),
+            ))
+            .id();
+        // Advance 1 s so `soul.age` reaches 5.0 (`soul_speed(5.0) == 50.0`).
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs(1));
+        world.run_system_once(home).unwrap();
+        let moved = (world.get::<Transform>(soul).unwrap().translation - start).length();
+        let expected = 50.0
+            * opensacred_rules::flight::scale(crate::iso::fx_frame(), crate::iso::spot(screen_x));
+        assert!(
+            (moved - expected).abs() < 1e-3,
+            "expected step {expected}, got {moved}"
+        );
     }
 }

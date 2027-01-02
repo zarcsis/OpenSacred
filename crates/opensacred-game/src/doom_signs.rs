@@ -18,8 +18,8 @@ use crate::iso;
 
 /// A sign to make: the corpse's place and its type's size.
 #[derive(Component)]
-struct Unmade {
-    place: Vec3,
+pub(crate) struct Unmade {
+    pub(crate) place: Vec3,
     size: f32,
 }
 

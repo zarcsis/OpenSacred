@@ -322,6 +322,11 @@ fn fly(
     let base = rules.slave_speed();
     for (entity, mut flying, mut at) in &mut slaves {
         let flying = &mut *flying;
+        if !flying.slave.update(dt, &mut dice.0) {
+            debug!("shaddar slaves: {entity} ends");
+            commands.entity(entity).despawn();
+            continue;
+        }
         let here = at.translation;
         if !flying.slave.fading {
             let speed = flying.slave.speed(base);
@@ -388,10 +393,6 @@ fn fly(
                     flying.slave.bounce(&mut dice.0);
                 }
             }
-        }
-        if !flying.slave.update(dt, &mut dice.0) {
-            debug!("shaddar slaves: {entity} ends");
-            commands.entity(entity).despawn();
         }
     }
 }
@@ -834,5 +835,101 @@ mod tests {
         assert!(world.get_entity(far_slave).is_err());
         assert!(world.get_entity(far_flying).is_err());
         assert!(world.get_entity(near_slave).is_ok());
+    }
+
+    #[test]
+    fn touching_shaddar_on_flash_expiry_frame_hunts_red_with_full_cooldown() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<Dice>()
+            .insert_resource(crate::terrain::Heights::row(&[0x40; 8]))
+            .insert_resource(crate::fight::Rules::default())
+            .add_message::<crate::fight::Burn>()
+            .add_systems(Update, fly);
+
+        let origin = iso::ground(2.5, 0.5);
+        let hero = app
+            .world_mut()
+            .spawn((
+                crate::hero::Body::standing(),
+                Transform::from_translation(origin + Vec3::X * 300.0),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 10,
+                },
+            ))
+            .id();
+        app.world_mut().spawn((
+            crate::ai::Mind::new(
+                origin,
+                1,
+                (true, false),
+                None,
+                [70.0, 180.0],
+                (shaddar::SHADDAR, 10),
+            ),
+            crate::crowd::InTheWay::of(0, 0, None),
+            Transform::from_translation(origin),
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 10,
+            },
+        ));
+        let mut slave = shaddar::Slave::new(&mut Rng::of(1, 2, 3));
+        slave.red = true;
+        slave.flash = 0.05;
+        slave.cooldown = 0.0;
+        let flying = app
+            .world_mut()
+            .spawn((
+                Flying {
+                    slave,
+                    target: None,
+                    mesh: Handle::default(),
+                },
+                Transform::from_translation(origin),
+            ))
+            .id();
+        // Second slave hunting hero right on top of hero: strike sets `cooldown = 1.0` without
+        // losing `dt`.
+        let mut hunter_slave = shaddar::Slave::new(&mut Rng::of(4, 5, 6));
+        hunter_slave.hunting = true;
+        hunter_slave.red = true;
+        hunter_slave.cooldown = 0.0;
+        let hunter = app
+            .world_mut()
+            .spawn((
+                Flying {
+                    slave: hunter_slave,
+                    target: Some(hero),
+                    mesh: Handle::default(),
+                },
+                Transform::from_translation(origin + Vec3::X * 300.0),
+            ))
+            .id();
+
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(50));
+        app.update();
+
+        let after = &app.world().get::<Flying>(flying).unwrap().slave;
+        assert!(after.hunting, "touching Shaddar must start hunting");
+        assert!(
+            after.red,
+            "update(dt) must run before act so flash expiry does not clear red"
+        );
+        assert_eq!(
+            app.world().get::<Flying>(flying).unwrap().target,
+            Some(hero)
+        );
+        let after_strike = &app.world().get::<Flying>(hunter).unwrap().slave;
+        assert!(
+            (after_strike.cooldown - 1.0).abs() < 1e-6,
+            "newly set strike cooldown must not lose dt, got {}",
+            after_strike.cooldown
+        );
     }
 }

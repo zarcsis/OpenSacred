@@ -172,6 +172,10 @@ pub(super) fn skulls(
                 .is_some_and(|target| !entities.contains(target))
         {
             debug!("spells: the skull {entity} ends, its caster or target gone");
+            commands.spawn((
+                crate::flying_skulls::EndNow(entity),
+                DespawnOnExit(AppState::InGame),
+            ));
             commands.entity(entity).despawn();
             continue;
         }
@@ -215,6 +219,10 @@ pub(super) fn skulls(
                 None => casters.get(whom).ok().map(|at| at.translation),
             })
         else {
+            commands.spawn((
+                crate::flying_skulls::EndNow(entity),
+                DespawnOnExit(AppState::InGame),
+            ));
             commands.entity(entity).despawn();
             continue;
         };
@@ -301,5 +309,93 @@ pub(super) fn skulls(
         if skull.target.is_none() {
             commands.entity(entity).despawn();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn destroyed_caster_or_target_marks_flying_skull_for_immediate_end() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .insert_resource(crate::terrain::Heights::row(&[0x40; 4]))
+            .insert_resource(Dice(crate::seed::dice(1)))
+            .add_systems(Update, skulls);
+
+        let caster = app
+            .world_mut()
+            .spawn((Body::standing(), Transform::default()))
+            .id();
+        let gone_caster = app
+            .world_mut()
+            .spawn((Body::standing(), Transform::default()))
+            .id();
+        app.world_mut().despawn(gone_caster);
+        let gone_target = app.world_mut().spawn_empty().id();
+        app.world_mut().despawn(gone_target);
+
+        let no_caster = app
+            .world_mut()
+            .spawn((
+                Skull {
+                    caster: gone_caster,
+                    target: None,
+                    direction: Vec3::X,
+                    curse: 10.0,
+                    bleeds: 5.0,
+                    level: None,
+                    left: 5.0,
+                },
+                Transform::default(),
+            ))
+            .id();
+        let no_target = app
+            .world_mut()
+            .spawn((
+                Skull {
+                    caster,
+                    target: Some(gone_target),
+                    direction: Vec3::X,
+                    curse: 10.0,
+                    bleeds: 5.0,
+                    level: None,
+                    left: 5.0,
+                },
+                Transform::default(),
+            ))
+            .id();
+        // Normal timeout must NOT spawn `EndNow` so trail fades out.
+        let timed_out = app
+            .world_mut()
+            .spawn((
+                Skull {
+                    caster,
+                    target: None,
+                    direction: Vec3::X,
+                    curse: 10.0,
+                    bleeds: 5.0,
+                    level: None,
+                    left: 0.01,
+                },
+                Transform::from_translation(crate::iso::ground(1.5, 0.5)),
+            ))
+            .id();
+
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(50));
+        app.update();
+
+        let ended: Vec<Entity> = app
+            .world_mut()
+            .query::<&crate::flying_skulls::EndNow>()
+            .iter(app.world())
+            .map(|e| e.0)
+            .collect();
+        assert!(ended.contains(&no_caster));
+        assert!(ended.contains(&no_target));
+        assert!(!ended.contains(&timed_out));
     }
 }

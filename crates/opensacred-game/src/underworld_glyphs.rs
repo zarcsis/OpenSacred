@@ -454,10 +454,13 @@ fn run(
                     UW_GLOW_HALF * s,
                     [UW_GLOW_COLOUR; 4],
                 );
-                let order = orders.at(origin);
-                for (mut quads, mesh) in [rings, glow].into_iter().zip(&shown.meshes) {
+                // Its rings are depth-tested at its place (`orders.at`); its glow is drawn without
+                // the depth test, so it sorts ahead of the glyph's own model
+                // (`orders.before_at` + `Quads::at_order`).
+                rings.in_order(orders.at(origin), origin);
+                glow.at_order(orders.before_at(origin), origin);
+                for (quads, mesh) in [rings, glow].into_iter().zip(&shown.meshes) {
                     if let Some(mut mesh) = meshes.get_mut(mesh) {
-                        quads.in_order(order, origin);
                         quads.into_mesh(&mut mesh);
                     }
                 }
@@ -581,5 +584,49 @@ mod tests {
                     .is_some()
             );
         }
+    }
+
+    #[test]
+    fn lock_glyph_glow_sorts_at_before_at_ahead_of_rings_and_model() {
+        let back = -iso::forward();
+        let looked = iso::ground(10.0, 10.0);
+        let origin = iso::ground(15.5, 12.5);
+        let mut app = crate::fx::tests::looks_app();
+        app.init_resource::<Dice>()
+            .init_resource::<crate::fx::Preroll>()
+            .init_asset::<ModelMaterial>();
+        let world = app.world_mut();
+        world.spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(looked - iso::forward() * iso::DISTANCE),
+        ));
+        let rings = world.resource_mut::<Assets<Mesh>>().add(empty());
+        let glow = world.resource_mut::<Assets<Mesh>>().add(empty());
+        let mut glyph_dice = Rng::of(1, 2, 3);
+        world.spawn((
+            GlobalTransform::from_translation(origin),
+            Shown {
+                run: Run::Glyph(UwGlyph::new(&mut glyph_dice)),
+                models: Vec::new(),
+                passes: Vec::new(),
+                untinted: true,
+                meshes: vec![rings.clone(), glow.clone()],
+            },
+        ));
+        crate::fx::tests::tick(world, 0.05);
+        world.run_system_cached(run).unwrap();
+
+        let depth_of = |handle: &Handle<Mesh>| {
+            let quads = crate::fx::tests::quads_of(world, handle);
+            assert!(!quads.is_empty());
+            let (corners, _) = quads[0];
+            (origin + corners[0] - looked).dot(back)
+        };
+        let rings_depth = depth_of(&rings);
+        let glow_depth = depth_of(&glow);
+        assert!(
+            glow_depth > rings_depth + 3.0,
+            "glyph glow depth ({glow_depth}) must sort ahead of rings depth ({rings_depth})"
+        );
     }
 }

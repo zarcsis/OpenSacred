@@ -255,6 +255,10 @@ fn fly(
     for (entity, mut ghost, mut transform) in &mut ghosts {
         if !dummies.contains(ghost.dummy) {
             debug!("dryad ghosts: {entity} ends, its dummy gone or dead");
+            commands.spawn((
+                crate::lost_souls::EndNow(entity),
+                DespawnOnExit(AppState::InGame),
+            ));
             commands.entity(entity).despawn();
             continue;
         }
@@ -313,6 +317,10 @@ fn fly(
         );
         if state == Hunt::Ends {
             debug!("dryad ghosts: {entity} ends, its target gone");
+            commands.spawn((
+                crate::lost_souls::EndNow(entity),
+                DespawnOnExit(AppState::InGame),
+            ));
             commands.entity(entity).despawn();
             continue;
         }
@@ -338,8 +346,9 @@ fn fly(
         let (mut heading, step) = flight(ghost.heading, aim - here, speed, dt);
         let mut next = here + step;
         if let Some(heights) = heights.as_deref() {
-            // A cell it may not walk on turns it back where it was; the ground turns it up.
-            if !heights.walkable_on(crate::paths::cell_of(next.x, next.z), level) {
+            // A cell it may not pass (`0x636D20`, passing nibble-2 cells) turns it back where it
+            // was; the ground turns it up.
+            if !heights.passes(crate::paths::cell_of(next.x, next.z), level) {
                 heading = Vec3::new(-heading.x, heading.y, -heading.z);
                 next = here;
             }
@@ -604,5 +613,126 @@ mod tests {
                 cooldown: 0.3,
             })
         );
+    }
+
+    #[test]
+    fn ghost_passes_nibble_2_cells_and_ends_look_immediately_on_dead_dummy_or_gone_target() {
+        let mut app = App::new();
+        // Cell 1 has low nibble 2 (`0x42`): not `walkable_on`, but `passes` (`0x636D20`).
+        app.init_resource::<Time>()
+            .insert_resource(Heights::row(&[0x40, 0x42, 0x40, 0x40]))
+            .add_message::<Hit>()
+            .add_systems(Update, fly);
+
+        let dummy_mind = || {
+            ai::Mind::new(
+                Vec3::ZERO,
+                1,
+                (true, false),
+                None,
+                [10.0, 20.0],
+                (opensacred_rules::undead::DUMMY, 10),
+            )
+        };
+        let prey_pos = iso::ground(2.5, 0.5);
+        let prey = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(prey_pos),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                Body::standing(),
+            ))
+            .id();
+        // 1. Ghost flies across nibble-2 cell (1, 0) instead of bouncing back.
+        let dummy = app
+            .world_mut()
+            .spawn((
+                Dummy,
+                dummy_mind(),
+                Transform::from_translation(iso::ground(0.95, 0.5)),
+            ))
+            .id();
+        let start = iso::ground(0.95, 0.5);
+        let flyer = app
+            .world_mut()
+            .spawn((
+                Ghost {
+                    dummy,
+                    level: None,
+                    placed: true,
+                    target: Some(prey),
+                    heading: Vec3::X,
+                    cooldown: 1.0,
+                },
+                Transform::from_translation(start),
+            ))
+            .id();
+        // 2. Dead dummy emits `lost_souls::EndNow`.
+        let dead_dummy = app
+            .world_mut()
+            .spawn((Dummy, dummy_mind(), Transform::default(), Dies::default()))
+            .id();
+        let dead_dummy_ghost = app
+            .world_mut()
+            .spawn((
+                Ghost {
+                    dummy: dead_dummy,
+                    level: None,
+                    placed: true,
+                    target: Some(prey),
+                    heading: Vec3::X,
+                    cooldown: 1.0,
+                },
+                Transform::from_translation(iso::ground(0.5, 0.5)),
+            ))
+            .id();
+        // 3. Destroyed target (`Hunt::Ends`) emits `lost_souls::EndNow`.
+        let live_dummy = app
+            .world_mut()
+            .spawn((Dummy, dummy_mind(), Transform::default()))
+            .id();
+        let gone_target = app.world_mut().spawn_empty().id();
+        app.world_mut().despawn(gone_target);
+        let gone_target_ghost = app
+            .world_mut()
+            .spawn((
+                Ghost {
+                    dummy: live_dummy,
+                    level: None,
+                    placed: true,
+                    target: Some(gone_target),
+                    heading: Vec3::X,
+                    cooldown: 1.0,
+                },
+                Transform::from_translation(iso::ground(0.5, 0.5)),
+            ))
+            .id();
+
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(100));
+        app.update();
+
+        let moved = app.world().get::<Transform>(flyer).unwrap().translation;
+        assert!(
+            moved.x > iso::CELL,
+            "ghost must cross nibble-2 cell (x={}), got x={}",
+            iso::CELL,
+            moved.x
+        );
+        assert!(app.world().get_entity(dead_dummy_ghost).is_err());
+        assert!(app.world().get_entity(gone_target_ghost).is_err());
+        let ended: Vec<Entity> = app
+            .world_mut()
+            .query::<&crate::lost_souls::EndNow>()
+            .iter(app.world())
+            .map(|e| e.0)
+            .collect();
+        assert!(ended.contains(&dead_dummy_ghost));
+        assert!(ended.contains(&gone_target_ghost));
     }
 }
