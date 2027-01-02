@@ -796,7 +796,7 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
         striker: None,
         group_non_striker: false,
         armed: false,
-        leap: None,
+        levelled: false,
         group: GroupSight::default(),
         target_led: false,
         target_idle: false,
@@ -903,9 +903,9 @@ fn a_caster_of_the_mark_1_runs_about_its_target_at_a_walk_whatever_its_class() {
         );
         caster.fighting = true;
         assert_eq!(caster.mark(), 1);
-        // In its band: no stone, its casting path, no cast, its run by a roll of 2, its
-        // deadline's roll, the angle 90.
-        let mut rolls = Script::new(vec![0, 0, 0, 2, 0, 90]);
+        // In its band: no stone, its casting path (crowded & not nearest skips the 1-in-3 roll,
+        // `0x4D5462`–`0x4D548D`), no cast, its run by a roll of 2, its deadline's roll, angle 90.
+        let mut rolls = Script::new(vec![0, 0, 2, 0, 90]);
         let run = caster.cast(
             &hornets_sight(270.0, false),
             &hornets_cast(0, (0, false), false),
@@ -1050,7 +1050,7 @@ fn a_dragon_casts_its_meteors_from_beyond_its_reach() {
         striker: None,
         group_non_striker: false,
         armed: false,
-        leap: None,
+        levelled: false,
         group: GroupSight::default(),
         target_led: false,
         target_idle: false,
@@ -1174,7 +1174,7 @@ fn the_medium_spider_shoots_at_each_decision_of_its_melee() {
         striker: None,
         group_non_striker: false,
         armed: false,
-        leap: None,
+        levelled: false,
         group: GroupSight::default(),
         target_led: false,
         target_idle: false,
@@ -1273,7 +1273,7 @@ fn the_giant_spider_and_the_crab_queen_spit_at_their_melee_decisions() {
         striker: None,
         group_non_striker: false,
         armed: false,
-        leap: None,
+        levelled: false,
         group: GroupSight::default(),
         target_led: false,
         target_idle: false,
@@ -1449,7 +1449,7 @@ fn a_big_demon_casts_coming_on_and_standing_and_fights_without_a_way() {
         striker: None,
         group_non_striker: false,
         armed: false,
-        leap: None,
+        levelled: false,
         group: GroupSight::default(),
         target_led: false,
         target_idle: false,
@@ -1546,7 +1546,7 @@ fn hornets_cast(id: u32, hornets: (u32, bool), hornet_lives: bool) -> CastSight 
         striker: None,
         group_non_striker: false,
         armed: false,
-        leap: None,
+        levelled: false,
         group: GroupSight::default(),
         target_led: false,
         target_idle: false,
@@ -1663,12 +1663,12 @@ fn anducars_guard_casts_its_fire_by_a_roll_or_by_a_second_where_its_target_fight
     let mut guard = anducars_guard(None);
     assert_eq!(decide(&mut guard, false, &led, vec![0, 1, 0, 5]), fire);
     assert!(guard.turns_to_hero() && !guard.turns_to_hero());
-    // The last roll of 0 drops its fire: it stands two ticks more beyond its band, its deadline
-    // renewed, and takes the hero at once.
+    // The last roll of 0 drops its fire: it stands two ticks more beyond its band without turning,
+    // its deadline renewed, and takes the hero at once.
     let mut guard = anducars_guard(None);
     assert_eq!(
         decide(&mut guard, false, &led, vec![0, 1, 0, 0]),
-        Some(Pursues::Faces)
+        Some(Pursues::Stays)
     );
     assert_eq!(guard.band_waits, 2);
     assert!(guard.cast_ordered() && guard.cast_deadline > 50.0 && guard.turns_to_hero());
@@ -2116,7 +2116,7 @@ fn the_queen_circles_the_hero_while_another_hornet_lives() {
     let none = hornets_cast(1, (0, false), false);
     assert_eq!(
         queen.cast(&walking(at(50.0, 200.0)), &none, || true, &mut rolls),
-        Some(Pursues::Faces)
+        Some(Pursues::Stays)
     );
     assert_eq!(queen.stands, 0);
     assert_eq!(
@@ -2319,7 +2319,8 @@ fn a_whole_boss_keeps_back_unless_it_is_the_first_or_attacked() {
     goblin.stands = 0;
     assert_eq!(decide(&mut goblin, &near, &boss(3), vec![0, 0, 3]), None);
     assert_eq!(goblin.stands, 0);
-    // Walking, it walks not off.
+    // Walking, it walks not off (still draws the 1-in-3 roll before testing the walk,
+    // `0x4D5077`–`0x4D5091`).
     goblin.stands = 0;
     let walking = Pursuit {
         walk: Some(Walking {
@@ -2330,7 +2331,9 @@ fn a_whole_boss_keeps_back_unless_it_is_the_first_or_attacked() {
         }),
         ..near
     };
-    assert_eq!(decide(&mut goblin, &walking, &boss(3), vec![2, 0]), None);
+    let mut dice = Script::new(vec![2, 0, 0]);
+    assert_eq!(goblin.cast(&walking, &boss(3), || true, &mut dice), None);
+    assert_eq!(dice.taken(), 3);
     // At 300 it keeps back; from beyond, it walks into its band, to 270 from the hero, for 25
     // moves, its pause after; then it keeps back.
     let mut goblin = fighting(76);
@@ -2458,11 +2461,17 @@ fn the_dark_elves_and_the_type_701_order_their_weapon_arts_by_their_rolls() {
         assert_eq!(casts::own_mark(creature), Some(casts::OwnMark::DarkElves));
     }
     assert_eq!(casts::own_mark(701), Some(casts::OwnMark::GenericArts));
-    // A dark elf within its reach and 30, by a roll of 0 of 3 with its deadline passed: by its
-    // first roll not 0 the kick or the `Attacke` by a coin, of 0 a trap by a roll of three.
+    // A dark elf nearer than its reach and 30 (`< reach + 30`, strict; `0x4D7FBA`), by a roll of
+    // 0 of 3 with its deadline passed: by its first roll not 0 the kick or the `Attacke` by a
+    // coin, of 0 a trap by a roll of three.
     let mut elf = fighting(133);
     let reach = reach_f32(elf.size(), SIZE);
-    let edge = hornets_sight(reach + casts::SPECIAL_ARTS_REACH, false);
+    let edge = hornets_sight(reach + casts::SPECIAL_ARTS_REACH - 1.0, false);
+    let at_bound = hornets_sight(reach + casts::SPECIAL_ARTS_REACH, false);
+    assert_eq!(
+        decide(&mut fighting(133), &at_bound, vec![0, 1, 1, 0]),
+        None
+    );
     let mut dice = Script::new(vec![0, 1, 1, 2]);
     assert_eq!(
         elf.cast(&edge, &cast, || true, &mut dice),
@@ -2504,11 +2513,14 @@ fn the_dark_elves_and_the_type_701_order_their_weapon_arts_by_their_rolls() {
     );
     let beyond = hornets_sight(reach + casts::SPECIAL_ARTS_REACH + 1.0, false);
     assert_eq!(decide(&mut fighting(133), &beyond, vec![0, 1, 1, 0]), None);
-    // The type 701 within its reach and 30 by a coin of 1, its art by a second, with no deadline.
+    // The type 701 nearer than its reach and 30 (`< reach + 30`, strict; `0x4D78E7`) by a coin of
+    // 1, its art by a second, with no deadline.
     let mut generic = fighting(701);
     generic.cast_deadline = cast.now + 100.0;
     let reach = reach_f32(generic.size(), SIZE);
-    let edge = hornets_sight(reach + casts::SPECIAL_ARTS_REACH, false);
+    let edge = hornets_sight(reach + casts::SPECIAL_ARTS_REACH - 1.0, false);
+    let at_bound = hornets_sight(reach + casts::SPECIAL_ARTS_REACH, false);
+    assert_eq!(decide(&mut fighting(701), &at_bound, vec![1, 1]), None);
     assert_eq!(
         decide(&mut generic, &edge, vec![1, 1]),
         order(casts::GENERIC_HARDHIT)
@@ -2544,9 +2556,9 @@ fn a_boss_of_the_type_137_takes_701s_mark_and_its_special() {
     let reach = reach_f32(boss.size(), SIZE);
     let edge = Pursuit {
         boss: true,
-        // Whole: its mark of 0 would keep back, 701's does not.
+        // Whole: its mark of 0 would keep back, 701's does not; strict `< reach + 30` (`0x4D78E7`).
         health: Some((100, 100)),
-        ..hornets_sight(reach + casts::SPECIAL_ARTS_REACH, false)
+        ..hornets_sight(reach + casts::SPECIAL_ARTS_REACH - 1.0, false)
     };
     // At the specials' call it takes 701's mark, whose low byte's bit `0x80` turns those it
     // strikes, and by a coin of 1 orders the `Hardhit` whatever the second roll.
@@ -2678,7 +2690,7 @@ fn a_fetzer_chooses_its_phase_once_and_makes_its_art_by_it() {
     assert_eq!(fetzer.mark(), casts::FETZER_CHOOSES);
     assert_eq!(
         decide(&mut fetzer, (false, false), vec![]),
-        Some(Pursues::Faces)
+        Some(Pursues::Stays)
     );
     assert_eq!(fetzer.mark(), casts::FETZER_PHASE);
     assert_eq!(fetzer.stands, 0);
@@ -2728,11 +2740,11 @@ fn a_fetzer_chooses_its_phase_once_and_makes_its_art_by_it() {
     );
     assert_eq!(thought.fidget, Some(Fidget::Attack));
     assert!(!idling.idle_asked);
-    // Its own target fighting it: 0x21B by 0 of 3, else 0x217, standing the decision.
+    // Its own target fighting it: 0x21B by 0 of 3, else 0x217, standing without turning.
     let mut fast = fighting(202);
     assert_eq!(
         decide(&mut fast, (true, true), vec![0]),
-        Some(Pursues::Faces)
+        Some(Pursues::Stays)
     );
     assert_eq!(fast.mark(), casts::FETZER_FAST);
     assert!(fast.fighting() && !fast.idle_asked);
@@ -2802,7 +2814,7 @@ fn a_brain_footer_stares_by_its_roll_its_deadline_and_its_strength() {
     assert_eq!(decide(&mut weak, None, true, vec![0, 1]), None);
     assert_eq!(
         decide(&mut weak, None, true, vec![0, 0, 0]),
-        Some(Pursues::Faces)
+        Some(Pursues::Stays)
     );
     assert_eq!(weak.stands, 0);
     assert!(weak.cast_deadline > 50.0);
@@ -3143,7 +3155,7 @@ fn in_flight_guards_dodge_flying_cast_pursuit_leash_and_class_5_stand_flight() {
         difficulty: Difficulty::Bronze,
         fetzer: false,
         armed: false,
-        leap: None,
+        levelled: false,
         group_strike: None,
         striker: None,
         group_non_striker: false,
@@ -3257,7 +3269,7 @@ fn mark_4_coming_on_casts_and_shots_require_same_floor_or_layer() {
         difficulty: Difficulty::Bronze,
         fetzer: false,
         armed: false,
-        leap: None,
+        levelled: false,
         group_strike: None,
         striker: None,
         group_non_striker: false,

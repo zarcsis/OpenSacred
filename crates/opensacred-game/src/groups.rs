@@ -8,12 +8,13 @@ use bevy::prelude::*;
 use opensacred_rules::casts::PRINCE_CALLS;
 use opensacred_rules::minds::{Call, GroupSight, Member, Spot};
 
-use crate::ai::{Mind, Thinks};
+use crate::ai::{Mind, Thinks, partners};
+use crate::creature_arts::{Makes, Ordered};
 use crate::creature_casts::Casting;
 use crate::crowd::InTheWay;
 use crate::fight::Health;
 use crate::frame::Step;
-use crate::npcs::{Dies, Walk};
+use crate::npcs::{Dies, ShotEnded, Stashed, Strikes, Walk};
 use crate::terrain::Level;
 
 /// Each group's members by its number, in the order they joined it (`0xAB4490`, `0x4A9EF0`); a
@@ -156,8 +157,10 @@ fn see(
             &Transform,
             Option<&Mind>,
             Option<&Walk>,
+            Has<partners::Ran>,
             Option<&Health>,
             Option<&InTheWay>,
+            Option<&Stashed>,
             Has<Dies>,
         ),
         With<Listed>,
@@ -167,7 +170,7 @@ fn see(
     let lives = |mind: Option<&Mind>, health: Option<&Health>, dies: bool| {
         !dies && mind.is_some() && health.is_none_or(|health| health.current > 0)
     };
-    for (entity, transform, mind, _, health, _, dies) in &members {
+    for (entity, transform, mind, _, _, health, _, _, dies) in &members {
         let Some(mind) = mind.filter(|_| lives(mind, health, dies)) else {
             continue;
         };
@@ -179,16 +182,19 @@ fn see(
             .first()
             .filter(|&&first| first != entity)
             .and_then(|&first| members.get(first).ok());
-        let first = first_entry.map(|(_, first, _, walk, ..)| Member {
+        let first = first_entry.map(|(_, first, _, walk, ran, ..)| Member {
             at: spot(first.translation),
             facing: spot(first.rotation * Vec3::X),
-            runs: walk.is_some_and(Walk::runs),
+            runs: walk.map_or(ran, Walk::runs),
         });
-        let first_level = first_entry.and_then(|(_, _, _, _, _, way, _)| way.map(|way| way.level));
+        let first_level = first_entry.and_then(|(.., way, stashed, _)| {
+            way.map(|way| way.level)
+                .or_else(|| stashed.map(|stashed| stashed.way.level))
+        });
         let near = list
             .iter()
             .filter_map(|&member| members.get(member).ok())
-            .filter(|&(_, at, mind, _, health, _, dies)| {
+            .filter(|&(_, at, mind, _, _, health, _, _, dies)| {
                 lives(mind, health, dies)
                     && mind.is_some_and(|mind| mind.hostile())
                     && (at.translation - here).xz().length() <= PRINCE_CALLS
@@ -219,11 +225,24 @@ fn see(
     reason = "a Bevy system's query carries its filters"
 )]
 fn answer(
+    mut commands: Commands,
     lists: Res<Lists>,
-    mut minds: Query<(&Transform, &mut Mind, Has<Casting>, Option<&Health>), Without<Dies>>,
+    mut minds: Query<
+        (
+            &Transform,
+            &mut Mind,
+            Has<Casting>,
+            Option<&Health>,
+            Has<Strikes>,
+            Option<&ShotEnded>,
+            Has<Ordered>,
+            Has<Makes>,
+        ),
+        Without<Dies>,
+    >,
 ) {
     let mut calls = Vec::new();
-    for (transform, mut mind, casting, _) in &mut minds {
+    for (transform, mut mind, casting, ..) in &mut minds {
         if let Some(call) = mind.thinks.takes_call()
             && let Some(list) = mind.group.and_then(|group| lists.0.get(&group))
         {
@@ -235,19 +254,29 @@ fn answer(
     }
     for (call, here, list) in calls {
         for member in list {
-            let Ok((at, mut mind, _, health)) = minds.get_mut(member) else {
+            let Ok((at, mut mind, casting, health, striking, shot_ended, ordered, makes)) =
+                minds.get_mut(member)
+            else {
                 continue;
             };
             match call {
                 Call::Members => {
                     // A member that lives, is hostile to the hero and fights nothing (`0x4EB890`
-                    // of 0).
+                    // of 0): dormant post-shot archers stand in AI state 0 with no action playing.
+                    let after_shot_dormant =
+                        mind.after_shot() && !striking && shot_ended.is_none_or(ShotEnded::dormant);
+                    let fights = (mind.fighting() && !after_shot_dormant)
+                        || striking
+                        || casting
+                        || ordered
+                        || makes;
                     if health.is_none_or(|health| health.current > 0)
                         && mind.hostile()
-                        && !mind.fighting()
+                        && !fights
                         && (at.translation - here).xz().length() <= PRINCE_CALLS
+                        && mind.send_at_hero()
                     {
-                        mind.send_at_hero();
+                        commands.entity(member).remove::<ShotEnded>();
                     }
                 }
                 Call::Unmarks => mind.unmark(),

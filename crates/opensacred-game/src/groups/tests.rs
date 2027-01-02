@@ -148,6 +148,7 @@ fn sight(targeted: bool) -> (Pursuit, CastSight) {
         held: false,
         uncaged: false,
         elite: false,
+        levelled: false,
         hostiles: 0,
         crowded: false,
         nearest: false,
@@ -167,7 +168,6 @@ fn sight(targeted: bool) -> (Pursuit, CastSight) {
         striker: None,
         group_non_striker: false,
         armed: false,
-        leap: None,
         group: GroupSight {
             near: 1,
             ..GroupSight::default()
@@ -312,4 +312,128 @@ fn group_is_dead_prunes_dead_and_raised_members_by_swap_ahead_of_the_first_livin
             .0
             .contains(&group)
     );
+}
+
+#[test]
+fn see_reads_standing_ran_gait_and_stashed_floor_and_answer_calls_dormant_post_shot_archers() {
+    // #7450 (b) (`0x4DA8AB`, `0x4D8385`, `0x4EB890`): `groups::see` reads `partners::Ran` when
+    // the first member stands and `npcs::Stashed::way.level` when it lies dead; `groups::answer`
+    // calls a dormant post-shot archer (`after_shot` + dormant `ShotEnded`, no `Strikes`) while
+    // skipping archers actively shooting or casting/making arts.
+    use opensacred_rules::spawning::Script;
+
+    let mut world = world();
+    let upper = Some((0, 0, 2));
+    // Standing first member carrying `partners::Ran` (no `Walk`) -> `first.runs == true`.
+    let first = world
+        .spawn((
+            member(185, Some(7)),
+            Transform::from_xyz(100.0, 0.0, 0.0),
+            InTheWay::of(0, 0, upper),
+            crate::ai::partners::Ran,
+        ))
+        .id();
+    let second = world
+        .spawn((
+            member(187, Some(7)),
+            Transform::from_xyz(200.0, 0.0, 0.0),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    world.run_system_once(see).unwrap();
+    let sights = world.resource::<Sights>();
+    assert_eq!(sights.of(second).first.map(|m| m.runs), Some(true));
+    assert_eq!(sights.first_level(second), Some(upper));
+
+    // Dead first member (no `InTheWay`, floor held in `Stashed`) still exposes `first_level`.
+    let first_mind = world.entity_mut(first).take::<Mind>().unwrap();
+    let first_way = world.entity_mut(first).take::<InTheWay>().unwrap();
+    world.entity_mut(first).insert((
+        Dies::default(),
+        crate::npcs::Stashed {
+            mind: first_mind,
+            way: first_way,
+            lain: 0.0,
+        },
+    ));
+    world.run_system_once(see).unwrap();
+    assert_eq!(world.resource::<Sights>().first_level(second), Some(upper));
+
+    // `groups::answer`: prince's `Call::Members` sends a dormant post-shot archer at the hero and
+    // removes `ShotEnded`, while sparing an archer still playing its shot (`Strikes`) or an ally
+    // currently ordering/making an art (`Ordered`/`Makes`).
+    let mut world = self::world();
+    let mut prince = member(185, Some(9));
+    assert!(prince.send_at_hero());
+    let prince = world.spawn((prince, Transform::default())).id();
+
+    let archer_post_shot = |ranged: bool| {
+        let mut mind = member(249, Some(9));
+        mind.ranged = ranged;
+        assert!(mind.send_at(prince));
+        let (pursuit, _) = sight(false);
+        assert_eq!(
+            mind.thinks
+                .pursue(&pursuit, || true, &mut crate::spawning::Rng::of(1, 2, 3)),
+            Some(Pursues::Shoots { chain: 1.0 })
+        );
+        assert!(mind.after_shot());
+        mind
+    };
+    let dormant_archer = world
+        .spawn((
+            archer_post_shot(true),
+            Transform::from_xyz(500.0, 0.0, 0.0),
+            crate::npcs::ShotEnded::default(),
+        ))
+        .id();
+    let shooting_archer = world
+        .spawn((
+            archer_post_shot(true),
+            Transform::from_xyz(500.0, 0.0, 0.0),
+            crate::npcs::Strikes::shot(prince, 0, 1.0),
+        ))
+        .id();
+    let ordering_ally = world
+        .spawn((
+            member(249, Some(9)),
+            Transform::from_xyz(500.0, 0.0, 0.0),
+            crate::creature_arts::Ordered {
+                art: 1059,
+                target: prince,
+            },
+        ))
+        .id();
+    let making_ally = world
+        .spawn((
+            member(249, Some(9)),
+            Transform::from_xyz(500.0, 0.0, 0.0),
+            crate::creature_arts::Makes::for_test(1059, prince, false),
+        ))
+        .id();
+
+    let (pursuit, cast) = sight(false);
+    world.get_mut::<Mind>(prince).unwrap().thinks.cast(
+        &pursuit,
+        &cast,
+        || true,
+        &mut Script::new(vec![0]),
+    );
+    world.run_system_once(answer).unwrap();
+
+    let woken = world.get::<Mind>(dormant_archer).unwrap();
+    assert!(woken.fighting() && !woken.after_shot() && woken.foe().is_none());
+    assert!(
+        world
+            .get::<crate::npcs::ShotEnded>(dormant_archer)
+            .is_none(),
+        "dormant post-shot archer called by prince clears ShotEnded"
+    );
+    // Actively shooting, ordering, or making an art counts as fighting (`0x4EB890`).
+    assert_eq!(
+        world.get::<Mind>(shooting_archer).unwrap().foe(),
+        Some(prince)
+    );
+    assert!(!world.get::<Mind>(ordering_ally).unwrap().fighting());
+    assert!(!world.get::<Mind>(making_ally).unwrap().fighting());
 }

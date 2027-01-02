@@ -3258,7 +3258,7 @@ impl Plugin for AiPlugin {
 
 mod behaviours;
 mod houses;
-mod partners;
+pub(crate) mod partners;
 mod pursuit;
 mod struck;
 #[cfg(test)]

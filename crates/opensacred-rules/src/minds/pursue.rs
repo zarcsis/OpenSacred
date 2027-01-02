@@ -151,8 +151,11 @@ impl Mind {
             return Some(self.takes_a_bow(rng));
         }
         // A riding black rider (docs/decisions/spawning.md, "Black riders carried by their
-        // horses"), or the hornet hunter by its special's roll (`0x4DB7B6`, #2562).
-        if (self.rides && self.creature == BLACK_RIDER || self.creature == casts::HUNTER)
+        // horses"), or a creature of mark `0x213` (hornet hunter 335) or `0x800` (minotaurs 41–43,
+        // unicorn 72) by its special's roll (`0x4DB7B6`, #2562).
+        if (self.rides && self.creature == BLACK_RIDER
+            || self.charges_by_mark()
+            || self.charge != Charge::None)
             && !striking
         {
             let charging = self.charge != Charge::None;
@@ -386,16 +389,21 @@ impl Mind {
         goes
     }
 
-    // Not followed (#7470): mark 0x800 charge is missing for minotaurs 41-43 and unicorn 72 while unmarked type 335 charges unconditionally.
+    /// Whether this creature's current mark (`+0x25F`) dispatches to the 1-in-3 charge special
+    /// (`0x4DB7B6`): `0x213` (hornet hunter 335) or `0x800` (minotaurs 41–43 and unicorn 72).
+    pub(super) fn charges_by_mark(&self) -> bool {
+        matches!(self.mark(), casts::HUNTER_MARK | casts::CHARGER_MARK)
+    }
+
     /// A riding black rider's charge's next step from `here` at the hero at `hero`, moving or not,
     /// of the reach `reach` (the melee's sub-states 11 and 12, #2288): deciding, standing, it
     /// charges in one case of eleven; running at the hero while farther than the reach less 15,
     /// for 20 updates at most; then it strikes in passing and rides 400 beyond along its heading
     /// turned ±30° by a coin; within 300 of the hero it rides on while it moves and takes another
     /// leg as it stops, 10 at most; from 300 it charges again in one case of three, with the
-    /// effect 24, else decides. The hornet hunter charges so by its special, in one decision of
-    /// three whatever it does, and without the effect (`0x4DB7B6`, #2562). None where it decides
-    /// as any other.
+    /// effect 24, else decides. A creature of mark `0x213` (hornet hunter 335) or `0x800`
+    /// (minotaurs 41–43, unicorn 72) charges so by its special, in one decision of three whatever
+    /// it does, and without the effect (`0x4DB7B6`, #2562). None where it decides as any other.
     pub(super) fn charges(
         &mut self,
         (here, hero): (Spot, Spot),
@@ -413,10 +421,10 @@ impl Mind {
         };
         match self.charge {
             // In its decision, while standing or walking (`0x4D5A98`; docs/decisions/spawning.md,
-            // "Black riders carried by their horses"); the hornet hunter by its special, in one
-            // decision of three whatever it does (`0x4DB7B6`).
+            // "Black riders carried by their horses"); marks `0x213` and `0x800` by their special,
+            // in one decision of three whatever they do (`0x4DB7B6`).
             Charge::None => {
-                let enters = if self.creature == casts::HUNTER {
+                let enters = if self.charges_by_mark() {
                     rng.below(HUNTER_CHARGES_ONE_IN) == HUNTER_CHARGES_ONE_IN - 1
                 } else {
                     rng.below(CHARGES_ONE_IN) == CHARGES_ONE_IN - 1
@@ -1313,8 +1321,9 @@ pub enum Pursues {
     /// A minimummy throws the dagger in its hand at its target by the Gladiator's hurled blades,
     /// and `more` after it, each taken anew (#2575).
     ThrowsDaggers { more: u8 },
-    /// A dryad leaps to the point by the art 1003 (#2566).
-    Leaps(Spot),
+    /// A dryad of mark `0x20E` near its target rolls to leap by the art 1003 (`0x4D8657`, #2566);
+    /// the caller runs the point search and falls back to melee if no point fits.
+    Leaps,
     /// The spider 71 leaps at its target, thrown from the world's height
     /// [`casts::SPIDER_LEAP_HEIGHT`] at the velocity on the ground `velocity` and the rise
     /// [`casts::SPIDER_LEAP_RISE`], spinning by `spin` (#4686).

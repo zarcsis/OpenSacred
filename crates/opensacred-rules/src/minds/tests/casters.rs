@@ -868,7 +868,7 @@ fn anducars_guard_measures_from_where_it_stands_and_renews_or_clears_its_deadlin
     let mut guard = anducars_guard(None);
     assert_eq!(
         decide(&mut guard, &near, &plain, vec![0, 0, 0, 0, 5]),
-        Some(Pursues::Faces)
+        Some(Pursues::Stays)
     );
     let mut guard = anducars_guard(None);
     let run = decide(&mut guard, &near, &plain, vec![0, 0, 0, 90, 0]);
@@ -1244,7 +1244,7 @@ fn rounded_distances_decide_followers_look_and_specials() {
         now,
         ..hornets_cast(0, (0, false), false)
     };
-    // 1. Hornet queen's walk test (`QUEEN_KEEPS` = 100): 99.6 rounds to 100 -> Faces, 99.4 ->
+    // 1. Hornet queen's walk test (`QUEEN_KEEPS` = 100): 99.6 rounds to 100 -> Stays, 99.4 ->
     //    circles.
     let mut queen = fighting(casts::QUEEN);
     let mut sight = hornets_sight(300.0, false);
@@ -1260,7 +1260,7 @@ fn rounded_distances_decide_followers_look_and_specials() {
     });
     assert_eq!(
         queen.cast(&sight, &cast, || true, &mut Script::new(vec![])),
-        Some(Pursues::Faces)
+        Some(Pursues::Stays)
     );
     sight.walk = Some(Walking {
         target: off(99.4),
@@ -1335,13 +1335,13 @@ fn rounded_distances_decide_followers_look_and_specials() {
     let mut c = cast_sight(100.0);
     c.at_hero = false;
     assert!(matches!(
-        shaman.cast(&s, &c, || true, &mut Script::new(vec![1, 2, 0])),
+        shaman.cast(&s, &c, || true, &mut Script::new(vec![2, 0])),
         Some(Pursues::Casts { .. })
     ));
     let mut shaman = fighting(67);
     s.hero = off(300.6);
     assert!(matches!(
-        shaman.cast(&s, &c, || true, &mut Script::new(vec![1])),
+        shaman.cast(&s, &c, || true, &mut Script::new(vec![])),
         Some(Pursues::KeepsBand(..))
     ));
     // 6. Keep-back (`keeps_back` `leaves_band` > 300): at 300.4 rolls keep-back, at 300.6 walks
@@ -1417,7 +1417,7 @@ fn rounded_distances_decide_followers_look_and_specials() {
         Some(Pursues::KeepsBand(..))
     ));
     //    - `GUARD_RUN_NEAR` (80): hero at `origin`, angle 0 -> point at `off(300)`.
-    //      guard at `off(219.6)` -> dist 80.4 rounds to 80 <= 80 -> Faces;
+    //      guard at `off(219.6)` -> dist 80.4 rounds to 80 <= 80 -> Stays;
     //      guard at `off(219.4)` -> dist 80.6 rounds to 81 > 80 -> Strolls.
     let mut ag = fighting(184);
     let mut c = cast_sight(0.0);
@@ -1428,7 +1428,7 @@ fn rounded_distances_decide_followers_look_and_specials() {
     s.hero = origin;
     assert_eq!(
         ag.cast(&s, &c, || false, &mut Script::new(vec![2, 1, 0, 1])),
-        Some(Pursues::Faces)
+        Some(Pursues::Stays)
     );
     let mut ag = fighting(184);
     s.here = off(219.4);
@@ -1483,7 +1483,7 @@ fn the_queens_walk_test_measures_to_its_ways_next_point() {
         ),
         Some(Pursues::Strolls(..))
     ));
-    // 99.6 from next point (rounds to 100 >= 100): walks on; 99.4 (rounds to 99): circles.
+    // 99.6 from next point (rounds to 100 >= 100): walks on without turning; 99.4: circles.
     assert_eq!(
         queen.cast(
             &walk_sight(at(620.0, 50.0), at(599.6, 50.0)),
@@ -1491,7 +1491,7 @@ fn the_queens_walk_test_measures_to_its_ways_next_point() {
             || true,
             &mut Script::new(vec![])
         ),
-        Some(Pursues::Faces)
+        Some(Pursues::Stays)
     );
     assert!(matches!(
         queen.cast(
@@ -1517,9 +1517,9 @@ fn anducars_guards_dropped_fire_checks_its_melees_band_and_layer() {
         let mut guard = anducars_guard(None);
         let mut sight = hornets_sight(d, false);
         sight.levels_meet = levels_meet;
-        // Fire cast (roll 1), deadline roll 0, then GUARD_ANSWERS roll 0 drops it.
+        // Fire cast (roll 1), deadline roll 0, then GUARD_ANSWERS roll 0 drops it without turning.
         let answer = guard.cast(&sight, &plain, || true, &mut Script::new(vec![1, 0, 0]));
-        assert_eq!(answer, Some(Pursues::Faces));
+        assert_eq!(answer, Some(Pursues::Stays));
         guard.band_waits
     };
     let reach = reach_f32(anducars_guard(None).size(), SIZE);
@@ -1599,12 +1599,7 @@ fn a_special_keeping_substate_0_refuses_event_0x100_until_another_substate_is_wr
     skeleton.cast_deadline = 200.0;
     let in_band = hornets_sight(270.0, false);
     assert_eq!(
-        skeleton.cast(
-            &in_band,
-            &base_cast,
-            || true,
-            &mut Script::new(vec![1, 0, 0])
-        ),
+        skeleton.cast(&in_band, &base_cast, || true, &mut Script::new(vec![0, 0])),
         Some(Pursues::Faces)
     );
     assert!(!skeleton.sent_at());
@@ -1622,7 +1617,7 @@ fn a_special_keeping_substate_0_refuses_event_0x100_until_another_substate_is_wr
             &in_band,
             &base_cast,
             || true,
-            &mut Script::new(vec![1, 0, 2, 0, 0])
+            &mut Script::new(vec![0, 2, 0, 0])
         ),
         Some(Pursues::Strolls(..))
     ));
@@ -1631,7 +1626,7 @@ fn a_special_keeping_substate_0_refuses_event_0x100_until_another_substate_is_wr
     skeleton.stands = 0;
     let far = hornets_sight(500.0, false);
     assert!(matches!(
-        skeleton.cast(&far, &base_cast, || true, &mut Script::new(vec![1])),
+        skeleton.cast(&far, &base_cast, || true, &mut Script::new(vec![])),
         Some(Pursues::KeepsBand(_))
     ));
     assert!(skeleton.sent_at() && !skeleton.sent_at());
@@ -1640,12 +1635,7 @@ fn a_special_keeping_substate_0_refuses_event_0x100_until_another_substate_is_wr
     skeleton.banding = false;
     skeleton.cast_deadline = casts::NO_DEADLINE;
     assert!(matches!(
-        skeleton.cast(
-            &in_band,
-            &base_cast,
-            || true,
-            &mut Script::new(vec![1, 2, 0])
-        ),
+        skeleton.cast(&in_band, &base_cast, || true, &mut Script::new(vec![2, 0])),
         Some(Pursues::Casts { .. })
     ));
     assert!(skeleton.sent_at());
@@ -1791,7 +1781,7 @@ fn a_special_keeping_substate_0_refuses_event_0x100_until_another_substate_is_wr
             || true,
             &mut Script::new(vec![1])
         ),
-        Some(Pursues::Faces)
+        Some(Pursues::Stays)
     );
     assert!(guard.sent_at());
     let mut guard = anducars_guard(None);
@@ -1814,7 +1804,7 @@ fn a_special_keeping_substate_0_refuses_event_0x100_until_another_substate_is_wr
             || true,
             &mut Script::new(vec![1, 0, 0])
         ),
-        Some(Pursues::Faces)
+        Some(Pursues::Stays)
     );
     assert!(guard.sent_at());
     // `band_answer` when `!band_walks` (staying in band on answer 0) leaves sub-state 0:
@@ -2883,4 +2873,499 @@ fn disarm_recovery_swaps_right_to_empty_left_and_wakes_for_pickup_otherwise() {
     creature.wake_for_recovery();
     assert_eq!(creature.flags & crate::ways::HOSTILE, crate::ways::HOSTILE);
     assert!(!creature.dormant(false));
+}
+
+#[test]
+fn mark_0x800_and_0x213_charge_gates_minotaurs_unicorn_and_unmarked_hunter() {
+    // #7470 (`0x4DB7B6`): minotaurs 41–43, unicorn 72 (`0x800`), and marked hornet hunter 335
+    // (`0x213`) enter the 1-in-3 charge; unmarked creatures do not, while mid-charge unmark
+    // finishes the active charge without interruption from `decides_first` or `cast`.
+    use crate::spawning::Script;
+    let sight = hornets_sight(300.0, false);
+    for creature in [41, 42, 43, 72, casts::HUNTER] {
+        let mut marked = fighting(creature);
+        assert_eq!(
+            marked.pursue(&sight, || true, &mut Script::new(vec![2])),
+            Some(Pursues::Charges {
+                to: at(300.0, 0.0),
+                again: false,
+            }),
+            "creature {creature} should charge on 2 of 3"
+        );
+        let mut miss = fighting(creature);
+        assert!(
+            !matches!(
+                miss.pursue(&sight, || true, &mut Script::new(vec![1, 0, 0, 0, 0, 0])),
+                Some(Pursues::Charges { .. })
+            ),
+            "creature {creature} should not charge on 1 of 3"
+        );
+        let mut unmarked = fighting(creature);
+        unmarked.unmark();
+        assert!(
+            !matches!(
+                unmarked.pursue(&sight, || true, &mut Script::new(vec![2, 10, 0, 0, 0, 0])),
+                Some(Pursues::Charges { .. })
+            ),
+            "unmarked {creature} must not charge"
+        );
+    }
+    // `decides_first` defers marked minotaur/unicorn and active charges, while letting an unmarked
+    // hunter flee when wounded.
+    let wounded = Pursuit {
+        health: Some((10, 100)),
+        ..hornets_sight(100.0, false)
+    };
+    let mut minotaur = fighting(41);
+    assert_eq!(
+        minotaur.decides_first(&wounded, &mut Script::new(vec![0, 0])),
+        None
+    );
+    let mut unmarked_hunter = fighting(casts::HUNTER);
+    unmarked_hunter.unmark();
+    assert!(matches!(
+        unmarked_hunter.decides_first(&wounded, &mut Script::new(vec![0, 0])),
+        Some(Pursues::Flees { .. })
+    ));
+    // Mid-charge unmark continues the active charge, skips `decides_first`, and skips keep-back in
+    // `cast`; once the charge ends, unmarked 41 does not enter a new charge.
+    let mut charger = fighting(41);
+    assert!(matches!(
+        charger.pursue(&sight, || true, &mut Script::new(vec![2])),
+        Some(Pursues::Charges { .. })
+    ));
+    charger.unmark();
+    assert_eq!(
+        charger.decides_first(&wounded, &mut Script::new(vec![0, 0])),
+        None
+    );
+    let boss_cast = CastSight {
+        elite: true,
+        listed: 4,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let whole_sight = Pursuit {
+        health: Some((100, 100)),
+        ..sight
+    };
+    assert_eq!(
+        charger.cast(&whole_sight, &boss_cast, || true, &mut Script::new(vec![0])),
+        None
+    );
+    assert!(matches!(
+        charger.pursue(&sight, || true, &mut Script::new(vec![0])),
+        Some(Pursues::Charges { .. })
+    ));
+}
+
+#[test]
+fn princes_guard_gives_up_before_cages_and_respects_placed_on_formation() {
+    // #7450 (a), (e) (`0x4DA4A4` < `0x4DA4B3`, `0x4DA70B`, `0x4E1435`): `7·R` give-up runs before
+    // `casts::cages` (consuming zero RNG rolls); when not giving up, `casts::cages` runs with
+    // `cast.elite` scaling; formation `TurnsAs`/`Strolls` yield to `placed`.
+    use crate::spawning::Script;
+    let guard = || {
+        let mut guard = Mind::new(at(0.0, 0.0), 0x1, (true, false), Some(4), SPEEDS, (205, 2));
+        guard.fighting = true;
+        guard.level = 10;
+        guard
+    };
+    let reach = reach_f32(guard().size(), SIZE);
+    let far_d = 7.0 * reach + 20.0;
+    assert!(
+        (casts::HOLD_FROM..=casts::HOLD_TO).contains(&far_d),
+        "test distance {far_d} must lie inside cage band [400, 1500]"
+    );
+    let plain = hornets_cast(0, (0, false), false);
+    let idle_hero = CastSight {
+        at_hero: true,
+        target_idle: true,
+        ..plain
+    };
+    let whole = Pursuit {
+        health: Some((95, 100)),
+        ..hornets_sight(far_d, false)
+    };
+    let mut g = guard();
+    let mut dice = Script::new(vec![2, 0]);
+    assert_eq!(
+        g.cast(&whole, &idle_hero, || true, &mut dice),
+        Some(Pursues::GivesUp)
+    );
+    assert_eq!(dice.taken(), 0);
+    assert!(!g.fighting());
+
+    // Below 9/10 health (so give-up fails), the exact same distance + rolls casts cage and renews
+    // deadline (`0x4DA4B3`) with `rng.below(4 + hostiles)` (`2 % 6 == 2` with `hostiles = 2`,
+    // whereas `4 - 2` would wrap `2 % 2 == 0`).
+    let damaged = Pursuit {
+        health: Some((90, 100)),
+        ..hornets_sight(far_d, false)
+    };
+    let idle_crowded = CastSight {
+        hostiles: 2,
+        ..idle_hero
+    };
+    let mut g = guard();
+    let mut dice = Script::new(vec![2, 0]);
+    assert_eq!(
+        g.cast(&damaged, &idle_crowded, || true, &mut dice),
+        Some(Pursues::Casts {
+            spell: casts::CAGE,
+            variant: 0,
+        })
+    );
+    assert_eq!(dice.taken(), 2);
+    let expected = idle_crowded.now.floor()
+        + f64::from(casts::deadline(g.level, false, idle_crowded.hostiles, 0));
+    assert!((g.cast_deadline - expected).abs() < 1e-9);
+
+    // Placed prince's guard returns None instead of `TurnsAs` or `Strolls`.
+    let first = Member {
+        at: at(-500.0, 0.0),
+        facing: at(1.0, 0.0),
+        runs: false,
+    };
+    let grouped = CastSight {
+        at_hero: false,
+        group: GroupSight {
+            index: Some(2),
+            members: 3,
+            first: Some(first),
+            near: 0,
+        },
+        ..plain
+    };
+    let place = casts::princes_guard_place(first.at, first.facing, 2, guard().size());
+    let beyond = 2.0 * reach + 10.0;
+    let placed_walk = Pursuit {
+        listed: Some((1, at(0.0, 0.0))),
+        ..hornets_sight(beyond, false)
+    };
+    assert_eq!(
+        guard().cast(&placed_walk, &grouped, || true, &mut Script::new(vec![])),
+        None
+    );
+    let placed_turn = Pursuit {
+        here: place,
+        hero: place + at(beyond, 0.0),
+        listed: Some((1, place)),
+        ..hornets_sight(beyond, false)
+    };
+    assert_eq!(
+        guard().cast(&placed_turn, &grouped, || true, &mut Script::new(vec![])),
+        None
+    );
+}
+
+#[test]
+fn decides_special_resets_shots_and_mode_0_specials_yield_to_placed_and_stay() {
+    // #7450 (c), (e), (g): `decides_special` resets `shots` except on special stand; mode-0
+    // specials check `placed` and return `Stays` without turning; `levelled` enters `keeps_back`
+    // without triggering elite minimummy specials; `anducars_guard` walking returns `Stays`.
+    use crate::spawning::Script;
+    let mut archer = fighting(76);
+    archer.starts_shot(1_500.0);
+    assert!(archer.chain() > 1.0);
+    archer.stood = true;
+    archer.decides_special();
+    assert!(archer.chain() > 1.0);
+    archer.stood = false;
+    archer.decides_special();
+    assert!((archer.chain() - 1.0).abs() < 1e-6);
+
+    let plain = hornets_cast(0, (0, false), false);
+    let placed = |d: f32| Pursuit {
+        listed: Some((1, at(0.0, 0.0))),
+        ..hornets_sight(d, false)
+    };
+    // Hornet flank, Queen walk-on/circle, Fetzer phase, BrainFooter weak, Minimummy walk, Larva
+    // hide, Flower stand/spit, Prince near run all yield `None` when placed.
+    let mut hornet = fighting(casts::HORNET);
+    assert_eq!(
+        hornet.cast(
+            &placed(300.0),
+            &hornets_cast(0, (1, true), true),
+            || true,
+            &mut Script::new(vec![])
+        ),
+        None
+    );
+    let mut queen = fighting(casts::QUEEN);
+    let queen_walk = Pursuit {
+        walk: Some(Walking {
+            target: at(0.0, 200.0),
+            next: at(0.0, 200.0),
+            comes_on: false,
+            runs: true,
+        }),
+        ..placed(300.0)
+    };
+    assert_eq!(
+        queen.cast(&queen_walk, &plain, || true, &mut Script::new(vec![])),
+        None
+    );
+    assert_eq!(
+        queen.cast(
+            &placed(300.0),
+            &hornets_cast(1, (0, false), true),
+            || true,
+            &mut Script::new(vec![])
+        ),
+        None
+    );
+    let mut fetzer = fighting(202);
+    assert_eq!(
+        fetzer.cast(&placed(200.0), &plain, || true, &mut Script::new(vec![])),
+        None
+    );
+    assert_eq!(fetzer.mark(), casts::FETZER_PHASE);
+    let mut footer = fighting(352);
+    assert_eq!(
+        footer.cast(
+            &placed(200.0),
+            &plain,
+            || true,
+            &mut Script::new(vec![0, 0, 0])
+        ),
+        None
+    );
+    assert!(footer.cast_deadline > 50.0);
+    let footer_stare = CastSight {
+        stare: Some(0.5),
+        ..plain
+    };
+    assert_eq!(
+        fighting(203).cast(
+            &placed(200.0),
+            &footer_stare,
+            || true,
+            &mut Script::new(vec![4, 0])
+        ),
+        Some(Pursues::Stares { strength: 0.5 })
+    );
+    let mut mummy = fighting(192);
+    assert_eq!(
+        mummy.cast(&queen_walk, &plain, || true, &mut Script::new(vec![])),
+        None
+    );
+    let mut larva = fighting(191);
+    assert_eq!(
+        larva.cast(
+            &placed(100.0),
+            &plain,
+            || true,
+            &mut Script::new(vec![1, 1, 90])
+        ),
+        None
+    );
+    // Flower standing (not placed) -> Stays; Flower standing or spitting (placed) -> None.
+    let mut flower = fighting(186);
+    assert_eq!(
+        flower.cast(
+            &hornets_sight(300.0, false),
+            &plain,
+            || true,
+            &mut Script::new(vec![0])
+        ),
+        Some(Pursues::Stays)
+    );
+    assert_eq!(
+        flower.cast(&placed(300.0), &plain, || true, &mut Script::new(vec![0])),
+        None
+    );
+    assert_eq!(
+        flower.cast(&placed(300.0), &plain, || true, &mut Script::new(vec![1])),
+        None
+    );
+    // Prince near run yields None when placed, without setting stands.
+    let mut prince = fighting(185);
+    let reach = reach_f32(prince.size(), SIZE);
+    let counted = CastSight {
+        group: GroupSight {
+            near: 1,
+            ..GroupSight::default()
+        },
+        ..plain
+    };
+    assert_eq!(
+        prince.cast(&placed(reach), &counted, || true, &mut Script::new(vec![0])),
+        None
+    );
+    assert_eq!(prince.stands, 0);
+    // Anducar's guard walking returns Stays (not Faces).
+    let mut guard = anducars_guard(None);
+    let guard_walk = Pursuit {
+        walk: Some(Walking {
+            target: at(200.0, 0.0),
+            next: at(200.0, 0.0),
+            comes_on: false,
+            runs: true,
+        }),
+        ..hornets_sight(500.0, false)
+    };
+    assert_eq!(
+        guard.cast(&guard_walk, &plain, || true, &mut Script::new(vec![0, 5])),
+        Some(Pursues::Stays)
+    );
+
+    // #7450 (c): `levelled: true, elite: false` enters `keeps_back` even for a plain unmarked
+    // non-caster (`0x4D4EF6`), while `levelled: false, elite: false` returns `None`, and fill
+    // minimummy 343 (`0x20D`) stays plain instead of elite blinks/daggers.
+    let levelled_cast = CastSight {
+        elite: false,
+        levelled: true,
+        listed: 4,
+        ..plain
+    };
+    let whole_near = Pursuit {
+        health: Some((100, 100)),
+        ..hornets_sight(270.0, false)
+    };
+    let plain_melee = fighting(20);
+    assert_eq!(plain_melee.mark(), 0);
+    assert_eq!(
+        plain_melee.clone().cast(
+            &whole_near,
+            &levelled_cast,
+            || true,
+            &mut Script::new(vec![0, 0])
+        ),
+        Some(Pursues::Faces)
+    );
+    assert_eq!(
+        plain_melee.clone().cast(
+            &whole_near,
+            &CastSight {
+                levelled: false,
+                ..levelled_cast
+            },
+            || true,
+            &mut Script::new(vec![0, 0])
+        ),
+        None
+    );
+    let mut fill_343 = fighting(343);
+    let reach_343 = reach_f32(fill_343.size(), SIZE);
+    assert_eq!(
+        fill_343.cast(
+            &hornets_sight((1.5 * reach_343).floor() - 1.0, false),
+            &levelled_cast,
+            || true,
+            &mut Script::new(vec![99])
+        ),
+        None
+    );
+
+    // #7450 (g): mark-1 `decide_cast` does not draw `rng.below(3)` when `crowded && !nearest`.
+    let mut shaman = fighting(67);
+    shaman.cast_deadline = 200.0;
+    let mark1_cast = CastSight {
+        at_hero: false,
+        crowded: true,
+        nearest: false,
+        ..plain
+    };
+    let mut dice = Script::new(vec![0, 0]);
+    assert_eq!(
+        shaman.cast(
+            &hornets_sight(270.0, false),
+            &mark1_cast,
+            || true,
+            &mut dice
+        ),
+        Some(Pursues::Faces)
+    );
+    assert_eq!(dice.taken(), 2);
+}
+
+#[test]
+fn fetzer_idle_asked_survives_in_sight_think_and_preserves_idle_on_low_level() {
+    // #7450 (f) (`0x4D9C19`, `0x4D9C20`; docs/decisions/ai.md, "A Fetzer's idle action at its next
+    // thought"): `idle_asked` executes its idle action on the next `think` even when the hero is
+    // right in sight, without re-entering fighting on that tick; and `!takes_on` ORs into `idle`
+    // rather than clobbering an already-set `idle`.
+    use crate::spawning::Script;
+    let mut fetzer = fighting(344);
+    let cast = CastSight {
+        fetzer: true,
+        ..hornets_cast(0, (0, false), false)
+    };
+    assert_eq!(
+        fetzer.cast(
+            &hornets_sight(100.0, false),
+            &cast,
+            || true,
+            &mut Script::new(vec![])
+        ),
+        Some(Pursues::Idles)
+    );
+    assert!(!fetzer.fighting() && fetzer.idle_asked);
+    let in_sight = Senses {
+        hero_size: SIZE,
+        dt: 0.25,
+        seen: true,
+        here: Spot::default(),
+        hero: at(100.0, 0.0),
+        hero_moves: false,
+        hero_held: false,
+        looked_held: false,
+        hero_idle: true,
+        takes_on: true,
+        walking: false,
+        striking: false,
+        hero_down: false,
+        sliding: false,
+        flight: false,
+        foes: &[],
+        listed: &[],
+        own: 0.0,
+        ranked: false,
+        fellow_fights: false,
+        followed: false,
+        settled: Settled::default(),
+    };
+    let before_clock = fetzer.clock;
+    let thought = fetzer.think(
+        &in_sight,
+        |_| true,
+        || false,
+        |_| true,
+        &mut Script::new(vec![]),
+    );
+    assert_eq!(thought.fidget, Some(Fidget::Attack));
+    assert!(!thought.attacks);
+    assert!(!fetzer.fighting() && !fetzer.idle_asked);
+    assert!((fetzer.clock - (before_clock + 0.25)).abs() < 1e-6);
+
+    // If sent back into fight before `think`, `idle_asked` does not run early return.
+    let mut alarmed = fighting(344);
+    alarmed.idle_asked = true;
+    let thought = alarmed.think(
+        &in_sight,
+        |_| true,
+        || false,
+        |_| true,
+        &mut Script::new(vec![]),
+    );
+    assert!(thought.fidget.is_none() && alarmed.fighting() && !alarmed.idle_asked);
+
+    // Already-awake creature failing look gate (`idle = true`) whose `!takes_on` roll misses keeps
+    // `idle = true` (`idle |= ...`).
+    let mut low = Mind::new(at(0.0, 0.0), 0x1, (false, false), None, SPEEDS, (76, 2));
+    low.awake = true;
+    let gated_out = Senses {
+        hero: at(500.0, 0.0),
+        hero_moves: true,
+        takes_on: false,
+        ..in_sight
+    };
+    let thought = low.think(
+        &gated_out,
+        |_| true,
+        || false,
+        |_| true,
+        &mut Script::new(vec![1, 0, 0]),
+    );
+    assert_eq!(thought.fidget, Some(Fidget::Attack));
 }

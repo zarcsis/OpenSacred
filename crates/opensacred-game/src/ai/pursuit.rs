@@ -114,7 +114,7 @@ pub(super) fn pursue(
             &InTheWay,
             &mut Mind,
             Option<&Walk>,
-            Has<Strikes>,
+            Option<&Strikes>,
             Option<&crate::fight::Health>,
             Has<crate::npcs::StrikeEnded>,
             Option<&crate::effects::Effects>,
@@ -151,7 +151,10 @@ pub(super) fn pursue(
         Query<&crate::npcs::Npc>,
         Query<&crate::npcs::ScriptClip>,
         Query<
-            (),
+            (
+                Has<crate::creature_arts::Makes>,
+                Has<crate::creature_arts::Volley>,
+            ),
             Or<(
                 With<crate::creature_arts::Makes>,
                 With<crate::creature_arts::Ordered>,
@@ -316,34 +319,44 @@ pub(super) fn pursue(
     let hero_level = experience
         .as_deref()
         .map_or(1, |experience| experience.level);
-    // The hornets alive in the hero's list (#2562): each one's type and whether it strikes.
-    let hornets: Vec<(Entity, u32, bool)> = nearest
+    // The hornets alive in the hero's list (#2562): each one's type, current mark (`0x4D89F2`
+    // filters by mark `0x20F` while `0x4DAB44` filters by type 190/335/336), and whether its
+    // action is 3 (melee strike), 5 (ranged shot), or 10 (`Makes` of Dark Elf executor 4).
+    let hornets: Vec<(Entity, u32, u16, bool)> = nearest
         .hostiles
         .iter()
         .filter_map(|&other| {
             let (_, _, _, mind, _, strikes, health, ..) = creatures.get(other).ok()?;
             let alive = health.is_none_or(|health| health.current > 0);
-            (alive && opensacred_rules::casts::HORNETS.contains(&mind.creature)).then_some((
-                other,
-                mind.creature,
-                strikes,
-            ))
+            let mark = mind.mark();
+            let action_10 = opensacred_rules::casts::executor(mind.creature) == Some(4)
+                && makers.get(other).is_ok_and(|(makes, _)| makes);
+            let active = strikes.is_some() || action_10;
+            (alive
+                && (opensacred_rules::casts::HORNETS.contains(&mind.creature)
+                    || mark == opensacred_rules::casts::HORNET_MARK))
+                .then_some((other, mind.creature, mark, active))
         })
         .collect();
-    // The creatures of a group that strike or make an art, each its group, its size, its place
-    // and whether it strikes (#2565, #4666), keyed by entity so `second_striker` walks
-    // `groups::Lists` in joining order (`0x4EB8E0`).
+    // The creatures of a group whose action is melee strike (3, excluding action-5 shots) or the
+    // Gladiator's art action (8: `Makes`/`Volley` of executor 2, excluding `Ordered` AI state 11
+    // and non-class-8 arts), keyed by entity so `second_striker` and `goblin_group` walk
+    // `groups::Lists` in joining order (`0x4EB8E0`, `0x4D8C8A`, `0x4DB4B7`; #2565, #4666).
     let strikers: std::collections::HashMap<Entity, (u32, u32, Spot, bool)> = creatures
         .iter()
-        .filter(|(other, _, _, _, _, strikes, ..)| *strikes || makers.contains(*other))
         .filter_map(|(other, transform, _, mind, _, strikes, ..)| {
-            Some((
+            let melee_strike = strikes.is_some_and(|strike| !strike.is_shot());
+            let class_8_art = opensacred_rules::casts::executor(mind.creature) == Some(2)
+                && makers
+                    .get(other)
+                    .is_ok_and(|(makes, volley)| makes || volley);
+            (melee_strike || class_8_art).then_some((
                 other,
                 (
                     mind.group?,
                     mind.size(),
                     spot(transform.translation),
-                    strikes,
+                    melee_strike,
                 ),
             ))
         })
@@ -388,13 +401,14 @@ pub(super) fn pursue(
         way,
         mut mind,
         walk,
-        striking,
+        strikes,
         health,
         ended,
         effects,
         (rank, casting, _, follower, shot_ended, hands, hops),
     ) in &mut creatures
     {
+        let striking = strikes.is_some();
         mind.begins_update(walk.is_some());
         // A spider in its leap decides nothing until it strikes (`spider_leaps`).
         if hops.is_some_and(crate::spider_leaps::Hops::waits) {
@@ -697,11 +711,19 @@ pub(super) fn pursue(
             continue;
         }
         // A caster's decision first (#1852), while it casts none; the casts the game follows.
-        // A boss's or a champion's keep-back too, whatever its mark (#2563), and the goblins' run
-        // round their group's striker (#4666).
-        let elite = rank.is_some_and(|rank| rank.0 != crate::fight::Rank::Common);
+        // Boss (`+0x1F4` bit `0x80000`) or champion (`+0x2B8` bit `0x40`) takes `0x4D4670(1)`'s
+        // `b = 0.8` and elite minimummy specials (`0x4D8C64`), while `Rank::Levelled` (`+0xB0` bit
+        // `0x400`, e.g. fill type 343) joins them only in keep-back (`0x4D4EF6`, #2563).
+        let elite = rank.is_some_and(|rank| {
+            matches!(
+                rank.0,
+                crate::fight::Rank::Boss | crate::fight::Rank::Champion
+            )
+        });
+        let levelled = rank.is_some_and(|rank| rank.0 == crate::fight::Rank::Levelled);
         let special = crate::creature_casts::casts(mind.creature)
             || elite
+            || levelled
             || mind.mark() == opensacred_rules::casts::GOBLINS_MARK;
         // Its melee's decision dodges and flees before the leash and specials are asked.
         let first = mind.decides_first(&sight, &mut minds.rng);
@@ -749,7 +771,8 @@ pub(super) fn pursue(
                         || kind.as_deref().is_some_and(|hero| hero.creature == MAGE),
                     |foe| ranged.contains(&foe),
                 ),
-                elite: rank.is_some_and(|rank| rank.0 != crate::fight::Rank::Common),
+                elite,
+                levelled,
                 hostiles: hand_to_hand,
                 crowded: nearest.hostiles.len() > 1,
                 nearest: nearest.hostiles.first() == Some(&entity),
@@ -763,28 +786,23 @@ pub(super) fn pursue(
                 id: stand_in_id(mind.home),
                 hornets: {
                     let others = || {
-                        hornets.iter().filter(|&&(other, creature, _)| {
-                            other != entity && creature == opensacred_rules::casts::HORNET
+                        hornets.iter().filter(|&&(other, _, mark, _)| {
+                            other != entity && mark == opensacred_rules::casts::HORNET_MARK
                         })
                     };
                     (
                         u32::try_from(others().count()).unwrap_or(u32::MAX),
-                        others().any(|&(.., strikes)| strikes),
+                        others().any(|&(.., active)| active),
                     )
                 },
-                hornet_lives: hornets.iter().any(|&(other, ..)| other != entity),
+                hornet_lives: hornets.iter().any(|&(other, creature, ..)| {
+                    other != entity && opensacred_rules::casts::HORNETS.contains(&creature)
+                }),
                 listed: u32::try_from(nearest.hostiles.len()).unwrap_or(u32::MAX),
                 difficulty,
                 fetzer: fetzers.iter().any(|&other| other != entity),
                 // Whether its right hand holds an item, a minimummy's dagger (#2575).
                 armed: arms.get(entity).is_ok_and(|arms| arms.right().is_some()),
-                // A dryad of `0x20E` near its target, the point it may leap to (#2566).
-                leap: dryads_leap(
-                    (entity, &mind),
-                    (aimed, here, target, target_size),
-                    (way.level, &heights, &crowd, dungeon),
-                    &mut minds.rng,
-                ),
                 group_strike: mind.group.and_then(|group| {
                     second_striker(entity, group, lists.as_deref(), &strikers, false)
                         .map(|(_, size)| size)
@@ -825,10 +843,12 @@ pub(super) fn pursue(
             };
             mind.cast(&sight, &sight_of_cast, line, &mut minds.rng)
         });
-        // A minimummy's blink to a point it may not stand on, and a larva's hiding with nowhere
-        // to hide, answer as no special does, so that its melee decides on (`0x4D5F37`;
-        // docs/re/ai.md, "The other marks", "The hornets and the larvae").
+        // A minimummy's blink to a point it may not stand on, a larva's hiding with nowhere to
+        // hide, and a dryad's leap with no fitting point answer as no special does, so that its
+        // melee decides on (`0x4D5F37`; docs/re/ai.md, "The other marks", "The hornets and the
+        // larvae").
         let mut hidden = None;
+        let mut leapt = None;
         let cast = cast.map(|order| {
             order.filter(|order| match *order {
                 Pursues::BlinksTo(to) => {
@@ -844,6 +864,18 @@ pub(super) fn pursue(
                         (&heights, &crowd),
                     );
                     hidden.is_some()
+                }
+                Pursues::Leaps => {
+                    leapt = dryads_leap(
+                        (entity, &mind),
+                        (aimed, here, target, target_size),
+                        (way.level, &heights, &crowd, dungeon),
+                        &mut minds.rng,
+                    );
+                    if leapt.is_some() {
+                        mind.cast_ends();
+                    }
+                    leapt.is_some()
                 }
                 _ => true,
             })
@@ -904,6 +936,7 @@ pub(super) fn pursue(
             Pursues::GivesUp => {
                 let d = (hero - here).xz().length();
                 debug!("ai: {entity} {:?} at {d:.0}", Why::GivesUp);
+                commands.entity(entity).remove::<Walk>();
                 if striking {
                     commands.entity(entity).remove::<Strikes>();
                 }
@@ -1789,13 +1822,15 @@ pub(super) fn pursue(
                     mind.mummy_blinked(minds.specials_clock(real_now));
                 }
             }
-            Pursues::Leaps(to) => {
-                let to = point(to, here.y);
-                debug!("ai: {entity} leaps to {to}");
-                commands
-                    .entity(entity)
-                    .remove::<(Walk, Strikes)>()
-                    .insert(crate::creature_arts::Leaps::start(here, to));
+            Pursues::Leaps => {
+                if let Some(to) = leapt {
+                    let to = point(to, here.y);
+                    debug!("ai: {entity} leaps to {to}");
+                    commands
+                        .entity(entity)
+                        .remove::<(Walk, Strikes)>()
+                        .insert(crate::creature_arts::Leaps::start(here, to));
+                }
             }
             Pursues::Hops { velocity, spin } => {
                 debug!("ai: {entity} leaps at {aimed}");
@@ -2184,7 +2219,7 @@ pub(super) fn dryads_leap(
 ) -> Option<Spot> {
     let reach = minds::reach_f32(mind.size(), target_size).floor();
     if !matches!(mind.creature, 218 | 219)
-        || mind.mark() == opensacred_rules::casts::DRYAD_LANDED
+        || mind.mark() != opensacred_rules::casts::DRYAD_MARK
         || (target - here).xz().length().floor() >= 2.0 * reach
     {
         return None;
@@ -3202,5 +3237,449 @@ mod tests {
             }
         }
         assert_eq!(hide_walk, Some((inside, Some(None))));
+    }
+
+    #[test]
+    fn gives_up_removes_walk_and_levelled_343_is_not_elite_minimummy() {
+        // #7450 (a) (`0x4DA4A4`, `0x54E6D0`): `Pursues::GivesUp` removes `Walk`.
+        // #7450 (c) (`0x4D8C64`): `Rank::Levelled` fill type 343 is excluded from elite minimummy
+        // blinks/daggers (only `Rank::Boss | Rank::Champion` qualifies).
+        let open = crate::ai::tests::open_field();
+        let hero_pos = Vec3::new(1000.0, 0.0, 1000.0);
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Minds {
+                rng: crate::seed::dice(1),
+                specials_origin: None,
+            })
+            .insert_resource(open)
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .init_resource::<crate::groups::Lists>()
+            .add_message::<Push>()
+            .add_message::<crate::voices::Speak>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<SwoopPassed>()
+            .add_message::<crate::fight::DecidesAtRange>()
+            .add_message::<crate::sfx::Blow>()
+            .add_systems(Update, pursue);
+        app.world_mut()
+            .spawn((Transform::from_translation(hero_pos), Body::standing()));
+
+        // Prince's guard 205 beyond 7*reach with full health while hero is idle and walking ->
+        // `Pursues::GivesUp` leaves fight AND removes `Walk`.
+        let guard_pos = hero_pos + Vec3::X * 1200.0;
+        let mut guard_mind =
+            Mind::new(guard_pos, 0x1, (false, true), None, [70.0, 180.0], (205, 2));
+        guard_mind.side = 2;
+        assert!(guard_mind.send_at_hero());
+        let guard = app
+            .world_mut()
+            .spawn((
+                guard_mind,
+                Transform::from_translation(guard_pos),
+                InTheWay::of(0, 0, None),
+                crate::buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 10,
+                },
+                Walk::run(hero_pos, None, 180.0),
+            ))
+            .id();
+
+        // Fill minimummy 343 with `Rank::Levelled` standing nearer than `1.5 * reach` from hero ->
+        // must NOT blink (stays at spawn position, stays fighting, no `Rearms` dagger).
+        let mummy_pos = hero_pos + Vec3::X * 80.0;
+        let mut mummy_mind =
+            Mind::new(mummy_pos, 0x1, (false, true), None, [70.0, 180.0], (343, 2));
+        mummy_mind.side = 2;
+        assert!(mummy_mind.send_at_hero());
+        let mummy = app
+            .world_mut()
+            .spawn((
+                mummy_mind,
+                Transform::from_translation(mummy_pos),
+                InTheWay::of(0, 0, None),
+                crate::buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+                crate::fight::Ranked(crate::fight::Rank::Levelled),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 10,
+                },
+            ))
+            .id();
+
+        app.update();
+        assert!(!app.world().get::<Mind>(guard).unwrap().fighting());
+        assert!(
+            app.world().get::<Walk>(guard).is_none(),
+            "Pursues::GivesUp must remove Walk"
+        );
+        assert_eq!(
+            app.world().get::<Transform>(mummy).unwrap().translation,
+            mummy_pos,
+            "Rank::Levelled 343 must not take elite minimummy blink"
+        );
+        assert!(app.world().get::<crate::npcs::Rearms>(mummy).is_none());
+    }
+
+    #[test]
+    fn strikers_and_hornets_filter_action_5_shots_non_class_8_arts_and_unmarked_hornets() {
+        // #7450 (d) (`0x4DB4B7`, `0x4D8C8A`, `0x4D89F2`):
+        // - `goblin_group` counts only action-3 melee strikes, excluding action-5 shots (`is_shot`).
+        // - `second_striker` (`group_strike`) counts action-3 strikes and class-2 (action 8) `Makes`/
+        //   `Volley`, excluding `Ordered`, Dark Elf action-10 `Makes`, `Leaps`, and action-5 shots.
+        // - `hornets` excludes unmarked hornet 190 and counts marked hornet 190 in `Makes` (action 10).
+        let open = crate::ai::tests::open_field();
+        let hero_pos = Vec3::new(1000.0, 0.0, 1000.0);
+
+        let setup = |seed: usize| {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, crate::groups::GroupsPlugin))
+                .init_resource::<crate::frame::WorldTick>()
+                .insert_resource(Minds {
+                    rng: crate::seed::dice(seed),
+                    specials_origin: None,
+                })
+                .insert_resource(crate::ai::tests::open_field())
+                .init_resource::<Crowd>()
+                .init_resource::<Nearest>()
+                .add_message::<Push>()
+                .add_message::<crate::voices::Speak>()
+                .add_message::<crate::fight::Hit>()
+                .add_message::<SwoopPassed>()
+                .add_message::<crate::fight::DecidesAtRange>()
+                .add_message::<crate::sfx::Blow>()
+                .add_systems(Update, pursue);
+            let hero = app
+                .world_mut()
+                .spawn((Transform::from_translation(hero_pos), Body::standing()))
+                .id();
+            (app, hero)
+        };
+
+        // 1. Goblin group: two shooting archers (action 5) must NOT trigger `0x400` goblin's
+        //    group-run (`Strolls` within 20); two melee strikers (action 3) DO.
+        let (mut app, hero) = setup(1);
+        let group = 40;
+        let gob_pos = hero_pos + Vec3::X * 260.0;
+        let mut g_mind = Mind::new(
+            gob_pos,
+            0x1,
+            (false, true),
+            Some(group),
+            [70.0, 180.0],
+            (76, 2),
+        );
+        g_mind.side = 2;
+        assert!(g_mind.send_at_hero());
+        let goblin = app
+            .world_mut()
+            .spawn((
+                g_mind,
+                Transform::from_translation(gob_pos),
+                InTheWay::of(0, 0, None),
+                crate::buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+            ))
+            .id();
+        for offset in [120.0_f32, 160.0] {
+            let pos = hero_pos + Vec3::X * offset;
+            let mut m = Mind::new(pos, 0x1, (false, true), Some(group), [70.0, 180.0], (76, 2));
+            m.side = 2;
+            app.world_mut().spawn((
+                m,
+                Transform::from_translation(pos),
+                InTheWay::of(0, 0, None),
+                crate::buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+                Strikes::shot(hero, 0, 1.0),
+            ));
+        }
+        app.update();
+        // With only action-5 shots in its group, the goblin comes on at the hero (`coming_on`),
+        // not a `0x400` stroll (`!comes_on`).
+        assert!(
+            app.world().get::<Walk>(goblin).is_none_or(Walk::comes_on),
+            "action-5 shots must not trigger goblin group stroll"
+        );
+
+        // 2. Plain minimummy `0x20D`: `Ordered` + Dark Elf `Makes` (action 10) + action-5 shot
+        //    must NOT satisfy `group_strike`; two minimummies in `Makes` (action 8, executor 2) DO.
+        let (mut app, hero) = setup(1);
+        let group = 41;
+        let m_pos = hero_pos + Vec3::X * 260.0;
+        let mut m_mind = Mind::new(
+            m_pos,
+            0x1,
+            (false, true),
+            Some(group),
+            [70.0, 180.0],
+            (192, 2),
+        );
+        m_mind.side = 2;
+        assert!(m_mind.send_at_hero());
+        let mummy = app
+            .world_mut()
+            .spawn((
+                m_mind,
+                Transform::from_translation(m_pos),
+                InTheWay::of(0, 0, None),
+                crate::buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+            ))
+            .id();
+        // Ordered minimummy (AI state 11, not action 8) + Dark Elf 133 in Makes (action 10, not 8)
+        // + action-5 shot: none counts for `group_strike`.
+        let mut ord_m = Mind::new(
+            hero_pos + Vec3::X * 300.0,
+            0x1,
+            (false, true),
+            Some(group),
+            [70.0, 180.0],
+            (192, 2),
+        );
+        ord_m.side = 2;
+        assert!(ord_m.send_at_hero());
+        let ord_entity = app
+            .world_mut()
+            .spawn((
+                ord_m,
+                Transform::from_translation(hero_pos + Vec3::X * 300.0),
+                InTheWay::of(0, 0, None),
+                crate::buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+                crate::creature_arts::Ordered {
+                    art: 1059,
+                    target: hero,
+                },
+            ))
+            .id();
+        let mut de_m = Mind::new(
+            hero_pos + Vec3::X * 140.0,
+            0x1,
+            (false, true),
+            Some(group),
+            [70.0, 180.0],
+            (133, 2),
+        );
+        de_m.side = 2;
+        app.world_mut().spawn((
+            de_m,
+            Transform::from_translation(hero_pos + Vec3::X * 140.0),
+            InTheWay::of(0, 0, None),
+            crate::buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+            crate::creature_arts::Makes::for_test(1067, hero, false),
+        ));
+        let mut shot_m = Mind::new(
+            hero_pos + Vec3::X * 160.0,
+            0x1,
+            (false, true),
+            Some(group),
+            [70.0, 180.0],
+            (192, 2),
+        );
+        shot_m.side = 2;
+        app.world_mut().spawn((
+            shot_m,
+            Transform::from_translation(hero_pos + Vec3::X * 160.0),
+            InTheWay::of(0, 0, None),
+            crate::buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+            Strikes::shot(hero, 0, 1.0),
+        ));
+        app.update();
+        assert!(
+            app.world().get::<Walk>(mummy).is_none_or(Walk::comes_on),
+            "Ordered, non-class-8 Makes, and action-5 shots must not trigger minimummy stroll"
+        );
+        assert!(
+            app.world().get::<Walk>(ord_entity).is_none(),
+            "a creature holding Ordered must be skipped by pursue rather than walking"
+        );
+
+        // Two executor-2 allies in `Makes` (action 8) DO trigger plain minimummy group stroll!
+        let (mut app, hero) = setup(1);
+        let mut m_mind = Mind::new(
+            m_pos,
+            0x1,
+            (false, true),
+            Some(group),
+            [70.0, 180.0],
+            (192, 2),
+        );
+        m_mind.side = 2;
+        assert!(m_mind.send_at_hero());
+        let mummy = app
+            .world_mut()
+            .spawn((
+                m_mind,
+                Transform::from_translation(m_pos),
+                InTheWay::of(0, 0, None),
+                crate::buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+            ))
+            .id();
+        for offset in [120.0_f32, 140.0] {
+            let mut ally = Mind::new(
+                hero_pos + Vec3::X * offset,
+                0x1,
+                (false, true),
+                Some(group),
+                [70.0, 180.0],
+                (192, 2),
+            );
+            ally.side = 2;
+            app.world_mut().spawn((
+                ally,
+                Transform::from_translation(hero_pos + Vec3::X * offset),
+                InTheWay::of(0, 0, None),
+                crate::buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+                crate::creature_arts::Makes::for_test(1059, hero, false),
+            ));
+        }
+        app.update();
+        assert!(
+            app.world()
+                .get::<Walk>(mummy)
+                .is_some_and(|w| !w.comes_on()),
+            "two class-2 Makes allies (action 8) must trigger plain minimummy group stroll"
+        );
+
+        // 3. Hornet 190 (`0x20F`): unmarked fellow 190 with `Makes` is ignored; marked fellow 190
+        //    with `Makes` (action 10) triggers flank immediately.
+        let run_hornet = |fellow_unmarked: bool| {
+            let (mut app, hero) = setup(1);
+            let h_pos = hero_pos + Vec3::X * 260.0;
+            let mut h_mind = Mind::new(h_pos, 0x1, (false, true), None, [70.0, 180.0], (190, 2));
+            h_mind.side = 2;
+            assert!(h_mind.send_at_hero());
+            let hornet = app
+                .world_mut()
+                .spawn((
+                    h_mind,
+                    Transform::from_translation(h_pos),
+                    InTheWay::of(0, 0, None),
+                    crate::buildings::Layered {
+                        building: None,
+                        layer: 0,
+                        open: false,
+                    },
+                ))
+                .id();
+            let mut fellow_mind = Mind::new(
+                hero_pos + Vec3::X * 140.0,
+                0x1,
+                (false, true),
+                None,
+                [70.0, 180.0],
+                (190, 2),
+            );
+            fellow_mind.side = 2;
+            if fellow_unmarked {
+                fellow_mind.unmark();
+            }
+            let fellow = app
+                .world_mut()
+                .spawn((
+                    fellow_mind,
+                    Transform::from_translation(hero_pos + Vec3::X * 140.0),
+                    InTheWay::of(0, 0, None),
+                    crate::buildings::Layered {
+                        building: None,
+                        layer: 0,
+                        open: false,
+                    },
+                    crate::creature_arts::Makes::for_test(1067, hero, false),
+                ))
+                .id();
+            app.world_mut().resource_mut::<Nearest>().hostiles = vec![hornet, fellow];
+            app.update();
+            app.world()
+                .get::<Walk>(hornet)
+                .is_some_and(|walk| !walk.comes_on())
+        };
+        assert!(
+            !run_hornet(true),
+            "unmarked hornet 190 must not trigger fellow hornet's flank"
+        );
+        assert!(
+            run_hornet(false),
+            "marked hornet 190 in Makes (action 10) must trigger fellow hornet's flank"
+        );
+
+        // 4. #7450 (g): `dryads_leap` rejects an unmarked dryad (`mark == 0`) even at a valid spot.
+        let mut world = World::new();
+        let dryad = world.spawn_empty().id();
+        let aimed = world.spawn_empty().id();
+        let blocker = world.spawn_empty().id();
+        let here = Vec3::new(1000.0, 0.0, 1000.0);
+        let target = here + Vec3::X * 50.0;
+        let (hx, hy) = paths::cell_of(here.x, here.z);
+        let mut crowd = Crowd::default();
+        for dx in -2_i32..=2 {
+            for dy in -2_i32..=2 {
+                if dx.abs().max(dy.abs()) == 2 {
+                    crowd.add((hx + dx, hy + dy), blocker, InTheWay::of(0, 0x1, None));
+                }
+            }
+        }
+        let mut marked_dryad = Mind::new(here, 0x1, (false, false), None, [70.0, 180.0], (218, 2));
+        assert!(
+            dryads_leap(
+                (dryad, &marked_dryad),
+                (aimed, here, target, 100),
+                (None, &open, &crowd, false),
+                &mut crate::spawning::Rng::of(0, 0, 0),
+            )
+            .is_some()
+        );
+        marked_dryad.unmark();
+        assert_eq!(
+            dryads_leap(
+                (dryad, &marked_dryad),
+                (aimed, here, target, 100),
+                (None, &open, &crowd, false),
+                &mut crate::spawning::Rng::of(0, 0, 0),
+            ),
+            None
+        );
     }
 }

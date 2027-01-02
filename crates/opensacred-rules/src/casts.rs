@@ -485,9 +485,10 @@ pub fn casts(roll: u32, way: bool, deadline_passed: bool) -> bool {
 
 /// Whether a caster of the mark 1 takes its casting path at a decision rather than fighting hand
 /// to hand (`0x4D51ED`): where the hero has more than one hostile and it is not the nearest, or
-/// else in two cases of three (`roll` a `rand() % 3` not 0).
-pub fn casting(crowded: bool, nearest: bool, roll: u32) -> bool {
-    (crowded && !nearest) || !roll.is_multiple_of(3)
+/// else in two cases of three (`roll`, drawn then alone, a `rand() % 3` not 0; `0x4D5462`–
+/// `0x4D548D`).
+pub fn casting(crowded: bool, nearest: bool, roll: impl FnOnce() -> u32) -> bool {
+    (crowded && !nearest) || !roll().is_multiple_of(3)
 }
 
 /// The distances from which a caster of the mark 1 or 8 holds the hero (`0x4D51ED`'s path A).
@@ -1245,10 +1246,12 @@ pub const DAGGER: u32 = 1712;
 pub const DAGGERS_MORE: (u32, u32) = (2, 4);
 pub const DAGGER_THROWN_AFTER: f32 = 0.6;
 
-/// The dryads' terms (`0x4D8657`, `0x4D8980`, #2566): the mark a leap leaves them of, whose
-/// bow they take from twice their reach off; the leap's one decision in three near the hero
-/// and the arts' one in six far from it; the leap's art 1003, its clip's slot (84, by the Wood Elf's executor `0x50AC00`), the shares of its clip
-/// played at which it flies (less than 0.8 left) and ends (less than 0.6).
+/// The dryads' terms (`0x4D8657`, `0x4D8980`, #2566): their initial mark (`0x20E`), the mark a
+/// leap leaves them of (`0x210`), whose bow they take from twice their reach off; the leap's one
+/// decision in three near the hero and the arts' one in six far from it; the leap's art 1003, its
+/// clip's slot (84, by the Wood Elf's executor `0x50AC00`), the shares of its clip played at which
+/// it flies (less than 0.8 left) and ends (less than 0.6).
+pub const DRYAD_MARK: u16 = 0x20E;
 pub const DRYAD_LANDED: u16 = 0x210;
 pub const DRYADS_LEAP_ONE_IN: u32 = 3;
 pub const DRYADS_ART_ONE_IN: u32 = 6;
@@ -1403,9 +1406,13 @@ pub const KEEP_STANDS: u8 = 25;
 pub const KEEP_PAUSE: u8 = 2;
 
 /// The hornet (190), the hornet hunter (335) and the hornet queen (336), the hornets of the
-/// Underworld, of the marks `0x20F`, `0x213` and `0x214`.
+/// Underworld, of the marks `0x20F`, `0x213` and `0x214` (`0x43C540`), and the mark `0x800` of
+/// the minotaurs 41–43 and unicorn 72 that shares the 1-in-3 charge (`0x4DB7B6`).
 pub const HORNET: u32 = 190;
+pub const HORNET_MARK: u16 = 0x20F;
 pub const HUNTER: u32 = 335;
+pub const HUNTER_MARK: u16 = 0x213;
+pub const CHARGER_MARK: u16 = 0x800;
 pub const QUEEN: u32 = 336;
 pub const HORNETS: [u32; 3] = [HORNET, HUNTER, QUEEN];
 
@@ -2385,9 +2392,14 @@ mod tests {
         assert!(!leaves_band(200.0, true, 0, 1e-4));
         assert!(casts(2, true, true) && !casts(1, true, true) && !casts(2, false, true));
         assert!(!casts(2, true, false));
-        // Alone or the nearest, it fights hand to hand in one decision of three.
-        assert!(!casting(false, true, 0) && casting(false, true, 1));
-        assert!(casting(true, false, 0));
+        // Alone or the nearest, it fights hand to hand in one decision of three; crowded and not
+        // nearest skips the roll (`0x4D5462`–`0x4D548D`).
+        assert!(!casting(false, true, || 0) && casting(false, true, || 1));
+        assert!(!casting(true, true, || 0) && casting(true, true, || 1));
+        assert!(!casting(false, false, || 0) && casting(false, false, || 1));
+        assert!(casting(true, false, || panic!(
+            "crowded non-nearest must not draw roll"
+        )));
         // The stone from 400 to 1,500, its level above 5 and at least the hero's.
         assert!(holds(800.0, (2, 0), (6, 6), (false, true)));
         assert!(!holds(300.0, (2, 0), (6, 6), (false, true)));
