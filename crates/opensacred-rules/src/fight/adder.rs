@@ -231,11 +231,15 @@ pub fn add_alone<E: TimedEffect>(list: &mut Vec<E>, effect: Effect, seconds: f32
 }
 
 /// Adds the butterflies' effect [`effects::KNOCKOUT`] `effect` for `seconds` as `0x582D50` does
-/// (`0x58437C`): to the first that holds, its seconds then `seconds`, its art grown by `effect`'s
-/// where that is the larger, its value the larger of the two; else at the list's end. The art
-/// that its butterflies then take (`0x584528`): the one that holds, else `effect`'s.
+/// (`0x58437C`, `0x58439D`, `0x5844DE`): to the first that holds, its seconds then `seconds`, its
+/// art grown by `effect`'s where that is the larger, its value the larger of the two, keeping its
+/// existing `whole`; else at the list's end with `whole` zeroed (`0x58439D`). The art that its
+/// butterflies then take (`0x584528`): the one that holds, else `effect`'s.
 pub fn add_knock_out<E: TimedEffect>(list: &mut Vec<E>, effect: Effect, seconds: f32) -> u32 {
-    let effect = normalize_effect(effect);
+    let effect = Effect {
+        whole: 0,
+        ..normalize_effect(effect)
+    };
     let held = list.iter_mut().find(|timed| timed.effect().id == effect.id);
     let Some(timed) = held else {
         add_effect(list, effect, seconds, None);
@@ -769,5 +773,42 @@ mod tests {
             0xFFFF
         );
         assert_eq!(special[2].effect.art, 0xFFFF);
+    }
+
+    #[test]
+    fn add_knock_out_zeroes_whole_on_new_and_preserves_on_renewal() {
+        let mut list: Vec<Entry> = Vec::new();
+        assert_eq!(
+            add_knock_out(
+                &mut list,
+                Effect {
+                    whole: 7,
+                    art: 500,
+                    ..Effect::new(effects::KNOCKOUT, 10.0)
+                },
+                10.0,
+            ),
+            500
+        );
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].effect.whole, 0);
+        // Renewing keeps the existing entry's whole value while updating seconds and value.
+        list[0].effect.whole = 42;
+        assert_eq!(
+            add_knock_out(
+                &mut list,
+                Effect {
+                    whole: 9,
+                    art: 200,
+                    ..Effect::new(effects::KNOCKOUT, 20.0)
+                },
+                15.0,
+            ),
+            500
+        );
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].effect.whole, 42);
+        assert_eq!(list[0].left, 15.0);
+        assert_eq!(list[0].effect.value, 20.0);
     }
 }

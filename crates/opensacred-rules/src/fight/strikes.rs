@@ -259,6 +259,9 @@ pub struct Blow {
     /// ([`is_struck_down`]), overriding the pre-factor damage sum to [`STRUCK_DOWN_DAMAGE`]
     /// (`0x56D0A3`–`0x56D0B9`).
     pub struck_down: bool,
+    /// Whether the strike takes its four damages as fixed (a fixed-damage record `0x56B939` or a
+    /// hurled item `0x56BC81`), bypassing [`roll_damage`].
+    pub fixed: bool,
 }
 
 impl Default for Blow {
@@ -280,6 +283,7 @@ impl Default for Blow {
             gold: None,
             stun: None,
             struck_down: false,
+            fixed: false,
         }
     }
 }
@@ -342,6 +346,7 @@ pub fn weighed(
     let [aw, dmg, res] = if fixed { [1.0; 3] } else { rules.difficulty };
     let mut blow = Blow {
         balance: rules.balance,
+        fixed,
         ..Blow::default()
     };
     match hero {
@@ -742,7 +747,11 @@ pub(super) fn damage(
     blow: Blow,
     rng: &mut impl Dice,
 ) -> Landed {
-    let mut rolled = roll_damage(&attacker.damage, blow.rolled, rng);
+    let mut rolled = if blow.fixed {
+        attacker.damage.map(|[d, _]| d)
+    } else {
+        roll_damage(&attacker.damage, blow.rolled, rng)
+    };
     if blow.words != 1.0 {
         rolled = rolled.map(|d| stored(f64::from(d) * blow.words));
     }

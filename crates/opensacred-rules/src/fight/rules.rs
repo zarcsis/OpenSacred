@@ -25,10 +25,11 @@ impl Rules {
     }
 
     /// The factor of the damage of a creature's spell of the level `level` (`0x56A800`):
-    /// `MagieAll` at `5L − 2` by the bands of `AllOverLv`, with the quirk of the weapons' factor
-    /// (`0x56A890`): 0.597 at the level 1, 0.79 at 5, toward 0.76 above.
+    /// `MagieAll` at signed `5L − 2` by the bands of `AllOverLv`, with the quirk of the weapons'
+    /// factor (`0x56A890`): ~0.756 at level 0, 0.597 at level 1, 0.79 at 5, toward 0.76 above.
     pub fn creature_spell_damage(&self, level: u32) -> f64 {
-        self.magic.factor((5 * level).saturating_sub(2))
+        let l = i32::from(u16::try_from(level).unwrap_or(u16::MAX));
+        self.magic.factor_signed(5 * l - 2)
     }
 
     /// The rate of a creature's regeneration (`0x562730`): an NPC's `RegInFight`; the hero's
@@ -276,15 +277,20 @@ impl Rules {
     }
 
     /// The rules of the balance `balance` on `difficulty`: the values of its rows of six by the
-    /// difficulty's column (`0x94E7C8`, docs/re/fight.md), the cap of the experience by the
-    /// difficulty itself; the original's bronze values where the balance lacks them, but for the
-    /// fade's start levels, which the difficulty picks out of the row on file.
+    /// difficulty's column (`0x94E7C8`, docs/re/fight.md), the cap of the experience and player
+    /// damage cap by the difficulty itself; the original's bronze values where the balance lacks
+    /// them, but for `cap`, `level_cap`, and the fade's start levels, which the difficulty picks.
     pub fn at(balance: Option<&Balance>, difficulty: Difficulty) -> Self {
+        /// The default experience level caps for Bronze, Silver, and Gold (`Balance.bin`'s
+        /// `LevelKap`, `0x57D860`; docs/re/fight.md, "What the difficulty changes").
+        const LEVEL_CAPS: [f32; 3] = [50.0, 120.0, 190.0];
         let default = Self::default();
         let Some(b) = balance else {
             return Self {
+                cap: CAPS[difficulty.index()],
                 hardened: Hardened::on(difficulty),
                 of: difficulty,
+                level_cap: LEVEL_CAPS.get(difficulty.index()).copied().unwrap_or(0.0),
                 start_levels: start_levels(difficulty, |i| START_LEVELS[i]),
                 ..default
             };
