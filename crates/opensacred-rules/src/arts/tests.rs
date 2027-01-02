@@ -1518,10 +1518,17 @@ fn the_dwarfs_frenzy_quickens_his_attack() {
     assert!((frenzy_rises(0.0, 36) - 12.0).abs() < 1e-5);
     assert!((frenzy_rises(10.18, 36) - 18.79).abs() < 0.01);
     assert_eq!(frenzy_rises(40.0, 36), 36.0);
-    // 1 a second while he fights, 5 once he does not, and 0 at the least.
+    // 1 a second while he fights, 5 once he does not, and 0 strictly below `FRENZY_LEAST`.
     assert!((frenzy_falls(20.0, 5.0, 0.5, true) - 19.5).abs() < 1e-5);
     assert!((frenzy_falls(20.0, 5.0, 0.5, false) - 17.5).abs() < 1e-5);
     assert_eq!(frenzy_falls(1.0, 5.0, 0.5, false), 0.0);
+    // Exact `FRENZY_LEAST` boundary (`0x537E57`, #7540) stays nonzero; one ULP below zeroes.
+    let least = 1.192_092_9e-7_f32;
+    assert_eq!(frenzy_falls(least, 0.0, 0.0, false), least);
+    assert_eq!(
+        frenzy_falls(f32::from_bits(least.to_bits() - 1), 0.0, 0.0, false),
+        0.0
+    );
     assert_eq!(quickened(140.0, 25.7, None), 165.0);
     assert_eq!(quickened(210.0, 25.7, None), 220.0);
     // Kampfdaemonbremse (`Balance.bin +0x1270`, `0x584FE0`): applies only to the Daemon (type 9)

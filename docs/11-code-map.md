@@ -248,6 +248,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/fade_points.rs`: The points that the trees and the walls fade about
 - `crates/opensacred-game/src/fades.rs`: The scripts' fades
 - `crates/opensacred-game/src/fight.rs`: The fight as the game plays it
+- `crates/opensacred-game/src/fight/tests/arts.rs`: Tests of combat-art hit resolution, same-frame state, and calm decay
 - `crates/opensacred-game/src/figures.wesl`: The heroes' figures of the choice of the hero and the interface's pictures of the items' models
 - `crates/opensacred-game/src/files.rs`: The game's files
 - `crates/opensacred-game/src/fire_skins.rs`: The look of the fire skin and of the fire spiral's flames

@@ -3878,3 +3878,57 @@ fn aura_choir_and_mine_sign_track_bearers_floor_level_changes() {
         .collect();
     assert_eq!(mine_levels, vec![floor1]);
 }
+
+#[test]
+fn confusions_stop_casting_makes_and_mind_state() {
+    // #7538 (c) (`0x5ADA39`, `0x54E6D0`): `confusions` stops active `Casting`/`Makes`/`Walk`/
+    // `Strikes` via `making::stop` and resets AI state via `mind.stopped()`.
+    let mut app = tenths();
+    app.add_systems(Update, confusions);
+    let world = app.world_mut();
+    world.spawn((
+        Confusion {
+            spell_level: 2,
+            caster_level: 7,
+            level: None,
+            left: 30.0,
+            cooldown: 0.0,
+        },
+        Transform::default(),
+    ));
+    let dummy = world.spawn_empty().id();
+    let mut mind = ai::Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8));
+    mind.send_at(dummy);
+    assert!(mind.fighting());
+    let foe = world
+        .spawn((
+            Transform::from_xyz(40.0, 0.0, 0.0),
+            InTheWay::of(0, 0, None),
+            mind,
+            Health {
+                current: 50,
+                most: 50,
+                level: 4,
+            },
+            crate::npcs::Walk::to(Vec3::X, None, 100.0),
+            crate::creature_casts::Casting::new(1, 0, dummy, Vec3::ZERO),
+            crate::creature_arts::Makes::for_test(1059, dummy, false),
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<crate::npcs::Walk>(foe).is_none());
+    assert!(
+        app.world()
+            .get::<crate::creature_casts::Casting>(foe)
+            .is_none()
+    );
+    assert!(
+        app.world()
+            .get::<crate::creature_arts::Makes>(foe)
+            .is_none()
+    );
+    assert!(
+        !app.world().get::<ai::Mind>(foe).unwrap().fighting(),
+        "confusions must reset AI fighting state via mind.stopped()"
+    );
+}

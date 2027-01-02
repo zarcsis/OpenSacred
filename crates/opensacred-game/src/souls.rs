@@ -22,7 +22,8 @@ use crate::effects::Effects;
 use crate::fight::{Experience, Health};
 use crate::frame::{Playing, Step};
 use crate::game::AppState;
-use crate::hero::Body;
+use crate::hero::{self, Body};
+use crate::npcs::Dies;
 use crate::terrain::{Heights, Level};
 use crate::{arrows, paths};
 
@@ -187,7 +188,7 @@ fn catch(
             },
         );
         let spell = arts.tables.spells.iter().find(|spell| spell.id == 47)?;
-        let heals = soul_heals(spell, level.unwrap_or(1));
+        let heals = soul_heals(spell, level.unwrap_or(0));
         Some((hero, at.translation, body.level(), heals))
     });
     for &Vanished {
@@ -225,14 +226,29 @@ fn homes((at, level): (Vec3, Level), (to, on): (Vec3, Level)) -> bool {
 }
 
 /// Flies each soul toward the hero's neck and heals him as it reaches him (`0x5A7BB2`,
-/// `0x5ABD80`'s case `0x30C`); one that a cell stops fades without healing him (`0x5A7DA8`), and
+/// `0x5AB490`, `0x5ABD80`'s case `0x30C`) using his live 1044 level in play on arrival; skips
+/// dead or off-floor heroes, one that a cell stops fades without healing him (`0x5A7DA8`), and
 /// one past [`SOUL_SECONDS`] ends unseen, neither healing him nor absorbed (`0x76C9D0`).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their components and filters"
+)]
 fn home(
     mut commands: Commands,
     time: Res<Time>,
     heights: Res<Heights>,
+    (arts, experience): (Option<Res<HeroArts>>, Option<Res<Experience>>),
     mut souls: Query<(Entity, &mut Soul, &mut Transform), Without<Body>>,
-    mut heroes: Query<(&Transform, &mut Health, Option<&mut Effects>), With<Body>>,
+    mut heroes: Query<
+        (
+            &Transform,
+            &Body,
+            &mut Health,
+            Option<&mut Effects>,
+            Option<&hero::Size>,
+        ),
+        (With<Body>, Without<Dies>),
+    >,
     (children, bones, worn): (
         Query<&Children>,
         Query<(&Name, &GlobalTransform)>,
@@ -241,7 +257,7 @@ fn home(
 ) {
     let dt = time.delta_secs();
     for (entity, mut soul, mut transform) in &mut souls {
-        let Ok((at, mut health, effects)) = heroes.get_mut(soul.to) else {
+        let Ok((at, body, mut health, effects, size)) = heroes.get_mut(soul.to) else {
             commands.entity(entity).despawn();
             continue;
         };
@@ -254,17 +270,40 @@ fn home(
         }
         let here = transform.translation.xz();
         let offset = at.translation.xz() - here;
-        // He reaches it within his size and its own (the heroes' 50).
-        if offset.length() < arrows::size(0) + SOUL_SIZE {
-            health.current = (health.current + soul.heals).min(health.most);
+        let hero_size = size.map_or(arrows::size(0), |size| arrows::size(size.0));
+        // He reaches it within his size and its own (`0x5AB490`, `0x5ABD80` case `0x30C`), alive
+        // and on the soul's floor, healing by his live 1044 level in play (`0` when unheld).
+        if health.current > 0
+            && body.level() == soul.level
+            && offset.length() < hero_size + SOUL_SIZE
+        {
+            let heals = arts
+                .as_deref()
+                .and_then(|arts| {
+                    let spell = arts.tables.spells.iter().find(|spell| spell.id == 47)?;
+                    let level = arts
+                        .arts
+                        .level_in_play(
+                            1044,
+                            opensacred_rules::arts::Creature {
+                                kind: arts.kind,
+                                level: experience.as_deref().map_or(1, |e| e.level),
+                                player: true,
+                            },
+                        )
+                        .unwrap_or(0);
+                    Some(soul_heals(spell, level))
+                })
+                .unwrap_or(soul.heals);
+            health.current = (health.current + heals).min(health.most);
             // Its effect 30 of the values 0 keyed by 100, a cure, adds nothing (#3139).
             if let Some(mut effects) = effects {
                 effects.cure(crate::effects::HEAL_CURES);
             }
             commands.trigger(crate::blood_stains::Wash(soul.to));
             debug!(
-                "souls: {entity} heals {} by {}, health {}/{}",
-                soul.to, soul.heals, health.current, health.most
+                "souls: {entity} heals {} by {heals}, health {}/{}",
+                soul.to, health.current, health.most
             );
             commands.entity(entity).despawn();
             commands.spawn((
@@ -575,5 +614,157 @@ mod tests {
             .map(|soul| (soul.to, soul.left))
             .collect();
         assert_eq!(fading, [(elf, 0.4)]);
+    }
+
+    #[test]
+    fn soul_home_uses_live_level_hero_size_and_skips_dead_or_off_floor_hero() {
+        // #7538 (b) (`0x5ABD80`, `0x5AB490`): arrival computes heal from live `1044` level (`0`
+        // -> `10` when unheld), uses `hero::Size`, and skips dead (`Dies`/`health == 0`) or
+        // off-floor heroes.
+        use bevy::ecs::system::RunSystemOnce;
+        let spell_47 = opensacred_data::tables::Spell {
+            id: 47,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            launch: 5,
+            regeneration: [10, 2],
+            effects: [[0; 2]; 13],
+            values: [[39, 1], [10, 30], [0, 0]],
+            caps: [90, 0, 0],
+            element: 0,
+            classes: 8,
+            flags: 0,
+        };
+        let make_arts = |held_level: Option<u8>| {
+            let entries: Vec<_> = held_level
+                .into_iter()
+                .map(|level| opensacred_data::heroes::HeroArt {
+                    table: 2,
+                    id: 1044,
+                    level,
+                    bonus: 0,
+                    flags: 0,
+                    time: 10.0,
+                    factor: 1.0,
+                    remaining: 0.0,
+                })
+                .collect();
+            let mut arts = HeroArts::new_game(
+                &crate::tables::Tables::new(std::path::Path::new("no assets")),
+                4,
+                &entries,
+                Vec::new(),
+                None,
+            );
+            arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: vec![spell_47.clone()],
+                weapon_arts: Vec::new(),
+            });
+            arts
+        };
+
+        // 1. Live unheld 1044 heals 10 (not stale 999 or level-1 40) AND reaches within
+        //    `hero::Size(110) + SOUL_SIZE(50) = 160` at distance 140 (> 50 + 50 = 100).
+        let mut world = World::new();
+        world.insert_resource(open_ground());
+        world.init_resource::<Time>();
+        world.insert_resource(Experience::default());
+        world.insert_resource(make_arts(None));
+        let elf = world
+            .spawn((
+                Body::standing(),
+                hero::Size(110),
+                Health {
+                    current: 100,
+                    most: 1000,
+                    level: 10,
+                },
+                Transform::from_xyz(100.0, 0.0, 100.0),
+            ))
+            .id();
+        world.spawn((
+            Soul {
+                to: elf,
+                level: None,
+                age: 0.0,
+                heals: 999,
+            },
+            Transform::from_xyz(240.0, 0.0, 100.0),
+        ));
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(50));
+        world.run_system_once(home).unwrap();
+        assert_eq!(
+            world.get::<Health>(elf).unwrap().current,
+            110,
+            "unheld 1044 must heal 10 at arrival and reach within hero::Size(110) + SOUL_SIZE"
+        );
+
+        // 2. Off-floor hero (`body.level() != soul.level`) is NOT healed even at distance 0.
+        let upstairs = Some((1, 2, 1));
+        world.entity_mut(elf).insert(Body::standing_on(upstairs));
+        world.insert_resource(make_arts(Some(3)));
+        world.spawn((
+            Soul {
+                to: elf,
+                level: None,
+                age: 0.0,
+                heals: 100,
+            },
+            Transform::from_xyz(100.0, 0.0, 100.0),
+        ));
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(50));
+        world.run_system_once(home).unwrap();
+        assert_eq!(
+            world.get::<Health>(elf).unwrap().current,
+            110,
+            "off-floor hero must not be healed"
+        );
+
+        // 3. Dead hero (`Dies`) is skipped and despawns the soul without healing.
+        world
+            .entity_mut(elf)
+            .insert((Body::standing(), Dies::unkilled()));
+        let dead_soul = world
+            .spawn((
+                Soul {
+                    to: elf,
+                    level: None,
+                    age: 0.0,
+                    heals: 100,
+                },
+                Transform::from_xyz(100.0, 0.0, 100.0),
+            ))
+            .id();
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(50));
+        world.run_system_once(home).unwrap();
+        assert_eq!(world.get::<Health>(elf).unwrap().current, 110);
+        assert!(world.get_entity(dead_soul).is_err());
+
+        // 4. `health.current == 0` without `Dies` is also never healed.
+        world.entity_mut(elf).remove::<Dies>();
+        world.get_mut::<Health>(elf).unwrap().current = 0;
+        world.spawn((
+            Soul {
+                to: elf,
+                level: None,
+                age: 0.0,
+                heals: 100,
+            },
+            Transform::from_xyz(100.0, 0.0, 100.0),
+        ));
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(50));
+        world.run_system_once(home).unwrap();
+        assert_eq!(world.get::<Health>(elf).unwrap().current, 0);
     }
 }

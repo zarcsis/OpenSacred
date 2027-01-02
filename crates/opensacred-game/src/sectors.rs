@@ -250,6 +250,13 @@ impl Streamer {
         });
     }
 
+    /// Whether any loaded or adopted sector owns `entity`, for tests.
+    #[cfg(test)]
+    pub(crate) fn owns(&self, entity: Entity) -> bool {
+        self.loaded.values().any(|list| list.contains(&entity))
+            || self.adopted.values().any(|list| list.contains(&entity))
+    }
+
     /// Reads sector `at`'s terrain cells into `heights` when absent and not already marked
     /// missing; returns `true` when new cells were added so callers can apply trigger patches.
     pub(crate) fn ensure_cells(&mut self, at: (u32, u32), heights: &mut Heights) -> bool {

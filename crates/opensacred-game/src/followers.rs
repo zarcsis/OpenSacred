@@ -867,6 +867,7 @@ fn raise_dead(world: &mut World, master: Entity, corpse: Entity, level: u32, sec
             continue;
         };
         if let Some(mut mind) = raised.get_mut::<Mind>() {
+            mind.raised();
             mind.flags |= RAISED;
             mind.side = HIRED_SIDE;
         }
@@ -897,10 +898,15 @@ fn stand_up(
     let mut mind = stashed.mind;
     mind.rises();
     mind.raised();
+    // No sector keeps the revived corpse any longer: it goes with the hero, and with the game
+    // alone (`0x5110E1`).
+    if let Some(mut streamer) = world.get_resource_mut::<crate::sectors::Streamer>() {
+        streamer.disown(corpse);
+    }
     world
         .entity_mut(corpse)
         .remove::<(Dies, crate::npcs::Corpse, Stashed)>()
-        .insert((mind, stashed.way));
+        .insert((mind, stashed.way, DespawnOnExit(AppState::InGame)));
     if world.contains_resource::<crate::npcs::Npcs>() {
         crate::npcs::raised_level(world, corpse, level.clamp(1, MOST_LEVEL));
     }
@@ -4590,5 +4596,59 @@ mod tests {
         pace_world.run_system_once(paces).unwrap();
         assert!((pace_world.get::<crate::npcs::Npc>(mounted).unwrap().pace() - 1.0).abs() < 1e-4);
         assert!((pace_world.get::<crate::npcs::Npc>(on_foot).unwrap().pace() - 1.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn stand_up_disowns_sector_corpse_with_despawn_on_exit_and_raise_dead_masks_mark() {
+        // #7539 (b) (`0x511088`–`0x511195`): `stand_up` disowns the revived corpse from
+        // `Streamer` and inserts `DespawnOnExit(AppState::InGame)`, and `raise_dead` calls
+        // `mind.raised()` masking the mark to `0xF000`.
+        let mut world = World::new();
+        let shared = std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::from("no assets"),
+            world: opensacred_data::world::World {
+                sectors: Vec::new(),
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(std::path::Path::new("no assets")),
+            shadows: None,
+        });
+        let mut streamer = crate::sectors::Streamer::empty(shared);
+        let master = world.spawn_empty().id();
+        let mut mind = Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8));
+        mind.bat_marked(0x3214);
+        assert_eq!(mind.mark(), 0x3214);
+        let stashed = Stashed {
+            mind,
+            way: InTheWay::of(0, 0, None),
+            lain: 0.0,
+        };
+        let corpse = world.spawn((Dies::unkilled(), stashed.clone())).id();
+        {
+            let mut commands = world.commands();
+            streamer.adopt(&mut commands, (10, 10), corpse);
+        }
+        world.flush();
+        assert!(streamer.owns(corpse));
+        world.insert_resource(streamer);
+        stand_up(&mut world, (master, corpse), stashed, 5, Some(60.0));
+        assert!(
+            !world.resource::<crate::sectors::Streamer>().owns(corpse),
+            "stand_up must disown revived corpse from sector Streamer"
+        );
+        assert!(
+            world.get::<DespawnOnExit<AppState>>(corpse).is_some(),
+            "stand_up must insert DespawnOnExit(AppState::InGame)"
+        );
+        assert_eq!(
+            world.get::<Mind>(corpse).unwrap().mark(),
+            0x3000,
+            "raised corpse mark must keep only 0xF000 bits"
+        );
     }
 }

@@ -455,8 +455,12 @@ pub(super) fn confusions(
                 ..Effect::new(id, 0.0)
             };
             debug!("spells: the confusion gives {target} the effect {id} for {seconds} s");
+            // Stops its walk, strike, cast, art, and AI state (`0x54E6D0(1, 0)` at `0x5ADA39`).
             let mut confused = commands.entity(target);
-            confused.remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
+            confused.queue(crate::making::stop);
+            confused
+                .entry::<ai::Mind>()
+                .and_modify(|mut mind| mind.stopped());
             confused
                 .entry::<Effects>()
                 .or_default()

@@ -127,11 +127,11 @@ pub fn frenzy_rises(frenzy: f32, whole: i32) -> f32 {
 /// The Dwarf's frenzy `frenzy` after a frame of `dt` seconds, his effect [`FRENZY`] of the value
 /// `value` holding (`0x537E57`): less the value a second, a fifth of it while he fights a foe
 /// (his query `0x11`, seen: 1 a second while he struck a goblin, 5 once it was dead), and 0 once
-/// it comes to [`FRENZY_LEAST`].
+/// it falls strictly below [`FRENZY_LEAST`].
 pub fn frenzy_falls(frenzy: f32, value: f32, dt: f32, fighting: bool) -> f32 {
     let value = if fighting { value * 0.2 } else { value };
     let frenzy = frenzy - value * dt;
-    if frenzy <= FRENZY_LEAST { 0.0 } else { frenzy }
+    if frenzy < FRENZY_LEAST { 0.0 } else { frenzy }
 }
 
 /// The equipment's slot of the Dwarf's cannon (`+0x1DC`, the category 33's).

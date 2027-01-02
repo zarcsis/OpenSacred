@@ -897,12 +897,15 @@ impl Strike<'_> {
 }
 
 /// Deferred component changes made earlier in the same [`resolve`] run so a second hit on the
-/// same target in one frame sees them: knock-downs (`Downed`, `KnockMarks`) and splits
-/// (`Mind::split_off`).
+/// same target or attacker in one frame sees them: knock-downs (`Downed`, `KnockMarks`), splits
+/// (`Mind::split_off`), guarding-bat health deductions (`0x54E350`), and first-frame `Bloodlust`
+/// insertions (`0x56DB08`).
 #[derive(Default)]
 struct InFrame {
     downed: std::collections::HashMap<Entity, KnockMarks>,
     split: std::collections::HashSet<Entity>,
+    bat_health: std::collections::HashMap<Entity, u32>,
+    bloodlust: std::collections::HashMap<Entity, f32>,
 }
 
 /// Resolves each hit (`0x56B130`) by its steps in order: whether its event takes it ([`enters`])
@@ -1028,7 +1031,7 @@ fn apply_hit(
     (attackers, targets): (&Query<StrikerData>, &mut Query<TargetData, Without<Dies>>),
     in_frame: &mut InFrame,
 ) -> u32 {
-    let (attacker_health, guards) = before_hit(hit, targets, guarding, followers);
+    let (attacker_health, guards) = before_hit(hit, targets, guarding, followers, in_frame);
     let (
         Ok((combat, hero, mind, from, (ranked, follower, holding, arms, saddle), (making, makes))),
         Ok((
@@ -1169,7 +1172,7 @@ fn apply_hit(
         commands,
         &strike,
         (&landed, health.most),
-        (around, lusts),
+        (around, lusts, in_frame),
         &mut signs.remarks,
     );
     let health_before = health.current;
@@ -1199,7 +1202,7 @@ fn apply_hit(
         &strike,
         (damage, unharmed, thrown_off, &rare),
         (&mut health, &guards),
-        (around, &mut dice.0),
+        (around, &mut dice.0, in_frame),
         &mut signs.sounds,
     );
     show(
@@ -1337,6 +1340,7 @@ fn before_hit(
     targets: &Query<TargetData, Without<Dies>>,
     guarding: &Query<(Entity, &crate::followers::Follower, &crate::ai::Mind)>,
     followers: Option<&crate::followers::List>,
+    in_frame: &InFrame,
 ) -> (Option<(u32, u32)>, Vec<(Entity, u32)>) {
     let attacker_health = targets
         .get(hit.attacker)
@@ -1349,7 +1353,14 @@ fn before_hit(
                 && mind.flags & opensacred_rules::minds::FOLLOWS != 0
                 && mind.mark() & opensacred_rules::arts::BAT_GUARDS != 0
         })
-        .filter_map(|(bat, ..)| Some((bat, targets.get(bat).ok()?.0.current)))
+        .filter_map(|(bat, ..)| {
+            let current = in_frame
+                .bat_health
+                .get(&bat)
+                .copied()
+                .or_else(|| targets.get(bat).ok().map(|(health, ..)| health.current))?;
+            Some((bat, current))
+        })
         .collect();
     guards.sort_unstable_by_key(|&(bat, _)| crate::followers::order(followers, bat));
     (attacker_health, guards)
@@ -2184,7 +2195,7 @@ fn damage_of(
     commands: &mut Commands,
     strike: &Strike,
     (landed, most): (&opensacred_rules::fight::Landed, u32),
-    (around, lusts): (&Around, &mut Query<&mut Bloodlust>),
+    (around, lusts, in_frame): (&Around, &mut Query<&mut Bloodlust>, &mut InFrame),
     remarks: &mut MessageWriter<crate::remarks::Remark>,
 ) -> u32 {
     let hit = strike.hit;
@@ -2212,7 +2223,12 @@ fn damage_of(
             .as_ref()
             .is_some_and(|arts| arts.kind == opensacred_rules::arts::VAMPIRESS_BY_NIGHT)
     {
-        let was = lusts.get(hit.attacker).map_or(0.0, |lust| lust.0);
+        let was = in_frame
+            .bloodlust
+            .get(&hit.attacker)
+            .copied()
+            .or_else(|| lusts.get(hit.attacker).ok().map(|lust| lust.0))
+            .unwrap_or(0.0);
         let by_day = around
             .clock
             .as_deref()
@@ -2227,6 +2243,7 @@ fn damage_of(
         } else {
             opensacred_rules::arts::bloodlust_rises(was)
         };
+        in_frame.bloodlust.insert(hit.attacker, lust);
         match lusts.get_mut(hit.attacker) {
             Ok(mut kept) => kept.0 = lust,
             Err(_) => {
@@ -2513,7 +2530,7 @@ fn take_health(
     strike: &Strike,
     (damage, unharmed, thrown_off, rare): (u32, bool, bool, &Rare),
     (health, guards): (&mut Health, &[(Entity, u32)]),
-    (around, dice): (&Around, &mut Rng),
+    (around, dice, in_frame): (&Around, &mut Rng, &mut InFrame),
     sounds: &mut MessageWriter<crate::sfx::Play>,
 ) -> u32 {
     let (hit, striker, struck) = (strike.hit, &strike.striker, &strike.struck);
@@ -2628,6 +2645,7 @@ fn take_health(
         let mut healths: Vec<u32> = guards.iter().map(|&(_, health)| health).collect();
         let (passed, taken) = opensacred_rules::arts::guard(damage, &mut healths);
         for (&(bat, _), left) in guards.iter().zip(healths).take(passed) {
+            in_frame.bat_health.insert(bat, left);
             commands
                 .entity(bat)
                 .entry::<Health>()
@@ -4748,21 +4766,40 @@ impl Plugin for FightPlugin {
     }
 }
 
+/// The most seconds a single creature update advances bloodlust and frenzy decay (`0x537DEC`,
+/// `0x537E57`).
+const CALM_STEP: f32 = 0.3;
+
 /// Lowers each frenzy by its effect's value a second, a fifth of it while its creature fights a
-/// foe (`0x537E57`), and sets it to 0 without the effect; and each bloodlust by 5 a second, or 1
-/// (`0x537DEC`).
+/// foe (an active attack or combat art/combo, query `0x11`; `0x537E57`), and sets it to 0 without
+/// the effect; and each bloodlust by 5 a second, or 1 (`0x537DEC`), clamping each frame's `dt` to
+/// [`CALM_STEP`].
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their components and filters"
+)]
 fn calm(
     time: Res<Time>,
     mut frenzies: Query<(
         &mut Frenzy,
         Option<&crate::effects::Effects>,
         Option<&crate::attack::Attack>,
+        Has<crate::making::Making>,
+        Has<crate::making::Playing>,
     )>,
-    mut lusts: Query<(&mut Bloodlust, Option<&crate::attack::Attack>), Without<Frenzy>>,
+    mut lusts: Query<
+        (
+            &mut Bloodlust,
+            Option<&crate::attack::Attack>,
+            Has<crate::making::Making>,
+            Has<crate::making::Playing>,
+        ),
+        Without<Frenzy>,
+    >,
 ) {
-    let dt = time.delta_secs();
-    for (mut lust, attack) in &mut lusts {
-        let fighting = attack.is_some_and(|attack| attack.target().is_some());
+    let dt = time.delta_secs().min(CALM_STEP);
+    for (mut lust, attack, making, playing) in &mut lusts {
+        let fighting = attack.is_some_and(|attack| attack.target().is_some()) || making || playing;
         let cooler = opensacred_rules::arts::frenzy_falls(
             lust.0,
             opensacred_rules::arts::BLOODLUST_FALLS,
@@ -4773,7 +4810,7 @@ fn calm(
             lust.0 = cooler;
         }
     }
-    for (mut frenzy, effects, attack) in &mut frenzies {
+    for (mut frenzy, effects, attack, making, playing) in &mut frenzies {
         let value = effects.and_then(|effects| {
             effects
                 .list()
@@ -4781,7 +4818,7 @@ fn calm(
                 .find(|effect| effect.id == opensacred_rules::arts::FRENZY)
                 .map(|effect| effect.value)
         });
-        let fighting = attack.is_some_and(|attack| attack.target().is_some());
+        let fighting = attack.is_some_and(|attack| attack.target().is_some()) || making || playing;
         let calmer = value.map_or(0.0, |value| {
             opensacred_rules::arts::frenzy_falls(frenzy.0, value, dt, fighting)
         });

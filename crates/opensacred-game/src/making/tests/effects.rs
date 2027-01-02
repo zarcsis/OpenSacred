@@ -1290,9 +1290,11 @@ fn her_domination_holds_a_living_foe_but_a_boss_under_the_effect_13_of_her_level
 
 #[test]
 fn her_master_bite_turns_a_foe_below_her_bound_over_and_waits_for_one_of_no_big_type() {
-    // docs/re/arts.md, "The Vampiress's", 1031: below `arts::MASTER_BITES` left of its clip its
-    // target, of no big type and of a level below `0.4·l + 5·L`, takes the effect 14 of the whole
-    // value 1 keyed by 1031 for its seconds; without a target of no big type it waits.
+    // docs/re/arts.md, "The Vampiress's", 1031 (`0x50FF05`–`0x50FF4D`): below `arts::MASTER_BITES`
+    // left of its clip its target, of no big type and of a level below `0.4·l + 5·L`, takes the
+    // effect 14 of the whole value her level (`experience.level == 10`) keyed by 1031 for its
+    // seconds; without a target of no big type it waits, while a dead small target still starts
+    // regen and marks act.
     let record = plain_weapon_art(1031);
     let bite = |level: u32, big: bool| {
         let records = vec![record.clone()];
@@ -1314,11 +1316,63 @@ fn her_master_bite_turns_a_foe_below_her_bound_over_and_waits_for_one_of_no_big_
     };
     let seconds = arts::master_bite_seconds(&record, 1);
     let converted = opensacred_rules::spells::CONVERTED;
-    assert_eq!(bite(1, false), (1, vec![(converted, 1, 1031, seconds)]));
+    assert_eq!(bite(1, false), (1, vec![(converted, 10, 1031, seconds)]));
     // Of the level of her bound: it acts, but takes none.
     assert_eq!(bite(9, false), (1, Vec::new()));
     // Of a big type: it waits.
     assert_eq!(bite(1, true), (0, Vec::new()));
+    // Dead small target (with `Dies` + `Stashed`, no `Mind`): still acts and starts regeneration
+    // without applying effect 14 to the corpse (#7539).
+    let (mut dead_app, dead_hero, dead_player) = art_in_play(
+        (1031, Style::MasterBite, arts::VAMPIRESS_BY_DAY),
+        vec![record],
+        |world| {
+            let mut hero_arts = HeroArts::new_game(
+                &crate::tables::Tables::new(std::path::Path::new("no assets")),
+                arts::VAMPIRESS_BY_DAY,
+                &[opensacred_data::heroes::HeroArt {
+                    table: 2,
+                    id: 1031,
+                    level: 1,
+                    bonus: 0,
+                    flags: 0,
+                    time: 10.0,
+                    factor: 1.0,
+                    remaining: 0.0,
+                }],
+                Vec::new(),
+                None,
+            );
+            hero_arts.tables = world.resource::<HeroArts>().tables.clone();
+            world.insert_resource(hero_arts);
+            let goblin = goblin_at(world, HERE + Vec3::X * 60.0);
+            let mind = world.entity_mut(goblin).take::<Mind>().unwrap();
+            let way = crate::crowd::InTheWay::of(0, 0, None);
+            world.entity_mut(goblin).insert((
+                Dies::unkilled(),
+                crate::npcs::Stashed {
+                    mind,
+                    way,
+                    lain: 0.0,
+                },
+            ));
+            goblin
+        },
+    );
+    played_at(
+        &mut dead_app,
+        dead_player,
+        1.0 - arts::MASTER_BITES + 0.02,
+        true,
+    );
+    let playing = dead_app.world().get::<Playing>(dead_hero).unwrap();
+    assert_eq!(playing.struck, 1);
+    assert!(playing.acted.is_some());
+    assert!(
+        !dead_app.world().resource::<HeroArts>().arts.ready(1031),
+        "dead small target must still start 1031 regeneration"
+    );
+    assert!(timed_on(&dead_app, playing.target()).is_empty());
 }
 
 #[test]

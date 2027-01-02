@@ -197,6 +197,7 @@ pub(super) fn master_bite(around: &mut Around, parts: &mut Parts, act: &mut Act)
         commands,
         experience,
         creatures,
+        dying,
         ranks,
         sizes,
         ..
@@ -223,13 +224,20 @@ pub(super) fn master_bite(around: &mut Around, parts: &mut Parts, act: &mut Act)
         }
         return;
     }
-    // Its regeneration once it has a target of no big type (`0x426CB0`), whether its
-    // level lets it take it or not; without one it waits at each frame, and a clip
-    // that ends so starts none (`0x50E6C0` at `0x50FF4D`, #2827).
-    if !creatures
+    // Its regeneration once it has a target of no big type (`0x426CB0`), living or dead, whether
+    // its level lets it take it or not; without one it waits at each frame, and a clip that ends
+    // so starts none (`0x50E6C0` at `0x50FF4D`, #2827).
+    let small_target = creatures
         .get(playing.target)
-        .is_ok_and(|(_, _, mind, _)| !mind.big)
-    {
+        .ok()
+        .map(|(_, _, mind, _)| !mind.big)
+        .or_else(|| {
+            let (_, _, mind, stashed) = dying.get(playing.target).ok()?;
+            let mind = mind.or(stashed.map(|stashed| &stashed.mind))?;
+            Some(!mind.big)
+        })
+        .unwrap_or(false);
+    if !small_target {
         if finished {
             end(commands);
         }
@@ -268,7 +276,7 @@ pub(super) fn master_bite(around: &mut Around, parts: &mut Parts, act: &mut Act)
             transform.translation,
         );
         let effect = opensacred_rules::fight::Effect {
-            whole: 1,
+            whole: i32::try_from(experience.level).unwrap_or(i32::MAX),
             art: u32::from(making.art),
             ..opensacred_rules::fight::Effect::new(opensacred_rules::spells::CONVERTED, 0.0)
         };

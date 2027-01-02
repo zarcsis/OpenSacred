@@ -622,40 +622,19 @@ fn loose(
         let count = shot
             .special
             .map_or(volley, |special| arrows::volley_of(special.count, whole));
-        // The `Hardhit`'s ray with a bow: its steps along the ground from the hand toward the
-        // target while their cells may be walked or flown over (`0x4DCB80` at its case `0x3E`,
-        // `0x636A60`, #2275).
-        let ray = shot
+        // The `Hardhit`'s ray with a bow (`0x4DCB80` at its case `0x3E`, `0x636A60`, #2275): each
+        // ray of a multi-shot volley tests its own fanned path for walkability/fly-over and lays
+        // its own object 887 at each step (`0x4DEBA1`).
+        let hardhit = shot
             .special
-            .filter(|special| special.art == opensacred_rules::arts::BOW_HARDHIT)
-            .map(|_| {
-                let walkable = |at: Spot| {
-                    let cell = paths::cell_of(at.x, at.y);
-                    heights.walkable_on(cell, level) || heights.flown_over(cell, level)
-                };
-                arrows::ray(
-                    Spot::new(from.x, from.z),
-                    Spot::new(toward.x, toward.z),
-                    walkable,
-                    iso::fx_frame(),
-                )
-            })
-            .map(|(steps, length)| {
-                // An object 887 at each step, at the hand's height (the FX event `0x68`, #2279).
-                let along = (toward - from).with_y(0.0);
-                for step in &steps {
-                    crate::hard_rays::lay(&mut commands, Vec3::new(step.x, from.y, step.y), along);
-                }
-                debug!("arrows: the ray of {} reaches {length:.0}", shot.shooter);
-                length
-            });
+            .is_some_and(|special| special.art == opensacred_rules::arts::BOW_HARDHIT);
         // A special arrow's strike carries its art's factor, which a factor of 0 leaves out.
         let share = shot.special.map_or(1.0, |special| {
             opensacred_rules::fight::scaled(1.0, special.factor)
         });
         // The blades home on their target for their time (`0x5BD2D0`).
-        let (first, homing) = match (shot.special.and_then(|special| special.seconds), ray) {
-            (Some(seconds), _) => (
+        let (first, homing) = match shot.special.and_then(|special| special.seconds) {
+            Some(seconds) => (
                 arrows::Arrow::homing(
                     iso::point(from),
                     iso::point(toward),
@@ -667,11 +646,7 @@ fn loose(
                     wait: 0.0,
                 }),
             ),
-            (None, Some(length)) => (
-                arrows::Arrow::ray(iso::point(from), iso::point(toward), length),
-                None,
-            ),
-            (None, None) => (first, None),
+            None => (first, None),
         };
         // The `Rundum`'s ring at its shooter as its arrows leave (`0x4DEB2A`, #2240), and the
         // start of a hero's regeneration: 1061's time, its entry's else its record's at the level
@@ -699,9 +674,34 @@ fn loose(
                     let place = places.get(foe).ok()?.translation();
                     Some(bone(foe, crate::making::NECK).unwrap_or(place))
                 });
-            let flight = match aimed {
-                Some(at) => arrows::Arrow::new(iso::point(from), iso::point(at), iso::fx_frame()),
-                None => first.turned_by(arrows::fanned_for(i, count, art), iso::fx_frame()),
+            let flight = if hardhit {
+                let angle = arrows::fanned_for(i, count, art);
+                let turned = first.turned_by(angle, iso::fx_frame()).velocity();
+                let ray_toward = from + Vec3::new(turned.ground.x, turned.height, turned.ground.y);
+                let walkable = |at: Spot| {
+                    let cell = paths::cell_of(at.x, at.y);
+                    heights.walkable_on(cell, level) || heights.flown_over(cell, level)
+                };
+                let (steps, length) = arrows::ray(
+                    Spot::new(from.x, from.z),
+                    Spot::new(ray_toward.x, ray_toward.z),
+                    walkable,
+                    iso::fx_frame(),
+                );
+                // An object 887 at each step, at the hand's height (the FX event `0x68`, #2279).
+                let along = Vec3::new(turned.ground.x, 0.0, turned.ground.y);
+                for step in &steps {
+                    crate::hard_rays::lay(&mut commands, Vec3::new(step.x, from.y, step.y), along);
+                }
+                debug!(
+                    "arrows: the ray {i} of {} reaches {length:.0}",
+                    shot.shooter
+                );
+                arrows::Arrow::ray(iso::point(from), iso::point(ray_toward), length)
+            } else if let Some(at) = aimed {
+                arrows::Arrow::new(iso::point(from), iso::point(at), iso::fx_frame())
+            } else {
+                first.turned_by(arrows::fanned_for(i, count, art), iso::fx_frame())
             };
             debug!(
                 "arrows: {} looses an arrow at {} from {:.0},{:.0},{:.0} toward {:.0},{:.0},{:.0}",
@@ -2332,5 +2332,127 @@ mod tests {
             .query_filtered::<&crate::shadows::Plane, With<Stuck>>()
             .single(app.world());
         assert!(reloaded.is_ok());
+    }
+
+    #[test]
+    fn multi_shot_hardhit_lays_sights_and_checks_walkability_per_ray() {
+        // #7538 (a) (`0x4DEBA1`, `0x636A60`): multi-shot `BOW_HARDHIT` computes walkability/length
+        // and spawns `887` sights for every ray `i`, keeping world-unit ray velocity unskewed.
+        use bevy::asset::AssetApp;
+        use opensacred_data::world::{Cell, SIDE, Sector};
+        let hard = arrows::projectile(Some(opensacred_rules::arts::BOW_HARDHIT));
+        let open = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        let wall = Cell {
+            ground: 0x01,
+            ..open.clone()
+        };
+        let mut cells = vec![open; SIDE * SIDE];
+        // Block cell (22, 10) and (23, 10) directly ahead along +X (~768 units from x = 10.5):
+        // ray 0 stops at the wall while fanned outer rays (±0.10 rad -> ~75 units off axis) pass
+        // through y = 9 / y = 11 and continue to full reach (~1414 units).
+        cells[10 * SIDE + 22] = wall.clone();
+        cells[10 * SIDE + 23] = wall;
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .add_message::<Loose>()
+            .insert_resource(heights)
+            .init_resource::<crate::crowd::Nearest>()
+            .insert_resource(Npcs::bare(&[hard]))
+            .add_systems(Update, loose);
+        let from = Vec3::new(10.5 * crate::iso::CELL, 0.0, 10.5 * crate::iso::CELL);
+        let to = from + Vec3::X * 800.0;
+        let mut effects = crate::effects::Effects::default();
+        effects.add(
+            opensacred_rules::fight::Effect {
+                whole: 5,
+                ..opensacred_rules::fight::Effect::new(arrows::MULTI_SHOT, 0.0)
+            },
+            20.0,
+        );
+        let shooter = app
+            .world_mut()
+            .spawn((
+                crate::hero::Body::standing(),
+                effects,
+                Transform::from_translation(from),
+                GlobalTransform::from_translation(from),
+            ))
+            .id();
+        let target = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(to),
+                GlobalTransform::from_translation(to),
+            ))
+            .id();
+        app.world_mut().write_message(Loose {
+            shooter,
+            target,
+            at: None,
+            special: Some(Special {
+                art: opensacred_rules::arts::BOW_HARDHIT,
+                level: 1,
+                factor: 2.0,
+                seconds: None,
+                count: 1,
+            }),
+        });
+        app.update();
+
+        let spawned: Vec<arrows::Arrow> = app
+            .world_mut()
+            .query::<&Arrow>()
+            .iter(app.world())
+            .map(|a| a.flight)
+            .collect();
+        assert_eq!(spawned.len(), 5, "multi-shot 5 must loose 5 Hardhit rays");
+        let mut lengths: Vec<f32> = Vec::new();
+        for mut ray in spawned {
+            let v = ray.velocity();
+            let norm = (v.ground.length().powi(2) + v.height.powi(2)).sqrt();
+            assert!(
+                (norm - 1.0).abs() < 1e-4,
+                "each ray velocity must be world unit length, got {norm}"
+            );
+            let (a, b) = ray.fly(0.1, |_| true).unwrap();
+            lengths.push((b - a).length());
+        }
+        // Ray 0 hits the wall at x = 22 (~768 units), whereas the fanned outer rays clear y = 10
+        // and reach full length (~1414 units).
+        let min_len = lengths.iter().copied().fold(f32::INFINITY, f32::min);
+        let max_len = lengths.iter().copied().fold(0.0_f32, f32::max);
+        assert!(
+            max_len > min_len + 300.0,
+            "per-ray walkability must give distinct lengths (got {lengths:?})"
+        );
+        // Sights 887 must be laid for all 5 rays, not just ray 0 (~14 steps).
+        let sights = crate::hard_rays::saved(app.world_mut());
+        assert!(
+            sights.len() > 50,
+            "887 sights must be laid for all multi-shot rays, got {}",
+            sights.len()
+        );
     }
 }
