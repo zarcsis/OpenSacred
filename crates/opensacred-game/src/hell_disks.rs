@@ -163,16 +163,26 @@ fn show(
                 ))
                 .id()
         });
+        // A loaded disk's look goes on as it went (#3777).
+        let (look, at) = match resumed {
+            Some(crate::fx::Resumes(shown)) => shown.clone(),
+            None => (HellDisk::new(), place.translation),
+        };
         let parts = [meshes.add(empty()), meshes.add(empty())];
         let mut shown = commands.spawn((
             Transform::IDENTITY,
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
         ));
-        // Its world light, following it ([`fly`]).
+        // Its world light and looping sound (`DEMON_HOELLENDISK_LOOP`, 2119, `0x7AE040`),
+        // following it until its last trail glow dies ([`fly`]).
         let lamp = shown
             .commands()
-            .spawn(crate::daynight::lamp(particles::HELL_DISK_LIGHT))
+            .spawn((
+                crate::daynight::lamp(particles::HELL_DISK_LIGHT),
+                crate::hums::Hum(crate::spells::HELL_DISK_LOOP),
+            ))
+            .insert(Transform::from_translation(at))
             .id();
         shown.add_child(lamp);
         // Its Direct3D light, following it (`0x7AD8C0`, `0x7ADBC0`).
@@ -180,7 +190,7 @@ fn show(
         shown.commands().spawn(crate::fx_lights::light(
             crate::fx_lights::HELL,
             crate::fx_lights::LOW,
-            place.translation,
+            at,
             owner,
             (Some(entity), Vec3::ZERO),
         ));
@@ -195,11 +205,6 @@ fn show(
                 ));
             }
         }
-        // A loaded disk's look goes on as it went (#3777).
-        let (look, at) = match resumed {
-            Some(crate::fx::Resumes(shown)) => shown.clone(),
-            None => (HellDisk::new(), place.translation),
-        };
         shown.insert(Shown {
             disk: Some(entity),
             look,
@@ -628,5 +633,47 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn hell_disk_hum_lives_until_last_trail_glow_dies() {
+        let mut app = crate::fx::tests::looks_app();
+        app.init_resource::<Dice>()
+            .init_resource::<Looks>()
+            .init_resource::<crate::terrain::Heights>()
+            .init_asset::<ModelMaterial>();
+        let disk = app
+            .world_mut()
+            .spawn((
+                crate::spells::HellDisk,
+                Transform::from_xyz(100.0, 20.0, 200.0),
+            ))
+            .id();
+        app.world_mut().run_system_cached(show).unwrap();
+        // `Hum(2119)` lives on `Shown`'s lamp child, at the disk's position.
+        let hums = |world: &mut World| {
+            world
+                .query::<&crate::hums::Hum>()
+                .iter(world)
+                .filter(|h| h.0 == crate::spells::HELL_DISK_LOOP)
+                .count()
+        };
+        assert_eq!(hums(app.world_mut()), 1);
+        // Step once to emit trail glows, then despawn `Disk`.
+        crate::fx::tests::tick(app.world_mut(), 0.05);
+        app.world_mut().run_system_cached(fly).unwrap();
+        app.world_mut().despawn(disk);
+        // At 0.5 s after disk ends, trail glows and `Hum(2119)` still live.
+        for _ in 0..10 {
+            crate::fx::tests::tick(app.world_mut(), 0.05);
+            app.world_mut().run_system_cached(fly).unwrap();
+        }
+        assert_eq!(hums(app.world_mut()), 1);
+        // After 1.5 s more (past 1.275 s trail fade), `Shown` and `Hum(2119)` despawn together.
+        for _ in 0..30 {
+            crate::fx::tests::tick(app.world_mut(), 0.05);
+            app.world_mut().run_system_cached(fly).unwrap();
+        }
+        assert_eq!(hums(app.world_mut()), 0);
     }
 }

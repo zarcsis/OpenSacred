@@ -74,7 +74,7 @@ struct Lamp(Entity);
 /// The column's, the symbol's and the glow's and sparks' materials, made as the first holy light
 /// shows; none where a texture is missing.
 #[derive(Resource, Default)]
-struct Materials(Option<[Option<Handle<Effect>>; 3]>);
+pub(crate) struct Materials(Option<[Option<Handle<Effect>>; 3]>);
 
 /// The seed of the looks' `rand()` (**estimate**: any).
 const SEED: usize = 0x324;
@@ -84,7 +84,7 @@ const SEED: usize = 0x324;
     clippy::type_complexity,
     reason = "a Bevy system takes its resources as arguments"
 )]
-fn show(
+pub(crate) fn show(
     mut commands: Commands,
     looks: Query<
         (
@@ -174,16 +174,23 @@ fn show(
 }
 
 /// Runs each holy light's look a frame on (`0x781030`, `0x781100`); once it fades out it draws
-/// nothing, its object's time running out with it.
+/// nothing and despawns its aura object (if present) so hits, loop, lights and visual end
+/// together.
 fn run(
+    mut commands: Commands,
     time: Res<Time>,
-    mut shown: Query<(&mut Shown, &GlobalTransform)>,
+    mut shown: Query<(
+        Entity,
+        &mut Shown,
+        &GlobalTransform,
+        Has<crate::spells::Aura>,
+    )>,
     mut meshes: ResMut<Assets<Mesh>>,
     orders: crate::fx::Orders,
 ) {
     let dt = time.delta_secs().min(0.1);
     let s = iso::MODEL_SCALE;
-    for (mut shown, place) in &mut shown {
+    for (entity, mut shown, place, is_aura) in &mut shown {
         let shown = &mut *shown;
         shown.clock += dt;
         shown.light.update(dt, &mut shown.dice);
@@ -192,6 +199,9 @@ fn run(
                 if let Some(mut mesh) = meshes.get_mut(handle) {
                     Quads::default().into_mesh(&mut mesh);
                 }
+            }
+            if is_aura {
+                commands.entity(entity).despawn();
             }
             continue;
         }

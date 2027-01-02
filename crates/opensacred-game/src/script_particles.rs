@@ -58,8 +58,19 @@ fn place<T>(
     named.or_else(|| Some(ground(partikel.cell?, partikel.floor)))
 }
 
-/// What a `Partikel` of the variant `variant` makes (`0x796E10`'s cases), at a creature's figure
-/// where `figure` holds, else about a place with no creature.
+/// What kind of target a `Partikel` names (`0x796E10`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum At {
+    /// A ground cell with no target object (`+0x0C == 0`).
+    Ground,
+    /// A named non-creature object (`ObjectName`).
+    Object,
+    /// A creature (the hero or a `ScriptName` NPC).
+    Creature,
+}
+
+/// What a `Partikel` of the variant `variant` makes (`0x796E10`'s cases), by whether it targets a
+/// creature, a non-creature object, or a ground cell ([`At`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Variant {
     /// A burst at the figure's points, at most this many.
@@ -72,24 +83,25 @@ enum Variant {
     Arrow,
     /// The death flames over a scorch.
     Flames,
-    /// Nothing: a variant that wants a creature finds none (2, 6, 9), or one of none of the cases.
+    /// Nothing: a variant that wants a creature finds none (2, 6, 9; or 0/5 on a non-creature),
+    /// or one of none of the cases.
     Nothing,
 }
 
 impl Variant {
-    /// What the variant `variant` makes, at a creature's figure where `figure` holds.
-    fn of(variant: u8, figure: bool) -> Self {
-        match (variant, figure) {
+    /// What the variant `variant` makes for a target of kind `at`.
+    fn of(variant: u8, at: At) -> Self {
+        match (variant, at) {
             (GOLD_ARROW, _) => Self::Arrow,
             (particles::FLAMES | particles::PALE_FLAMES, _) => Self::Flames,
-            (particles::FLASH | particles::STATUE_SPARKS, true) => {
+            (particles::FLASH | particles::STATUE_SPARKS, At::Creature) => {
                 Self::Figure(particles::GENERIC_PARTICLES)
             }
-            (particles::FALLING, true) => Self::Figure(particles::FALLING_SPARKS),
-            (particles::POISON_GLOW, true) => Self::Figure(particles::POISON_GLOWS),
-            (particles::DARK_SMOKE, true) => Self::Figure(particles::DARK_PUFFS),
-            (particles::FLASH, false) => Self::Place(particles::FLASH_AT_PLACE),
-            (particles::FALLING, false) => Self::Place(particles::FALLING_AT_PLACE),
+            (particles::FALLING, At::Creature) => Self::Figure(particles::FALLING_SPARKS),
+            (particles::POISON_GLOW, At::Creature) => Self::Figure(particles::POISON_GLOWS),
+            (particles::DARK_SMOKE, At::Creature) => Self::Figure(particles::DARK_PUFFS),
+            (particles::FLASH, At::Ground) => Self::Place(particles::FLASH_AT_PLACE),
+            (particles::FALLING, At::Ground) => Self::Place(particles::FALLING_AT_PLACE),
             (particles::RISING_RING | SPAWN_RING | SMOKE_PUFFS..=12, _) => Self::Burst,
             _ => Self::Nothing,
         }
@@ -169,7 +181,9 @@ fn make(
             (
                 at.translation,
                 On::LayerOf(hero),
-                Some((hero, layered.copied())),
+                layered.copied(),
+                At::Creature,
+                Some(hero),
             )
         });
         if let (Some((whole, seconds)), Some((entity, at, _))) =
@@ -194,7 +208,9 @@ fn make(
                     (
                         at.translation,
                         On::LayerOf(creature),
-                        Some((creature, layered.copied())),
+                        layered.copied(),
+                        At::Creature,
+                        Some(creature),
                     )
                 })
                 .or_else(|| {
@@ -203,7 +219,9 @@ fn make(
                             (
                                 at.translation,
                                 On::LayerOf(object),
-                                Some((object, layered.copied())),
+                                layered.copied(),
+                                At::Object,
+                                None,
                             )
                         },
                     )
@@ -215,32 +233,36 @@ fn make(
                 .then(|| heights.on_floor((x, y), usize::from(floor)))
                 .flatten();
             let y = heights.standing(at.x, at.z, level).unwrap_or(at.y);
-            (Vec3::new(at.x, y, at.z), On::Level(level), None)
+            (
+                Vec3::new(at.x, y, at.z),
+                On::Level(level),
+                None,
+                At::Ground,
+                None,
+            )
         };
-        let Some((at, on, figure)) = place(partikel, hero, creature, ground) else {
+        let Some((at, on, obj_layered, target_kind, figure)) =
+            place(partikel, hero, creature, ground)
+        else {
             debug!("script_particles: {partikel:?} finds no place");
             continue;
         };
         let (variant, colour) = (partikel.variant, partikel.colour);
-        let burst = match Variant::of(variant, figure.is_some()) {
+        let burst = match Variant::of(variant, target_kind) {
             Variant::Arrow => {
                 crate::beacons::spawn(&mut commands, at, colour);
                 continue;
             }
             Variant::Flames => {
-                let layered = figure
-                    .and_then(|(_, layered)| layered)
-                    .or_else(|| match on {
-                        On::Level(level @ Some(_)) => {
-                            Some(Layered::at(&heights, at.x, at.z, level))
-                        }
-                        _ => None,
-                    });
+                let layered = obj_layered.or_else(|| match on {
+                    On::Level(level @ Some(_)) => Some(Layered::at(&heights, at.x, at.z, level)),
+                    _ => None,
+                });
                 crate::fx::last_burning(&mut commands, variant, at, layered);
                 continue;
             }
             Variant::Figure(most) => {
-                let Some((entity, _)) = figure else {
+                let Some(entity) = figure else {
                     continue;
                 };
                 let mut points: Vec<[f32; 3]> = shapes
@@ -410,21 +432,25 @@ mod tests {
     #[test]
     fn each_variant_makes_its_burst_at_a_creature_or_about_a_place() {
         // At a creature's figure: 0 and 2 at most 500 points, 5 at most 250, 6 and 9 300.
-        let figures = [0, 2, 5, 6, 9].map(|variant| Variant::of(variant, true));
-        assert_eq!(figures, [500, 500, 250, 300, 300].map(Variant::Figure),);
-        // About a place: 0 and 5 of 150 and 75 sparks, and 2, 6 and 9 nothing.
-        assert_eq!(Variant::of(0, false), Variant::Place(150));
-        assert_eq!(Variant::of(5, false), Variant::Place(75));
+        let figures = [0, 2, 5, 6, 9].map(|variant| Variant::of(variant, At::Creature));
+        assert_eq!(figures, [500, 500, 250, 300, 300].map(Variant::Figure));
+        // About a ground cell: 0 and 5 of 150 and 75 sparks, and 2, 6 and 9 nothing.
+        assert_eq!(Variant::of(0, At::Ground), Variant::Place(150));
+        assert_eq!(Variant::of(5, At::Ground), Variant::Place(75));
         for variant in [2, 6, 9, 13] {
-            assert_eq!(Variant::of(variant, false), Variant::Nothing);
+            assert_eq!(Variant::of(variant, At::Ground), Variant::Nothing);
+        }
+        // At a non-creature object (`ObjectName`): 0, 2, 5, 6 and 9 spawn nothing.
+        for variant in [0, 2, 5, 6, 9, 13] {
+            assert_eq!(Variant::of(variant, At::Object), Variant::Nothing);
         }
         // Everywhere the arrow, the flames, the rings and the smoke.
-        for figure in [true, false] {
-            assert_eq!(Variant::of(3, figure), Variant::Arrow);
-            assert_eq!(Variant::of(7, figure), Variant::Flames);
-            assert_eq!(Variant::of(8, figure), Variant::Flames);
+        for at in [At::Creature, At::Ground, At::Object] {
+            assert_eq!(Variant::of(3, at), Variant::Arrow);
+            assert_eq!(Variant::of(7, at), Variant::Flames);
+            assert_eq!(Variant::of(8, at), Variant::Flames);
             for variant in [1, 4, 10, 11, 12] {
-                assert_eq!(Variant::of(variant, figure), Variant::Burst);
+                assert_eq!(Variant::of(variant, at), Variant::Burst);
             }
         }
         let mut dice = crate::seed::dice(1);
@@ -530,5 +556,43 @@ mod tests {
         assert_eq!(spawned.len(), 1);
         assert!((spawned[0].0.translation.y - expected_y).abs() < 1e-3);
         assert_eq!(spawned[0].1.layer, 1);
+    }
+
+    #[test]
+    fn object_name_target_spawns_nothing_for_variants_5_6_and_9() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+            .insert_resource(Heights::built_house())
+            .init_resource::<Dice>()
+            .add_message::<Partikel>()
+            .add_message::<Play>()
+            .add_systems(Update, make);
+
+        app.world_mut().spawn((
+            crate::npcs::ObjectName("door_01".into()),
+            Transform::from_xyz(100.0, 0.0, 100.0),
+        ));
+        for variant in [5u8, 6, 9] {
+            app.world_mut()
+                .resource_mut::<Messages<Partikel>>()
+                .write(Partikel {
+                    at: Some("door_01".into()),
+                    cell: None,
+                    floor: 0,
+                    colour: 0xFFFF_0000,
+                    variant,
+                    power_up: None,
+                });
+        }
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&crate::puffs::Unmade>()
+                .iter(app.world())
+                .count(),
+            0
+        );
     }
 }

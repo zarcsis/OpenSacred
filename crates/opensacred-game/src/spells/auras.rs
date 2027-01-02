@@ -92,24 +92,25 @@ pub(super) enum Strikes {
 }
 
 /// The loops of the areas' objects while they live, by their spells: the holy light's
-/// `SERA_HEILIGES_LICHT_LOOP` (804, `0x7816A0`), the blades of light's `SERA_KLINGENWALL_LOOP`
-/// (814, `0x784C90`) and the gust's twister's `MAGE_WIRBELWIND_LOOP` (826, `0x788D90`); the light's
-/// (817) and the fire skin's (821) objects play none.
+/// `SERA_HEILIGES_LICHT_LOOP` (804, `0x7816A0`) and the blades of light's
+/// `SERA_KLINGENWALL_LOOP` (814, `0x784C90`); the gust's twister's `MAGE_WIRBELWIND_LOOP` (826,
+/// `0x788D90`) lives on `twisters::Gust` through phase 2, and the light's (817) and the fire
+/// skin's (821) objects play none.
 pub(super) fn area_loop(spell: u16) -> Option<u32> {
     match spell {
         spells::HOLY_LIGHT => Some(2031),
         spells::BLADES_OF_LIGHT => Some(2036),
-        spells::GUST => Some(2017),
         _ => None,
     }
 }
 
 /// Makes the Daemon's fear's five objects about `here`, on her level (`0x528024`): each strikes
-/// about itself with what the fear `gives` for its life and the fade of its look after it, as
-/// long as its system lives (`spells::FEAR_FADES`, `0x5AFD26`).
+/// about itself with what the fear `gives` for `seconds` (`v0(L)`) and the fade of its look after
+/// it, as long as its system lives (`spells::FEAR_FADES`, `0x5AFD26`).
 pub(super) fn fear_objects(
     commands: &mut Commands,
     (caster, here, on): (Entity, Vec3, Level),
+    seconds: f32,
     gives: Vec<(Effect, f32)>,
 ) {
     for k in 0..5u8 {
@@ -125,17 +126,14 @@ pub(super) fn fear_objects(
                 gives: gives.clone(),
                 key: spells::FEAR,
                 level: on,
-                left: spells::FEAR_LIFE + spells::FEAR_FADES,
+                left: seconds + spells::FEAR_FADES,
                 cooldown: 0.0,
                 strikes: Strikes::About,
             },
             Transform::from_translation(at),
             Visibility::Inherited,
             // It looks as its system (`hell_screams`), which fades out as it strikes on.
-            crate::hell_screams::Look {
-                seconds: spells::FEAR_LIFE,
-                level: on,
-            },
+            crate::hell_screams::Look { seconds, level: on },
             DespawnOnExit(AppState::InGame),
         ));
     }
@@ -154,6 +152,12 @@ pub(crate) fn strikes_about(
     let Some(area) = spells::area(record.id) else {
         return;
     };
+    let seconds = fight_seconds(spells::value(record, 0, level));
+    let left = if record.id == spells::HOLY_LIGHT {
+        opensacred_rules::particles::holy_light_life(seconds)
+    } else {
+        seconds
+    };
     let mut made = commands.spawn((
         Aura {
             caster,
@@ -164,7 +168,7 @@ pub(crate) fn strikes_about(
             gives: Vec::new(),
             key: record.id,
             level: on,
-            left: fight_seconds(spells::value(record, 0, level)),
+            left,
             cooldown: 0.0,
             strikes: Strikes::About,
         },
@@ -178,9 +182,7 @@ pub(crate) fn strikes_about(
     // The holy light, the blades of light, the fire skin, the light and the gust look as their
     // systems (`holy_lights`, `light_blades`, `fire_skins`, `magic_lights`, `twisters`).
     if record.id == spells::HOLY_LIGHT {
-        made.insert(crate::holy_lights::Look(fight_seconds(spells::value(
-            record, 0, level,
-        ))));
+        made.insert(crate::holy_lights::Look(seconds));
     } else if record.id == spells::BLADES_OF_LIGHT {
         made.insert(crate::light_blades::Look(caster));
     } else if record.id == FIRE_SKIN {

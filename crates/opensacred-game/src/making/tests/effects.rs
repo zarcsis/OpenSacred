@@ -2775,3 +2775,28 @@ fn war_cry_renewal_raises_existing_effects_and_scales_regeneration_by_left_over_
     assert_eq!(rem_none, 0.0, "no raised value must add 0 regen");
     assert_eq!(timed_none, [(1, 0.6, 15.0), (2, 0.6, 15.0)]);
 }
+
+#[test]
+fn dwarf_gun_hardhit_sparks_on_dead_non_destroyed_corpse() {
+    let mut stage = Stage::new(
+        8,
+        weapon_art(arts::DWARF_HARDHIT, [0.0; 2], [0.0; 2], ([0; 2], [0; 2])),
+    );
+    let corpse = stage.creature(Vec3::X * 200.0, true, 0);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(corpse)
+        .insert(Dies::unkilled());
+    stage.play(Playing {
+        style: Style::Hardhit,
+        points: vec![0.4],
+        level: 1,
+        ..Playing::stand_in(corpse)
+    });
+    stage.run(0.45, true);
+    let sparks = stage.drain::<crate::hit_sparks::Spark>();
+    assert_eq!(sparks.len(), 1);
+    assert_eq!(sparks[0].art, arts::DWARF_HARDHIT);
+    assert_eq!(sparks[0].on, corpse);
+}

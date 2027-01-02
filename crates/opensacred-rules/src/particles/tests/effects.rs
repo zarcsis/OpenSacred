@@ -2373,13 +2373,57 @@ fn the_dwarfs_fires_and_smoke_and_a_claws_glows_end_at_their_moments() {
     let mut dice = Rng::of(3, 1, 4);
     let mut flamer = DwarfFireSight::new(DwarfFire::Flamer, 1.0);
     let muzzle = ([0.0, 0.0, 60.0], [1.0, 0.0, 0.0]);
-    // At its flames' end it makes none, and its smoke begins.
-    flamer.update(flamer.until, muzzle, &mut dice);
+    // Stream flames at x = 0 until past `until`, then let them die so `system.way` records x = 0.
+    flamer.update(0.05, muzzle, &mut dice);
+    assert!(!flamer.system.particles.is_empty() && flamer.lit());
+    let mut t = 0.05_f32;
+    while flamer.lit() && t < 10.0 {
+        flamer.update(0.05, muzzle, &mut dice);
+        t += 0.05;
+    }
+    // On the switch frame (`0x7B378A`), `smoke` takes `system`'s clock/last/way and emits none yet.
     assert!(flamer.system.particles.is_empty() && !flamer.lit());
-    assert_eq!(flamer.smoke.particles.len(), 1);
-    // At its smoke's end, 6.25 s, it makes no more: its last emission stays its first puff's.
-    flamer.update(3.0, muzzle, &mut dice);
-    assert_eq!(flamer.smoke.last, flamer.until);
+    assert!(flamer.smoke.particles.is_empty());
+    assert!((flamer.smoke.clock - flamer.smoke.last).abs() < 1e-4);
+    let switch_clock = flamer.smoke.last;
+    // Before 0.05 s have passed since the switch, still no puff.
+    flamer.update(0.04, ([100.0, 0.0, 60.0], [1.0, 0.0, 0.0]), &mut dice);
+    assert!(flamer.smoke.particles.is_empty());
+    // Over 0.11 s total at moved muzzle x = 100, two puffs bridge from flames' last point x = 0.
+    flamer.update(0.07, ([100.0, 0.0, 60.0], [1.0, 0.0, 0.0]), &mut dice);
+    assert_eq!(flamer.smoke.particles.len(), 2);
+    let first_x = flamer.smoke.particles[0].place[0];
+    assert!(
+        (40.0..=55.0).contains(&first_x),
+        "first smoke puff bridges from flames' last point: {first_x}"
+    );
+    assert!((flamer.smoke.last - (switch_clock + 0.10)).abs() < 1e-3);
+    // Once past `smoke_until` (6.25 s), no more smoke is emitted.
+    let before_end = flamer.smoke.last;
+    flamer.update(3.0, ([100.0, 0.0, 60.0], [1.0, 0.0, 0.0]), &mut dice);
+    assert_eq!(flamer.smoke.last, before_end);
+    // `continue_from` also preserves detail `factor` so the first puff waits `interval * factor`.
+    let mut factored_src = System::new(8);
+    factored_src.clock = 1.0;
+    factored_src.factor = interval_factor(1);
+    let mut factored_dst = System::new(8);
+    factored_dst.continue_from(&factored_src);
+    assert!((factored_dst.factor - 1.5).abs() < 1e-6);
+    let block = [Block {
+        size: spread(1.0, 0.0),
+        interval: 0.05,
+        ..Block::default()
+    }];
+    let layer = [Layer {
+        life: -10.0,
+        ..Layer::default()
+    }];
+    factored_dst.update(0.06, &layer);
+    factored_dst.emit_along(&block, &layer, 8, [0.0; 3], &mut dice);
+    assert!(factored_dst.particles.is_empty());
+    factored_dst.update(0.02, &layer);
+    factored_dst.emit_along(&block, &layer, 8, [0.0; 3], &mut dice);
+    assert_eq!(factored_dst.particles.len(), 1);
     // The cannon's flash makes none at its end.
     let mut shot = DwarfFireSight::new(DwarfFire::Shoot, 1.0);
     shot.update(shot.until, muzzle, &mut dice);
@@ -2388,6 +2432,17 @@ fn the_dwarfs_fires_and_smoke_and_a_claws_glows_end_at_their_moments() {
     let mut claw = VampClaw::new(1039).unwrap_or_else(|| unreachable!());
     claw.update(until, [0.0; 3], &mut dice);
     assert!(claw.system.particles.is_empty());
+}
+
+#[test]
+fn dark_ward_sinking_and_holy_light_life_match_bounds() {
+    let mut ward = DarkWard::new(10.0, true);
+    assert!(!ward.sinking());
+    ward.update(10.0);
+    assert!(!ward.sinking());
+    ward.update(0.01);
+    assert!(ward.sinking());
+    assert!((holy_light_life(60.0) - 59.4).abs() < 1e-4);
 }
 
 #[test]

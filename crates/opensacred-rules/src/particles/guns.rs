@@ -441,10 +441,13 @@ impl DwarfFireSight {
                         self.system
                             .emit_along(&blocks, &layers, DWARF_FLAMER_COUNT, to, dice);
                     } else if self.system.particles.is_empty() {
+                        // Sets the last-emission moment to the clock (`0x7B378A`) and keeps the
+                        // last point the flames left so the first puff waits an interval and
+                        // bridges from that point to the muzzle.
                         self.smoking = true;
+                        self.smoke.continue_from(&self.system);
                     }
-                }
-                if self.smoking {
+                } else {
                     let layers = [Self::smoke_layer()];
                     self.smoke.update(dt, &layers);
                     if self.clock < self.smoke_until {

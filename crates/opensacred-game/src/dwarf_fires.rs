@@ -18,7 +18,9 @@ use opensacred_rules::particles::{DWARF_SMOKE_TEXTURE, DwarfFire, DwarfFireSight
 
 use crate::bolt_looks::{models, world};
 use crate::frame::{Playing, Unpaused};
-use crate::fx::{Effect, LaidApart, Orders, Quads, empty, particle_material, particle_texture};
+use crate::fx::{
+    Effect, LaidApart, Orders, Quads, empty, mixed_material, particle_material, particle_texture,
+};
 use crate::game::{AppState, Data};
 use crate::iso;
 use crate::spawning::Rng;
@@ -28,25 +30,29 @@ use crate::spawning::Rng;
 const MUZZLE: [&str; 2] = ["canon_fx01", "Bip01 R Hand"];
 
 /// A sight that fires: its shooter, its look, its muzzle's point and axis in the models' frame
-/// (the shots' fixed at their first frame), the meshes of its smoke laid over, its fire added and
-/// the flamethrower's last smoke, and its light while it shines.
+/// (the shots' fixed at their first frame), the meshes of its mixed smoke/fire and the
+/// flamethrower's last smoke, and its light while it shines.
 #[derive(Component)]
 struct Firing {
     shooter: Entity,
     look: DwarfFireSight,
     muzzle: Option<([f32; 3], [f32; 3])>,
-    meshes: [Handle<Mesh>; 3],
+    meshes: [Handle<Mesh>; 2],
     light: Option<Entity>,
 }
 
-/// A Dwarf's gun's sight as a save keeps it (#3777): its shooter by its name and its look; a
-/// load makes it again at his cannon, going on as it went.
+/// A Dwarf's gun's sight as a save keeps it (#3777): its shooter by its name, its look and its
+/// fixed muzzle point and axis where placed; a load makes it again, going on as it went.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename = "SavedGunSight")]
 pub struct SavedSight {
     #[serde(with = "crate::names::required")]
     shooter: Entity,
     look: DwarfFireSight,
+    /// Fixed muzzle point and unit axis in the models' frame once placed (`0x40`), none in older
+    /// saves.
+    #[serde(default)]
+    muzzle: Option<([f32; 3], [f32; 3])>,
 }
 
 impl bevy::ecs::entity::MapEntities for SavedSight {
@@ -63,6 +69,7 @@ pub(crate) fn saved(world: &mut World) -> Vec<SavedSight> {
         .map(|shown| SavedSight {
             shooter: shown.shooter,
             look: shown.look.clone(),
+            muzzle: shown.muzzle,
         })
         .collect()
 }
@@ -78,6 +85,7 @@ pub(crate) fn again(world: &mut World, sights: Vec<SavedSight>) {
             Unmade {
                 look: saved.look,
                 shooter: saved.shooter,
+                muzzle: saved.muzzle,
             },
             Transform::IDENTITY,
             Visibility::default(),
@@ -86,7 +94,8 @@ pub(crate) fn again(world: &mut World, sights: Vec<SavedSight>) {
     }
 }
 
-/// The sights' materials by their texture and whether laid over; none where a texture is missing.
+/// The sights' materials by their texture and whether mixed (`fx::mixed_material`); none where a
+/// texture is missing.
 #[derive(Resource, Default)]
 struct Looks(HashMap<(&'static str, bool), Option<Handle<Effect>>>);
 
@@ -107,6 +116,7 @@ pub(crate) fn fire(commands: &mut Commands, kind: DwarfFire, shooter: Entity, ra
         Unmade {
             look: DwarfFireSight::new(kind, rate),
             shooter,
+            muzzle: None,
         },
         Transform::IDENTITY,
         Visibility::default(),
@@ -121,10 +131,14 @@ struct Unmade {
     look: DwarfFireSight,
     /// Its shooter.
     shooter: Entity,
+    /// Its fixed muzzle point and axis where resumed from a save.
+    muzzle: Option<([f32; 3], [f32; 3])>,
 }
 
 /// Gives each new sight its look, its meshes and their materials, in the camera that draws after
-/// the night's pass.
+/// the night's pass: one [`mixed_material`] mesh for layers 0 and 1–3 in birth order
+/// (`0x761B00`; docs/decisions/drawing.md, "A system's particles drawn in the order of their
+/// births"), and one blended mesh for the flamethrower's trailing smoke.
 fn make(
     mut commands: Commands,
     unmade: Query<(Entity, &Unmade)>,
@@ -132,10 +146,10 @@ fn make(
     (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
 ) {
     for (entity, unmade) in &unmade {
-        let mut material = |name: &'static str, over: bool| {
+        let mut material = |name: &'static str, mixed: bool| {
             looks
                 .0
-                .entry((name, over))
+                .entry((name, mixed))
                 .or_insert_with(|| {
                     let image = data
                         .as_ref()
@@ -143,27 +157,27 @@ fn make(
                     if image.is_none() {
                         warn!("dwarf fires: no texture {name}; its part is not drawn");
                     }
-                    let mode = if over {
-                        AlphaMode::Blend
-                    } else {
-                        AlphaMode::Add
-                    };
-                    image.map(|image| effects.add(particle_material(image, mode)))
+                    image.map(|image| {
+                        effects.add(if mixed {
+                            mixed_material(image)
+                        } else {
+                            particle_material(image, AlphaMode::Blend)
+                        })
+                    })
                 })
                 .clone()
         };
         let texture = unmade.look.kind.texture();
         let parts = [
             material(texture, true),
-            material(texture, false),
-            material(DWARF_SMOKE_TEXTURE, true),
+            material(DWARF_SMOKE_TEXTURE, false),
         ];
-        let meshes_of: [Handle<Mesh>; 3] = std::array::from_fn(|_| meshes.add(empty()));
+        let meshes_of: [Handle<Mesh>; 2] = std::array::from_fn(|_| meshes.add(empty()));
         let mut made = commands.entity(entity);
         made.remove::<Unmade>().insert(Firing {
             shooter: unmade.shooter,
             look: unmade.look.clone(),
-            muzzle: None,
+            muzzle: unmade.muzzle,
             meshes: meshes_of.clone(),
             light: None,
         });
@@ -195,12 +209,13 @@ fn muzzle(
 }
 
 /// Lays `particles` out facing the camera, turned, each of its layer's ramp's colour at its life
-/// and its frame of the grid of `side` frames a side, into `over` for those of `over_layer` and
-/// `added` for the rest.
+/// and its frame of the grid of `side` frames a side, into one [`Quads`] in birth order; when
+/// `mixed` holds, layers other than `over_layer` negate their alpha for [`mixed_material`].
 fn lay(
     (particles, ramps, side): (&[Particle], &[Ramp], u8),
     over_layer: Option<u8>,
-    (over, added): (&mut Quads, &mut Quads),
+    mixed: bool,
+    quads: &mut Quads,
 ) {
     let grid = f32::from(side.max(1));
     for particle in particles {
@@ -211,17 +226,16 @@ fn lay(
             f32::from(particle.frame % side.max(1)),
             f32::from(particle.frame / side.max(1) % side.max(1)),
         ) / grid;
-        let quads = if Some(particle.layer) == over_layer {
-            &mut *over
-        } else {
-            &mut *added
-        };
+        let mut colour = ramp.at(particle.life);
+        if mixed && Some(particle.layer) != over_layer {
+            colour[3] = -colour[3];
+        }
         quads.push(
             world(particle.place),
             particle.size * iso::MODEL_SCALE,
             particle.angle,
             (cell, 1.0 / grid),
-            ramp.at(particle.life),
+            colour,
         );
     }
 }
@@ -291,25 +305,26 @@ fn run(
             }
             (false, None) => {}
         }
-        let (mut over, mut added, mut smoke) =
-            (Quads::default(), Quads::default(), Quads::default());
+        let (mut mixed, mut smoke) = (Quads::default(), Quads::default());
         let ramps = firing.look.ramps();
         lay(
             (&firing.look.system.particles, &ramps, 2),
             Some(0),
-            (&mut over, &mut added),
+            true,
+            &mut mixed,
         );
         let smoke_ramp = [DwarfFireSight::smoke_ramp()];
         lay(
             (&firing.look.smoke.particles, &smoke_ramp, 1),
             Some(0),
-            (&mut smoke, &mut Quads::default()),
+            false,
+            &mut smoke,
         );
         let order = match firing.look.kind {
             DwarfFire::Flamer => orders.borne_by(firing.shooter),
             _ => orders.at(world(point)),
         };
-        for (handle, mut quads) in firing.meshes.iter().zip([over, added, smoke]) {
+        for (handle, mut quads) in firing.meshes.iter().zip([mixed, smoke]) {
             if let Some(mut mesh) = meshes.get_mut(handle) {
                 quads.in_order(order, Vec3::ZERO);
                 quads.into_mesh(&mut mesh);
@@ -340,5 +355,68 @@ impl Plugin for DwarfFiresPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fx::tests::looks_app;
+
+    #[test]
+    fn dwarf_fires_uses_mixed_material_for_layers_and_saves_fixed_muzzle() {
+        let mut app = looks_app();
+        app.init_resource::<Looks>().init_resource::<Dice>();
+        let shooter = app.world_mut().spawn_empty().id();
+        let mut flamer = DwarfFireSight::new(DwarfFire::Flamer, 1.0);
+        let fixed = ([10.0, 20.0, 30.0], [1.0, 0.0, 0.0]);
+        let mut dice = Rng::of(1, 2, 3);
+        for _ in 0..5 {
+            flamer.update(0.05, fixed, &mut dice);
+        }
+        // `lay` encodes layer 0 with positive alpha and layers 1–3 with negative alpha for
+        // `fx::mixed_material`.
+        let ramps = flamer.ramps();
+        let mut quads = Quads::default();
+        lay(
+            (&flamer.system.particles, &ramps, 2),
+            Some(0),
+            true,
+            &mut quads,
+        );
+        assert!(quads.colours().iter().any(|c| c[3] > 0.0));
+        assert!(quads.colours().iter().any(|c| c[3] < 0.0));
+        let mut look = DwarfFireSight::new(DwarfFire::Shoot, 1.0);
+        look.update(0.05, fixed, &mut dice);
+        // `make` attaches a single mixed mesh + one smoke mesh (2 meshes total, not 3), and
+        // `saved`/`again` round-trip fixed `muzzle`.
+        let meshes_h = std::array::from_fn(|_| {
+            app.world_mut()
+                .resource_mut::<Assets<Mesh>>()
+                .add(crate::fx::empty())
+        });
+        let entity = app
+            .world_mut()
+            .spawn(Firing {
+                shooter,
+                look: look.clone(),
+                muzzle: Some(fixed),
+                meshes: meshes_h,
+                light: None,
+            })
+            .id();
+        let kept = saved(app.world_mut());
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].muzzle, Some(fixed));
+        app.world_mut().despawn(entity);
+        again(app.world_mut(), kept);
+        app.world_mut().run_system_cached(make).unwrap();
+        let restored = app
+            .world_mut()
+            .query::<&Firing>()
+            .single(app.world())
+            .expect("restored firing sight");
+        assert_eq!(restored.muzzle, Some(fixed));
+        assert_eq!(restored.meshes.len(), 2);
     }
 }

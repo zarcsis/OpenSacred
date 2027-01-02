@@ -87,7 +87,7 @@ struct Looks(Option<Option<Handle<Effect>>>);
 /// A weapon's streak: its bearer, its weapon, its look, its weapon's bones once found, how it
 /// lasts and its mesh.
 #[derive(Component)]
-struct Streak {
+pub(crate) struct Streak {
     bearer: Entity,
     weapon: Entity,
     look: WeaponStreak,
@@ -98,6 +98,48 @@ struct Streak {
     art: u16,
     executor: u32,
     player: bool,
+}
+
+impl Streak {
+    /// Retargets a streak of `bearer` and `art` onto `weapon`, clearing its cached bones so the
+    /// next frame resolves the new weapon entity's streak bones (e.g. a hurled 1013 weapon leaving
+    /// the hero's hand into flight).
+    pub(crate) fn retarget(&mut self, bearer: Entity, art: u16, weapon: Entity) {
+        if self.bearer == bearer && self.art == art {
+            self.weapon = weapon;
+            self.bones = None;
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        bearer: Entity,
+        weapon: Entity,
+        art: u16,
+        bones: Option<[Entity; 2]>,
+    ) -> Self {
+        Self {
+            bearer,
+            weapon,
+            look: WeaponStreak::new(1.0, [1.0; 3]),
+            bones,
+            lasts: Lasts::Seconds(1.0),
+            mesh: Handle::default(),
+            art,
+            executor: 2,
+            player: true,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn weapon_entity(&self) -> Entity {
+        self.weapon
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_bones(&self) -> bool {
+        self.bones.is_some()
+    }
 }
 
 /// An art's streaks as a save keeps them (#3774): their bearer by its name, the art, its

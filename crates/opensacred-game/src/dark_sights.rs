@@ -15,7 +15,7 @@ use opensacred_rules::particles::{
 };
 use opensacred_rules::spawning::Rng;
 
-use crate::bolt_looks::world;
+use crate::bolt_looks::{models, world};
 use crate::frame::{Playing, Unpaused};
 use crate::fx::{
     BoneMesh, BoneMeshes, Effect, LaidApart, Quads, empty, particle_material, particle_texture,
@@ -185,22 +185,41 @@ fn run(
     let s = iso::MODEL_SCALE;
     for (entity, ask, mut look, (mut transform, mut global)) in &mut shown {
         let look = &mut *look;
-        let Ok(bearer) = places.get(ask.bearer) else {
-            commands.entity(entity).despawn();
-            continue;
+        let bearer = places.get(ask.bearer).ok();
+        let crackle = matches!(ask.kind, DarkSightKind::Crackle { .. });
+        let origin = match look.placed {
+            Some(placed) if !ask.follows => placed,
+            _ => {
+                let Some(bearer) = bearer else {
+                    commands.entity(entity).despawn();
+                    continue;
+                };
+                if crackle {
+                    bearer.translation()
+                } else {
+                    ask.bone
+                        .and_then(|name| {
+                            crate::making::bone(ask.bearer, &[name], &children, (&bones, &worn))
+                        })
+                        .unwrap_or_else(|| bearer.translation())
+                }
+            }
         };
-        if !look.sight.update(dt, &mut dice.0) {
+        let emit_at = if crackle {
+            let hand = ask
+                .bone
+                .and_then(|name| {
+                    crate::making::bone(ask.bearer, &[name], &children, (&bones, &worn))
+                })
+                .unwrap_or(origin);
+            models(hand - origin)
+        } else {
+            [0.0; 3]
+        };
+        if !look.sight.update(dt, emit_at, &mut dice.0) {
             commands.entity(entity).despawn();
             continue;
         }
-        let here = ask
-            .bone
-            .and_then(|name| crate::making::bone(ask.bearer, &[name], &children, (&bones, &worn)))
-            .unwrap_or_else(|| bearer.translation());
-        let origin = match look.placed {
-            Some(placed) if !ask.follows => placed,
-            _ => here,
-        };
         look.placed = Some(origin);
         crate::fx::lay(
             origin,
@@ -247,7 +266,7 @@ fn run(
             }
             let roll = f32::from(u16::try_from(dice.0.below(32_768)).unwrap_or(0)) / 32_768.0;
             if let Some((half, colour)) = look.sight.glow(roll) {
-                glow.push_facing(Vec3::ZERO, half * s, [colour; 4]);
+                glow.push_facing(world(emit_at), half * s, [colour; 4]);
             }
         }
         for (mut quads, mesh) in [bolts, glow].into_iter().zip([bolts_mesh, glow_mesh]) {
@@ -280,5 +299,87 @@ impl Plugin for DarkSightsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fx::tests::{looks_app, tick};
+
+    #[test]
+    fn crackle_bolts_trail_in_bearer_space_and_placed_symbol_outlives_bearer() {
+        let mut app = looks_app();
+        app.init_resource::<Dice>().init_resource::<Materials>();
+        let world = app.world_mut();
+        let bearer = world
+            .spawn(GlobalTransform::from_xyz(100.0, 0.0, 50.0))
+            .id();
+        let hand = world
+            .spawn((
+                Name::new("Bip01 L Finger3"),
+                GlobalTransform::from_xyz(110.0, 20.0, 50.0),
+                ChildOf(bearer),
+            ))
+            .id();
+        let crackle = world
+            .spawn(sight(Sight {
+                bearer,
+                kind: DarkSightKind::Crackle { red: true },
+                seconds: 1.0,
+                bone: Some("Bip01 L Finger3"),
+                follows: true,
+            }))
+            .id();
+        let placed = world
+            .spawn(sight(Sight {
+                bearer,
+                kind: DarkSightKind::Symbol(0),
+                seconds: 0.0,
+                bone: None,
+                follows: false,
+            }))
+            .id();
+        world.run_system_cached(make).unwrap();
+        tick(world, 0.05);
+        world.run_system_cached(run).unwrap();
+        // Crackle origin sits at bearer's root (100, 0, 50), not the hand.
+        assert_eq!(
+            world.get::<Transform>(crackle).unwrap().translation,
+            Vec3::new(100.0, 0.0, 50.0)
+        );
+        let first_place = world.get::<Shown>(crackle).unwrap().sight.system.particles[0].place;
+        // Move hand +100 along world X while bearer stays still: existing bolts keep old offset!
+        world
+            .entity_mut(hand)
+            .insert(GlobalTransform::from_xyz(210.0, 20.0, 50.0));
+        tick(world, 0.05);
+        world.run_system_cached(run).unwrap();
+        let particles = &world.get::<Shown>(crackle).unwrap().sight.system.particles;
+        assert_eq!(
+            particles[0].place, first_place,
+            "existing crackle bolt must trail at its emission offset in bearer space"
+        );
+        let last_world = crate::bolt_looks::world(particles.last().unwrap().place);
+        assert!(
+            last_world.x > 70.0 && (last_world.y - 20.0).abs() < 1e-2,
+            "new crackle bolt interpolates toward moved hand offset: {last_world}"
+        );
+        // Despawning bearer ends following crackle, while placed 1046 finishes its ~1.33 s fade.
+        world.despawn(bearer);
+        tick(world, 0.1);
+        world.run_system_cached(run).unwrap();
+        assert!(world.get_entity(crackle).is_err());
+        assert!(world.get_entity(placed).is_ok());
+        for _ in 0..10 {
+            tick(world, 0.1);
+            world.run_system_cached(run).unwrap();
+        }
+        assert!(world.get_entity(placed).is_ok());
+        for _ in 0..4 {
+            tick(world, 0.1);
+            world.run_system_cached(run).unwrap();
+        }
+        assert!(world.get_entity(placed).is_err());
     }
 }

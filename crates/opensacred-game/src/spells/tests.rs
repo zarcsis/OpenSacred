@@ -1895,7 +1895,12 @@ fn the_fears_objects_strike_on_through_the_fade_of_their_look() {
         spells::FEAR_HOLDS,
     )];
     let mut commands = app.world_mut().commands();
-    fear_objects(&mut commands, (daemon, Vec3::ZERO, None), gives);
+    fear_objects(
+        &mut commands,
+        (daemon, Vec3::ZERO, None),
+        spells::FEAR_LIFE,
+        gives,
+    );
     app.world_mut().flush();
     let auras = |app: &mut App| app.world_mut().query::<&Aura>().iter(app.world()).count();
     let mut last = 0;
@@ -5210,5 +5215,233 @@ fn meteor_with_zero_wait_plays_fall_sound_once() {
             .next()
             .is_none(),
         "fall sound must not replay on subsequent frames"
+    );
+}
+
+#[test]
+fn frost_ring_and_fear_use_record_value_zero_and_choir_spawns_at_hearer() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .insert_resource(Dice(crate::seed::dice(1)))
+        .insert_resource(crate::terrain::Heights::built_house())
+        .insert_resource(crate::fight::Rules::default())
+        .insert_resource(crate::fight::Experience(
+            opensacred_rules::fight::Experience::default(),
+        ))
+        .add_message::<Acts>()
+        .add_message::<crate::bolts::Launch>()
+        .add_message::<fight::Hit>()
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_systems(Update, act);
+    let spell_with_v0 = |id: u16, base: u16| opensacred_data::tables::Spell {
+        id,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 5,
+        regeneration: [10, 2],
+        effects: [[0, 0]; 13],
+        values: [[base, 0], [0, 0], [0, 0]],
+        caps: [0; 3],
+        element: 0,
+        classes: 0xFFFF,
+        flags: 0,
+    };
+    app.insert_resource(crate::arts::HeroArts {
+        tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: vec![
+                spell_with_v0(spells::FROST_RING, 40),
+                spell_with_v0(spells::FEAR, 40),
+                spell_with_v0(spells::CHOIR, 20),
+            ],
+            weapon_arts: Vec::new(),
+        }),
+        kind: 9,
+        ..default()
+    });
+    let caster_at = iso::ground(20.5, 20.5);
+    let caster = app
+        .world_mut()
+        .spawn((
+            Body::standing(),
+            Transform::from_translation(caster_at),
+            GlobalTransform::from_translation(caster_at),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    let hearer_at = caster_at + Vec3::new(80.0, 0.0, 0.0);
+    let mut hearer_mind =
+        ai::Mind::new(hearer_at, 1, (false, false), None, [70.0, 180.0], (100, 2));
+    hearer_mind.side = 2;
+    let hearer = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::from_translation(hearer_at),
+            hearer_mind,
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+            InTheWay {
+                stands: opensacred_rules::ways::InTheWay {
+                    stops: true,
+                    hostile: true,
+                    creature: true,
+                },
+                level: None,
+            },
+        ))
+        .id();
+    for spell in [spells::FROST_RING, spells::FEAR, spells::CHOIR] {
+        app.world_mut()
+            .resource_mut::<Messages<Acts>>()
+            .write(Acts {
+                caster,
+                spell,
+                target: hearer,
+                point: hearer_at,
+                level: 1,
+            });
+    }
+    app.update();
+    // Spell 35: `Frosting.left == 40.0`, `Aura.left == 40.0`, `icebergs::Look.0 == 40.0`.
+    let frosting = app
+        .world_mut()
+        .query::<&Frosting>()
+        .single(app.world())
+        .expect("frosting zone");
+    assert_eq!(frosting.left, 40.0);
+    let frost_auras: Vec<(f32, f32)> = app
+        .world_mut()
+        .query::<(&Aura, &crate::icebergs::Look)>()
+        .iter(app.world())
+        .map(|(aura, look)| (aura.left, look.0))
+        .collect();
+    assert!(!frost_auras.is_empty());
+    for (left, look) in frost_auras {
+        assert_eq!(left, 40.0);
+        assert_eq!(look, 40.0);
+    }
+    // Spell 67: `hell_screams::Look.seconds == 40.0`, `Aura.left == 40.0 + FEAR_FADES`.
+    let fears: Vec<(f32, f32)> = app
+        .world_mut()
+        .query::<(&Aura, &crate::hell_screams::Look)>()
+        .iter(app.world())
+        .map(|(aura, look)| (aura.left, look.seconds))
+        .collect();
+    assert_eq!(fears.len(), 5);
+    for (left, seconds) in fears {
+        assert_eq!(seconds, 40.0);
+        assert!((left - (40.0 + spells::FEAR_FADES)).abs() < 1e-4);
+    }
+    // Spell 66 (Choir): initial `Transform` sits at hearer's place, not caster's.
+    let (choir_aura, choir_at) = app
+        .world_mut()
+        .query_filtered::<(&Aura, &Transform), With<crate::choirs::Look>>()
+        .single(app.world())
+        .expect("choir aura");
+    assert_eq!(choir_aura.follows, Some(hearer));
+    assert_eq!(choir_at.translation, hearer_at);
+}
+
+#[test]
+fn holy_light_aura_hum_and_fx_light_end_together_at_point_99_seconds() {
+    let mut app = crate::fx::tests::looks_app();
+    app.insert_resource(Dice(crate::seed::dice(2)))
+        .init_resource::<crate::terrain::Heights>()
+        .add_message::<fight::Hit>()
+        .add_message::<fight::Gift>()
+        .add_systems(Update, strike);
+    let caster = app
+        .world_mut()
+        .spawn((
+            Body::standing(),
+            GlobalTransform::IDENTITY,
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    let record = opensacred_data::tables::Spell {
+        id: spells::HOLY_LIGHT,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 5,
+        regeneration: [10, 2],
+        effects: [[0, 0]; 13],
+        values: [[60, 0], [0, 0], [0, 0]],
+        caps: [0; 3],
+        element: 0,
+        classes: 0xFFFF,
+        flags: 0,
+    };
+    let mut commands = app.world_mut().commands();
+    strikes_about(
+        &mut commands,
+        (&record, 1),
+        (caster, None, None),
+        Vec3::new(100.0, 0.0, 100.0),
+        [10.0, 0.0, 0.0, 0.0],
+    );
+    app.world_mut().flush();
+    // Add `HolyLightsPlugin` look + fx_light child via its systems.
+    app.world_mut()
+        .init_resource::<crate::holy_lights::Materials>();
+    app.world_mut()
+        .run_system_cached(crate::holy_lights::show)
+        .unwrap();
+    assert_eq!(
+        app.world_mut().query::<&Aura>().iter(app.world()).count(),
+        1
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&crate::hums::Hum>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&crate::fx_lights::FxLight>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+    // Advance 59.5 s (past 0.99 * 60 = 59.4 s, before 60.0 s): all end together.
+    app.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(std::time::Duration::from_millis(59_500));
+    app.update();
+    assert_eq!(
+        app.world_mut().query::<&Aura>().iter(app.world()).count(),
+        0
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&crate::hums::Hum>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&crate::fx_lights::FxLight>()
+            .iter(app.world())
+            .count(),
+        0
     );
 }

@@ -155,6 +155,11 @@ impl DarkWard {
         self.flash = 1.0;
     }
 
+    /// Whether it is past its active seconds and sinking back into the ground (`0x7A0940`).
+    pub fn sinking(&self) -> bool {
+        self.clock > self.seconds
+    }
+
     /// Whether it has sunk back into the ground past its seconds.
     pub fn done(&self) -> bool {
         self.clock > self.seconds && self.rise <= 0.0
@@ -304,10 +309,11 @@ impl DarkSight {
         [r / 255.0, g / 255.0, b / 255.0, 1.0]
     }
 
-    /// Its run of `dt` seconds (`0x7946A0`): the circle stands past its time; the symbols fade by
+    /// Its run of `dt` seconds (`0x7946A0`), emitting crackle bolts at `at` in bearer-relative
+    /// models'-frame coordinates (`0x204`): the circle stands past its time; the symbols fade by
     /// [`SIGHTS_FADE`] a second; the crackle's bolts age and come while its time runs, and it ends
     /// with the last. Whether it lives.
-    pub fn update(&mut self, dt: f32, dice: &mut impl Dice) -> bool {
+    pub fn update(&mut self, dt: f32, at: [f32; 3], dice: &mut impl Dice) -> bool {
         match self.kind {
             DarkSightKind::Circle => {
                 self.clock += dt;
@@ -323,7 +329,7 @@ impl DarkSight {
                 self.system.update(dt, &layers);
                 let lives = if self.clock < self.time {
                     self.system
-                        .emit(&[Self::block()], &layers, DARK_SIGHT_COUNT, dice);
+                        .emit_along(&[Self::block()], &layers, DARK_SIGHT_COUNT, at, dice);
                     true
                 } else {
                     !self.system.particles.is_empty()

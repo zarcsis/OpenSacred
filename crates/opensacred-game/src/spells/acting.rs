@@ -191,6 +191,7 @@ pub(super) fn act(
             spells::FEAR => fear_objects(
                 &mut commands,
                 (act.caster, here, body.level()),
+                fight_seconds(spells::value(record, 0, act.level)),
                 spells::fear(record, act.level),
             ),
             // The Wood Elf's summoning at the order's point, which makes her creature of
@@ -511,13 +512,14 @@ pub(super) fn act(
                 );
             }
             spells::FROST_RING => {
-                // And its zone, 4 cells along each axis about his cell for 25 s (`0x52555A`).
+                // And its zone, 4 cells along each axis about his cell for `v0(L)` s (`0x52555A`).
+                let seconds = fight_seconds(spells::value(record, 0, act.level));
                 commands.spawn((
                     Frosting {
                         cell: crate::paths::cell_of(here.x, here.z),
                         level: body.level(),
                         spell: act.level,
-                        left: spells::FROST_LIFE,
+                        left: seconds,
                     },
                     DespawnOnExit(AppState::InGame),
                 ));
@@ -546,14 +548,14 @@ pub(super) fn act(
                             gives: Vec::new(),
                             key: act.spell,
                             level: body.level(),
-                            left: spells::FROST_LIFE,
+                            left: seconds,
                             cooldown: 0.0,
                             strikes: Strikes::About,
                         },
                         Transform::from_translation(at),
                         Visibility::Inherited,
                         // It looks as its system (`icebergs`).
-                        crate::icebergs::Look(spells::FROST_LIFE),
+                        crate::icebergs::Look(seconds),
                         DespawnOnExit(AppState::InGame),
                     ));
                 }
@@ -660,7 +662,6 @@ pub(super) fn act(
                     HellDisk,
                     Transform::from_translation(here),
                     Visibility::Inherited,
-                    crate::hums::Hum(HELL_DISK_LOOP),
                     DespawnOnExit(AppState::InGame),
                 ));
             }
@@ -707,7 +708,7 @@ pub(super) fn act(
                 let floor = body.level();
                 // On her floor (`0x600730` at `0x527DD9`), taking the nearest 20 of those its
                 // tests admit (docs/decisions/arts.md, "The changeling takes the nearest 20").
-                let mut taken: Vec<(Entity, f32, f32)> = hearers
+                let mut taken: Vec<(Entity, Vec3, f32, f32)> = hearers
                     .iter()
                     .filter(|(hearer, at, mind, effects, _)| {
                         mind.hostile()
@@ -722,14 +723,15 @@ pub(super) fn act(
                     .map(|(entity, at, .., size)| {
                         (
                             entity,
+                            at.translation(),
                             size.map_or(arrows::size(0), |size| size.0),
                             (at.translation() - here).xz().length_squared(),
                         )
                     })
                     .collect();
-                taken.sort_by(|a, b| a.2.total_cmp(&b.2));
+                taken.sort_by(|a, b| a.3.total_cmp(&b.3));
                 taken.truncate(spells::CHOIR_MOST);
-                for (hearer, size, _) in taken {
+                for (hearer, hearer_at, size, _) in taken {
                     let effect = Effect {
                         id: BORNE,
                         whole: 0,
@@ -765,7 +767,7 @@ pub(super) fn act(
                             cooldown: 0.0,
                             strikes: Strikes::Bearer,
                         },
-                        Transform::from_translation(here),
+                        Transform::from_translation(hearer_at),
                         // It looks as its system on the creature (`choirs`).
                         crate::choirs::Look { size, seconds },
                         DespawnOnExit(AppState::InGame),

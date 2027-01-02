@@ -112,12 +112,15 @@ pub(crate) struct Arrow {
 }
 
 /// An arrow's trail (`0x5BB7FA`–`0x5BBA6B`): the length of its way since its last piece
-/// (`+0x24C`), and the explosive arrow's own point that each piece moves on (`+0x250`; at its
-/// place as it is shot, **hypothesis**), none for a blade, whose pieces lie where it is.
+/// (`+0x24C`), the explosive arrow's own point that each piece moves on (`+0x250`; at its place
+/// as it is shot, **hypothesis**), none for a blade, whose pieces lie where it is, and its last
+/// non-zero flight direction in the models' frame.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Trail {
     way: f32,
     point: Option<Vec3>,
+    #[serde(default)]
+    direction: Vec3,
 }
 
 /// The trails' dice (`rand()`).
@@ -415,10 +418,13 @@ fn lay_trail(
     (before, after, level): (Vec3, Vec3, Level),
     dice: &mut opensacred_rules::spawning::Rng,
 ) {
-    let step = after - before;
-    let direction = step.normalize_or_zero();
-    trail.way += step.length();
-    let span = crate::bolt_looks::models(direction * ARROW_TRAIL_HALF);
+    let step = Vec3::from(crate::bolt_looks::models(after - before));
+    let length = step.length();
+    if length > 0.0 {
+        trail.direction = step / length;
+    }
+    trail.way += length;
+    let span: [f32; 3] = (trail.direction * ARROW_TRAIL_HALF).into();
     let ends = (span.map(|v| -v), span);
     let mut lay = |at: Vec3| {
         crate::puffs::spawn(
@@ -430,9 +436,10 @@ fn lay_trail(
     };
     match trail.point.as_mut() {
         Some(point) => {
+            let advance = crate::bolt_looks::world((trail.direction * ARROW_TRAIL_EVERY).into());
             while trail.way > ARROW_TRAIL_EVERY {
                 trail.way -= ARROW_TRAIL_EVERY;
-                *point += direction * ARROW_TRAIL_EVERY;
+                *point += advance;
                 lay(*point);
             }
         }
@@ -738,16 +745,24 @@ fn loose(
                     special: shot.special,
                     homing,
                     wait: 0.0,
-                    trail: match shot.special.map(|special| special.art) {
-                        Some(EXPLOSIVE) => Some(Trail {
-                            way: 0.0,
-                            point: Some(from),
-                        }),
-                        Some(BLADES) => Some(Trail {
-                            way: 0.0,
-                            point: None,
-                        }),
-                        _ => None,
+                    trail: {
+                        let direction = Vec3::from(crate::bolt_looks::models(iso::from_point(
+                            flight.velocity(),
+                        )))
+                        .normalize_or_zero();
+                        match shot.special.map(|special| special.art) {
+                            Some(EXPLOSIVE) => Some(Trail {
+                                way: 0.0,
+                                point: Some(from),
+                                direction,
+                            }),
+                            Some(BLADES) => Some(Trail {
+                                way: 0.0,
+                                point: None,
+                                direction,
+                            }),
+                            _ => None,
+                        }
                     },
                     weapon,
                 },
@@ -1285,6 +1300,7 @@ fn stick(
         let Some(at) = arrows::stuck_at(
             transform.translation.to_array(),
             sticks.direction.to_array(),
+            arrows::STUCK_BACK * iso::MODEL_SCALE,
             triangles,
         ) else {
             debug!("arrows: {entity}'s ray meets {holder} nowhere; it sticks not");
@@ -1651,8 +1667,8 @@ mod tests {
         );
     }
 
-    /// Lays a trail along the steps `steps` from the origin along +x: the places of its pieces,
-    /// one list a step.
+    /// Lays a trail along the steps `steps` (in models'-frame units) from the origin along +x:
+    /// the places of its pieces, one list a step.
     fn laid(mut trail: Trail, steps: &[f32]) -> Vec<Vec<Vec3>> {
         let mut world = World::new();
         let mut dice = crate::seed::dice(1);
@@ -1660,17 +1676,13 @@ mod tests {
         let mut places = Vec::new();
         for &step in steps {
             let mut queue = bevy::ecs::world::CommandQueue::default();
+            let next = at + Vec3::X * (step * iso::MODEL_SCALE);
             {
                 let mut commands = Commands::new(&mut queue, &world);
-                lay_trail(
-                    &mut commands,
-                    &mut trail,
-                    (at, at + Vec3::X * step, None),
-                    &mut dice,
-                );
+                lay_trail(&mut commands, &mut trail, (at, next, None), &mut dice);
             }
             queue.apply(&mut world);
-            at += Vec3::X * step;
+            at = next;
             let mut pieces: Vec<Vec3> = world
                 .query_filtered::<&Transform, With<crate::puffs::Unmade>>()
                 .iter(&world)
@@ -1685,24 +1697,114 @@ mod tests {
 
     #[test]
     fn an_explosive_arrow_lays_its_trail_every_40_and_a_blade_one_a_frame_at_most() {
-        // The explosive arrow's own point moves on 40 a piece, as many as its way passed.
+        let s = iso::MODEL_SCALE;
+        // The explosive arrow's own point moves on 40 model units a piece, as many as its way
+        // passed (`0x5BB7FA`).
         let explosive = Trail {
             way: 0.0,
             point: Some(Vec3::ZERO),
+            direction: Vec3::ZERO,
         };
         let pieces = laid(explosive, &[100.0, 30.0, 10.0]);
-        assert_eq!(pieces[0], [Vec3::X * 40.0, Vec3::X * 80.0]);
-        assert_eq!(pieces[1], [Vec3::X * 120.0]);
+        assert_eq!(pieces[0].len(), 2);
+        assert!(pieces[0][0].distance(Vec3::X * (40.0 * s)) < 1e-3);
+        assert!(pieces[0][1].distance(Vec3::X * (80.0 * s)) < 1e-3);
+        assert_eq!(pieces[1].len(), 1);
+        assert!(pieces[1][0].distance(Vec3::X * (120.0 * s)) < 1e-3);
         assert!(pieces[2].is_empty());
-        // A blade's lies where it is, one a frame, its way kept for the next.
-        let blade = Trail {
+        // Flying 620 model units spawns 15 pieces spaced 40 model units apart.
+        let long = laid(explosive, &[620.0]);
+        assert_eq!(long[0].len(), 15);
+        for (i, &p) in long[0].iter().enumerate() {
+            let expected = Vec3::X * (40.0 * (i as f32 + 1.0) * s);
+            assert!(p.distance(expected) < 1e-2, "{i}: {p} vs {expected}");
+        }
+        // A blade's lies where it is, one a frame, keeping its last direction on zero-step frames
+        // so particle spans stay ±20 model units (never collapsing to zero).
+        let mut world = World::new();
+        let mut dice = crate::seed::dice(7);
+        let mut blade = Trail {
             way: 0.0,
             point: None,
+            direction: Vec3::ZERO,
         };
-        let pieces = laid(blade, &[100.0, 0.0, 0.0]);
-        assert_eq!(pieces[0], [Vec3::X * 100.0]);
-        assert_eq!(pieces[1], [Vec3::X * 100.0]);
-        assert!(pieces[2].is_empty());
+        let step1 = Vec3::X * (90.0 * s);
+        for (before, after) in [(Vec3::ZERO, step1), (step1, step1), (step1, step1)] {
+            let mut queue = bevy::ecs::world::CommandQueue::default();
+            {
+                let mut commands = Commands::new(&mut queue, &world);
+                lay_trail(&mut commands, &mut blade, (before, after, None), &mut dice);
+            }
+            queue.apply(&mut world);
+        }
+        let bursts: Vec<(&Transform, &crate::puffs::Unmade)> = world
+            .query::<(&Transform, &crate::puffs::Unmade)>()
+            .iter(&world)
+            .collect();
+        assert_eq!(bursts.len(), 2);
+        for (at, unmade) in bursts {
+            assert!(at.translation.distance(step1) < 1e-3);
+            let max_dist = unmade
+                .burst()
+                .particles
+                .iter()
+                .map(|p| Vec3::from(p.place).length())
+                .fold(0.0_f32, f32::max);
+            assert!(
+                max_dist > 10.0 && max_dist <= 26.0,
+                "trail piece spans ±20 model units (±3 spread), got max {max_dist}"
+            );
+        }
+    }
+
+    #[test]
+    fn stick_steps_back_by_stuck_back_times_model_scale() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+            .add_systems(Update, stick);
+        let mut mesh = Mesh::new(
+            bevy::mesh::PrimitiveTopology::TriangleList,
+            bevy::asset::RenderAssetUsages::default(),
+        );
+        mesh.insert_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            vec![
+                [100.0, -20.0, -20.0],
+                [100.0, -20.0, 20.0],
+                [100.0, 20.0, 0.0],
+            ],
+        );
+        let handle = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh);
+        let holder = app
+            .world_mut()
+            .spawn((Transform::IDENTITY, GlobalTransform::IDENTITY))
+            .id();
+        app.world_mut().spawn((
+            Mesh3d(handle),
+            Transform::IDENTITY,
+            GlobalTransform::IDENTITY,
+            ChildOf(holder),
+        ));
+        let arrow = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(Vec3::ZERO),
+                Sticks {
+                    holder,
+                    direction: Vec3::X,
+                },
+            ))
+            .id();
+        app.update();
+        let stuck = app.world().get::<Stuck>(arrow).expect("arrow sticks");
+        let expected_x = 100.0 - arrows::STUCK_BACK * iso::MODEL_SCALE;
+        assert!(
+            (stuck.point.x - expected_x).abs() < 1e-3,
+            "stuck at {} expected {expected_x}",
+            stuck.point.x
+        );
     }
 
     #[test]
