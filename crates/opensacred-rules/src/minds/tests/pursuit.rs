@@ -2489,3 +2489,176 @@ fn an_idle_creature_steps_about_by_chance_where_its_levels_spare_the_hero_and_al
         );
     }
 }
+
+#[test]
+fn at_range_stops_for_held_player_and_exits_awake_when_undamaged_held_slowed_or_intruder() {
+    let base = || Pursuit {
+        health: Some((100, 100)),
+        time: 1.0,
+        ..listed(at(400.0, 0.0), 0, at(400.0, 0.0))
+    };
+    let archer = |side: u8| {
+        let mut mind = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 2));
+        mind.side = side;
+        mind.ranged = true;
+        mind.fighting = true;
+        mind.deciding = true;
+        mind.awake = false;
+        mind
+    };
+    let none = &mut Rolls(Vec::new());
+
+    // `0x4DC375`: against a held player, ranged state 8 stops unconditionally into dormant idle
+    // 0.0 (`!awake()`), even when `SleepIdleSetIdleChance` is 0.
+    let mut vs_held = archer(2);
+    vs_held.awake = true;
+    let held_player = Pursuit {
+        held: Some(0),
+        health: Some((80, 100)),
+        ..base()
+    };
+    assert_eq!(
+        vs_held.pursue(&held_player, || true, none),
+        Some(Pursues::StandsOff)
+    );
+    assert!(!vs_held.fighting() && !vs_held.awake());
+
+    // While a shot plays (`striking == true`), state 8 does not run.
+    let mut mid_shot = archer(2);
+    let striking = Pursuit {
+        striking: true,
+        held: Some(0),
+        intruder: true,
+        ..base()
+    };
+    assert_eq!(mid_shot.pursue(&striking, || true, none), None);
+    assert!(mid_shot.fighting());
+
+    // `0x4DC2EE` -> `0x4DCB27`: undamaged hostile NPC that is self-held, slowed (`<= 0.1`), or a
+    // settlement intruder leaves state 8 into awake idle 0.1 (`awake() == true`).
+    let mut self_held = archer(2);
+    self_held.held = true;
+    assert_eq!(
+        self_held.pursue(&base(), || true, none),
+        Some(Pursues::StandsOff)
+    );
+    assert!(!self_held.fighting() && self_held.awake());
+
+    let mut slowed_at_bound = archer(2);
+    let slow_exact = Pursuit {
+        time: casts::SLOWED_TO,
+        ..base()
+    };
+    assert_eq!(
+        slowed_at_bound.pursue(&slow_exact, || true, none),
+        Some(Pursues::StandsOff)
+    );
+    assert!(!slowed_at_bound.fighting() && slowed_at_bound.awake());
+
+    // Just above `0.1`, not slowed: stays in state 8 and shoots.
+    let mut unslowed = archer(2);
+    let fast_enough = Pursuit {
+        time: casts::SLOWED_TO + 0.01,
+        ..base()
+    };
+    assert_eq!(
+        unslowed.pursue(&fast_enough, || true, none),
+        Some(Pursues::Shoots { chain: 1.0 })
+    );
+    assert!(unslowed.fighting());
+
+    let mut intruder = archer(2);
+    let in_town = Pursuit {
+        intruder: true,
+        ..base()
+    };
+    assert_eq!(
+        intruder.pursue(&in_town, || true, none),
+        Some(Pursues::StandsOff)
+    );
+    assert!(!intruder.fighting() && intruder.awake());
+
+    // Damaged (`current < most`) or unknown health (`None`): continues state 8 instead of
+    // exiting via `0x4DC2EE`.
+    for health in [Some((99, 100)), None] {
+        let mut damaged_held = archer(2);
+        damaged_held.held = true;
+        assert_eq!(
+            damaged_held.pursue(&Pursuit { health, ..base() }, || true, none),
+            Some(Pursues::Shoots { chain: 1.0 })
+        );
+        let mut damaged_slow = archer(2);
+        assert_eq!(
+            damaged_slow.pursue(
+                &Pursuit {
+                    health,
+                    time: casts::SLOWED_TO,
+                    ..base()
+                },
+                || true,
+                none,
+            ),
+            Some(Pursues::Shoots { chain: 1.0 })
+        );
+        let mut damaged_intruder = archer(2);
+        assert_eq!(
+            damaged_intruder.pursue(
+                &Pursuit {
+                    health,
+                    intruder: true,
+                    ..base()
+                },
+                || true,
+                none,
+            ),
+            Some(Pursues::Shoots { chain: 1.0 })
+        );
+    }
+
+    // Non-hostile NPC (`!self.hostile()`, e.g. side 1 follower or turned): does not exit via
+    // `0x4DC2EE`, continuing to shoot.
+    let mut friendly = archer(1);
+    friendly.held = true;
+    assert_eq!(
+        friendly.pursue(
+            &Pursuit {
+                intruder: true,
+                time: casts::SLOWED_TO,
+                ..base()
+            },
+            || true,
+            none,
+        ),
+        Some(Pursues::Shoots { chain: 1.0 })
+    );
+    let mut turned = archer(2);
+    turned.turned = true;
+    turned.held = true;
+    assert_eq!(
+        turned.pursue(
+            &Pursuit {
+                intruder: true,
+                ..base()
+            },
+            || true,
+            none
+        ),
+        Some(Pursues::Shoots { chain: 1.0 })
+    );
+
+    // When both `0x4DC2EE` and `0x4DC375` apply, `0x4DC2EE` runs first and leaves awake idle 0.1.
+    let mut both = archer(2);
+    assert_eq!(
+        both.pursue(
+            &Pursuit {
+                intruder: true,
+                held: Some(0),
+                ..base()
+            },
+            || true,
+            none,
+        ),
+        Some(Pursues::StandsOff)
+    );
+    assert!(!both.fighting() && both.awake());
+}

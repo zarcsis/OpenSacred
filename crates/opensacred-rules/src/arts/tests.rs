@@ -1087,7 +1087,7 @@ fn the_other_classes_arts_play_their_executors_clips() {
     // The Mage's executor has the generic `Attacke` at 1.0 and no `Rundum`; the bows shoot.
     assert_eq!(slot(3, Style::Attacke, 1), Some((211, true, None)));
     assert_eq!(slot(3, Style::Rundum, 1), None);
-    assert_eq!(slot(5, Style::Attacke, 7), None);
+    assert_eq!(slot(5, Style::Attacke, 7), Some((211, false, None)));
 }
 
 #[test]
@@ -1137,9 +1137,25 @@ fn an_arts_action_plays_its_classs_clip_for_what_it_holds() {
     assert_eq!(slot(2, Style::Rundum, 3), Some((222, 1.0)));
     assert_eq!(slot(2, Style::Hardhit, 1), Some((202, 1.0)));
     assert_eq!(slot(2, Style::Hardhit, 8), Some((207, 1.0)));
-    // With a bow the arts are shots.
-    assert_eq!(action(1, Style::Attacke, 7), None);
-    assert_eq!(action(3, Style::Attacke, 7), None);
+    // Holding a bow or crossbow (classes 7 and 12) keeps non-shot weapon art clips, and
+    // Gladiator's hurled weapon 1013 (`Style::Throw`) returns slot 147 for class 0 too (`sets.hurls`
+    // enforces holding a weapon).
+    assert_eq!(slot(1, Style::Attacke, 7), Some((211, 0.73)));
+    assert_eq!(
+        action(3, Style::Attacke, 7).map(|a| a.clip),
+        Some(ArtClip::Slot(211))
+    );
+    assert_eq!(
+        action(2, Style::Throw, 7).map(|a| (a.clip, a.fixed)),
+        Some((ArtClip::Slot(147), true))
+    );
+    assert_eq!(
+        action(2, Style::Throw, 0).map(|a| (a.clip, a.fixed)),
+        Some((ArtClip::Slot(147), true))
+    );
+    assert!(action(1, Style::Bolts, 7).is_some());
+    assert!(action(8, Style::Flamer, 12).is_some());
+    assert!(action(5, Style::Kick, 7).is_some());
 }
 
 #[test]
@@ -1508,8 +1524,11 @@ fn the_dwarfs_frenzy_quickens_his_attack() {
     assert_eq!(daemon_brake(8, true, 0.5), None);
     assert_eq!(daemon_brake(10, true, 0.5), None);
     assert_eq!(quickened(260.0, 0.0, daemon_brake(9, true, 0.5)), 130.0);
+    assert_eq!(quickened(260.0, 0.0, daemon_brake(9, true, 0.75)), 195.0);
     assert_eq!(quickened(260.0, 0.0, daemon_brake(9, false, 0.5)), 220.0);
     assert_eq!(quickened(140.5, 0.0, Some(0.5)), 70.0);
+    // `base * factor` is truncated (`0x584FE0`): 141 * 0.5 = 70.5 -> 70.
+    assert_eq!(quickened(141.0, 0.0, Some(0.5)), 70.0);
     assert_eq!(quickened(150.0, 0.0, Some(2.0)), 220.0);
     // `Balance.bin` key `Kampfdaemonbremse` flows into `fight::Rules::daemon_brake`.
     assert_eq!(crate::fight::Rules::default().daemon_brake(), 1.0);
@@ -2358,7 +2377,12 @@ fn the_whirling_blow_strikes_as_her_rundum_and_knocks_back() {
         action(1, Style::Whirl, 1).map(|a| (a.clip, a.rate, a.fixed)),
         Some((ArtClip::Slot(149), 1.0, true))
     );
-    assert_eq!(action(1, Style::Whirl, 7), None);
+    // Seraphim 1020 with a bow is refused by `refused_with_bow` before clip lookup (`0x5061F1`).
+    assert!(refused_with_bow(1, 1020, 7));
+    assert_eq!(
+        action(1, Style::Whirl, 7).map(|a| (a.clip, a.rate, a.fixed)),
+        Some((ArtClip::Slot(149), 1.0, true))
+    );
     // `[+0x58]` 170 + 5·L.
     let whirl = WeaponArt {
         value_58: [170.0, 5.0],
@@ -3105,9 +3129,9 @@ fn the_forms_end_walks_each_ring_by_its_rows_and_rolls_among_the_dry_cells_it_ga
 #[test]
 fn the_gladiators_hurled_weapon_flies_beyond_its_target_on_an_arc() {
     assert_eq!(style(1013), Some(Style::Throw));
-    // The slot 147 with a weapon in hand, none without (#755).
+    // The slot 147 whatever the weapon class (`sets.hurls` checks that a hand holds a weapon).
     assert!(action(2, Style::Throw, 2).is_some());
-    assert!(action(2, Style::Throw, 0).is_none());
+    assert!(action(2, Style::Throw, 0).is_some());
     // 300 to the target: the arc ends 200 beyond it, in 0.3 s, 80 high for a player.
     let (end, d) = throw_end([1000.0, 1000.0], [1000.0, 1300.0], true);
     assert_eq!((end, d), ([1000.0, 1500.0], 300.0));
@@ -3220,8 +3244,16 @@ fn the_dwarfs_executor_reads_a_musket_as_a_musket() {
     assert_eq!(slot(Style::Attacke), Some(248));
     assert_eq!(slot(Style::Hardhit), Some(148));
     assert_eq!(slot(Style::Rundum), Some(248));
-    // As the crossbow's 12 none had one.
-    assert_eq!(action(8, Style::Flamer, 12), None);
+    // With crossbow class 12, his non-shot gun arts (1085–1087) keep their clips, while his
+    // three weapon arts do not take the musket's slots 248/148.
+    assert_eq!(
+        action(8, Style::Flamer, 12).map(|a| a.clip),
+        Some(ArtClip::Slot(147))
+    );
+    assert_ne!(
+        action(8, Style::Attacke, 12).map(|a| a.clip),
+        Some(ArtClip::Slot(248))
+    );
 }
 
 #[test]

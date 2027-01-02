@@ -163,6 +163,7 @@ fn a_swooping_bat_turned_aloft_may_fall_and_a_blow_of_nothing_never_fells_it() {
                 target_level: 1,
                 time: 1.0,
                 heading: Spot::new(1.0, 0.0),
+                intruder: false,
             };
             let _ = mind.thinks.pursue(
                 &sight,
@@ -279,6 +280,7 @@ fn a_gargoyle_turned_aloft_on_the_hero_may_fall_by_her_blow_and_a_held_one_never
             target_level: 1,
             time: 1.0,
             heading: Spot::new(1.0, 0.0),
+            intruder: false,
         };
         let _ = mind.thinks.pursue(
             &sight,
@@ -1174,6 +1176,7 @@ fn shot_archer(group: Option<u32>, rng: &mut Rng) -> Mind {
         target_level: 1,
         time: 1.0,
         heading: Spot::new(1.0, 0.0),
+        intruder: false,
     };
     let shot = archer.thinks.pursue(&sight, || true, rng);
     assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");

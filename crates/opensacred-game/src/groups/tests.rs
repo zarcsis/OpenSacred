@@ -140,6 +140,7 @@ fn sight(targeted: bool) -> (Pursuit, CastSight) {
         target_level: 1,
         time: 1.0,
         heading: Spot::new(1.0, 0.0),
+        intruder: false,
     };
     let cast = CastSight {
         now: 0.0,

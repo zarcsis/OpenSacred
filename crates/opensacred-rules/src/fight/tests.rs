@@ -565,24 +565,63 @@ fn the_effects_change_the_stats_after_the_items_and_before_the_skills() {
         low.defence,
         whole(f64::from(plain.defence) * f64::from(0.01_f32))
     );
-    // Set 43's kept boon to both multipliers; another set's effect 40, set 32's marker, nothing.
-    let kept = with(
-        &[Effect {
-            art: crate::set_bonuses::KEPT_ART,
-            ..Effect::new(effects::KEPT, 0.5)
-        }],
-        &[],
+    // Set 43's kept boon applies only to a Gladiator (`id == 2`) with `KEEPS_BOON`
+    // (`0x57C481`–`0x57C522`); another creature, missing flag, or set 32's marker adds nothing.
+    let kept_effect = Effect {
+        art: crate::set_bonuses::KEPT_ART,
+        ..Effect::new(effects::KEPT, 0.5)
+    };
+    let keeps_holds = Holds {
+        sets: crate::set_bonuses::Stats {
+            flags: crate::set_bonuses::KEEPS_BOON,
+            ..Default::default()
+        },
+        ..Holds::default()
+    };
+    assert_eq!(with(&[kept_effect], &[]), plain);
+    assert_eq!(
+        combat_with(&wolf, 10, keeps_holds.clone(), &[], &[kept_effect], &rules),
+        combat_with(&wolf, 10, keeps_holds.clone(), &[], &[], &rules)
     );
-    assert_eq!(kept.attack, whole(f64::from(plain.attack) * 1.5));
-    assert_eq!(kept.defence, whole(f64::from(plain.defence) * 1.5));
-    let marked = with(
+    let gladiator = Base { id: 2, ..wolf };
+    let plain_glad = combat_with(&gladiator, 10, keeps_holds.clone(), &[], &[], &rules);
+    let kept_glad = combat_with(
+        &gladiator,
+        10,
+        keeps_holds.clone(),
+        &[],
+        &[kept_effect],
+        &rules,
+    );
+    assert_eq!(kept_glad.attack, whole(f64::from(plain_glad.attack) * 1.5));
+    assert_eq!(
+        kept_glad.defence,
+        whole(f64::from(plain_glad.defence) * 1.5)
+    );
+    let unflagged_glad = combat_with(
+        &gladiator,
+        10,
+        Holds::default(),
+        &[],
+        &[kept_effect],
+        &rules,
+    );
+    assert_eq!(
+        unflagged_glad,
+        combat_with(&gladiator, 10, Holds::default(), &[], &[], &rules)
+    );
+    let marked = combat_with(
+        &gladiator,
+        10,
+        keeps_holds,
+        &[],
         &[Effect {
             art: crate::set_bonuses::SPRING,
             ..Effect::new(effects::KEPT, 0.5)
         }],
-        &[],
+        &rules,
     );
-    assert_eq!(marked, plain);
+    assert_eq!(marked, plain_glad);
     let shielded = with(&[Effect::new(effects::SHIELDS, 50.0)], &[]);
     assert_eq!(shielded.defence, whole(f64::from(plain.defence) * 2.0));
     assert_eq!(with(&[Effect::new(effects::SHIELDS, 0.0)], &[]), plain);
@@ -1447,8 +1486,9 @@ fn the_three_speeds_are_held_within_220_or_260_and_above_80_or_100() {
         attributes: [18, 15, 21, 15, 10, 15],
         ..Base::default()
     };
-    // The set 51 at six pieces: the speeds doubled, the casts' rate 240 stays, the pace 260
-    // stays, the attack speed as its getter reads it 220; without the flag all 220.
+    // The set 51 at six pieces: the speeds doubled, stored attack speed keeps `SPEED_MOST_FASTER`
+    // (260) before its getter's `Kampfdaemonbremse` and 220 cap (`0x57D14E`–`0x57D1AD`, `0x584FE0`),
+    // the casts' rate 240 stays, and the pace 260 stays; without the flag all cap at 220.
     let quick = [Effect {
         id: effects::SPEEDS,
         whole: 0,
@@ -1474,11 +1514,35 @@ fn the_three_speeds_are_held_within_220_or_260_and_above_80_or_100() {
     let plain = combat_with(&seraphim, 1, worn(0), &[], &quick, &rules);
     assert_eq!(
         (set.speed, set.cast, set.pace),
-        (SPEED_MOST, 240.0, SPEED_MOST_FASTER)
+        (SPEED_MOST_FASTER, 240.0, SPEED_MOST_FASTER)
     );
     assert_eq!(
         (plain.speed, plain.cast, plain.pace),
         (SPEED_MOST, SPEED_MOST, SPEED_MOST)
+    );
+    // Set-51 Daemon with `Kampfdaemonbremse` scales from stored 260 (195) rather than 220 (165),
+    // while without the brake `quickened` caps at 220.
+    let daemon = Base { id: 9, ..seraphim };
+    let daemon_set = combat_with(
+        &daemon,
+        1,
+        worn(crate::set_bonuses::FASTER),
+        &[],
+        &quick,
+        &rules,
+    );
+    assert_eq!(daemon_set.speed, SPEED_MOST_FASTER);
+    assert_eq!(
+        crate::arts::quickened(
+            daemon_set.speed,
+            0.0,
+            crate::arts::daemon_brake(9, true, 0.75)
+        ),
+        195.0
+    );
+    assert_eq!(
+        crate::arts::quickened(daemon_set.speed, 0.0, None),
+        SPEED_MOST
     );
     // The Dwarf burrowed: his pace 0.
     let burrowed = [Effect {

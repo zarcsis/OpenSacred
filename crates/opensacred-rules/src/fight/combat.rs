@@ -783,7 +783,10 @@ pub fn combat_with(
             effects::SHIELDS if effect.value > f32::EPSILON => {
                 defence_times = stored(100.0 / f64::from(effect.value) * f64::from(defence_times));
             }
-            effects::KEPT if effect.art == crate::set_bonuses::KEPT_ART => {
+            effects::KEPT
+                if effect.art == crate::set_bonuses::KEPT_ART
+                    && crate::set_bonuses::keeps_boon(base.id, holds.sets.flags) =>
+            {
                 attack_times += effect.value;
                 defence_times = (defence_times + effect.value).max(LEAST_DEFENCE_TIMES);
             }
@@ -953,8 +956,10 @@ pub fn combat_with(
         damping: base
             .damping
             .map(|by_difficulty| by_difficulty[rules.of.index()]),
-        // As its getter reads it, held at the plain most whatever the flag (`0x58505F`).
-        speed: bounded(speed - slows, base.id, (faster, false)).min(SPEED_MOST),
+        // Stored speed (`+0x3C`) holds up to [`SPEED_MOST_FASTER`] under set 51
+        // (`0x57D14E`–`0x57D1AD`); its getter (`0x584FE0`, `crate::arts::quickened`) caps at
+        // [`SPEED_MOST`] after frenzy and `Kampfdaemonbremse`.
+        speed: bounded(speed - slows, base.id, (faster, false)),
         pace,
         multipliers,
         base_multipliers: p,
@@ -1489,14 +1494,48 @@ mod tests {
         };
         let holds = Holds {
             items: vec![penalty],
+            sets: crate::set_bonuses::Stats {
+                flags: crate::set_bonuses::KEEPS_BOON,
+                ..Default::default()
+            },
             ..Holds::default()
         };
         let kept = Effect {
             art: crate::set_bonuses::KEPT_ART,
             ..Effect::new(effects::KEPT, 0.7)
         };
-        let out = combat_with(&base, 1, holds, &[], &[kept], &rules);
+        let out = combat_with(&base, 1, holds.clone(), &[], &[kept], &rules);
         assert_eq!(out.defence_factor, LEAST_DEFENCE_TIMES);
+        // Without `KEEPS_BOON` or on a non-Gladiator, effect 40 does not apply (`0x57C481`).
+        let no_flag = combat_with(&base, 1, Holds::default(), &[], &[kept], &rules);
+        let plain_glad = combat_with(&base, 1, Holds::default(), &[], &[], &rules);
+        assert_eq!(no_flag.attack_factor, plain_glad.attack_factor);
+        assert_eq!(no_flag.defence_factor, plain_glad.defence_factor);
+        let seraphim = Base { id: 1, ..base };
+        let non_glad = combat_with(
+            &seraphim,
+            1,
+            Holds {
+                sets: holds.sets.clone(),
+                ..Holds::default()
+            },
+            &[],
+            &[kept],
+            &rules,
+        );
+        let plain_sera = combat_with(
+            &seraphim,
+            1,
+            Holds {
+                sets: holds.sets.clone(),
+                ..Holds::default()
+            },
+            &[],
+            &[],
+            &rules,
+        );
+        assert_eq!(non_glad.attack_factor, plain_sera.attack_factor);
+        assert_eq!(non_glad.defence_factor, plain_sera.defence_factor);
         // Positive set `defence_times` raises `defence_factor` (`combat_with` adds `sets.defence_times`).
         let raised = combat_with(
             &base,

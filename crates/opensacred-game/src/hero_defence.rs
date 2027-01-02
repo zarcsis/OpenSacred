@@ -496,11 +496,24 @@ mod tests {
         assert!((rate - 1.25 * 1.54).abs() < 1e-5, "{rate}");
         let held = defends_at(300.0, |_, _| {}).expect("it defends");
         assert!((held - 1.25 * 2.2).abs() < 1e-5, "{held}");
-        // Quickened by the frenzy or the bloodlust, the sum truncated (`arts::quickened`).
+        // Quickened by the Dwarf's frenzy only while effect 47 (`FRENZY`) holds, the sum
+        // truncated (`0x584FE0`, `arts::quickened`).
         let truncated = defends_at(154.6, |_, _| {}).expect("it defends");
         assert!((truncated - 1.25 * 1.54).abs() < 1e-5, "{truncated}");
-        let quickened = defends_at(154.6, |world, hero| {
+        let unbuffed = defends_at(154.6, |world, hero| {
             world.entity_mut(hero).insert(crate::fight::Frenzy(20.7));
+        })
+        .expect("it defends");
+        assert!((unbuffed - 1.25 * 1.54).abs() < 1e-5, "{unbuffed}");
+        let quickened = defends_at(154.6, |world, hero| {
+            let mut effects = crate::effects::Effects::default();
+            effects.add(
+                opensacred_rules::fight::Effect::new(opensacred_rules::arts::FRENZY, 5.0),
+                10.0,
+            );
+            world
+                .entity_mut(hero)
+                .insert((crate::fight::Frenzy(20.7), effects));
         })
         .expect("it defends");
         assert!((quickened - 1.25 * 1.75).abs() < 1e-5, "{quickened}");

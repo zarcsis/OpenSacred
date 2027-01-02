@@ -2218,6 +2218,7 @@ mod tests {
             target_level: 1,
             time: 1.0,
             heading: minds::Spot::new(1.0, 0.0),
+            intruder: false,
         };
         let mut mind = world.get_mut::<Mind>(busy).unwrap();
         assert!(mind.send_at(hero));
@@ -4227,6 +4228,7 @@ mod tests {
             here: minds::Spot::new(50.0, 0.0),
             hero: minds::Spot::new(0.0, 0.0),
             heading: minds::Spot::new(1.0, 0.0),
+            intruder: false,
             walk: None,
             striking: false,
             health: Some((100, 100)),

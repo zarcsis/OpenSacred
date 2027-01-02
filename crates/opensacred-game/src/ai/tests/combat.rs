@@ -4739,6 +4739,7 @@ fn animal_feared_includes_acting_attackers_and_skips_dormant_after_shot() {
                     target_level: 1,
                     time: 1.0,
                     heading: Spot::new(1.0, 0.0),
+                    intruder: false,
                 },
                 || true,
                 &mut rng,
@@ -5426,4 +5427,103 @@ fn sector_look_follows_sector_list_order_instead_of_weighing_hero_last() {
         "expected a seed where both candidates pass their roll so the sector-list tail wins: \
          fighter when [hero, looker, fighter] and hero when [fighter, looker, hero]"
     );
+}
+
+#[test]
+fn ranged_intruder_exits_awake_at_full_health_and_shoots_when_damaged() {
+    let mut cells = vec![
+        opensacred_data::world::Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0x0,
+            ground: 0x40,
+        };
+        64 * 64
+    ];
+    // Mark cells x >= 10 as settlement ground (`flags & 0x2 != 0`), leaving home at (1, 1) outside.
+    for z in 0..64 {
+        for x in 10..64 {
+            cells[z * 64 + x].flags = 0x2;
+        }
+    }
+    let mut heights = Heights::default();
+    heights.add(&opensacred_data::world::Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells,
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    });
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, crate::groups::GroupsPlugin))
+        .add_message::<crate::voices::Speak>()
+        .add_message::<Push>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<SwoopPassed>()
+        .add_message::<crate::fight::DecidesAtRange>()
+        .init_resource::<crate::frame::WorldTick>()
+        .init_resource::<Minds>()
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .insert_resource(heights)
+        .add_systems(Update, pursue);
+    app.world_mut()
+        .resource_mut::<crate::frame::WorldTick>()
+        .seconds = Some(0.1);
+    let hero_at = at_cell(12.5, 10.5);
+    app.world_mut()
+        .spawn((Transform::from_translation(hero_at), Body::standing()));
+    let archer_at = at_cell(18.5, 10.5);
+    let home_wild = at_cell(1.5, 1.5);
+    let make_archer = |home: Vec3| {
+        let mut mind = Mind::new(home, 0x1, (false, false), None, [70.0, 180.0], (76, 2));
+        mind.side = 2;
+        mind.ranged = true;
+        assert!(mind.send_at_hero());
+        mind
+    };
+    let spawn_archer = |app: &mut App, home: Vec3, current: u32| {
+        app.world_mut()
+            .spawn((
+                Transform::from_translation(archer_at),
+                InTheWay::of(18, 10, None),
+                crate::buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+                crate::fight::Health {
+                    current,
+                    most: 100,
+                    level: 1,
+                },
+                make_archer(home),
+            ))
+            .id()
+    };
+    let intruder_full = spawn_archer(&mut app, home_wild, 100);
+    let intruder_damaged = spawn_archer(&mut app, home_wild, 90);
+    let native_full = spawn_archer(&mut app, archer_at, 100);
+    for _ in 0..3 {
+        app.update();
+    }
+    let full_mind = app.world().get::<Mind>(intruder_full).unwrap();
+    assert!(!full_mind.fighting() && full_mind.awake());
+    assert!(app.world().get::<Strikes>(intruder_full).is_none());
+
+    let damaged_mind = app.world().get::<Mind>(intruder_damaged).unwrap();
+    assert!(damaged_mind.fighting());
+    assert!(app.world().get::<Strikes>(intruder_damaged).is_some());
+
+    let native_mind = app.world().get::<Mind>(native_full).unwrap();
+    assert!(native_mind.fighting());
+    assert!(app.world().get::<Strikes>(native_full).is_some());
 }
