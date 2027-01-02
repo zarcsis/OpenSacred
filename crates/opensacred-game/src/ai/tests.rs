@@ -351,11 +351,14 @@ fn a_pushed_creature_walks_back_moving_or_far_and_turns_standing_near() {
             .id()
     };
     let moving = goblin(world);
+    let dummy_foe = world.spawn_empty().id();
+    assert!(world.get_mut::<Mind>(moving).unwrap().send_at(dummy_foe));
     world
         .entity_mut(moving)
         .insert(Walk::run(Vec3::ZERO, level, 180.0));
     let near = goblin(world);
     let far = goblin(world);
+    assert!(world.get_mut::<Mind>(far).unwrap().send_at(dummy_foe));
     let far_ran = goblin(world);
     world.entity_mut(far_ran).insert(partners::Ran);
     let deaf = goblin(world);
@@ -364,38 +367,64 @@ fn a_pushed_creature_walks_back_moving_or_far_and_turns_standing_near() {
         .unwrap()
         .thinks
         .waits(true, false);
+    let casting = goblin(world);
+    let post_act_casting = goblin(world);
     let hero = world.spawn(Body::standing()).id();
+    world
+        .entity_mut(casting)
+        .insert(crate::creature_casts::Casting::new(5, 0, hero, Vec3::ZERO));
+    let mut acted_cast = crate::creature_casts::Casting::new(5, 0, hero, Vec3::ZERO);
+    acted_cast.mark_acted();
+    world.entity_mut(post_act_casting).insert(acted_cast);
     for (creature, to) in [
         (moving, Vec3::new(110.0, 0.0, 0.0)),
         (near, Vec3::new(110.0, 0.0, -30.0)),
         (far, Vec3::new(131.0, 0.0, 0.0)),
         (far_ran, Vec3::new(131.0, 0.0, 0.0)),
         (deaf, Vec3::new(131.0, 0.0, 0.0)),
+        (casting, Vec3::new(131.0, 0.0, 0.0)),
+        (post_act_casting, Vec3::new(131.0, 0.0, 0.0)),
         (hero, Vec3::new(131.0, 0.0, 0.0)),
     ] {
         world.write_message(Push { creature, to });
     }
     app.update();
     let world = app.world();
-    // Moving, it walks back to the point at its run, however near.
+    // Moving, it walks back to the point at its run, however near, and leaves its fight (#7298).
     let walk = world.get::<Walk>(moving).unwrap();
     assert!(walk.runs() && walk.is_backwards());
     assert!((walk.target() - Vec3::new(110.0, 0.0, 0.0)).length() < 1e-3);
+    assert!(
+        !world.get::<Mind>(moving).unwrap().fighting()
+            && world.get::<Mind>(moving).unwrap().foe().is_none()
+    );
     // Standing within 30 along each axis, it turns to the point; farther, it walks there at the
-    // gait its last walk left (`Ran`, #5566).
+    // gait its last walk left (`Ran`, #5566) and leaves its fight (#7298).
     assert!(world.get::<Walk>(near).is_none());
     let turned = world.get::<Transform>(near).unwrap().rotation;
     assert!(turned.angle_between(crate::hero::facing(Vec3::new(10.0, 0.0, -30.0))) < 1e-4);
     let walk = world.get::<Walk>(far).unwrap();
     assert!(!walk.runs() && walk.is_backwards());
+    assert!(
+        !world.get::<Mind>(far).unwrap().fighting()
+            && world.get::<Mind>(far).unwrap().foe().is_none()
+    );
     let walk = world.get::<Walk>(far_ran).unwrap();
     assert!(walk.runs() && walk.is_backwards());
-    // A deaf one, as a waiting one, and the player's hero take none.
+    // A deaf one, a casting one (`+0x200` bit `0x10`, #7298), and the player's hero take none.
     assert!(world.get::<Walk>(deaf).is_none());
     assert_eq!(
         world.get::<Transform>(deaf).unwrap().rotation,
         Quat::IDENTITY
     );
+    assert!(world.get::<Walk>(casting).is_none());
+    assert_eq!(
+        world.get::<Transform>(casting).unwrap().rotation,
+        Quat::IDENTITY
+    );
+    // Post-act `Casting` has cleared `+0x200` bit `0x10` (`0x5293E4`) and takes the push.
+    let walk = world.get::<Walk>(post_act_casting).unwrap();
+    assert!(!walk.runs() && walk.is_backwards());
     assert!(world.get::<Walk>(hero).is_none());
 }
 

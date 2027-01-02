@@ -1799,13 +1799,19 @@ impl Mind {
     /// Ordered off from its target, struck ([`Self::runs_off_struck`]): its fight's flight, the
     /// AI's state 4 in its sub-state 3, its target kept and its place about it, its step back and
     /// its shots' chain forgotten (`0x539F60` at `0x53A159`), so that its run goes on until it
-    /// ends and its fight then takes it back to its target ([`Self::pursue`]). So is one pushed
-    /// by a creature of the heroes' class (#4156), whose order to walk (the AI's state 2) its
-    /// idle state follows by taking its target again.
+    /// ends and its fight then takes it back to its target ([`Self::pursue`]).
     pub fn ordered_off(&mut self) {
         self.placing = None;
         self.stepped = false;
         self.shots.reset();
+    }
+
+    /// Pushed by a creature of the heroes' class (event 4 walk order, `0x52F13D`–`0x52F177`;
+    /// docs/re/ai.md, "An order to walk: the event 4"): enters AI state 2, leaving any fight or
+    /// door walk and clearing its target counters until idle take-up after the walk ends.
+    pub fn pushed(&mut self) {
+        self.to_door = false;
+        self.leaves_fight();
     }
 
     /// Resets its shots' chain (`+0x210`) to 1.0 when a flight (`0x539F60` at `0x53A159`) sends
@@ -1885,6 +1891,8 @@ impl Mind {
         self.deciding = true;
         self.shot = false;
         self.active = false;
+        self.comes = 0;
+        self.mirrors = 0;
         true
     }
 
@@ -2043,6 +2051,10 @@ impl Mind {
                 self.taking_up = DECIDES_IN;
                 self.sixth = straight_way && !unmarked_npc;
                 self.deciding = !straight_way || unmarked_npc;
+                if self.deciding {
+                    self.comes = 0;
+                    self.mirrors = 0;
+                }
             }
         }
         chains

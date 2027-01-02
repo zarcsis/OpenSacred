@@ -215,11 +215,7 @@ fn start(
         Option<Res<crate::terrain::Heights>>,
         Option<Res<crate::frame::WorldTick>>,
     ),
-    (mut dice, mut lines, mut made): (
-        ResMut<ClipDice>,
-        MessageWriter<crate::voices::Speak>,
-        MessageWriter<crate::events::Made>,
-    ),
+    (mut dice, mut made): (ResMut<ClipDice>, MessageWriter<crate::events::Made>),
 ) {
     let target_ids: Vec<Entity> = minds
         .p0()
@@ -292,11 +288,8 @@ fn start(
                     order.target,
                     if raised { ", raised" } else { "" }
                 );
-                // A shot speaks (`0x4DF06C`, #711).
-                lines.write(crate::voices::Speak {
-                    speaker: entity,
-                    group: crate::voices::ATTACK,
-                });
+                // `npcs::striking::strike` speaks `ATTACK` once when the arrow releases
+                // (`0x4DF06C` in `0x4DCB80`).
                 made.write(crate::events::Made {
                     maker: entity,
                     art: order.art,
@@ -1673,6 +1666,15 @@ fn daggers(
     }
 }
 
+/// Runs [`start`] once against `world` in unit tests across modules.
+#[cfg(test)]
+pub(crate) fn run_start_for_test(world: &mut World) {
+    if !world.contains_resource::<ClipDice>() {
+        world.insert_resource(ClipDice(crate::spawning::Rng::of(1, 2, 3)));
+    }
+    let _ = world.run_system_cached(start);
+}
+
 /// The creatures' weapon arts.
 pub struct CreatureArtsPlugin;
 
@@ -2274,6 +2276,8 @@ mod tests {
             assert!((mind.chain() - chain).abs() < 1e-6, "{}", shot.art);
         }
         // Turned to its target as it shoots; without a bow it makes no such shot.
+        // `start` does not emit `ATTACK` speech (`npcs::striking::strike` speaks once on arrow
+        // release, `0x4DF06C` in `0x4DCB80`).
         let turned = app.world().get::<Transform>(blades).unwrap().rotation;
         assert_eq!(turned, crate::hero::facing(Vec3::X * 1_200.0));
         assert!(app.world().get::<npcs::Strikes>(bare).is_none());
@@ -2281,7 +2285,7 @@ mod tests {
             .world()
             .resource::<Messages<crate::voices::Speak>>()
             .len();
-        assert_eq!(spoken, 3);
+        assert_eq!(spoken, 0);
     }
 
     #[test]

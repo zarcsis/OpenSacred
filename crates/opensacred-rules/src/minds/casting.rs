@@ -153,7 +153,11 @@ impl Mind {
                 | Pursues::GivesUp
                 | Pursues::Idles,
             ) => self.deciding = false,
-            Some(Pursues::Refused) => self.deciding = true,
+            Some(Pursues::Refused) => {
+                self.deciding = true;
+                self.comes = 0;
+                self.mirrors = 0;
+            }
             _ => {}
         }
         decided

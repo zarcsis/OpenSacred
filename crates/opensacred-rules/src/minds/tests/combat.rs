@@ -112,11 +112,16 @@ fn a_dryad_with_a_bow_orders_its_far_art_at_its_decision_outside_its_shots_band(
         Some(Pursues::Shoots { chain: 1.0 })
     );
     assert_eq!(rolls.taken(), 2);
-    // From twice its reach on, which lies in the band, its far-art rolls are taken before the
-    // shot; nearer, zero rolls are taken.
-    let reach = reach_f32(dryad().size(), SIZE).floor();
+    // From twice its reach on (rounded distance, `0x4D8657`), which lies in the band, its
+    // far-art rolls are taken before the shot; nearer (`2 * reach - 0.6`), zero rolls are taken.
+    let reach = reach_f32(dryad().size(), SIZE);
     let rolls = || Script::new(vec![1, 0, 3, 0, 0]);
-    for (d, taken) in [(2.0 * reach, 2), (2.0 * reach - 1.0, 0)] {
+    for (d, taken) in [
+        (2.0 * reach, 2),
+        (2.0 * reach - 0.4, 2),
+        (2.0 * reach - 0.6, 0),
+        (2.0 * reach - 1.0, 0),
+    ] {
         assert!((250.0..=650.0).contains(&d), "{d}");
         let mut script = rolls();
         assert_eq!(
@@ -126,6 +131,22 @@ fn a_dryad_with_a_bow_orders_its_far_art_at_its_decision_outside_its_shots_band(
         );
         assert_eq!(script.taken(), taken, "{d}");
     }
+    // #7302: while walking (`walk.is_some()`), a dryad outside the band does not make a far art
+    // (seen at 778 in docs/re/evidence/fight.md).
+    let mut walking_dryad = dryad();
+    let walk = Walking {
+        target: at(700.0, 0.0),
+        next: at(100.0, 0.0),
+        comes_on: true,
+        runs: true,
+    };
+    let mut walk_rolls = Script::new(vec![1, 0]);
+    assert_eq!(
+        walking_dryad.pursue(&at_range(700.0, Some(walk)), || true, &mut walk_rolls),
+        None
+    );
+    assert!(!walking_dryad.shot && !walking_dryad.deciding);
+    assert_eq!(walk_rolls.taken(), 2);
     // None landed (`0x210`), of a mark set to 0, of another type, or between its decisions.
     let mut landed = dryad();
     landed.phase = Some(casts::DRYAD_LANDED);
@@ -2836,4 +2857,145 @@ fn the_hero_moving_nearer_than_its_band_pushes_its_target() {
     // At the bound by the nearest whole unit, or standing, it does not.
     assert_eq!(hero_pushes(true, off(lo - 0.4), target, reach), None);
     assert_eq!(hero_pushes(false, off(lo - 10.0), target, reach), None);
+}
+
+#[test]
+fn non_hero_come_on_mirrors_below_lo_and_substate_0_entries_clear_counters_and_pushed_leaves_fight()
+{
+    use crate::spawning::Script;
+
+    // #7297 (a): non-hero `comes_on` nearer than `R - 15` (`lo`) mirrors (`0x4E4677`), raising
+    // `mirrors` and setting `stepped`, whereas at `lo` it strikes and off-level does not mirror.
+    let mut g = goblin();
+    let reach = reach_f32(g.size(), SIZE);
+    let lo = reach - BAND;
+    let coming = |x: f32, levels_meet: bool| Pursuit {
+        walk: Some(Walking {
+            target: at(x, 0.0),
+            next: at(x, 0.0),
+            comes_on: true,
+            runs: false,
+        }),
+        levels_meet,
+        ..listed(at(x, 0.0), 0, at(x, 0.0))
+    };
+    let mut rng = Rng::of(1, 2, 3);
+    assert_eq!(
+        g.pursue(&coming(lo - 1.0, true), || true, &mut rng),
+        Some(Pursues::StepsBack(at(2.0 * (lo - 1.0), 0.0)))
+    );
+    assert_eq!(g.mirrors, 1);
+    assert!(g.stepped);
+
+    let mut at_lo = goblin();
+    assert_eq!(
+        at_lo.pursue(&coming(lo, true), || true, &mut rng),
+        Some(Pursues::Strikes(true))
+    );
+    assert_eq!(at_lo.mirrors, 0);
+
+    let mut off_level = goblin();
+    assert_ne!(
+        off_level.pursue(&coming(lo - 1.0, false), || true, &mut rng),
+        Some(Pursues::StepsBack(at(2.0 * (lo - 1.0), 0.0)))
+    );
+    assert_eq!(off_level.mirrors, 0);
+
+    // #7297 (c): cross-floor standing refusal (`pursue`) clears `comes` and `mirrors`.
+    let mut refused_floor = goblin();
+    refused_floor.stepped = true;
+    refused_floor.comes = 2;
+    refused_floor.mirrors = 2;
+    let cross_floor = Pursuit {
+        levels_meet: false,
+        ..listed(at(lo, 0.0), 0, at(lo, 0.0))
+    };
+    assert_eq!(
+        refused_floor.pursue(&cross_floor, || true, &mut rng),
+        Some(Pursues::Refused)
+    );
+    assert!(refused_floor.deciding && refused_floor.comes == 0 && refused_floor.mirrors == 0);
+
+    // #7297 (c): `cast(Refused)` clears `comes` and `mirrors` so stale `ORDER_GIVEN` does not
+    // trigger `KeepsBand` on the next decision.
+    let mut mage = fighting(127);
+    mage.stands = 1;
+    mage.comes = 2;
+    mage.mirrors = ORDER_GIVEN;
+    let near = Pursuit {
+        targeted: true,
+        ..listed(at(lo - 10.0, 0.0), 0, at(lo - 10.0, 0.0))
+    };
+    let cast_sight = CastSight {
+        now: 10.0,
+        target_level: 1,
+        ..hornets_cast(0, (0, false), false)
+    };
+    assert_eq!(
+        mage.cast(&near, &cast_sight, || true, &mut Script::new(vec![0])),
+        Some(Pursues::Refused)
+    );
+    assert!(mage.deciding && mage.comes == 0 && mage.mirrors == 0);
+    assert!(!mage.cast_ordered());
+
+    // #7297 (c): `sent_at` on already-fighting (`!deciding`) clears `comes` and `mirrors`.
+    let mut fighter = goblin();
+    fighter.deciding = false;
+    fighter.comes = 3;
+    fighter.mirrors = 3;
+    assert!(fighter.sent_at());
+    assert!(fighter.deciding && fighter.comes == 0 && fighter.mirrors == 0);
+
+    // #7297 (c): `ends_strike` clears `comes` and `mirrors` on sub-state 0 entries (unmarked NPC
+    // or failed `straight_way`), while preserving them on sub-state 6 (marked NPC + `straight_way`).
+    let mut unmarked = goblin();
+    unmarked.unmark();
+    unmarked.comes = 2;
+    unmarked.mirrors = 2;
+    assert!(!unmarked.ends_strike(true, &mut Script::new(vec![0])));
+    assert!(unmarked.deciding && unmarked.comes == 0 && unmarked.mirrors == 0);
+
+    let mut marked_blocked = fighting(127);
+    marked_blocked.comes = 2;
+    marked_blocked.mirrors = 2;
+    assert!(!marked_blocked.ends_strike(false, &mut Script::new(vec![0])));
+    assert!(marked_blocked.deciding && marked_blocked.comes == 0 && marked_blocked.mirrors == 0);
+
+    let mut marked_clear = fighting(127);
+    marked_clear.comes = 2;
+    marked_clear.mirrors = 2;
+    assert!(!marked_clear.ends_strike(true, &mut Script::new(vec![1])));
+    assert!(!marked_clear.deciding && marked_clear.comes == 2 && marked_clear.mirrors == 2);
+
+    // #7297 (c): `walk_goes_on(false)` clears `comes` and `mirrors` after flight/dodge (sub-state
+    // 0) and preserves them after a sub-state 6 walk.
+    let mut fled = goblin();
+    fled.walks_on = true;
+    fled.in_flight = true;
+    fled.comes = 2;
+    fled.mirrors = 2;
+    fled.walk_goes_on(false);
+    assert!(fled.deciding && fled.comes == 0 && fled.mirrors == 0);
+
+    let mut sixth_walk = goblin();
+    sixth_walk.walks_on = true;
+    sixth_walk.in_flight = false;
+    sixth_walk.comes = 2;
+    sixth_walk.mirrors = 2;
+    sixth_walk.walk_goes_on(false);
+    assert!(!sixth_walk.deciding && sixth_walk.comes == 2 && sixth_walk.mirrors == 2);
+
+    // #7298: `Mind::pushed` enters AI state 2, leaving any fight and clearing `to_door` and
+    // transient fight counters (`0x52F13D`–`0x52F177`).
+    let mut pushed = goblin();
+    pushed.to_door = true;
+    pushed.comes = 3;
+    pushed.mirrors = 3;
+    pushed.stepped = true;
+    pushed.placing = Some(true);
+    pushed.shot = true;
+    pushed.pushed();
+    assert!(!pushed.fighting() && !pushed.to_door);
+    assert_eq!((pushed.comes, pushed.mirrors), (0, 0));
+    assert!(!pushed.stepped && pushed.placing.is_none() && !pushed.shot);
 }
