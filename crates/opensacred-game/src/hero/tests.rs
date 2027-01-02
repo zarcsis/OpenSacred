@@ -1992,3 +1992,122 @@ fn mounted_hero_exits_building_onto_ground_and_refuses_entrance_from_ground() {
         );
     }
 }
+
+#[test]
+fn hero_dying_mid_leap_or_in_form_1094_is_grounded_and_stops_leaping() {
+    // #7563 (`0x53E7C0`, `0x53E81F`–`0x53E862`): death's first run removes `Leap` and `Plane`
+    // and grounds an airborne hero or key-1094 bearer; `making::flights::leap` ignores `Dies`.
+    use std::time::Duration;
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(50),
+        ))
+        .insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO))
+        .insert_resource(GameSpeed(1.0))
+        .insert_resource(Heights::row(&[0x40; 8]))
+        .insert_resource(Clips::played_by(Entity::PLACEHOLDER))
+        .add_message::<crate::hit_sparks::Spark>()
+        .add_systems(Update, (fall, crate::making::leap).chain());
+
+    let start = iso::ground(1.5, 0.5);
+    let end = iso::ground(5.5, 0.5);
+    let expected_y = app
+        .world()
+        .resource::<Heights>()
+        .standing(start.x, start.z, None)
+        .unwrap();
+
+    // 1. Hero dying mid-leap with elevated Y and shadow `Plane` is grounded and loses `Leap`/`Plane`.
+    let leaping_hero = app
+        .world_mut()
+        .spawn((
+            Body::standing(),
+            Transform::from_translation(start + Vec3::Y * 120.0),
+            crate::npcs::Dies::default(),
+            crate::making::Leap {
+                from: start,
+                to: end,
+                peak: 150.0,
+                time: 1.0,
+                flown: 0.25,
+                stops: false,
+            },
+            crate::shadows::Plane(expected_y),
+        ))
+        .id();
+
+    // 2. Hero dying while holding key 1094 (Daemon form) above ground is grounded on death.
+    let mut form_effects = crate::effects::Effects::default();
+    form_effects.add(
+        opensacred_rules::fight::Effect {
+            art: u32::from(opensacred_rules::arts::FORM),
+            ..opensacred_rules::fight::Effect::new(50, 0.0)
+        },
+        30.0,
+    );
+    let form_hero = app
+        .world_mut()
+        .spawn((
+            Body::standing(),
+            Transform::from_translation(start + Vec3::Y * 80.0),
+            crate::npcs::Dies::default(),
+            form_effects,
+        ))
+        .id();
+
+    // 3. Dying NPC with `Leap` is ignored by `making::flights::leap` (`Without<Dies>`).
+    let dying_npc = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(start + Vec3::Y * 90.0),
+            crate::npcs::Dies::default(),
+            crate::making::Leap {
+                from: start,
+                to: end,
+                peak: 150.0,
+                time: 1.0,
+                flown: 0.25,
+                stops: false,
+            },
+        ))
+        .id();
+
+    app.update();
+    app.update();
+
+    assert!(
+        app.world()
+            .get::<crate::making::Leap>(leaping_hero)
+            .is_none()
+    );
+    assert!(
+        app.world()
+            .get::<crate::shadows::Plane>(leaping_hero)
+            .is_none()
+    );
+    assert_eq!(
+        app.world()
+            .get::<Transform>(leaping_hero)
+            .unwrap()
+            .translation
+            .y,
+        expected_y,
+        "hero dying mid-leap must be grounded to standing height"
+    );
+    assert_eq!(
+        app.world()
+            .get::<Transform>(form_hero)
+            .unwrap()
+            .translation
+            .y,
+        expected_y,
+        "hero dying with key-1094 effect must be grounded to standing height"
+    );
+    assert_eq!(
+        app.world().get::<Transform>(dying_npc).unwrap().translation,
+        start + Vec3::Y * 90.0,
+        "leap system must not advance a dying entity"
+    );
+}

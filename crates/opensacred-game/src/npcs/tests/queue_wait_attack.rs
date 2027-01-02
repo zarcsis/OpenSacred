@@ -880,7 +880,7 @@ fn npc_bow_speaks_attack_on_arrow_release_while_gun_and_bolt_speak_none() {
         Some(gun_arms),
         None,
     );
-    let (_, bolt_player) = striking_npc(
+    let (bolt_npc, bolt_player) = striking_npc(
         &mut app,
         graph,
         node,
@@ -891,6 +891,12 @@ fn npc_bow_speaks_attack_on_arrow_release_while_gun_and_bolt_speak_none() {
         None,
         None,
     );
+    let mut rail = crate::effects::Effects::default();
+    rail.add(
+        opensacred_rules::fight::Effect::new(opensacred_rules::arts::RAILGUN, 1.0),
+        30.0,
+    );
+    app.world_mut().entity_mut(bolt_npc).insert(rail);
 
     // First frame begins clips; no ATTACK voice yet.
     app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
@@ -1320,6 +1326,12 @@ fn npc_gun_uses_shot_rate_and_black_rider_bolt_does_not_double() {
         None,
         None,
     );
+    let mut bfg = crate::effects::Effects::default();
+    bfg.add(
+        opensacred_rules::fight::Effect::new(opensacred_rules::arts::BFG, 1.0),
+        30.0,
+    );
+    app.world_mut().entity_mut(rider_bolt).insert(bfg);
     let (rider_bow, rider_bow_player) = striking_npc(
         &mut app,
         graph,

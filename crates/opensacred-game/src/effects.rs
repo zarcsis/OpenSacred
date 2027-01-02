@@ -215,18 +215,42 @@ impl Effects {
     }
 
     /// Raises the value of the first effect of each of `given`'s ids and keys to the one given
-    /// where it is the lower, adding none and renewing no seconds, so that each ends when it
-    /// would have (`0x5904E0`; docs/re/arts.md, "The Dwarf's").
-    pub fn raise_keyed(&mut self, given: &[Effect]) {
+    /// where it is strictly lower, adding none and renewing no seconds, so that each ends when it
+    /// would have (`0x5904E0`; docs/re/arts.md, "The Dwarf's"). Returns the regeneration share
+    /// (`opensacred_rules::spells::war_cry_renewal_share`) for `seconds`: `0.0` if no effect's
+    /// value was raised, else the last raised effect's remaining seconds over `seconds` clamped
+    /// to `0.0..=1.0`.
+    pub fn raise_keyed(&mut self, given: &[Effect], seconds: f32) -> f32 {
+        let mut raised_left = None;
         for effect in given {
             if let Some(timed) = self
                 .0
                 .iter_mut()
                 .find(|timed| timed.effect.id == effect.id && timed.effect.art == effect.art)
+                && timed.effect.value < effect.value
             {
-                timed.effect.value = timed.effect.value.max(effect.value);
+                timed.effect.value = effect.value;
+                raised_left = Some(timed.left);
             }
         }
+        opensacred_rules::spells::war_cry_renewal_share(raised_left, seconds)
+    }
+
+    /// Computes the regeneration share that [`Self::raise_keyed`] would return for `given` and
+    /// `seconds` without mutating the held effects (`0x5904E0`, `0x51682D`–`0x51688A`).
+    pub fn raise_keyed_share(&self, given: &[Effect], seconds: f32) -> f32 {
+        let mut raised_left = None;
+        for effect in given {
+            if let Some(timed) = self
+                .0
+                .iter()
+                .find(|timed| timed.effect.id == effect.id && timed.effect.art == effect.art)
+                && timed.effect.value < effect.value
+            {
+                raised_left = Some(timed.left);
+            }
+        }
+        opensacred_rules::spells::war_cry_renewal_share(raised_left, seconds)
     }
 
     /// The first effect of `id` that holds, changed by `change`; whether one holds.
@@ -1622,5 +1646,34 @@ mod tests {
                 .unwrap()
                 .holds(opensacred_rules::fight::SPARED_BY_FIRE)
         );
+    }
+
+    #[test]
+    fn raise_keyed_returns_last_raised_left_over_seconds_and_zero_when_unchanged() {
+        // #7560 (`0x5904E0`): raises strictly lower values without renewing duration, returning
+        // `last_raised.left / seconds` (clamped to `0..=1`), or `0.0` when nothing was raised.
+        let keyed = |id, value| Effect {
+            art: u32::from(opensacred_rules::arts::WAR_CRY),
+            ..Effect::new(id, value)
+        };
+        let mut effects = Effects::default();
+        effects.add(keyed(1, 0.5), 12.0);
+        effects.add(keyed(2, 0.8), 18.0);
+        // Equal or weaker values raise nothing and return 0.0.
+        let weak = [keyed(1, 0.5), keyed(2, 0.6)];
+        assert_eq!(effects.raise_keyed_share(&weak, 30.0), 0.0);
+        assert_eq!(effects.raise_keyed(&weak, 30.0), 0.0);
+        // Raising only effect 1 uses effect 1's remaining time (12 / 30 = 0.4) and leaves `left`.
+        let raise_one = [keyed(1, 0.7), keyed(2, 0.8)];
+        assert!((effects.raise_keyed_share(&raise_one, 30.0) - 0.4).abs() < 1e-6);
+        assert!((effects.raise_keyed(&raise_one, 30.0) - 0.4).abs() < 1e-6);
+        assert_eq!(effects.timed()[0].effect.value, 0.7);
+        assert_eq!(effects.timed()[0].left, 12.0);
+        // Raising both uses the second (last) raised effect's remaining time (18 / 30 = 0.6).
+        let raise_both = [keyed(1, 0.9), keyed(2, 1.0)];
+        assert!((effects.raise_keyed_share(&raise_both, 30.0) - 0.6).abs() < 1e-6);
+        assert!((effects.raise_keyed(&raise_both, 30.0) - 0.6).abs() < 1e-6);
+        assert_eq!(effects.timed()[1].effect.value, 1.0);
+        assert_eq!(effects.timed()[1].left, 18.0);
     }
 }

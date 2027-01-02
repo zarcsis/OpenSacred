@@ -780,13 +780,17 @@ fn engage(
         // Whether a strike starts at this frame whatever the AI's step: the next of a held button
         // or of a click.
         let mut now = false;
+        let has_bolt_effect =
+            effects.is_some_and(|effects| effects.holds(BFG) || effects.holds(RAILGUN));
         // A shot whose action is over plays its clip out (`0x4DCB80`'s sub-state 2) as the attack
-        // decides anew, and goes as the clip ends ([`play_out`] where the attack has ended).
+        // decides anew, and goes as the clip ends ([`play_out`] where the attack has ended) or
+        // immediately when a bolt shot loses both effects 16 and 17 (`0x4DF24B`).
         let striking = match striking {
             Some(striking) if striking.over => {
-                if player
-                    .animation(striking.node)
-                    .is_none_or(bevy::animation::ActiveAnimation::is_finished)
+                if (striking.bolt.is_some() && !has_bolt_effect)
+                    || player
+                        .animation(striking.node)
+                        .is_none_or(bevy::animation::ActiveAnimation::is_finished)
                 {
                     commands.entity(hero).remove::<Striking>();
                 }
@@ -795,6 +799,13 @@ fn engage(
             striking => striking,
         };
         if let Some(mut striking) = striking {
+            // Slot 145/164 bolt shot cuts short and stands as soon as neither effect 16 nor 17
+            // holds (`0x4DF24B`; docs/re/arts.md, "The effects").
+            if striking.bolt.is_some() && !has_bolt_effect {
+                commands.entity(hero).remove::<Striking>();
+                ended(&mut commands, hero, &attack);
+                continue;
+            }
             // The strike stays what it began as, a shot or a swing, whatever its target does as
             // it plays: the decision chooses the action, which holds to its end (`0x53A170` at
             // `0x53AACE`), so that a swing of the effect 16's staff whose target dies or steps
@@ -837,8 +848,6 @@ fn engage(
             // two weapons it hits twice whatever its clip, each hit of half the share (`0x4EA3F0`,
             // #2748), the hero being of the heroes' class, which takes its second hit (#3686).
             // A railgun's second bolt once its clip's second fraction is left (`0x4DE20A`).
-            // Not followed (#7562): slot 145/164 bolt shot does not cut short and stand when
-            // neither effect 16 nor 17 holds.
             let firing = striking.bolt.and(fired);
             let shot_bolt = firing.or(striking.bolt);
             let shot_count = shot_bolt.map_or(1, Bolt::count);
@@ -1479,21 +1488,25 @@ fn engage(
 }
 
 /// Takes away the hero's shot whose action is over and whose attack has ended as its clip ends
-/// (`0x4DCB80`'s sub-state 2); one whose attack goes on [`engage`] takes away.
+/// (`0x4DCB80`'s sub-state 2), or immediately when a bolt shot loses both effects 16 and 17
+/// (`0x4DF24B`); one whose attack goes on [`engage`] takes away.
 fn play_out(
     mut commands: Commands,
     clips: Option<Res<Clips>>,
     players: Query<&AnimationPlayer>,
-    over: Query<(Entity, &Striking), Without<Attack>>,
+    over: Query<(Entity, &Striking, Option<&crate::effects::Effects>), Without<Attack>>,
 ) {
     let player = clips
         .and_then(|clips| clips.player)
         .and_then(|player| players.get(player).ok());
-    for (hero, striking) in &over {
-        if striking.over
-            && player
-                .and_then(|player| player.animation(striking.node))
-                .is_none_or(bevy::animation::ActiveAnimation::is_finished)
+    for (hero, striking, effects) in &over {
+        let bolt_expired = striking.bolt.is_some()
+            && !effects.is_some_and(|effects| effects.holds(BFG) || effects.holds(RAILGUN));
+        if (striking.over || bolt_expired)
+            && (bolt_expired
+                || player
+                    .and_then(|player| player.animation(striking.node))
+                    .is_none_or(bevy::animation::ActiveAnimation::is_finished))
         {
             commands.entity(hero).remove::<Striking>();
         }

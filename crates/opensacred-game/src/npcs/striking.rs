@@ -465,6 +465,8 @@ pub(super) fn strike(
                 Option<&crate::crowd::InTheWay>,
                 Option<&crate::riding::Seat>,
                 Has<crate::followers::Follower>,
+                Option<&crate::effects::Effects>,
+                Option<&crate::bolt_hands::BoltHands>,
             ),
         ),
         (
@@ -517,9 +519,32 @@ pub(super) fn strike(
         transform,
         at,
         combat,
-        (mind, arms, way, seat, is_follower),
+        (mind, arms, way, seat, is_follower, effects, hands),
     ) in &mut strikers
     {
+        // Slot 145/164 bolt shot cuts short and stands as soon as neither effect 16 nor 17 holds
+        // (`0x4DF24B`; docs/re/arts.md, "The effects").
+        let live_fires = if strikes.bolt.is_some() {
+            let bfg = effects.is_some_and(|e| e.holds(opensacred_rules::arts::BFG));
+            let railgun = effects.is_some_and(|e| e.holds(opensacred_rules::arts::RAILGUN));
+            if !bfg && !railgun {
+                let mut ended = commands.entity(entity);
+                ended.remove::<Strikes>();
+                if is_follower {
+                    ended.insert(ShotClipEnded);
+                } else {
+                    ended.insert((ShotEnded::default(), ShotClipEnded));
+                }
+                continue;
+            }
+            let staff = hands.map_or(
+                strikes.fires == Some(opensacred_rules::arts::Bolt::Bfg),
+                |hands| hands.staff,
+            );
+            opensacred_rules::arts::Bolt::fired(bfg, railgun, staff)
+        } else {
+            strikes.fires
+        };
         // A shot of bolts takes its bolt's clip, its stand-in or none ([`BoltClip`]).
         let bolt_clip = match (strikes.playing, strikes.bolt) {
             (None, Some(bolt)) => Some(bolt_clip(&mut npc, bolt, &data, (&gltfs, &mut graphs))),
@@ -570,7 +595,7 @@ pub(super) fn strike(
                 if !std::mem::replace(&mut strikes.begun, true) || tick.seconds.is_none() {
                     continue;
                 }
-                let count = strikes.fires.unwrap_or(bolt).count();
+                let count = live_fires.unwrap_or(bolt).count();
                 let struck = u32::from(strikes.struck);
                 // The stance's slot has no second fraction (seen: past 0.6 of its loop, #3562).
                 let looses = struck == 0
@@ -587,7 +612,7 @@ pub(super) fn strike(
                     let toward = places
                         .get(strikes.target)
                         .map_or(at.translation(), |(target, ..)| target.translation());
-                    if let Some(bolt) = strikes.fires {
+                    if let Some(bolt) = live_fires {
                         bolts.write(crate::bolts::Fire {
                             shooter: entity,
                             toward,
@@ -597,7 +622,7 @@ pub(super) fn strike(
                     }
                 } else if struck >= count {
                     strikes.after += 1;
-                    if strikes.after >= strikes.fires.unwrap_or(bolt).ends_after() {
+                    if strikes.after >= live_fires.unwrap_or(bolt).ends_after() {
                         let mut ended = commands.entity(entity);
                         ended.remove::<Strikes>();
                         if !is_follower {
@@ -728,7 +753,7 @@ pub(super) fn strike(
         let shot = strikes.shot.is_some();
         // A shot's bolts, each at its own tick: the first at the first fraction, a railgun's
         // second once its second fraction is left (`0x4DE20A`, #4398).
-        let shot_bolt = strikes.fires.or(strikes.bolt);
+        let shot_bolt = live_fires.or(strikes.bolt);
         let count = shot_bolt.map_or(1, opensacred_rules::arts::Bolt::count);
         let due = opensacred_rules::minds::strike_steps(
             shot,
@@ -785,7 +810,7 @@ pub(super) fn strike(
                 let toward = places
                     .get(strikes.target)
                     .map_or(at.translation(), |(target, ..)| target.translation());
-                if let Some(bolt) = strikes.fires {
+                if let Some(bolt) = live_fires {
                     bolts.write(crate::bolts::Fire {
                         shooter: entity,
                         toward,

@@ -918,3 +918,38 @@ fn spell_deflection_chance_always_uses_k_1() {
     assert!((spell_deflection_chance(1, 10) - 14.0 / 33.0).abs() < 1e-6);
     assert!((spell_deflection_chance(10, 10) - 59.0 / 78.0).abs() < 1e-6);
 }
+
+#[test]
+fn war_cry_hero_share_halves_each_effect_and_renewal_scales_regen() {
+    // #7560 (`0x5166DD`–`0x516726`, `0x5904E0`, `0x51682D`–`0x51688A`).
+    let cry = [
+        (
+            Effect {
+                art: 1089,
+                ..Effect::new(1, 0.4)
+            },
+            30.0,
+        ),
+        (
+            Effect {
+                art: 1089,
+                ..Effect::new(2, 0.8)
+            },
+            30.0,
+        ),
+    ];
+    let hero_shared = war_cry_shared_hero(&cry);
+    let values: Vec<_> = hero_shared
+        .iter()
+        .map(|(effect, seconds)| (effect.id, effect.art, effect.value, *seconds))
+        .collect();
+    assert_eq!(values, [(1, 1089, 0.2, 30.0), (2, 1089, 0.4, 30.0)]);
+    assert_eq!(WAR_CRY_MAX_FOLLOWERS, 100);
+    // Renewal share: 0 when none raised, left/seconds clamped to [0, 1], 0.5 denominator below 1.2e-7.
+    assert_eq!(war_cry_renewal_share(None, 30.0), 0.0);
+    assert!((war_cry_renewal_share(Some(15.0), 30.0) - 0.5).abs() < 1e-6);
+    assert_eq!(war_cry_renewal_share(Some(45.0), 30.0), 1.0);
+    assert_eq!(war_cry_renewal_share(Some(-2.0), 30.0), 0.0);
+    assert!((war_cry_renewal_share(Some(0.2), 1.0e-7) - 0.4).abs() < 1e-6);
+    assert!((war_cry_renewal_share(Some(1.0e-7), 1.2e-7) - (1.0e-7 / 1.2e-7)).abs() < 1e-4);
+}
