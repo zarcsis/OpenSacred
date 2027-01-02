@@ -272,6 +272,23 @@ impl ComboRun {
         }
         self
     }
+
+    /// A running combo at its first step, for other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn running_for_test(target: Option<Entity>) -> Self {
+        Self {
+            running: Some(Run {
+                index: 0,
+                step: 1,
+                target,
+                ground: Vec3::ZERO,
+                ground_level: None,
+                given: true,
+                seen: false,
+            }),
+            mark: false,
+        }
+    }
 }
 
 impl ComboRun {
