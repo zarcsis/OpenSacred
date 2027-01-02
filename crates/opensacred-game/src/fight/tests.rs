@@ -5731,3 +5731,5 @@ fn terror_kill_zeroes_health_fires_quest_kill_and_grants_no_xp_drops_tally_recor
         "terror kill must suppress death voice"
     );
 }
+
+mod arts;

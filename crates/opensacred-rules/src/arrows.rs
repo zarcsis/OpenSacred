@@ -453,11 +453,17 @@ impl Arrow {
     }
 
     /// The arrow turned about the vertical by `angle` radians in `frame`'s plane, its speed and its
-    /// rise there kept (`0x4DCB80`'s fans).
+    /// rise there kept (`0x4DCB80`'s fans); a ray ([`Arrow::ray`]) keeps its world-space unit
+    /// velocity so its `reach` stays unskewed.
     pub fn turned_by(mut self, angle: f32, frame: Frame) -> Self {
         let (sin, cos) = angle.sin_cos();
         let [x, y, z] = frame.frame(self.velocity);
-        self.velocity = frame.world([x * cos - y * sin, x * sin + y * cos, z]);
+        let turned = frame.world([x * cos - y * sin, x * sin + y * cos, z]);
+        self.velocity = if self.reach.is_some() {
+            along(turned.ground, turned.height, 1.0)
+        } else {
+            turned
+        };
         self
     }
 
@@ -904,6 +910,16 @@ mod tests {
         let (points, length) = ray(Spot::new(0.0, 0.0), across * 500.0, |_| true, frame);
         assert!(((points[1] - points[0]).length() - 60.64).abs() < 0.01);
         assert!((length - 25.0 * 60.64).abs() < 0.5);
+        // Turning a ray in `fx_frame` keeps its world-space unit length (`1.0`) unskewed (#7538).
+        let ray_arrow = Arrow::ray(Point::default(), level(across), 200.0);
+        let turned_ray = ray_arrow.turned_by(0.5, frame);
+        let turned_len = (turned_ray.velocity().ground.length().powi(2)
+            + turned_ray.velocity().height.powi(2))
+        .sqrt();
+        assert!((turned_len - 1.0).abs() < 1e-5, "{turned_len}");
+        let mut flown_ray = turned_ray;
+        let (start, end) = flown_ray.fly(0.1, |_| true).unwrap();
+        assert!(((end - start).length() - 200.0).abs() < 1e-3);
         // Sent back at 600 of the frame, and a blade's 400 of it.
         let mut back = Arrow::new(Point::default(), level(across), frame);
         back.turn(Point::new(down * -1.0, 0.0), frame);
