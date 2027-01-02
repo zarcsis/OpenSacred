@@ -389,7 +389,7 @@ fn play(
 fn fly(
     mut commands: Commands,
     (time, heights): (Res<Time>, Res<Heights>),
-    mut pops: MessageReader<Pops>,
+    (mut pops, mut ends): (MessageReader<Pops>, MessageReader<crate::bolt_looks::Ended>),
     mut shown: Query<(Entity, &mut Shown)>,
     (bolts, mut bushes): (
         Query<(&Transform, &Bubble), Without<Shown>>,
@@ -412,9 +412,20 @@ fn fly(
     let dt = time.delta_secs().min(0.1);
     let s = iso::MODEL_SCALE;
     let popped: Vec<Entity> = pops.read().map(|pop| pop.0).collect();
+    let ended: Vec<crate::bolt_looks::Ended> = ends.read().copied().collect();
     let ramp = BubbleTrap::ramp();
     for (entity, mut look) in &mut shown {
         let look = &mut *look;
+        if look
+            .bolt
+            .is_some_and(|bolt| ended.iter().any(|end| end.bolt == bolt && end.at_once))
+        {
+            if let Some(model) = look.model.take() {
+                commands.entity(model).despawn();
+            }
+            commands.entity(entity).despawn();
+            continue;
+        }
         if look.bolt.is_some_and(|bolt| popped.contains(&bolt)) {
             look.popped = true;
         }
@@ -584,6 +595,7 @@ impl Plugin for BubbleTrapsPlugin {
                 Update,
                 (show, play, fly, spread)
                     .chain()
+                    .after(crate::bolts::Flown)
                     .in_set(Playing)
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
@@ -655,5 +667,72 @@ mod tests {
                     .is_some()
             );
         }
+    }
+
+    #[test]
+    fn bubble_ended_at_once_despawns_without_shrinking_or_bursting() {
+        // #7344 (`docs/re/effects.md`, "The bubble trap"): `Ended { at_once: true }` despawns the
+        // look and bush model immediately without shrinking, bursting, or spawning a sonar ring.
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<Pops>()
+            .add_message::<crate::bolt_looks::Ended>()
+            .init_resource::<Dice>()
+            .init_resource::<Looks>()
+            .init_resource::<Heights>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<Assets<Mesh>>()
+            .add_systems(Update, fly);
+
+        let bolt = app
+            .world_mut()
+            .spawn((
+                Bubble {
+                    hero: true,
+                    direction: Vec2::X,
+                    seconds: 5.0,
+                    stand: None,
+                },
+                Transform::from_xyz(10.0, 2.0, 30.0),
+            ))
+            .id();
+        let model = app.world_mut().spawn(Transform::IDENTITY).id();
+        let lamp = app
+            .world_mut()
+            .spawn((Transform::IDENTITY, Light(particles::BUBBLE_LIGHT)))
+            .id();
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(empty());
+        let shown = app
+            .world_mut()
+            .spawn(Shown {
+                bolt: Some(bolt),
+                look: BubbleTrap::new(5.0),
+                model: Some(model),
+                lamp,
+                place: Vec3::new(10.0, 2.0, 30.0),
+                along: Vec3::X,
+                popped: false,
+                playing: false,
+                hero: true,
+                mesh,
+            })
+            .id();
+
+        app.world_mut().write_message(crate::bolt_looks::Ended {
+            bolt,
+            at: Vec3::new(10.0, 2.0, 30.0),
+            hit: None,
+            timed: false,
+            at_once: true,
+        });
+        app.update();
+
+        assert!(app.world().get_entity(shown).is_err());
+        assert!(app.world().get_entity(model).is_err());
+        assert_eq!(
+            app.world_mut().query::<&Sonar>().iter(app.world()).count(),
+            0
+        );
     }
 }

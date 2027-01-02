@@ -216,18 +216,17 @@ fn burn(
     let burst: Vec<Bursts> = bursts.read().copied().collect();
     for (entity, mut look) in &mut shown {
         let look = &mut *look;
-        match look.fire.map(|fire| fires.get(fire)) {
-            Some(Ok(place)) => look.place = place.translation,
-            _ => {
-                if let Some(fire) = look.fire.take() {
-                    match burst.iter().find(|burst| burst.fire == fire) {
-                        Some(burst) => {
-                            debug!("homing fires: {fire} bursts at {}", burst.at);
-                            look.flames.burst(models(burst.at), &mut dice.0);
-                        }
-                        None => look.flames.end(),
-                    }
-                }
+        if let Some(fire) = look.fire {
+            if let Some(burst) = burst.iter().find(|burst| burst.fire == fire) {
+                look.fire = None;
+                look.place = burst.at;
+                debug!("homing fires: {fire} bursts at {}", burst.at);
+                look.flames.burst(models(burst.at), &mut dice.0);
+            } else if let Ok(place) = fires.get(fire) {
+                look.place = place.translation;
+            } else {
+                look.fire = None;
+                look.flames.end();
             }
         }
         look.flames.wind = clock
@@ -271,9 +270,75 @@ impl Plugin for HomingFiresPlugin {
                 Update,
                 (show, burn)
                     .chain()
+                    .after(crate::creature_casts::home)
                     .in_set(Playing)
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn burn_handles_burst_before_deferred_despawn_flushes() {
+        // #7341 (`docs/re/effects.md`, "The homing fires"): when `burn` runs after
+        // `creature_casts::home` before deferred despawn flushes, `fires.get(fire)` is still `Ok`,
+        // yet `burn` must consume `Bursts` and fire the 300-flame burst instead of calling `end()`
+        // on the following frame.
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .add_message::<Bursts>()
+            .init_resource::<Dice>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<Assets<Mesh>>()
+            .add_systems(Update, burn);
+
+        let at = Vec3::new(100.0, 10.0, 200.0);
+        let fire = app
+            .world_mut()
+            .spawn((Flames(HomingKind::Demon), Transform::from_translation(at)))
+            .id();
+        let lamp = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(at),
+                crate::daynight::Light(particles::HOMING_FIRE_LIGHT),
+            ))
+            .id();
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(empty());
+        let shown = app
+            .world_mut()
+            .spawn(Shown {
+                fire: Some(fire),
+                flames: HomingFlames::new(HomingKind::Demon),
+                place: at,
+                lamp,
+                mesh,
+            })
+            .id();
+
+        // Simulate `home` writing `Bursts` while deferred despawn of `fire` has not flushed yet.
+        app.world_mut().write_message(Bursts { fire, at });
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(16));
+        app.update();
+
+        let look = app.world().get::<Shown>(shown).expect("burst look alive");
+        assert!(look.fire.is_none());
+        assert_eq!(look.flames.system.particles.len(), 300);
+
+        // Next frame after deferred despawn finishes: burst flames keep burning cleanly.
+        app.world_mut().despawn(fire);
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(16));
+        app.update();
+        let look = app.world().get::<Shown>(shown).expect("burst look burning");
+        assert!(!look.flames.system.particles.is_empty());
     }
 }

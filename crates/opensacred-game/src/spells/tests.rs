@@ -4671,3 +4671,87 @@ fn hero_purgatory_reacquires_past_disk_looks_and_does_not_swap_target_on_hit() {
         .collect();
     assert_eq!(hits, vec![near_foe]);
 }
+
+#[test]
+fn killed_changeling_animal_does_not_burst_change_back_sparks() {
+    // #7339 (`docs/re/effects.md`, "The Wood Elf's sights"): `changelings` must only burst rising
+    // change-back sparks when `!dead`; a killed changeling animal stays a corpse with zero sparks.
+    let mut app = App::new();
+    app.add_plugins(crate::change_sparks::ChangeSparksPlugin)
+        .init_resource::<Time>()
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
+        .add_systems(Update, changelings::changelings);
+
+    let mut mesh = Mesh::new(
+        bevy::mesh::PrimitiveTopology::TriangleList,
+        bevy::asset::RenderAssetUsages::default(),
+    );
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_POSITION,
+        vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+    );
+    let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh);
+
+    let spawn_pair = |world: &mut World, dead: bool, left: f32, at: Vec3| {
+        let goblin = ai::Mind::new(at, 0x1, (true, false), None, [10.0, 20.0], (76, 8));
+        let original = world
+            .spawn((
+                Changed {
+                    mind: Box::new(goblin),
+                    way: InTheWay {
+                        stands: ways::InTheWay::object(),
+                        level: None,
+                    },
+                },
+                Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+            ))
+            .id();
+        let mut animal = world.spawn((
+            Changeling { original, left },
+            Transform::from_translation(at),
+            GlobalTransform::from_translation(at),
+            Health {
+                current: if dead { 0 } else { 20 },
+                most: 20,
+                level: 1,
+            },
+        ));
+        if dead {
+            animal.insert(Dies::unkilled());
+        }
+        let animal = animal.id();
+        world.spawn((
+            Mesh3d(mesh.clone()),
+            GlobalTransform::from_translation(at),
+            ChildOf(animal),
+        ));
+        animal
+    };
+
+    let dead_pos = Vec3::new(10.0, 0.0, 0.0);
+    let live_pos = Vec3::new(50.0, 0.0, 0.0);
+    let _dead_animal = spawn_pair(app.world_mut(), true, 10.0, dead_pos);
+    let _live_animal = spawn_pair(app.world_mut(), false, 0.05, live_pos);
+
+    app.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(std::time::Duration::from_millis(100));
+    app.update();
+
+    let puff_origins: Vec<Vec3> = app
+        .world_mut()
+        .query_filtered::<&Transform, With<crate::puffs::Unmade>>()
+        .iter(app.world())
+        .map(|t| t.translation)
+        .collect();
+    assert_eq!(
+        puff_origins,
+        vec![live_pos],
+        "only the living expired animal should burst change-back sparks"
+    );
+}

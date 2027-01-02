@@ -523,7 +523,10 @@ fn form_items(
     mut commands: Commands,
     bearers: Query<(Entity, &crate::effects::Effects)>,
     (children, parents): (Query<&Children>, Query<&ChildOf>),
-    mut items: Query<(Entity, Option<&mut Skin>), crate::npcs::Carried>,
+    mut items: Query<
+        (Entity, Option<&mut Skin>),
+        Or<(With<crate::npcs::Wielded>, With<crate::npcs::Shouldered>)>,
+    >,
     mut skins: Query<
         &mut Skin,
         (
@@ -1091,11 +1094,11 @@ mod tests {
         world.entity_mut(bearer).insert(skin);
         let hand = world.spawn(ChildOf(bearer)).id();
         let held = world
-            .spawn((crate::npcs::WornBy(bearer), ChildOf(hand)))
+            .spawn((crate::npcs::Wielded::right(), ChildOf(hand)))
             .id();
         let plain = world.spawn(crate::effects::Effects::default()).id();
         let other = world
-            .spawn((crate::npcs::WornBy(plain), ChildOf(plain)))
+            .spawn((crate::npcs::Wielded::right(), ChildOf(plain)))
             .id();
         app.update();
         let look = |app: &App, item| {
@@ -1984,5 +1987,52 @@ mod tests {
         let restored = app.world().get::<Skin>(hero).expect("stone restored");
         assert_eq!((restored.overlay, restored.held), (Overlay::Stone, false));
         assert!((restored.left - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn form_items_applies_daemon_vision_overlay_to_fastened_items_only() {
+        // #7338 (`docs/re/effects.md`, "The overlay on what a creature holds"): Daemon forms apply
+        // `Overlay::Vision` to fastened `Wielded` and `Shouldered` items only, leaving `WornBy`
+        // armour and hand-worn fist weapons plain.
+        let mut app = App::new();
+        app.add_systems(Update, form_items);
+        let mut effects = crate::effects::Effects::default();
+        effects.add(
+            opensacred_rules::fight::Effect {
+                art: 1098,
+                ..opensacred_rules::fight::Effect::new(8, 0.2)
+            },
+            30.0,
+        );
+        let daemon = app.world_mut().spawn(effects).id();
+        let worn = app
+            .world_mut()
+            .spawn((crate::npcs::WornBy(daemon), ChildOf(daemon)))
+            .id();
+        let wielded = app
+            .world_mut()
+            .spawn((crate::npcs::Wielded::right(), ChildOf(daemon)))
+            .id();
+        let shouldered = app
+            .world_mut()
+            .spawn((crate::npcs::Shouldered, ChildOf(daemon)))
+            .id();
+
+        app.update();
+
+        let world = app.world();
+        assert!(
+            world.get::<Skin>(worn).is_none(),
+            "WornBy item must stay plain"
+        );
+        let expected = Overlay::Vision("GRN_SHADETEXTURE07");
+        assert_eq!(
+            world.get::<Skin>(wielded).map(|s| (s.overlay, s.held)),
+            Some((expected, true))
+        );
+        assert_eq!(
+            world.get::<Skin>(shouldered).map(|s| (s.overlay, s.held)),
+            Some((expected, true))
+        );
     }
 }

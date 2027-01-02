@@ -269,10 +269,10 @@ pub(super) fn changelings(
         }
         let (original, place, health) = (changeling.original, at.translation, *health);
         commands.entity(animal).remove::<Changeling>();
-        // The animal's figure bursts into the changeling's sparks, rising, before it goes
-        // (845, `0x587F91`, `change_sparks`).
-        commands.run_system_cached_with(crate::change_sparks::burst, (animal, true));
         if !dead {
+            // The animal's figure bursts into the changeling's sparks, rising, before it goes
+            // (845, `0x587F91`, `change_sparks`).
+            commands.run_system_cached_with(crate::change_sparks::burst, (animal, true));
             commands.entity(animal).despawn();
         }
         commands.queue(move |world: &mut World| {

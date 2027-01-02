@@ -165,18 +165,22 @@ fn make(
                 look,
                 meshes: meshes_of.clone(),
             });
-        for (mesh, (material, tinted)) in meshes_of.into_iter().zip(parts) {
-            let Some(material) = material else {
-                continue;
-            };
-            made.with_child((
-                Mesh3d(mesh),
-                MeshMaterial3d(material),
-                Transform::IDENTITY,
-                NoFrustumCulling,
-            ))
-            .insert_if(RenderLayers::layer(iso::UNTINTED), || !tinted);
-        }
+        made.with_children(|parent| {
+            for (mesh, (material, tinted)) in meshes_of.into_iter().zip(parts) {
+                let Some(material) = material else {
+                    continue;
+                };
+                let mut child = parent.spawn((
+                    Mesh3d(mesh),
+                    MeshMaterial3d(material),
+                    Transform::IDENTITY,
+                    NoFrustumCulling,
+                ));
+                if !tinted {
+                    child.insert(RenderLayers::layer(iso::UNTINTED));
+                }
+            }
+        });
     }
 }
 
@@ -323,5 +327,82 @@ mod tests {
             .collect();
         made.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
         assert_eq!(made, [(Vec3::X, None), (at, Some(look))]);
+    }
+
+    #[test]
+    fn make_places_untinted_render_layer_on_untinted_child_meshes_only() {
+        use bevy::asset::AssetApp;
+
+        // #7334 (`docs/re/effects.md`, "The mortar's impact"): crater and tongues stay on layer 0
+        // (tinted by night), while flash, cloud, and both spark child meshes carry `UNTINTED`, and
+        // the parent impact entity stays on layer 0.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Effect>()
+            .init_asset::<Mesh>()
+            .init_resource::<Dice>()
+            .add_systems(Update, make);
+
+        let mut effects = app.world_mut().resource_mut::<Assets<Effect>>();
+        let [cloud, flash, sparks, tongues] = GRENADE_EXPLOSIONS;
+        let mut looks = Looks::default();
+        for crater in GRENADE_CRATERS {
+            let handle = effects.add(Effect::default());
+            looks.0.insert((crater, true, true), Some(handle));
+        }
+        let flash_mat = effects.add(Effect::default());
+        let cloud_mat = effects.add(Effect::default());
+        let tongues_mat = effects.add(Effect::default());
+        let sparks_add_mat = effects.add(Effect::default());
+        let sparks_blend_mat = effects.add(Effect::default());
+        looks
+            .0
+            .insert((flash, false, false), Some(flash_mat.clone()));
+        looks
+            .0
+            .insert((cloud, true, false), Some(cloud_mat.clone()));
+        looks
+            .0
+            .insert((tongues, true, true), Some(tongues_mat.clone()));
+        looks
+            .0
+            .insert((sparks, false, false), Some(sparks_add_mat.clone()));
+        looks
+            .0
+            .insert((sparks, true, false), Some(sparks_blend_mat.clone()));
+        app.insert_resource(looks);
+
+        let impact = app
+            .world_mut()
+            .spawn((Unmade, Transform::IDENTITY, Visibility::default()))
+            .id();
+        app.update();
+
+        let world = app.world();
+        assert!(
+            world.get::<RenderLayers>(impact).is_none(),
+            "parent entity must not carry UNTINTED"
+        );
+        let children = world.get::<Children>(impact).expect("6 part children");
+        assert_eq!(children.len(), PARTS);
+        let untinted = RenderLayers::layer(iso::UNTINTED);
+        let mut untinted_count = 0;
+        let mut tinted_count = 0;
+        for &child in children {
+            let mat = &world.get::<MeshMaterial3d<Effect>>(child).unwrap().0;
+            let layer = world.get::<RenderLayers>(child);
+            if mat == &flash_mat
+                || mat == &cloud_mat
+                || mat == &sparks_add_mat
+                || mat == &sparks_blend_mat
+            {
+                assert_eq!(layer, Some(&untinted), "untinted child missing UNTINTED");
+                untinted_count += 1;
+            } else {
+                assert_eq!(layer, None, "crater/tongues must stay on layer 0");
+                tinted_count += 1;
+            }
+        }
+        assert_eq!((untinted_count, tinted_count), (4, 2));
     }
 }
