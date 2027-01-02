@@ -468,6 +468,9 @@ struct Other {
     size: u32,
     /// Whether its sides are turned over (`minds::Mind::turned`).
     turned: bool,
+    /// Whether a script's `Attack` made it hostile to [`minds::ANIMALS`] without changing its side
+    /// (docs/decisions/fight.md, "Script Attack against animals keeps the attacker's side").
+    attacks_animals: bool,
     /// Whether its flags hold the scripts' tag `0x50` (`minds::TAGGED`).
     tagged: bool,
     /// Whether this entry is the player's hero, whose hostility reads [`minds::Mind::hostile`]
@@ -486,6 +489,7 @@ impl Other {
             level: mind.level,
             size: mind.size(),
             turned: mind.turned,
+            attacks_animals: mind.attacks_animals,
             tagged: mind.flags & minds::TAGGED != 0,
             hero: false,
         }
@@ -498,15 +502,19 @@ impl Other {
         if self.hero {
             mind.hostile()
         } else {
-            minds::hostile(mind.side, mind.creature, self.side, self.creature)
-                != (self.turned || mind.turned)
+            minds::hostile_between(
+                (mind.side, mind.creature, mind.attacks_animals),
+                (self.side, self.creature, self.attacks_animals),
+            ) != (self.turned || mind.turned)
         }
     }
 
     /// Whether it is hostile to `mind`, so turned over too.
     fn hates(&self, mind: &Mind) -> bool {
-        minds::hostile(self.side, self.creature, mind.side, mind.creature)
-            != (self.turned || mind.turned)
+        minds::hostile_between(
+            (self.side, self.creature, self.attacks_animals),
+            (mind.side, mind.creature, mind.attacks_animals),
+        ) != (self.turned || mind.turned)
     }
 }
 

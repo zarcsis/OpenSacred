@@ -1,16 +1,15 @@
 //! The scripts' `Attack`s without an art (92, `0x4A2B40`; #1830; docs/re/netscript.md, "The
 //! other kinds, the waits and the cinema"): outside the anim mode each attacker, a creature or
 //! every member of a group, is sent at its target, the hero, a creature, or one member of a group
-//! drawn for each attacker. Where the pair is hostile neither way, the attacker hostile to the
-//! heroes, else the target hostile to them (or always where a group attacks a group) turns
-//! against every side (`opensacred_rules::minds::attack_sides`), for good; then the attacker
-//! fights the target where it is hostile to it (the event `0x100`), and a pair that stays
-//! friendly fights not. The target is sent nothing: it fights back by its own mind.
+//! drawn for each attacker. When neither side is hostile, a hero-hostile attacker sent at a
+//! side-6 animal keeps its side and sets `Mind::attacks_animals` (docs/decisions/fight.md,
+//! "Script Attack against animals keeps the attacker's side"), while other friendly pairs turn
+//! one side against every side (`opensacred_rules::minds::attack_sides`); hostile attackers then
+//! fight (`0x100`), and the target replies by its own mind.
 //!
-//! A creature's teleport that an `Attack` of `ECS_TELEPORT` orders ([`Phase`], #1831) is carried
-//! out here too: its cast whenever it runs on the timer (`Without<sectors::OffTimer>`,
-//! `0x6405D0`), its place at once when off the timer (`0x4A3E75`, `sdk_ENGINE_TP`); and its own
-//! cast of the spell (`creature_casts`, [`cast_teleport`], #4760).
+//! A creature's `ECS_TELEPORT` `Attack` ([`Phase`], #1831) runs here too: cast when on the timer
+//! (`Without<sectors::OffTimer>`, `0x6405D0`), placed at once when off (`0x4A3E75`,
+//! `sdk_ENGINE_TP`), and its own cast (`creature_casts`, [`cast_teleport`], #4760).
 
 use bevy::prelude::*;
 use opensacred_rules::minds::{self, AGAINST_EVERY_SIDE, Sided};
@@ -225,49 +224,67 @@ fn attack(
     }
 }
 
-/// Turns one of the pair `attacker`, `target` against every side where the pair is hostile
-/// neither way, then sends the attacker at its target where it is hostile to it.
+/// Turns one of the pair `attacker`, `target` hostile where the pair is hostile neither way
+/// (`opensacred_rules::minds::attack_sides`; docs/decisions/fight.md, "Script Attack against
+/// animals keeps the attacker's side"), then sends the attacker at its target where it is hostile
+/// to it.
 fn send(attacker: Entity, target: Target, groups: bool, creatures: &mut Creatures) {
-    let sides = |creatures: &Creatures, entity: Entity| {
+    let info = |creatures: &Creatures, entity: Entity| {
         creatures
             .get(entity)
             .ok()
-            .map(|(.., mind)| (mind.side, mind.creature))
+            .map(|(.., mind)| (mind.side, mind.creature, mind.attacks_animals))
     };
-    let Some(own) = sides(creatures, attacker) else {
+    let Some((own_side, own_creature, _)) = info(creatures, attacker) else {
         return;
     };
     let other = match target {
         Target::Hero => None,
-        Target::Creature(entity) => match sides(creatures, entity) {
-            Some(other) => Some(other),
+        Target::Creature(entity) => match info(creatures, entity) {
+            Some((other_side, other_creature, _)) => Some((other_side, other_creature)),
             None => return,
         },
     };
-    let turned = match minds::attack_sides(own, other, groups) {
-        Sided::Attacker => Some(attacker),
-        Sided::Target => match target {
-            Target::Creature(entity) => Some(entity),
-            Target::Hero => None,
-        },
-        Sided::Neither => None,
-    };
-    if let Some(turned) = turned
-        && let Ok((.., mut mind)) = creatures.get_mut(turned)
-    {
-        info!(
-            "script_attacks: {turned}, a {}, turns against every side",
-            mind.creature
-        );
-        mind.side = AGAINST_EVERY_SIDE;
+    match minds::attack_sides((own_side, own_creature), other, groups) {
+        Sided::AttackerAnimals => {
+            if let Ok((.., mut mind)) = creatures.get_mut(attacker) {
+                info!(
+                    "script_attacks: {attacker}, a {}, turns against side-6 animals",
+                    mind.creature
+                );
+                mind.attacks_animals = true;
+            }
+        }
+        Sided::Attacker => {
+            if let Ok((.., mut mind)) = creatures.get_mut(attacker) {
+                info!(
+                    "script_attacks: {attacker}, a {}, turns against every side",
+                    mind.creature
+                );
+                mind.side = AGAINST_EVERY_SIDE;
+            }
+        }
+        Sided::Target => {
+            if let Target::Creature(turned) = target
+                && let Ok((.., mut mind)) = creatures.get_mut(turned)
+            {
+                info!(
+                    "script_attacks: {turned}, a {}, turns against every side",
+                    mind.creature
+                );
+                mind.side = AGAINST_EVERY_SIDE;
+            }
+        }
+        Sided::Neither => {}
     }
-    let Some((side, creature)) = sides(creatures, attacker) else {
+    let Some(own) = info(creatures, attacker) else {
         return;
     };
     let hostile = match target {
-        Target::Hero => minds::hostile_to_heroes(side, creature),
-        Target::Creature(entity) => sides(creatures, entity)
-            .is_some_and(|(other_side, other)| minds::hostile(side, creature, other_side, other)),
+        Target::Hero => minds::hostile_to_heroes(own.0, own.1),
+        Target::Creature(entity) => {
+            info(creatures, entity).is_some_and(|other| minds::hostile_between(own, other))
+        }
     };
     if !hostile {
         debug!("script_attacks: {attacker} is no foe of its target");
@@ -1073,5 +1090,71 @@ mod tests {
         let mind = app.world().get::<Mind>(attacker).unwrap();
         assert!(mind.fighting());
         assert_eq!(mind.foe(), Some(target));
+    }
+
+    #[test]
+    fn attack_against_side_6_animals_marks_attacks_animals_instead_of_side_13() {
+        // #7635 / #7671 (docs/decisions/fight.md, "Script Attack against animals keeps the
+        // attacker's side"): an orc raider (side 8) ordered to attack a farm cow (side 6) keeps
+        // side 8 and sets `attacks_animals`, so it fights the cow while staying friendly to nearby
+        // side-8 wild orcs.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, crate::groups::GroupsPlugin))
+            .init_resource::<crate::frame::WorldTick>()
+            .init_resource::<ScriptAttacks>()
+            .init_resource::<Dice>()
+            .add_systems(Update, attack);
+        let raider = app
+            .world_mut()
+            .spawn((
+                Mind::new(
+                    Vec3::ZERO,
+                    0x1,
+                    (false, true),
+                    Some(SCRIPT_GROUP | 301),
+                    [70.0, 180.0],
+                    (37, 8),
+                ),
+                crate::groups::Listed::default(),
+            ))
+            .id();
+        let wild_orc = app
+            .world_mut()
+            .spawn((
+                Mind::new(Vec3::ZERO, 0x1, (false, true), None, [70.0, 180.0], (38, 8)),
+                crate::groups::Listed::default(),
+            ))
+            .id();
+        let cow = app
+            .world_mut()
+            .spawn((
+                Mind::new(
+                    Vec3::ZERO,
+                    0x0,
+                    (false, true),
+                    Some(SCRIPT_GROUP | 3012),
+                    [70.0, 180.0],
+                    (523, 6),
+                ),
+                crate::groups::Listed::default(),
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<ScriptAttacks>()
+            .0
+            .push(crate::npcs::ScriptAttack {
+                attacker: Party::Group(301),
+                target: Party::Group(3012),
+            });
+        app.update();
+        let raider_mind = app.world().get::<Mind>(raider).unwrap();
+        let wild_mind = app.world().get::<Mind>(wild_orc).unwrap();
+        let cow_mind = app.world().get::<Mind>(cow).unwrap();
+        assert_eq!(raider_mind.side, 8);
+        assert!(raider_mind.attacks_animals);
+        assert!(raider_mind.fighting());
+        assert_eq!(raider_mind.foe(), Some(cow));
+        assert!(raider_mind.hates(cow_mind) && cow_mind.hates(raider_mind));
+        assert!(!raider_mind.hates(wild_mind) && !wild_mind.hates(raider_mind));
     }
 }

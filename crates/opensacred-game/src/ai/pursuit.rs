@@ -33,6 +33,9 @@ struct FoeInfo {
     creature: u32,
     /// Whether its sides are turned over by effect 14 (`+0x1F4` bit `0x40000`).
     turned: bool,
+    /// Whether a script's `Attack` made it hostile to [`minds::ANIMALS`] without changing its side
+    /// (docs/decisions/fight.md, "Script Attack against animals keeps the attacker's side").
+    attacks_animals: bool,
     /// Script or fill group number (`+0x249`).
     group: Option<u32>,
     /// Whether its health is above 0 (`0x549080`).
@@ -42,14 +45,18 @@ struct FoeInfo {
 impl FoeInfo {
     /// Whether `attacker` is hostile to this creature (`0x549000` / `0x548F60`).
     fn hated_by(&self, attacker: &Mind) -> bool {
-        minds::hostile(attacker.side, attacker.creature, self.side, self.creature)
-            != (attacker.turned || self.turned)
+        minds::hostile_between(
+            (attacker.side, attacker.creature, attacker.attacks_animals),
+            (self.side, self.creature, self.attacks_animals),
+        ) != (attacker.turned || self.turned)
     }
 
     /// Whether this creature is hostile to `attacker` (`0x4DB8ED`, `0x4DB8A0`).
     fn hates(&self, attacker: &Mind) -> bool {
-        minds::hostile(self.side, self.creature, attacker.side, attacker.creature)
-            != (attacker.turned || self.turned)
+        minds::hostile_between(
+            (self.side, self.creature, self.attacks_animals),
+            (attacker.side, attacker.creature, attacker.attacks_animals),
+        ) != (attacker.turned || self.turned)
     }
 }
 
@@ -276,6 +283,7 @@ pub(super) fn pursue(
                         side: mind.side,
                         creature: mind.creature,
                         turned: mind.turned,
+                        attacks_animals: mind.attacks_animals,
                         group: mind.group,
                         alive: health.is_none_or(|h| h.current > 0),
                     },
@@ -307,6 +315,7 @@ pub(super) fn pursue(
                 at: transform.translation,
                 side: mind.side,
                 creature: mind.creature,
+                attacks_animals: mind.attacks_animals,
                 health: (health.current, health.most),
                 fights: mind.fighting(),
             })
@@ -2115,9 +2124,11 @@ pub(super) struct Friend {
     pub entity: Entity,
     /// Its place.
     pub at: Vec3,
-    /// Its side and its type, by which the caster is hostile to it or not.
+    /// Its side, its type, and whether it attacks side-6 animals, by which the caster is hostile
+    /// to it or not.
     pub side: u8,
     pub creature: u32,
+    pub attacks_animals: bool,
     /// Its health and its most.
     pub health: (u32, u32),
     /// Whether it fights (the query `0x11`).
@@ -2136,7 +2147,10 @@ pub(super) fn friends_of<'a>(
         .iter()
         .filter(|friend| {
             friend.entity != caster
-                && !minds::hostile(mind.side, mind.creature, friend.side, friend.creature)
+                && !minds::hostile_between(
+                    (mind.side, mind.creature, mind.attacks_animals),
+                    (friend.side, friend.creature, friend.attacks_animals),
+                )
                 && opensacred_rules::casts::friend_near((friend.at - here).xz().length())
         })
         .collect()

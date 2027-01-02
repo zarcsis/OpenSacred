@@ -259,6 +259,7 @@ pub(super) fn behave(
             level: 0,
             size: minds::SIZE,
             turned: false,
+            attacks_animals: false,
             tagged: false,
             hero: true,
         }))

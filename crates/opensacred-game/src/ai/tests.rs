@@ -891,6 +891,7 @@ fn a_guard_takes_the_nearest_creature_hostile_to_it_of_the_sectors_about_it() {
         level: 11,
         size: 130,
         turned: false,
+        attacks_animals: false,
         tagged: false,
         hero: false,
     };
@@ -2993,6 +2994,7 @@ fn a_magicians_own_heal_or_shield_and_its_aid_each_take_their_friend() {
         at,
         side: 2,
         creature,
+        attacks_animals: false,
         health: (health, 100),
         fights,
     };
