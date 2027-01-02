@@ -84,6 +84,8 @@ fn a_disarmed_creature_keeps_a_fifth_of_its_attack_and_its_terror_rolls_by_the_l
         defence_factor: 1.0,
         attack_base: 100.0,
         defence_base: 90.0,
+        damage_base: [[0.0; 2]; 4],
+        resistance_base: [50.0, 10.0, 10.0, 10.0],
     };
     let kept = disarmed(combat);
     assert!((kept.attack - 20.0).abs() < 1e-4 && (kept.defence - 30.0).abs() < 1e-4);
@@ -1070,6 +1072,8 @@ fn a_hits_damage_is_less_by_the_resistance_and_the_damping() {
         defence_factor: 1.0,
         attack_base: 10.0,
         defence_base: 0.0,
+        damage_base: [[10.0, 10.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     };
     let defender = Combat {
         resistance: [10.0, 0.0, 0.0, 0.0],
@@ -1146,6 +1150,8 @@ fn an_arts_strike_takes_its_attack_and_its_factor() {
         defence_factor: 1.0,
         attack_base: 10.0,
         defence_base: 0.0,
+        damage_base: [[10.0, 10.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     };
     let defender = Combat {
         defence: 20.0,
@@ -1336,6 +1342,8 @@ fn a_sure_strike_lands_where_the_chance_would_miss() {
         defence_factor: 1.0,
         attack_base: 0.0,
         defence_base: 20.0,
+        damage_base: [[0.0; 2], [0.0; 2], [12.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     };
     let armoured = Combat {
         defence: 1000.0,
@@ -2401,6 +2409,8 @@ fn a_larger_exponent_takes_more_of_the_damage_through_the_resistance() {
         defence_factor: 1.0,
         attack_base: 10.0,
         defence_base: 1000.0,
+        damage_base: [[10.0, 10.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     };
     let defender = Combat {
         resistance: [10.0, 0.0, 0.0, 0.0],

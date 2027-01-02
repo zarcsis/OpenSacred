@@ -63,6 +63,12 @@ pub struct Combat {
     /// multiplier to the exact un-truncated base and still apply when the base factor is `0.0`.
     pub attack_base: f32,
     pub defence_base: f32,
+    /// Pre-multiplier per-kind damage ends and resistances before [`Self::multipliers`] and
+    /// [`Self::resistance_factors`] (`0x568D70`), so [`Self::striking_with`] and
+    /// [`Self::struck_with`] preserve base ends and resistances even when the base multiplier or
+    /// factor is `0.0`.
+    pub damage_base: [[f32; 2]; KINDS],
+    pub resistance_base: [f32; KINDS],
 }
 
 impl Combat {
@@ -83,10 +89,8 @@ impl Combat {
         }
         let lowered = add.lowered.unwrap_or(1.0);
         for kind in 0..KINDS {
-            let times = self.multipliers[kind];
-            let raised = (times + add.multipliers[kind]).max(0.0) * lowered;
-            for end in &mut self.damage[kind] {
-                let own = if times > 0.0 { *end / times } else { 0.0 };
+            let raised = (self.multipliers[kind] + add.multipliers[kind]).max(0.0) * lowered;
+            for (end, &own) in self.damage[kind].iter_mut().zip(&self.damage_base[kind]) {
                 *end = ((own + add.ends[kind]).max(0.0)) * raised;
             }
         }
@@ -111,14 +115,9 @@ impl Combat {
         }
         let lowered = add.lowered.unwrap_or(1.0);
         for kind in 0..KINDS {
-            let factor = self.resistance_factors[kind];
-            let own = if factor > 0.0 {
-                self.resistance[kind] / factor
-            } else {
-                0.0
-            };
+            let own = self.resistance_base[kind];
             self.resistance[kind] = (own + add.resistance[kind]).max(0.0)
-                * (factor + add.resistance_factors[kind]).max(0.0)
+                * (self.resistance_factors[kind] + add.resistance_factors[kind]).max(0.0)
                 * lowered;
         }
         let times = (self.defence_factor + add.defence_factor).max(0.0);
@@ -490,34 +489,6 @@ pub fn combat_with(
     let l = to_f32(level);
     let mut damage = [[0.0_f32; 2]; KINDS];
     let mut resistance = [0.0_f32; KINDS];
-    for i in 0..6 {
-        let [kind, target] = base.bonus[i];
-        // A bonus of a class holds only against an opponent of that class; none has one.
-        if base.bonus_class[i] != 0 {
-            continue;
-        }
-        let source = match kind {
-            1 => a[0],
-            2 => a[1],
-            3 => a[3],
-            4 => a[4],
-            5 => a[2],
-            6 => a[5],
-            7 => l,
-            // Not followed (#7324): Creature.pak class-0 multiplier/factor bonus kinds 0 and
-            // 8..=22 (0x57B6E4; none present in shipped Creature.pak).
-            _ => continue,
-        };
-        let x = f32::from(base.bonus_value[i]) * source / 100.0;
-        match usize::from(target) {
-            t @ 1..=4 if !armed => {
-                damage[t - 1][1] += x;
-                damage[t - 1][0] += x / 2.0 + 1.0;
-            }
-            t @ 5..=8 => resistance[t - 5] += x,
-            _ => {}
-        }
-    }
     // The items' own damage, resistances, `A` and `D`, and their bonus slots (`0x5796A0`, #490):
     // 801 to 804 a kind's damage (with the condition's bit 15, its resistance), 805 to 808 a
     // hundredth to one of its multipliers or its resistance's factor, 847 and 860 to every kind's,
@@ -600,8 +571,9 @@ pub fn combat_with(
                 811 => speed = (speed + value).trunc(),
                 // The pace, added and truncated (`0x57A8C6`).
                 812 => pace = (pace + value).trunc(),
+                // Each 815–820 slot adds into the running sum and truncates (`0x57A91A`–`0x57A988`).
                 effect if let Some(attribute) = attribute_of(effect) => {
-                    attribute_bonuses[attribute] += value.trunc();
+                    attribute_bonuses[attribute] = (attribute_bonuses[attribute] + value).trunc();
                 }
                 _ => {}
             }
@@ -612,11 +584,6 @@ pub fn combat_with(
     // multipliers, the resistances and their factors, the attack speed, `A`'s and `D`'s
     // multipliers and the pace's factor.
     let sets = &holds.sets;
-    // The items' attribute bonuses alone are the multipliers' `g`: the sets' raise the attributes.
-    let g = attribute_bonuses;
-    for (bonus, set) in attribute_bonuses.iter_mut().zip(sets.attributes) {
-        *bonus += set;
-    }
     for k in 0..KINDS {
         p[k] += sets.damage[k];
         w[k] += sets.weapon[k];
@@ -632,18 +599,22 @@ pub fn combat_with(
     defence_times += sets.defence_times;
     // Attributes before items' 815–820 (`0x57B09B`): `0x5711F0` runs at `0x57AE80` in ascending
     // set order, so set 24's `StrengthPart` (`0x574B61`) and sets 33–38's `Festive` (`0x575CA3`,
-    // `0x575F32`) see `pre_item` plus lower-numbered sets' attributes only.
+    // `0x575F32`) see `pre_item` plus lower-numbered sets' attributes only. Each item sum `g_i`
+    // is clamped at `-(pre_item[i] + sets.attributes[i])` before updating `a_i`, `+0x22`, `W_k`,
+    // and `R_k` (`0x57B09B`, `0x57B434`–`0x57B579`).
     let pre_item = a;
+    let g: [f32; 6] =
+        std::array::from_fn(|i| attribute_bonuses[i].max(-(pre_item[i] + sets.attributes[i])));
     // The `+0x22` blue bits (`0x5796A0`): set for any creature whose clamped `815`–`820` item sum
     // for attribute `i` is non-zero; `0x571710` set bonuses do not set `+0x22`.
     let mut attribute_blue = 0_u8;
-    for i in 0..6 {
-        if g[i].max(-(pre_item[i] + sets.attributes[i])) != 0.0 {
+    for (i, &bonus) in g.iter().enumerate() {
+        if bonus != 0.0 {
             attribute_blue |= 1_u8 << i;
         }
     }
     // The items' attributes, held at 0 and above, and the attributes' resistances by them.
-    let a: [f32; 6] = std::array::from_fn(|i| (a[i] + attribute_bonuses[i]).max(0.0));
+    let a: [f32; 6] = std::array::from_fn(|i| (pre_item[i] + sets.attributes[i] + g[i]).max(0.0));
     // The sets' specials, of the wearer's values (`0x575CA3`, `0x575F32`, `0x565D70`): the sets 33
     // to 38's damages and resistances of `a0` and `a1` in place of the items', set 24's part of
     // `a0` to the physical damage, set 46's resistance curves at a quarter of the level and set
@@ -691,6 +662,36 @@ pub fn combat_with(
         (a[5] + a[1]) / rules.resistances[3],
     ]) {
         *value += of;
+    }
+    // `Creature.pak` class-0 bonuses (`0x57B6E4`) run after items, sets (including `Festive`),
+    // and final post-item attributes `a`, before the unarmed physical default.
+    for i in 0..6 {
+        let [kind, target] = base.bonus[i];
+        // A bonus of a class holds only against an opponent of that class; none has one.
+        if base.bonus_class[i] != 0 {
+            continue;
+        }
+        let source = match kind {
+            1 => a[0],
+            2 => a[1],
+            3 => a[3],
+            4 => a[4],
+            5 => a[2],
+            6 => a[5],
+            7 => l,
+            // Not followed (#7324): Creature.pak class-0 multiplier/factor bonus kinds 0 and
+            // 8..=22 (0x57B6E4; none present in shipped Creature.pak).
+            _ => continue,
+        };
+        let x = f32::from(base.bonus_value[i]) * source / 100.0;
+        match usize::from(target) {
+            t @ 1..=4 if !armed => {
+                damage[t - 1][1] += x;
+                damage[t - 1][0] += x / 2.0 + 1.0;
+            }
+            t @ 5..=8 => resistance[t - 5] += x,
+            _ => {}
+        }
     }
     // Unarmed and no physical damage: the default.
     if !armed && damage[0][1] == 0.0 {
@@ -863,11 +864,12 @@ pub fn combat_with(
     }
     // Each array held at 0 (`0x57CF03`, `0x57CFFD`, `0x57D061`, `0x57CF67`).
     let [p, w, s, r] = [p, w, s, r].map(|array| array.map(|times| times.max(0.0)));
+    let damage_base: [[f32; 2]; KINDS] = damage.map(|ends| ends.map(|end| end.max(0.0)));
+    let resistance_base: [f32; KINDS] = resistance.map(|value| value.max(0.0));
     // The attack record multiplies each end by `P_k + W_k`, the sum on the unit, where it is not
     // 1, and each resistance by `R_k` where it is not 1 (`0x569E9C`–`0x569EE5`); the balance's
     // factors come at the strike's resolution (`Blow::balance`).
     let times = |value: f32, by: f64| {
-        let value = value.max(0.0);
         if by == 1.0 {
             value
         } else {
@@ -876,10 +878,13 @@ pub fn combat_with(
     };
     for (k, ends) in damage.iter_mut().enumerate() {
         let by = f64::from(p[k]) + f64::from(w[k]);
-        *ends = ends.map(|end| times(end, by));
+        *ends = damage_base[k].map(|end| times(end, by));
     }
-    for (value, factor) in resistance.iter_mut().zip(r) {
-        *value = times(*value, f64::from(factor));
+    for (value, (base_res, factor)) in resistance
+        .iter_mut()
+        .zip(resistance_base.into_iter().zip(r))
+    {
+        *value = times(base_res, f64::from(factor));
     }
     let multipliers: [f32; KINDS] = std::array::from_fn(|k| p[k] + w[k]);
     let spells: [f32; KINDS] = std::array::from_fn(|k| p[k] + s[k]);
@@ -890,8 +895,9 @@ pub fn combat_with(
     let attack = raised(attack, stored(part([ATTACK[0], ATTACK[1]]))).max(0.0);
     let defence = raised(defence, stored(part([DEFENCE[0], DEFENCE[1]]))).max(0.0);
     // The attack record (`0x568D70`) truncates the product of the two floats, exact at 53 bits.
+    let attack_factor = attack_times.max(0.0);
+    let defence_factor = defence_times.max(0.0);
     let multiplied = |value: f32, times: f32| {
-        let times = times.max(0.0);
         if times == 1.0 {
             value
         } else {
@@ -908,7 +914,7 @@ pub fn combat_with(
         skills
             .iter()
             .find(|&&(skill, _)| skill == id)
-            .map_or(0, |&(_, at)| at)
+            .map_or(0, |&(_, at)| at.min(255))
     };
     let v = level;
     let mut speed = (speed + weapon_speed).trunc();
@@ -949,8 +955,8 @@ pub fn combat_with(
         bounded(pace - slows, base.id, (faster, true))
     };
     Combat {
-        attack: multiplied(attack, attack_times),
-        defence: multiplied(defence, defence_times),
+        attack: multiplied(attack, attack_factor),
+        defence: multiplied(defence, defence_factor),
         damage,
         resistance,
         // The defender's damping of the difficulty itself (`0x56C7DE` to `0x56C8E5`).
@@ -969,10 +975,12 @@ pub fn combat_with(
         cast: bounded(cast - slows, base.id, (faster, false)),
         attributes: a,
         attribute_blue,
-        attack_factor: attack_times,
-        defence_factor: defence_times,
+        attack_factor,
+        defence_factor,
         attack_base: attack,
         defence_base: defence,
+        damage_base,
+        resistance_base,
     }
 }
 
@@ -1209,7 +1217,7 @@ pub(super) fn regeneration_values(base: &Base, level: u32, holds: &Holds) -> ([f
     let grown: [u32; 6] =
         std::array::from_fn(|i| grown_by(base.attribute(i), level) + u32::from(base.extras[i]));
     let mut speeds = [1.0_f32, 1.0_f32];
-    let mut attribute_bonuses = holds.sets.attributes;
+    let mut item_attributes = [0.0_f32; 6];
     for item in holds.stat_items() {
         for bonus in item.bonuses.iter().filter(|bonus| bonus.holds(base.id)) {
             let value = bonus.value(grown);
@@ -1217,7 +1225,7 @@ pub(super) fn regeneration_values(base: &Base, level: u32, holds: &Holds) -> ([f
                 813 => speeds[0] = raised(speeds[0], value),
                 814 => speeds[1] = raised(speeds[1], value),
                 effect if let Some(attribute) = attribute_of(effect) => {
-                    attribute_bonuses[attribute] += value.trunc();
+                    item_attributes[attribute] = (item_attributes[attribute] + value).trunc();
                 }
                 _ => {}
             }
@@ -1225,7 +1233,9 @@ pub(super) fn regeneration_values(base: &Base, level: u32, holds: &Holds) -> ([f
     }
     // The sets' spells' regeneration speed (`0x57AE80` → `0x571710`: sets 24, 25 and 65).
     speeds[0] += holds.sets.arts_speed;
-    let a = std::array::from_fn(|i| (to_f32(grown[i]) + attribute_bonuses[i]).max(0.0));
+    let a = std::array::from_fn(|i| {
+        (to_f32(grown[i]) + holds.sets.attributes[i] + item_attributes[i]).max(0.0)
+    });
     (speeds, a)
 }
 

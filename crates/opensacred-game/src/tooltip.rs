@@ -2503,6 +2503,8 @@ mod tests {
                     defence_factor: 1.0,
                     attack_base: 0.0,
                     defence_base: 0.0,
+                    damage_base: [[0.0; 2]; 4],
+                    resistance_base: [0.0; 4],
                 }),
                 crate::effects::Effects::default(),
             ))
@@ -2641,6 +2643,8 @@ mod tests {
                 defence_factor: 1.0,
                 attack_base: 0.0,
                 defence_base: 0.0,
+                damage_base: [[0.0; 2]; 4],
+                resistance_base: [0.0; 4],
             }),
             crate::effects::Effects::default(),
         ));
@@ -3026,6 +3030,8 @@ mod tests {
                 defence_factor: 1.0,
                 attack_base: 100.0,
                 defence_base: 10.0,
+                damage_base: [[0.0; 2]; 4],
+                resistance_base: [0.0; 4],
             }),
             crate::fight::Holding(holding),
         ));
@@ -3109,6 +3115,8 @@ mod tests {
             defence_factor: 1.0,
             attack_base: 100.0,
             defence_base: 10.0,
+            damage_base: [[0.0; 2]; 4],
+            resistance_base: [0.0; 4],
         });
         let texts = Texts::of(&format!(
             "{} = Physical\n{} = ResPhys\n",
@@ -3226,6 +3234,8 @@ mod tests {
                     defence_factor: 1.0,
                     attack_base: 100.0,
                     defence_base: 10.0,
+                    damage_base: [[0.0; 2]; 4],
+                    resistance_base: [0.0; 4],
                 }),
                 crate::fight::Holding(opensacred_rules::fight::Holds::default()),
             ));
@@ -3543,6 +3553,8 @@ mod tests {
                 defence_factor: 1.0,
                 attack_base: 100.0,
                 defence_base: 10.0,
+                damage_base: [[0.0; 2]; 4],
+                resistance_base: [0.0; 4],
             }),
             crate::fight::Holding(opensacred_rules::fight::Holds::default()),
         ));
@@ -3631,6 +3643,8 @@ mod tests {
             defence_factor: 1.0,
             attack_base: 100.0,
             defence_base: 10.0,
+            damage_base: [[0.0; 2]; 4],
+            resistance_base: [0.0; 4],
         });
         let result = thrown(None, &combat, Some(&tables), Some(&sets));
         assert_eq!(

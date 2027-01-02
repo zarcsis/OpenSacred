@@ -178,12 +178,12 @@ pub fn creature_earns(points: &mut u64, level: u32, earned: u64) -> Option<u32> 
 /// The factor of the most health of a boss or a champion of class 10, the dragons and the flyers,
 /// by the difficulty (`0x5658F0` at `0x565AF1`, the doubles `0x891288`, `0x891280` and
 /// `0x8907B0`): 1.8 on bronze, 2.8 on silver, 4 from gold up ([`Rank::health`]).
-pub(super) const FLYERS_HEALTH: [f32; 3] = [1.8, 2.8, 4.0];
+pub(super) const FLYERS_HEALTH: [f64; 3] = [1.8, 2.8, 4.0];
 
 /// The types whose boss's or champion's most health is [`THRICE_HEALTH`] times its rank's factor
 /// (`0x5658F0`; docs/re/fight.md, "Bosses and champions").
 pub(super) const THRICE_HEALTHY: [u32; 3] = [701, 137, 53];
-pub(super) const THRICE_HEALTH: f32 = 3.0;
+pub(super) const THRICE_HEALTH: f64 = 3.0;
 
 /// A boss's and a champion's kill's factors of the experience (`0x57D860`; docs/re/fight.md,
 /// "Bosses and champions").
@@ -307,7 +307,7 @@ pub fn experience_with(
     if x <= 0.0 {
         x = 1.0;
     }
-    x *= decay(hero) * fade(h, rules.start_levels);
+    x = stored(f64::from(x) * decay(hero) * f64::from(fade(h, rules.start_levels)));
     whole(x.max(1.0))
 }
 
@@ -439,10 +439,13 @@ pub fn weighing(level: u32, hero: u32, (anteil, voll, upper): (f32, f32, f32)) -
     factor.max(0.04)
 }
 
-/// The decay of the experience of a hero of level `hero` (`0x57E050`): 1 up to level 99,
-/// `0.985^(H − 99)` to 124, `0.98^(H − 99)` to 149, `0.975^(H − 109)` from 150.
-pub fn decay(hero: u32) -> f32 {
-    let power = |base: f32, from: u32| base.powf(to_f32(hero.saturating_sub(from)));
+/// The decay of the experience of a hero of level `hero` (`0x57E050`, doubles `0x8912F0`–
+/// `0x891300`): 1 up to level 99, `0.985^(H − 99)` to 124, `0.98^(H − 99)` to 149,
+/// `0.975^(H − 109)` from 150.
+pub fn decay(hero: u32) -> f64 {
+    let power = |base: f64, from: u32| {
+        base.powi(i32::try_from(hero.saturating_sub(from)).unwrap_or(i32::MAX))
+    };
     match hero {
         0..=99 => 1.0,
         100..=124 => power(0.985, 99),

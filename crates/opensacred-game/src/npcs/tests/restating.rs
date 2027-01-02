@@ -398,6 +398,8 @@ fn script_records_applies_play_time_level_home_and_trades_to_in_world_entity() {
                 defence_factor: 1.0,
                 attack_base: 10.0,
                 defence_base: 10.0,
+                damage_base: [[1.0, 2.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+                resistance_base: [0.0; 4],
             }),
             fight::Ranked(fight::Rank::Common),
             Arms {
@@ -576,6 +578,8 @@ fn state_level_clears_fled_remakes_hostile_boss_items_and_honours_rank_big_and_m
                     defence_factor: 1.0,
                     attack_base: 10.0,
                     defence_base: 10.0,
+                    damage_base: [[1.0, 2.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+                    resistance_base: [0.0; 4],
                 }),
                 fight::Ranked(rank),
                 arms,
@@ -728,6 +732,8 @@ fn raised_level_clamps_grade_to_most_level() {
                 defence_factor: 1.0,
                 attack_base: 10.0,
                 defence_base: 10.0,
+                damage_base: [[1.0, 2.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+                resistance_base: [0.0; 4],
             }),
             Arms {
                 base: fight::Base::default(),
@@ -853,4 +859,146 @@ fn hero_teleport_to_6300_1425_spawns_or_moves_shaddar_and_appends_gamefinalwin81
         "{json}"
     );
     let _ = list.take();
+}
+
+#[test]
+fn rearm_updates_health_most_and_regenerates_with_item_skill_10_and_hardening_updates_on_hostility()
+{
+    // #7311: `rearm` updates `Health::most` and `Regenerates` on equipping +Endurance/+skill-10 gear.
+    let mut base = opensacred_rules::fight::Base {
+        id: 76,
+        attributes: [10, 10, 10, 10, 10, 10],
+        ..opensacred_rules::fight::Base::default()
+    };
+    base.skills[0] = 10;
+    let mut bonus_item = fight::ItemValues::default();
+    bonus_item.bonuses[0] = opensacred_rules::fight::Bonus {
+        condition: 0,
+        effect: 818, // +Endurance (a3)
+        value: 20,
+    };
+    bonus_item.bonuses[1] = opensacred_rules::fight::Bonus {
+        condition: 0,
+        effect: 609, // +skill 10
+        value: 15,
+    };
+
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::prelude::MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+    ))
+    .init_resource::<WorldInstanceSpawner>()
+    .insert_resource(fight::Rules::default())
+    .insert_resource(Npcs::with_gear(&[(1729, WEAPON, false)]))
+    .add_systems(Update, rearm);
+
+    let rules = app.world().resource::<Npcs>().fight.clone();
+    let bare_arms = Arms::for_test(base, &[], &[]);
+    let bare_most = bare_arms.most_health((1, 2), 1.0, &rules);
+    let bare_regen = bare_arms.regeneration(1, &[], &rules);
+    let (bare_combat, _) = bare_arms.fight(1, &rules);
+    let mut mind = ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [70.0, 180.0], (76, 2));
+    mind.level = 1;
+    let npc = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            bare_arms,
+            Npc::for_test(),
+            mind,
+            bare_combat,
+            fight::Health {
+                current: bare_most,
+                most: bare_most,
+                level: 1,
+            },
+            fight::Regenerates::new(bare_regen),
+            Rearms {
+                away: Vec::new(),
+                takes: vec![(1729, Hand::Right, Some(bonus_item))],
+                wears: Vec::new(),
+                disarmed: false,
+                damage_kind: 0,
+            },
+        ))
+        .id();
+    app.update();
+    let after_most = app.world().get::<fight::Health>(npc).unwrap().most;
+    let after_regen = app.world().get::<fight::Regenerates>(npc).unwrap().value;
+    assert!(
+        after_most > bare_most,
+        "rearm must raise Health::most on +Endurance/+skill-10 gear ({after_most} <= {bare_most})"
+    );
+    assert!(
+        after_regen > bare_regen,
+        "rearm must raise Regenerates on +skill-10 gear ({after_regen} <= {bare_regen})"
+    );
+
+    // #7312: turning a peaceful NPC hostile on Platinum updates `Base::hardened`, recomputing
+    // Combat speed/pace/attributes, Health::most, and Regenerates.
+    let mut world = bevy::ecs::world::World::new();
+    let plat_rules = fight::Rules(opensacred_rules::fight::Rules::at(
+        None,
+        opensacred_rules::drops::Difficulty::Platinum,
+    ));
+    let mut npcs = bare_npcs();
+    npcs.fight = plat_rules.clone();
+    world.insert_resource(npcs);
+
+    let peaceful_arms = Arms::for_test(base, &[], &[]);
+    let peaceful_most = peaceful_arms.most_health((5, 2), 1.0, &plat_rules);
+    let (peaceful_combat, _) = peaceful_arms.fight(5, &plat_rules);
+    let peaceful_regen = peaceful_arms.regeneration(5, &[], &plat_rules);
+    let mut peaceful_mind =
+        ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 2));
+    peaceful_mind.side = 3; // peaceful
+    peaceful_mind.level = 5;
+    let entity = world
+        .spawn((
+            peaceful_arms,
+            Npc::for_test(),
+            peaceful_mind,
+            peaceful_combat,
+            fight::Health {
+                current: peaceful_most,
+                most: peaceful_most,
+                level: 5,
+            },
+            fight::Regenerates::new(peaceful_regen),
+        ))
+        .id();
+    assert_eq!(
+        world.get::<Arms>(entity).unwrap().base().hardened,
+        opensacred_rules::fight::Hardened::No
+    );
+
+    // Turn hostile at runtime and refit: `Base::hardened` switches to `Platinum`, raising a3,
+    // speed, pace, and Health::most.
+    world.get_mut::<ai::Mind>(entity).unwrap().side = 2;
+    levels::refit_entity(&mut world, entity);
+    assert_eq!(
+        world.get::<Arms>(entity).unwrap().base().hardened,
+        opensacred_rules::fight::Hardened::Platinum
+    );
+    assert!(
+        world.get::<fight::Health>(entity).unwrap().most > peaceful_most,
+        "Platinum hardening must raise Health::most when NPC turns hostile"
+    );
+    assert!(
+        world.get::<fight::Combat>(entity).unwrap().0.attributes[3]
+            > peaceful_combat.0.attributes[3],
+        "Platinum hardening must raise stamina attribute a3"
+    );
+    // Turning back peaceful (e.g. effect 14 `turned`) restores `Hardened::No`.
+    world.get_mut::<ai::Mind>(entity).unwrap().turned = true;
+    levels::refit_entity(&mut world, entity);
+    assert_eq!(
+        world.get::<Arms>(entity).unwrap().base().hardened,
+        opensacred_rules::fight::Hardened::No
+    );
+    assert_eq!(
+        world.get::<fight::Health>(entity).unwrap().most,
+        peaceful_most
+    );
 }

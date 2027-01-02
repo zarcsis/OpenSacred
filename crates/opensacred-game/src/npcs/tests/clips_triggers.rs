@@ -122,6 +122,8 @@ fn script_clips_defending_cutoff_slot_172_rate_unblended_carried_and_50ms_stand_
             defence_factor: 1.0,
             attack_base: 10.0,
             defence_base: 10.0,
+            damage_base: [[1.0, 2.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+            resistance_base: [0.0; 4],
         });
         let npc_ent = world
             .spawn((
@@ -1113,6 +1115,8 @@ fn script_clips_defending_cutoff_accounts_for_game_speed_and_npc_time_and_tracks
         defence_factor: 1.0,
         attack_base: 100.0,
         defence_base: 100.0,
+        damage_base: [[0.0; 2]; 4],
+        resistance_base: [0.0; 4],
     });
     let npc = app
         .world_mut()

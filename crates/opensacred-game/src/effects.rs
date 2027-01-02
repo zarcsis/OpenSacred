@@ -841,8 +841,9 @@ fn refit_npcs(
     mut creatures: Query<
         (
             &Effects,
-            &Arms,
-            &fight::Health,
+            &mut Arms,
+            &mut fight::Health,
+            Option<&fight::Ranked>,
             &mut crate::ai::Mind,
             &mut Combat,
             &mut Npc,
@@ -851,7 +852,9 @@ fn refit_npcs(
         (Without<Body>, Changed<Effects>),
     >,
 ) {
-    for (effects, arms, health, mut mind, mut combat, mut npc, mut regenerates) in &mut creatures {
+    for (effects, mut arms, mut health, ranked, mut mind, mut combat, mut npc, mut regenerates) in
+        &mut creatures
+    {
         // The effect 13 confuses it while it holds (`+0x1F4` bit `0x20000`).
         mind.confused = effects.holds(opensacred_rules::arts::DOMINATED);
         // The effect 14 turns its sides over while it holds (its adder sets `+0x1F4` bit
@@ -865,13 +868,24 @@ fn refit_npcs(
                 mind.loses_foe();
             }
         }
+        let hardened_changed = arms.sync_hardened(&mind, &rules);
         regenerates.value = npcs::refit(
-            arms,
+            &mut arms,
             health.level,
             &rules,
             &effects.list(),
             (&mut mind, &mut combat, &mut npc),
         );
+        if hardened_changed {
+            let rank = ranked.map_or(fight::Rank::Common, |ranked| ranked.0);
+            let most = arms.most_health(
+                (health.level, mind.class),
+                rank.health(mind.creature, mind.class, &rules),
+                &rules,
+            );
+            health.most = most;
+            health.current = health.current.min(most);
+        }
     }
 }
 

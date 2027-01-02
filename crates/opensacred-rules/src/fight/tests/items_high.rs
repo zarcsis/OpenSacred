@@ -10,6 +10,8 @@ fn striking_with_and_struck_with_keep_fractional_at_unity_and_use_pre_multiplier
         defence: 28.4,
         attack_base: 26.5,
         defence_base: 28.4,
+        damage_base: [[10.0, 20.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [10.0, 0.0, 0.0, 0.0],
         damage: [[10.0, 20.0], [0.0; 2], [0.0; 2], [0.0; 2]],
         resistance: [10.0, 0.0, 0.0, 0.0],
         damping: [0; KINDS],
@@ -820,4 +822,226 @@ fn bonus_844_all_spells_applies_truncates_and_skips_dwarf_and_negatives() {
     let listed = listed_bonuses(&[single], mage.id, grown, grown);
     let entry = listed.iter().find(|b| b.effect == ALL_SPELLS).unwrap();
     assert_eq!(entry.value, 2.0);
+}
+
+#[test]
+fn combat_with_clamps_negative_g_truncates_815_820_sum_runs_class0_after_sets_and_keeps_zero_mult_bases()
+ {
+    let rules = Rules::default();
+
+    // (a) Negative g_i (e.g. item 3316's -100 on a5) clamps at -(pre_item + set_attr) in W_k/R_k.
+    let base = Base {
+        id: 1,
+        attributes: [10, 10, 10, 10, 10, 10],
+        ..Base::default()
+    };
+    let mut cursed = ItemValues::default();
+    cursed.bonuses[0] = Bonus {
+        condition: 0,
+        effect: 820,
+        value: -100,
+    };
+    cursed.bonuses[1] = Bonus {
+        condition: 0,
+        effect: 817,
+        value: -100,
+    };
+    let mut exact_clamp = ItemValues::default();
+    exact_clamp.bonuses[0] = Bonus {
+        condition: 0,
+        effect: 820,
+        value: -10,
+    };
+    exact_clamp.bonuses[1] = Bonus {
+        condition: 0,
+        effect: 817,
+        value: -10,
+    };
+    let over = combat_with(
+        &base,
+        1,
+        Holds {
+            items: vec![cursed],
+            ..Holds::default()
+        },
+        &[],
+        &[],
+        &rules,
+    );
+    let clamped = combat_with(
+        &base,
+        1,
+        Holds {
+            items: vec![exact_clamp],
+            ..Holds::default()
+        },
+        &[],
+        &[],
+        &rules,
+    );
+    assert_eq!(over.multipliers, clamped.multipliers);
+    assert_eq!(over.resistance_factors, clamped.resistance_factors);
+    // With a +20 set bonus to a5, -100 clamps at -(10 + 20) = -30 rather than -10.
+    let mut with_set = crate::set_bonuses::Stats::default();
+    with_set.attributes[5] = 20.0;
+    let over_set = combat_with(
+        &base,
+        1,
+        Holds {
+            items: vec![cursed],
+            sets: with_set,
+            ..Holds::default()
+        },
+        &[],
+        &[],
+        &rules,
+    );
+    assert!(
+        over_set.multipliers[3] < over.multipliers[3],
+        "set attribute bonus widens the negative g_i clamp bound"
+    );
+
+    // (b) 815–820 slots accumulate as `(sum + value).trunc()` in both `combat_with` and
+    // `regenerations`: with a0 = 10, +16% -> +1.6 (sum=1.0), then -7% -> -0.7 ((1.0 - 0.7).trunc()
+    // = 0.0), whereas per-slot `+= value.trunc()` would give 1.0 + 0.0 = 1.0.
+    let mut mixed = ItemValues::default();
+    mixed.bonuses[0] = Bonus {
+        condition: 0,
+        effect: (1 << 16) | 819,
+        value: 16,
+    };
+    mixed.bonuses[1] = Bonus {
+        condition: 0,
+        effect: (1 << 16) | 819,
+        value: -7,
+    };
+    let mixed_holds = Holds {
+        items: vec![mixed],
+        ..Holds::default()
+    };
+    let mixed_combat = combat_with(&base, 1, mixed_holds.clone(), &[], &[], &rules);
+    assert_eq!(mixed_combat.attributes[4], 10.0);
+    assert_eq!(regenerations(&base, 1, &mixed_holds).0, 10.0);
+
+    // (c) Creature.pak class-0 bonuses run after items and Festive sets, seeing post-item `a`.
+    let mut creature = Base {
+        id: 76,
+        attributes: [10, 10, 10, 10, 10, 10],
+        ..Base::default()
+    };
+    creature.bonus[0] = [1, 1]; // kind 1 (a0) -> target 1 (physical damage, unarmed)
+    creature.bonus_value[0] = 100;
+    creature.bonus[1] = [2, 5]; // kind 2 (a1) -> target 5 (physical resistance)
+    creature.bonus_value[1] = 100;
+    let mut plus_attr = ItemValues::default();
+    plus_attr.bonuses[0] = Bonus {
+        condition: 0,
+        effect: 815,
+        value: 20,
+    };
+    plus_attr.bonuses[1] = Bonus {
+        condition: 0,
+        effect: 817,
+        value: 20,
+    };
+    let unarmed_item = combat_with(
+        &creature,
+        1,
+        Holds {
+            items: vec![plus_attr],
+            ..Holds::default()
+        },
+        &[],
+        &[],
+        &rules,
+    );
+    // Post-item a0 = 30 -> damage_base[0] = [30/2 + 1, 30] = [16, 30] (not pre-item [6, 10]).
+    assert_eq!(unarmed_item.damage_base[0], [16.0, 30.0]);
+    let mut festive_sets = crate::set_bonuses::Stats::default();
+    festive_sets
+        .specials
+        .push(crate::set_bonuses::Special::Festive);
+    let festive = combat_with(
+        &creature,
+        1,
+        Holds {
+            items: vec![plus_attr],
+            sets: festive_sets,
+            ..Holds::default()
+        },
+        &[],
+        &[],
+        &rules,
+    );
+    // Festive sets damage[0] = [5, 10] from pre_item a0=10, then class-0 bonus adds [16, 30].
+    assert_eq!(festive.damage_base[0], [21.0, 40.0]);
+    assert!(
+        festive.resistance_base[0] > 40.0,
+        "class-0 resistance bonus must survive Festive overwrite"
+    );
+
+    // (d) Zeroed multipliers/factors still preserve base ends/resistances in `striking_with` and
+    // `struck_with`, clamped `attack_factor`/`defence_factor` do not stay negative, and `disarmed`
+    // scales `resistance_base[0]`.
+    let mut weapon = ItemValues {
+        attack: 40.0,
+        defence: 40.0,
+        damage: [[10.0, 20.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance: [25.0, 0.0, 0.0, 0.0],
+        ..ItemValues::default()
+    };
+    weapon.bonuses[0] = Bonus {
+        condition: 0x4000,
+        effect: 805,
+        value: -500,
+    };
+    weapon.bonuses[1] = Bonus {
+        condition: 0x8000,
+        effect: 805,
+        value: -500,
+    };
+    weapon.bonuses[2] = Bonus {
+        condition: 0,
+        effect: 810,
+        value: -500,
+    };
+    let debuffs = [
+        Effect::new(effects::ATTACK, -5.0),
+        Effect::new(effects::DAMAGE, -5.0),
+    ];
+    let zeroed = combat_with(
+        &base,
+        1,
+        Holds {
+            weapon: true,
+            items: vec![weapon],
+            ..Holds::default()
+        },
+        &[],
+        &debuffs,
+        &rules,
+    );
+    assert_eq!(zeroed.attack_factor, 0.0);
+    assert_eq!(zeroed.defence_factor, 0.0);
+    assert_eq!(zeroed.multipliers[0], 0.0);
+    assert_eq!(zeroed.damage[0], [0.0, 0.0]);
+    assert_eq!(zeroed.damage_base[0], [10.0, 20.0]);
+    assert_eq!(zeroed.resistance_factors[0], 0.0);
+    assert_eq!(zeroed.resistance[0], 0.0);
+    let add = AgainstClass {
+        multipliers: [0.5, 0.0, 0.0, 0.0],
+        resistance_factors: [0.5, 0.0, 0.0, 0.0],
+        attack_factor: 0.5,
+        defence_factor: 0.5,
+        ..AgainstClass::default()
+    };
+    let struck_back = zeroed.striking_with(&add);
+    assert_eq!(struck_back.damage[0], [5.0, 10.0]);
+    assert!(struck_back.attack > 0.0);
+    let defended = zeroed.struck_with(&add);
+    assert!((defended.resistance[0] - zeroed.resistance_base[0] * 0.5).abs() < 1e-4);
+    assert!(defended.defence > 0.0);
+
+    let stripped = disarmed(zeroed);
+    assert!((stripped.resistance_base[0] - zeroed.resistance_base[0] * 0.2).abs() < 1e-4);
 }

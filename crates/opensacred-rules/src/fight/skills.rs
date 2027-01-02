@@ -216,23 +216,36 @@ pub fn hero_skills(base: &Base, level: u32, holds: &Holds) -> Vec<(u8, u32)> {
 }
 
 /// [`skills()`] of a creature of `base` at level `level`, a hero or not (`hero`), that holds and
-/// wears what `holds` holds: each skill at its level and its items' and sets' bonus
-/// ([`skill_bonuses`]), at most 255, as `0x582450` reads a creature's level in a skill, its
-/// slot's base and its bonus (a follower's test of an item and of its second weapon, its fight;
-/// #2948).
+/// wears what `holds` holds (`0x5660C1`–`0x5660DD`, `0x566135`): each slot's base level plus its
+/// own slot's items' and sets' bonus ([`skill_bonuses`]) with no 255 cap (`0x566070`), including
+/// unraised NPC slots whose bonus raises their total above 0; callers of `0x582450` clamp the
+/// returned level to 255 themselves.
 pub fn skills_held(base: &Base, level: u32, hero: bool, holds: &Holds) -> Vec<(u8, u32)> {
     let bonuses = skill_bonuses(base, level, holds);
-    skills(base, level, hero)
-        .into_iter()
-        .map(|(skill, at)| {
-            let bonus = base
-                .skills
-                .iter()
-                .position(|&held| held == skill)
-                .map_or(0, |slot| u32::from(bonuses[slot]));
-            (skill, (at + bonus).min(255))
-        })
-        .collect()
+    if hero {
+        base.skills
+            .iter()
+            .zip(base.levels)
+            .enumerate()
+            .filter(|&(slot, (&skill, at))| skill != 0 && (slot < 2 || at > 0))
+            .map(|(slot, (&skill, at))| (skill, u32::from(at).max(1) + u32::from(bonuses[slot])))
+            .collect()
+    } else {
+        let raised = npc_slots(level);
+        let at = level / 3;
+        base.skills
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, &skill)| {
+                if skill == 0 {
+                    return None;
+                }
+                let base_at = if slot < raised { at } else { 0 };
+                let total = base_at + u32::from(bonuses[slot]);
+                (total > 0).then_some((skill, total))
+            })
+            .collect()
+    }
 }
 
 /// The meditation skill (`Meditation`, `0x566070` case `0xC`, `0x5679D9`–`0x567AC1`;
@@ -1178,5 +1191,113 @@ mod tests {
         );
         assert!(escort.attribute_is_blue(0));
         assert!(!escort.attribute_is_blue(1));
+    }
+
+    #[test]
+    fn skills_held_uncapped_includes_unraised_npc_slots_and_indexes_duplicate_slots() {
+        // #7311 (`0x5660C1`–`0x5660DD`, `0x566135`, `0x57C6BB`):
+        // 1. Hero and NPC `skills_held` exceed 255 without clamping; hero slots >= 2 require
+        //    `levels[slot] > 0` (`slot < 2 || at > 0`).
+        let mut hero = Base::default();
+        hero.skills[0] = 10;
+        hero.skills[2] = 9;
+        hero.skills[3] = 11;
+        hero.levels[0] = 200;
+        hero.levels[2] = 0;
+        hero.levels[3] = 3;
+        let mut plus_100 = ItemValues::default();
+        plus_100.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 609, // skill 10
+            value: 100,
+        };
+        let holds = Holds {
+            items: vec![plus_100],
+            ..Holds::default()
+        };
+        assert_eq!(hero_skills(&hero, 200, &holds), [(10, 300), (11, 3)]);
+        // Weapon/armour shortfall (`0x57C6BB`) still caps its skill lookup at 255: weapon level
+        // 300 at hero level 1 with skill 300 slows (300 > 1 + 255), whereas weapon level 256 does
+        // not (256 <= 1 + 255); negative speed bonus keeps raw speed below the 220 cap.
+        let mut heavy_sword = ItemValues {
+            class: 5,
+            ..ItemValues::default()
+        };
+        heavy_sword.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 602, // skill 3 (sword lore)
+            value: 100,
+        };
+        heavy_sword.bonuses[1] = Bonus {
+            condition: 0,
+            effect: 811, // keep raw attack speed under 220 so shortfall is observable
+            value: -80,
+        };
+        let mut sword_hero = Base {
+            id: 1,
+            ..Base::default()
+        };
+        sword_hero.skills[0] = 3;
+        sword_hero.levels[0] = 200;
+        let wielded = Wielded {
+            right_held: true,
+            right: Some(21),
+            weapons: vec![(Some(21), 1)],
+        };
+        let sword_holds = Holds {
+            weapon: true,
+            class: 1,
+            wielded: wielded.clone(),
+            items: vec![heavy_sword],
+            levels: vec![300],
+            ..Holds::default()
+        };
+        let rules = Rules::default();
+        let high_skills = hero_skills(&sword_hero, 1, &sword_holds);
+        assert_eq!(high_skills, [(3, 300)]);
+        assert_eq!(sword_holds.skill(), 3);
+        let slowed = combat_with(&sword_hero, 1, sword_holds, &high_skills, &[], &rules);
+        let light_holds = Holds {
+            weapon: true,
+            class: 1,
+            wielded,
+            items: vec![heavy_sword],
+            levels: vec![256],
+            ..Holds::default()
+        };
+        let unslowed = combat_with(&sword_hero, 1, light_holds, &high_skills, &[], &rules);
+        assert!(
+            slowed.speed < unslowed.speed,
+            "0x57C6BB shortfall must cap skill_level at 255 ({} vs {})",
+            slowed.speed,
+            unslowed.speed
+        );
+
+        // 2. NPC at level 1 (`npc_slots(1) == 0`) keeps an unraised slot raised by item bonus.
+        // Slot 2 (`skill 9`) stays excluded at level 7 (`npc_slots(7) == 2`) without a bonus.
+        let mut npc = Base::default();
+        npc.skills[0] = 10;
+        npc.skills[1] = 10;
+        npc.skills[2] = 9;
+        let mut plus_5 = ItemValues::default();
+        plus_5.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 609, // skill 10 -> applies to first slot only (slot 0)
+            value: 5,
+        };
+        let npc_holds = Holds {
+            items: vec![plus_5],
+            ..Holds::default()
+        };
+        assert_eq!(skills_held(&npc, 1, false, &npc_holds), [(10, 5)]);
+
+        // 3. Duplicate skill slots index their own `bonuses[slot]` (slot 0 gets +5, slot 1 gets 0).
+        assert_eq!(skills_held(&npc, 7, false, &npc_holds), [(10, 7), (10, 2)]);
+
+        // 4. NPC skill level > 255 is uncapped too (`200 + 100 = 300`).
+        assert_eq!(
+            skills_held(&npc, 600, false, &holds),
+            [(10, 300), (10, 200), (9, 200)]
+        );
     }
 }

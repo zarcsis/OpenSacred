@@ -832,6 +832,8 @@ fn creature_spell_casts_use_cast_speed_and_blend_while_state_9_pseudo_spells_use
             defence_factor: 1.0,
             attack_base: 10.0,
             defence_base: 10.0,
+            damage_base: [[1.0, 2.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+            resistance_base: [0.0; 4],
         });
         let entity = app
             .world_mut()
@@ -1867,6 +1869,8 @@ fn slowed_npc_includes_time_factor_in_strike_and_script_clip_blend() {
         defence_factor: 1.0,
         attack_base: 10.0,
         defence_base: 10.0,
+        damage_base: [[1.0, 2.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     });
     let target = app.world_mut().spawn(GlobalTransform::default()).id();
     let strike_player = spawn_player(app.world_mut());

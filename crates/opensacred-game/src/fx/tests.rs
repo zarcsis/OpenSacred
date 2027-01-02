@@ -210,6 +210,8 @@ fn a_creatures_small_fire_strikes_those_hostile_to_it() {
         defence_factor: 1.0,
         attack_base: 100.0,
         defence_base: 10.0,
+        damage_base: [[10.0, 20.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     });
     let health = crate::fight::Health {
         current: 50,
@@ -845,6 +847,8 @@ fn a_heros_small_fire_strikes_those_within_its_reach_on_its_level_once_a_second(
         defence_factor: 1.0,
         attack_base: 100.0,
         defence_base: 10.0,
+        damage_base: [[10.0, 20.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     });
     let mut world = World::new();
     world.init_resource::<Time>();
@@ -1458,6 +1462,8 @@ fn scorch_scales_small_fire_damage_by_base_multipliers_p_not_weapon_multipliers(
         defence_factor: 1.0,
         attack_base: 100.0,
         defence_base: 10.0,
+        damage_base: [[2.0, 4.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     });
     let mut world = World::new();
     world.init_resource::<Time>();
@@ -1605,6 +1611,8 @@ fn scorch_keeps_dead_npc_casters_fire_burning_and_strikes_turned_former_ally() {
         defence_factor: 1.0,
         attack_base: 0.0,
         defence_base: 0.0,
+        damage_base: [[0.0; 2]; 4],
+        resistance_base: [0.0; 4],
     });
     let mut caster_mind = crate::ai::Mind::new(
         Vec3::ZERO,

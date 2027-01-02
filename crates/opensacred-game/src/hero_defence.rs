@@ -433,6 +433,8 @@ mod tests {
                     defence_factor: 1.0,
                     attack_base: 100.0,
                     defence_base: 100.0,
+                    damage_base: [[0.0; 2]; 4],
+                    resistance_base: [0.0; 4],
                 }),
             ))
             .id();

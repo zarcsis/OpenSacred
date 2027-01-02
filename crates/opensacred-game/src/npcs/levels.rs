@@ -309,7 +309,7 @@ pub(super) type Taker = (
     ),
     &'static mut fight::Health,
     &'static mut fight::Combat,
-    &'static Arms,
+    &'static mut Arms,
     &'static mut Npc,
     Option<&'static crate::effects::Effects>,
     Has<crate::riding::Horse>,
@@ -335,7 +335,7 @@ pub(super) fn take_experience(
         (mind, stashed, corpse, dead),
         mut health,
         mut combat,
-        arms,
+        mut arms,
         mut npc,
         effects,
         horse,
@@ -379,7 +379,7 @@ pub(super) fn take_experience(
         grade,
         rank,
         (mind, &mut *health, &mut *combat, &mut *npc),
-        arms,
+        &mut arms,
         rules,
         &effects
             .map(crate::effects::Effects::list)
@@ -422,10 +422,10 @@ pub(crate) fn mount_earns(world: &mut bevy::prelude::World, amount: u32) {
         let mut horses = world.query::<(
             Option<&mut fight::Points>,
             (&mut ai::Mind, &mut fight::Health, &mut fight::Combat),
-            (&Arms, &mut Npc),
+            (&mut Arms, &mut Npc),
             Option<&crate::effects::Effects>,
         )>();
-        let Ok((points, (mut mind, mut health, mut combat), (arms, mut npc), effects)) =
+        let Ok((points, (mut mind, mut health, mut combat), (mut arms, mut npc), effects)) =
             horses.get_mut(world, horse)
         else {
             return;
@@ -447,7 +447,7 @@ pub(crate) fn mount_earns(world: &mut bevy::prelude::World, amount: u32) {
                 grade,
                 fight::Rank::Common,
                 (&mut *mind, &mut *health, &mut *combat, &mut *npc),
-                arms,
+                &mut arms,
                 rules,
                 &effects
                     .map(crate::effects::Effects::list)
@@ -488,11 +488,15 @@ pub(crate) fn level_follower(
         let mut creatures = world.query::<(
             &Transform,
             (&mut ai::Mind, &mut fight::Health, &mut fight::Combat),
-            (&Arms, &mut Npc),
+            (&mut Arms, &mut Npc),
             (Option<&fight::Ranked>, Option<&crate::effects::Effects>),
         )>();
-        let Ok((transform, (mut mind, mut health, mut combat), (arms, mut npc), (ranked, effects))) =
-            creatures.get_mut(world, entity)
+        let Ok((
+            transform,
+            (mut mind, mut health, mut combat),
+            (mut arms, mut npc),
+            (ranked, effects),
+        )) = creatures.get_mut(world, entity)
         else {
             return;
         };
@@ -512,7 +516,7 @@ pub(crate) fn level_follower(
             grade,
             rank,
             (&mut *mind, &mut *health, &mut *combat, &mut *npc),
-            arms,
+            &mut arms,
             rules,
             &effects
                 .map(crate::effects::Effects::list)
@@ -537,10 +541,10 @@ pub(crate) fn raised_level(world: &mut bevy::prelude::World, entity: Entity, gra
         let rules = &npcs.fight;
         let mut creatures = world.query::<(
             (&mut ai::Mind, &mut fight::Health, &mut fight::Combat),
-            (&Arms, &mut Npc),
+            (&mut Arms, &mut Npc),
             (Option<&mut fight::Ranked>, Option<&crate::effects::Effects>),
         )>();
-        let Ok(((mut mind, mut health, mut combat), (arms, mut npc), (ranked, effects))) =
+        let Ok(((mut mind, mut health, mut combat), (mut arms, mut npc), (ranked, effects))) =
             creatures.get_mut(world, entity)
         else {
             return;
@@ -558,7 +562,7 @@ pub(crate) fn raised_level(world: &mut bevy::prelude::World, entity: Entity, gra
             grade.min(opensacred_rules::fight::MOST_LEVEL),
             rank,
             (&mut *mind, &mut *health, &mut *combat, &mut *npc),
-            arms,
+            &mut arms,
             rules,
             &effects
                 .map(crate::effects::Effects::list)
@@ -618,7 +622,7 @@ pub(super) fn set_values(world: &mut bevy::prelude::World, values: &[(String, us
                 grade,
                 ranked.0,
                 (&mut mind, &mut health, &mut combat, &mut npc),
-                &arms,
+                &mut arms,
                 rules,
                 &effects
                     .map(crate::effects::Effects::list)
@@ -749,7 +753,7 @@ pub(crate) fn state_level(world: &mut bevy::prelude::World, entity: Entity, tag:
             grade,
             rank,
             (mind, &mut *health, &mut *combat, &mut *npc),
-            &arms,
+            &mut arms,
             rules,
             &effects
                 .map(crate::effects::Effects::list)
@@ -799,10 +803,11 @@ pub(super) fn relevel(
         &mut fight::Combat,
         &mut Npc,
     ),
-    arms: &Arms,
+    arms: &mut Arms,
     rules: &fight::Rules,
     effects: &[Effect],
 ) -> fight::Regenerates {
+    arms.sync_hardened(mind, rules);
     let factor = rank.health(mind.creature, mind.class, rules);
     let most = arms.most_health((grade, mind.class), factor, rules);
     *health = fight::Health {
@@ -843,12 +848,13 @@ pub(crate) fn repace(mind: &mut ai::Mind, npc: &mut Npc, pace: f32, time: f32) {
 /// [`rearm`] makes them with its weapons, and its hits' share; returns its regeneration's value
 /// with them.
 pub(crate) fn refit(
-    arms: &Arms,
+    arms: &mut Arms,
     grade: u32,
     rules: &fight::Rules,
     effects: &[Effect],
     (mind, combat, npc): (&mut ai::Mind, &mut fight::Combat, &mut Npc),
 ) -> f32 {
+    arms.sync_hardened(mind, rules);
     let (values, hits) = arms.fight_with(grade, rules, effects);
     // Keep pure computed pace (`0x585070`) separate from effect 15's time factor (`0x537160`) so
     // `npc_time::slow` does not double-scale gait clips (docs/decisions/arts.md, "Effect 15's end
@@ -858,40 +864,53 @@ pub(crate) fn refit(
     repace(mind, npc, pace, time);
     npc.hits = hits;
     *combat = values;
-    let skills = fight::skills(&arms.base, grade, arms.plain);
-    opensacred_rules::fight::regeneration_with(&arms.base, grade, &skills, effects, rules)
+    arms.regeneration(grade, effects, rules)
 }
 
-/// Recomputes `entity`'s fight values, pace and regeneration at its current level (`0x5796A0` at
-/// `0x462BA3` after a `SetNPCState` without a level tag).
+/// Recomputes `entity`'s fight values, pace, regeneration, and (when Platinum/Niobium hardening
+/// changes) most health at its current level (`0x5796A0` at `0x462BA3` after a `SetNPCState`
+/// without a level tag, and on runtime hostility changes).
 pub(crate) fn refit_entity(world: &mut bevy::prelude::World, entity: Entity) {
     if !world.contains_resource::<Npcs>() {
         return;
     }
     let regeneration = world.resource_scope(|world, npcs: bevy::prelude::Mut<Npcs>| {
         let mut creatures = world.query::<(
-            &fight::Health,
+            &mut fight::Health,
             &mut ai::Mind,
             &mut fight::Combat,
-            &Arms,
+            &mut Arms,
             &mut Npc,
+            Option<&fight::Ranked>,
             Option<&crate::effects::Effects>,
         )>();
-        let Ok((health, mut mind, mut combat, arms, mut npc, effects)) =
+        let Ok((mut health, mut mind, mut combat, mut arms, mut npc, ranked, effects)) =
             creatures.get_mut(world, entity)
         else {
             return None;
         };
+        let hardened_changed = arms.sync_hardened(&mind, &npcs.fight);
         let list = effects
             .map(crate::effects::Effects::list)
             .unwrap_or_default();
-        Some(refit(
-            arms,
+        let regen = refit(
+            &mut arms,
             health.level,
             &npcs.fight,
             &list,
             (&mut *mind, &mut *combat, &mut *npc),
-        ))
+        );
+        if hardened_changed {
+            let rank = ranked.map_or(fight::Rank::Common, |ranked| ranked.0);
+            let most = arms.most_health(
+                (health.level, mind.class),
+                rank.health(mind.creature, mind.class, &npcs.fight),
+                &npcs.fight,
+            );
+            health.most = most;
+            health.current = health.current.min(most);
+        }
+        Some(regen)
     });
     if let Some(regeneration) = regeneration
         && let Ok(mut creature) = world.get_entity_mut(entity)

@@ -646,6 +646,8 @@ mod tests {
             defence_factor: 1.0,
             attack_base: 31.0,
             defence_base: 25.5,
+            damage_base: [[4.0, 9.0], [0.0, 0.0], [1.0, 2.5], [0.0, 0.0]],
+            resistance_base: [3.0, 0.0, 0.0, 10.0],
         })
     }
 

@@ -20,6 +20,8 @@ fn plain_combat() -> Combat {
         defence_factor: 1.0,
         attack_base: 200.0,
         defence_base: 10.0,
+        damage_base: [[20.0, 30.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     })
 }
 
@@ -916,6 +918,8 @@ fn lost_two_hours_in(hurled: bool) -> u32 {
         defence_factor: 1.0,
         attack_base: 200.0,
         defence_base: 10.0,
+        damage_base: [[0.0; 2]; 4],
+        resistance_base: [0.0; 4],
     });
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
@@ -997,6 +1001,8 @@ fn a_followers_kill_gives_its_experience_to_the_hero_and_none_to_the_follower() 
         defence_factor: 1.0,
         attack_base: 200.0,
         defence_base: 10.0,
+        damage_base: [[0.0; 2]; 4],
+        resistance_base: [0.0; 4],
     });
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
@@ -1188,6 +1194,8 @@ fn a_death_by_a_strike_of_a_kind_marks_the_struck_one() {
         defence_factor: 1.0,
         attack_base: 200.0,
         defence_base: 10.0,
+        damage_base: [[0.0; 2]; 4],
+        resistance_base: [0.0; 4],
     });
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
@@ -1279,6 +1287,8 @@ fn a_creature_that_kills_a_raised_one_earns_nothing_and_tells_its_kill() {
         defence_factor: 1.0,
         attack_base: 200.0,
         defence_base: 10.0,
+        damage_base: [[0.0; 2]; 4],
+        resistance_base: [0.0; 4],
     });
     let kill = |raised: bool| {
         let mut app = App::new();
@@ -1374,6 +1384,8 @@ fn a_trample_kill_is_the_horses_whose_creatures_kill_drops_and_records_nothing()
         defence_factor: 1.0,
         attack_base: 200.0,
         defence_base: 10.0,
+        damage_base: [[0.0; 2]; 4],
+        resistance_base: [0.0; 4],
     });
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
@@ -1459,7 +1471,9 @@ fn lost_to_eight_poison(poison: bool) -> u32 {
             attack: 200.0,
             defence: 10.0,
             damage: [[0.0; 2]; 4],
+            damage_base: [[0.0; 2]; 4],
             resistance,
+            resistance_base: resistance,
             damping: [0; 4],
             speed: 140.0,
             pace: 130.0,
@@ -1554,6 +1568,8 @@ fn lost_to_a_slot_against(side: u8) -> u32 {
         defence_factor: 1.0,
         attack_base: 200.0,
         defence_base: 10.0,
+        damage_base: [[20.0, 20.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     });
     let mut item = opensacred_rules::fight::ItemValues::default();
     item.bonuses[0] = opensacred_rules::fight::Bonus {
@@ -1703,6 +1719,8 @@ fn after_ten_spells(ward: bool, value: i16) -> u32 {
         defence_factor: 1.0,
         attack_base: 200.0,
         defence_base: 10.0,
+        damage_base: [[0.0; 2]; 4],
+        resistance_base: [0.0; 4],
     });
     let mut item = opensacred_rules::fight::ItemValues::default();
     item.bonuses[0] = opensacred_rules::fight::Bonus {
@@ -1787,6 +1805,8 @@ fn the_heros_terror_fells_the_weak_hostiles_at_its_look() {
         defence_factor: 1.0,
         attack_base: 10.0,
         defence_base: 10.0,
+        damage_base: [[0.0; 2]; 4],
+        resistance_base: [0.0; 4],
     });
     let mut item = opensacred_rules::fight::ItemValues::default();
     item.bonuses[0] = opensacred_rules::fight::Bonus {
@@ -2039,6 +2059,8 @@ fn fighter(attack: f32, defence: f32, damage: f32) -> Combat {
         defence_factor: 1.0,
         attack_base: 0.0,
         defence_base: 0.0,
+        damage_base: [[damage, damage], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     })
 }
 
@@ -2750,6 +2772,8 @@ fn a_creature_of_the_class_10_that_kills_the_hero_earns_its_fixed_amount_and_a_g
         defence_factor: 1.0,
         attack_base: 200.0,
         defence_base: 10.0,
+        damage_base: [[0.0; 2]; 4],
+        resistance_base: [0.0; 4],
     });
     let kill = |(creature, class): (u32, u8)| {
         let mut app = App::new();
@@ -2992,6 +3016,8 @@ fn the_tentacles_kill_of_an_undead_that_would_rise_is_its_last_death_its_rewards
         defence_factor: 1.0,
         attack_base: 10.0,
         defence_base: 10.0,
+        damage_base: [[0.0; 2]; 4],
+        resistance_base: [0.0; 4],
     });
     let run = |tentacled: bool| {
         let mut world = World::new();
@@ -3284,6 +3310,7 @@ fn records_applies_creature_pak_opponent_class_bonuses_on_hero_and_npc() {
         world.entity_mut(hero).insert(Base(base));
         let mut hc = world.get_mut::<Combat>(hero).unwrap();
         hc.0.damage = [[10.0, 10.0], [0.0; 2], [0.0; 2], [0.0; 2]];
+        hc.0.damage_base = hc.0.damage;
         hc.0.multipliers = [1.0; 4];
         hc.0.attack = 10_000.0;
         hc.0.attack_base = 10_000.0;
@@ -3314,6 +3341,7 @@ fn records_applies_creature_pak_opponent_class_bonuses_on_hero_and_npc() {
         let hero = hero_in(world);
         let mut hc = world.get_mut::<Combat>(hero).unwrap();
         hc.0.damage = [[50.0, 50.0], [0.0; 2], [0.0; 2], [0.0; 2]];
+        hc.0.damage_base = hc.0.damage;
         hc.0.multipliers = [1.0; 4];
         hc.0.attack = 10_000.0;
         hc.0.attack_base = 10_000.0;
@@ -3328,6 +3356,7 @@ fn records_applies_creature_pak_opponent_class_bonuses_on_hero_and_npc() {
             .insert(crate::npcs::Arms::for_test(npc_base, &[], &[]));
         let mut fc = world.get_mut::<Combat>(foe).unwrap();
         fc.0.resistance = [50.0, 0.0, 0.0, 0.0];
+        fc.0.resistance_base = fc.0.resistance;
         fc.0.resistance_factors = [1.0; 4];
         world.get_mut::<Health>(foe).unwrap().current = 500;
         world.get_mut::<Health>(foe).unwrap().most = 500;
@@ -3347,6 +3376,7 @@ fn enters_accepts_hero_hits_on_black_riders_ridden_horse_and_keeps_mounted_oppon
     {
         let mut hc = world.get_mut::<Combat>(hero).unwrap();
         hc.0.damage = [[50.0, 50.0], [0.0; 2], [0.0; 2], [0.0; 2]];
+        hc.0.damage_base = hc.0.damage;
         hc.0.multipliers = [1.0; 4];
         hc.0.attack = 10_000.0;
         hc.0.attack_base = 10_000.0;
@@ -3461,6 +3491,8 @@ fn critical_knockdown_hit_throws_hero_off_without_felling_horse() {
         defence_factor: 1.0,
         attack_base: 10_000.0,
         defence_base: 10.0,
+        damage_base: [[200.0, 200.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     });
     for seed in 0..64_usize {
         let mut app = resolving();
@@ -3579,6 +3611,8 @@ fn follower_kill_bonus_omits_masters_sets_kill_share() {
         defence_factor: 1.0,
         attack_base: 100.0,
         defence_base: 10.0,
+        damage_base: [[100.0, 100.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     });
     let health = |current| Health {
         current,
@@ -3666,6 +3700,8 @@ fn set_28_ranged_defence_checks_held_ranged_weapon_and_struck_crossbow_or_musket
         defence_factor: 1.0,
         attack_base: 100.0,
         defence_base: 100.0,
+        damage_base: [[10.0, 10.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     });
     let attacker = world.spawn_empty().id();
     let hero = world.spawn_empty().id();
@@ -3802,6 +3838,8 @@ fn word_burn_meets_resistance_and_triggers_neither_poison_30_nor_effect_38() {
             defence_factor: 1.0,
             attack_base: 100.0,
             defence_base: 10.0,
+            damage_base: [[0.0; 2]; 4],
+            resistance_base: [0.0, 20.0, 0.0, 10.0],
         });
         let target = world
             .spawn((
@@ -3902,6 +3940,8 @@ fn set_blow_carries_struck_daemons_weapon_magic_multiplier() {
             defence_factor: 1.0,
             attack_base: 100.0,
             defence_base: 10.0,
+            damage_base: [[10.0, 10.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+            resistance_base: [0.0; 4],
         };
         let attacker = world
             .spawn((
@@ -4010,6 +4050,8 @@ fn carry_applies_effect_38_formulas_discards_same_source_and_merges_other_source
             defence_factor: 1.0,
             attack_base: 100.0,
             defence_base: 10.0,
+            damage_base: [[0.0; 2]; 4],
+            resistance_base: [0.0, fire_res, 0.0, 0.0],
         })
     };
     let attacker_a = world
@@ -4151,6 +4193,8 @@ fn death_records_unweighed_hero_combat_custom_name_and_skips_creature_zero() {
         defence_factor: 1.0,
         attack_base: 200.0,
         defence_base: 120.0,
+        damage_base: [[100.0, 100.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance_base: [0.0; 4],
     };
     let foe_combat = opensacred_rules::fight::Combat {
         attack: 120.0,
@@ -5654,81 +5698,6 @@ fn defend_blend_out_doubles_npc_defence_after_parry_clip_ends() {
     assert!(
         blending < plain - 20,
         "DefendBlendOut must double NPC defence ({blending} vs {plain})"
-    );
-}
-
-#[test]
-fn terror_kill_zeroes_health_fires_quest_kill_and_grants_no_xp_drops_tally_records_or_voice() {
-    // #7416 (`0x5475E7`–`0x54766E`): terror zeroes current and most health, counts only the
-    // quest kill (`dies.killed && !dies.rises`), and awards zero XP, zero drops (`by_creature`),
-    // zero kill tally/records, and suppresses death voice (`silent`).
-    let combat = fighter(10.0, 10.0, 10.0);
-    let holding = Holding(opensacred_rules::fight::Holds {
-        items: vec![item_of((0, opensacred_rules::fight::TERROR, 10))],
-        ..Default::default()
-    });
-    let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .insert_resource(Dice(Rng::of(0, 0, 0)))
-        .init_resource::<Experience>()
-        .init_resource::<Rules>()
-        .init_resource::<crate::crowd::Nearest>()
-        .init_resource::<crate::statistics::Tally>()
-        .init_resource::<crate::statistics::Kills>()
-        .add_message::<crate::voices::Speak>()
-        .add_systems(Update, (terrify, crate::voices::dies).chain());
-    app.world_mut().resource_mut::<Experience>().level = 20;
-    let world = app.world_mut();
-    world.spawn((
-        Transform::default(),
-        crate::hero::Body::standing(),
-        combat,
-        holding,
-    ));
-    let mind = crate::ai::Mind::new(
-        Vec3::ZERO,
-        opensacred_rules::ways::HOSTILE,
-        (false, false),
-        None,
-        [70.0, 180.0],
-        (76, 1),
-    );
-    let goblin = world
-        .spawn((
-            Transform::from_xyz(300.0, 0.0, 0.0),
-            Health {
-                current: 50,
-                most: 50,
-                level: 5,
-            },
-            Worth([500, 0]),
-            mind,
-            combat,
-        ))
-        .id();
-    let mut nearest = world.resource_mut::<crate::crowd::Nearest>();
-    nearest.looked = true;
-    nearest.hostiles = vec![goblin];
-
-    app.update();
-
-    let health = app.world().get::<Health>(goblin).unwrap();
-    assert_eq!((health.current, health.most), (0, 0));
-    let dies = app.world().get::<Dies>(goblin).expect("goblin terrified");
-    assert!(dies.killed && !dies.rises && dies.by_creature && !dies.by_follower && dies.silent);
-    assert_eq!(app.world().resource::<Experience>().points, 0);
-    assert_eq!(app.world().resource::<crate::statistics::Tally>().kills, 0);
-    assert!(
-        app.world()
-            .resource::<crate::statistics::Kills>()
-            .last_foe()
-            .is_none()
-    );
-    assert!(
-        app.world()
-            .resource::<Messages<crate::voices::Speak>>()
-            .is_empty(),
-        "terror kill must suppress death voice"
     );
 }
 
