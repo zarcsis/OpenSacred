@@ -182,19 +182,19 @@ pub struct Under<T> {
     pub creature: bool,
 }
 
-/// What the order of `art`, of the launch type `launch`, aims at with `under` under the cursor
-/// (`0x51D840`), its launch test skipped by Ctrl (`skipped`, [`super::launch_skipped`]): the type 3
-/// at a creature under the cursor (living or dead) else at the ground; the type 4 at a corpse; a
-/// spell of the type 5 on its caster toward the point (`0x51D850`–`0x51D8B3`); the type 2 on the
-/// maker picked, on a creature alive for the Daemon's forms ([`super::forms`],
-/// [`super::mount_turn`]), on a friend, refused on another creature, and on the maker over the
-/// ground; the boons, frenzies, bolts and glance on the maker picked; the dash at the ground; an
-/// art of the type 5 on the maker over any creature (living or dead), toward the point over empty
-/// ground (`0x51D850`–`0x51D8B3`); the type 0 at a creature under the cursor (living or dead) else
-/// at the ground (`0x51D850`–`0x51D8B3`, with self-pick dropped to 0 at `0x61762A`); any other at
-/// the hostile creature; a skipped test at the ground (docs/re/arts.md, "An art in a strike").
-pub fn aim<T>(art: u16, launch: Option<u8>, skipped: bool, under: Under<T>) -> Aim<T> {
-    use super::Style;
+/// What the order of `art`, of the launch type `launch`, by a maker of creature kind `kind`, aims
+/// at with `under` under the cursor (`0x51D840`), its launch test skipped by Ctrl (`skipped`,
+/// [`super::launch_skipped`]): the type 3 at a creature under the cursor (living or dead) else at
+/// the ground; the type 4 at a corpse; a spell of the type 5 on its caster toward the point
+/// (`0x51D850`–`0x51D8B3`); the type 2 on the maker picked, on a creature alive for the Daemon's
+/// forms (`kind == 9`, [`super::forms`], [`super::mount_turn`]), on a friend, refused on another
+/// creature (living or dead), and on the maker over the ground; an art of the type 5 on the maker
+/// over any other creature (living or dead), and toward the point over empty ground or self-pick
+/// (dropped to 0 at `0x61762A`; `0x51D850`–`0x51D8B3`); the type 0 (including `1028`/`1029` dash)
+/// at a creature under the cursor (living or dead) else at the ground (`0x51D850`–`0x51D8B3`); any
+/// other at the hostile creature; a skipped test at the ground (docs/re/arts.md, "An art in a
+/// strike").
+pub fn aim<T>(art: u16, launch: Option<u8>, kind: u32, skipped: bool, under: Under<T>) -> Aim<T> {
     let spell = art < 1000;
     match (launch, under.maker, under.hostile) {
         (Some(3), ..) => under.alive.or(under.dead).map_or(Aim::Ground, Aim::At),
@@ -202,20 +202,11 @@ pub fn aim<T>(art: u16, launch: Option<u8>, skipped: bool, under: Under<T>) -> A
         (Some(5), ..) if spell => Aim::Toward,
         (Some(2), true, _) => Aim::Itself,
         (Some(2), false, _) => match (under.alive, under.friend) {
-            (Some(creature), _) if super::forms(art) => Aim::At(creature),
+            (Some(creature), _) if kind == 9 && super::forms(art) => Aim::At(creature),
             (_, Some(friend)) => Aim::At(friend),
             _ if under.creature => Aim::WantsFriend,
             _ => Aim::Itself,
         },
-        (_, true, _)
-            if matches!(
-                super::style(art),
-                Some(Style::Boon | Style::Frenzy | Style::Bolts | Style::Glance)
-            ) =>
-        {
-            Aim::Itself
-        }
-        _ if super::style(art) == Some(Style::Dash) => Aim::Ground,
         (Some(5), _, _) if under.creature || under.dead.is_some() => Aim::Itself,
         (Some(5), _, _) => Aim::Toward,
         (Some(0), ..) => under.alive.or(under.dead).map_or(Aim::Ground, Aim::At),
@@ -460,37 +451,44 @@ mod tests {
         };
         // The point's type keeps a creature under the cursor (living or dead) else aims at the
         // ground; the dead's at a corpse or refused.
-        assert_eq!(aim(1031, Some(3), false, hostile), Aim::At(7));
-        assert_eq!(aim(1031, Some(3), false, ground), Aim::Ground);
+        assert_eq!(aim(1031, Some(3), 7, false, hostile), Aim::At(7));
+        assert_eq!(aim(1031, Some(3), 7, false, ground), Aim::Ground);
         let corpse = Under {
             dead: Some(6),
             creature: true,
             ..ground
         };
-        assert_eq!(aim(1031, Some(4), false, corpse), Aim::At(6));
-        assert_eq!(aim(1031, Some(4), false, hostile), Aim::WantsDead);
+        assert_eq!(aim(1031, Some(4), 7, false, corpse), Aim::At(6));
+        assert_eq!(aim(1031, Some(4), 7, false, hostile), Aim::WantsDead);
         // A spell of the type 5 on its caster toward the point; an art of it on the maker over a
-        // creature.
-        assert_eq!(aim(5, Some(5), false, hostile), Aim::Toward);
-        assert_eq!(aim(1030, Some(5), false, hostile), Aim::Itself);
-        assert_eq!(aim(1030, Some(5), false, ground), Aim::Toward);
-        // The friend's type: the maker, a friend, a form over any creature alive, refused on
-        // another, the maker over the ground.
-        assert_eq!(aim(1015, Some(2), false, maker), Aim::Itself);
-        assert_eq!(aim(1015, Some(2), false, friend), Aim::At(9));
-        assert_eq!(aim(crate::arts::FORM, Some(2), false, stranger), Aim::At(8));
-        assert_eq!(aim(1015, Some(2), false, stranger), Aim::WantsFriend);
-        assert_eq!(aim(1015, Some(2), false, ground), Aim::Itself);
-        // The glance picked on the maker, the dash at the ground over a creature.
-        assert_eq!(aim(1016, Some(1), false, maker), Aim::Itself);
-        assert_eq!(aim(1028, Some(0), false, hostile), Aim::Ground);
+        // creature, and toward the point over the maker itself (`0x61762A`) or empty ground.
+        assert_eq!(aim(5, Some(5), 3, false, hostile), Aim::Toward);
+        assert_eq!(aim(1030, Some(5), 7, false, hostile), Aim::Itself);
+        assert_eq!(aim(1030, Some(5), 7, false, ground), Aim::Toward);
+        assert_eq!(aim(1018, Some(5), 1, false, maker), Aim::Toward);
+        // The friend's type: the maker, a friend, a Daemon form (`kind == 9`) over any living
+        // creature, refused on another (or non-Daemon), the maker over the ground.
+        assert_eq!(aim(1015, Some(2), 2, false, maker), Aim::Itself);
+        assert_eq!(aim(1015, Some(2), 2, false, friend), Aim::At(9));
+        assert_eq!(
+            aim(crate::arts::FORM, Some(2), 9, false, stranger),
+            Aim::At(8)
+        );
+        assert_eq!(
+            aim(crate::arts::FORM, Some(2), 2, false, stranger),
+            Aim::WantsFriend
+        );
+        assert_eq!(aim(1015, Some(2), 2, false, stranger), Aim::WantsFriend);
+        assert_eq!(aim(1015, Some(2), 2, false, ground), Aim::Itself);
+        // The dash (launch type 0) preserves a creature target under the cursor (#7528).
+        assert_eq!(aim(1028, Some(0), 6, false, hostile), Aim::At(7));
         // The enemy's type at the hostile one, else nothing unless the test is skipped; the type
         // 0 at the ground.
-        assert_eq!(aim(1031, Some(1), false, hostile), Aim::At(7));
-        assert_eq!(aim(1031, Some(1), false, ground), Aim::Nothing);
-        assert_eq!(aim(1031, Some(1), true, ground), Aim::Ground);
-        assert_eq!(aim(1031, Some(0), false, ground), Aim::Ground);
-        assert_eq!(aim(1031, None, false, maker), Aim::Nothing);
+        assert_eq!(aim(1031, Some(1), 7, false, hostile), Aim::At(7));
+        assert_eq!(aim(1031, Some(1), 7, false, ground), Aim::Nothing);
+        assert_eq!(aim(1031, Some(1), 7, true, ground), Aim::Ground);
+        assert_eq!(aim(1031, Some(0), 7, false, ground), Aim::Ground);
+        assert_eq!(aim(1031, None, 7, false, maker), Aim::Nothing);
     }
 
     #[test]
@@ -647,7 +645,7 @@ mod tests {
             friend: None,
             creature: true,
         };
-        assert_eq!(aim(1000, Some(5), false, hostile), Aim::Itself);
+        assert_eq!(aim(1000, Some(5), 2, false, hostile), Aim::Itself);
         // The type 2 picked on the maker, of an art of none of the styles made on him.
         let maker = Under {
             maker: true,
@@ -656,7 +654,7 @@ mod tests {
             creature: false,
             ..hostile
         };
-        assert_eq!(aim(1031, Some(2), false, maker), Aim::Itself);
+        assert_eq!(aim(1031, Some(2), 7, false, maker), Aim::Itself);
         // Launch type 3 keeps any creature (hostile, peaceful, or corpse) under the cursor, else
         // aims at the ground (#5366).
         let peaceful = Under {
@@ -678,28 +676,28 @@ mod tests {
             friend: None,
             creature: false,
         };
-        assert_eq!(aim(1043, Some(3), false, hostile), Aim::At(7));
-        assert_eq!(aim(1043, Some(3), false, peaceful), Aim::At(8));
-        assert_eq!(aim(39, Some(3), false, corpse), Aim::At(9));
-        assert_eq!(aim(1043, Some(3), false, maker), Aim::Ground);
-        assert_eq!(aim(39, Some(3), false, ground), Aim::Ground);
+        assert_eq!(aim(1043, Some(3), 4, false, hostile), Aim::At(7));
+        assert_eq!(aim(1043, Some(3), 4, false, peaceful), Aim::At(8));
+        assert_eq!(aim(39, Some(3), 5, false, corpse), Aim::At(9));
+        assert_eq!(aim(1043, Some(3), 4, false, maker), Aim::Ground);
+        assert_eq!(aim(39, Some(3), 5, false, ground), Aim::Ground);
         // Launch type 5 over any other creature (hostile, peaceful, follower, or corpse) targets
-        // the maker itself with no turn, and over empty ground or the maker (dropped by 0x61762A
-        // for arts outside Boon/Frenzy/Bolts/Glance) aims toward the point (#5367).
+        // the maker itself, and over empty ground or the maker (dropped by 0x61762A) aims toward
+        // the point (#5367, #7528).
         let corpse_only = Under {
             creature: false,
             ..corpse
         };
-        assert_eq!(aim(1000, Some(5), false, peaceful), Aim::Itself);
-        assert_eq!(aim(1000, Some(5), false, corpse_only), Aim::Itself);
-        assert_eq!(aim(1000, Some(5), false, maker), Aim::Toward);
-        assert_eq!(aim(1000, Some(5), false, ground), Aim::Toward);
+        assert_eq!(aim(1000, Some(5), 2, false, peaceful), Aim::Itself);
+        assert_eq!(aim(1000, Some(5), 2, false, corpse_only), Aim::Itself);
+        assert_eq!(aim(1000, Some(5), 2, false, maker), Aim::Toward);
+        assert_eq!(aim(1000, Some(5), 2, false, ground), Aim::Toward);
         // Launch type 0 keeps any living or dead creature under the cursor, else aims at the
         // ground (#5367).
-        assert_eq!(aim(1085, Some(0), false, hostile), Aim::At(7));
-        assert_eq!(aim(1085, Some(0), false, peaceful), Aim::At(8));
-        assert_eq!(aim(1085, Some(0), false, corpse_only), Aim::At(9));
-        assert_eq!(aim(1085, Some(0), false, maker), Aim::Ground);
-        assert_eq!(aim(1085, Some(0), false, ground), Aim::Ground);
+        assert_eq!(aim(1085, Some(0), 8, false, hostile), Aim::At(7));
+        assert_eq!(aim(1085, Some(0), 8, false, peaceful), Aim::At(8));
+        assert_eq!(aim(1085, Some(0), 8, false, corpse_only), Aim::At(9));
+        assert_eq!(aim(1085, Some(0), 8, false, maker), Aim::Ground);
+        assert_eq!(aim(1085, Some(0), 8, false, ground), Aim::Ground);
     }
 }

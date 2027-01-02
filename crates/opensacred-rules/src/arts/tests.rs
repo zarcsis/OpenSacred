@@ -4030,3 +4030,244 @@ fn class_art_applicability_helpers_match_tables_and_rules() {
     assert!(!class_admits_art(45, 4, &tables));
     assert!(!class_admits_art(5, 0, &tables));
 }
+
+#[test]
+fn choices_aim_handles_type_5_self_click_dash_targets_and_daemon_forms_kind() {
+    // #7528 (`0x51D840`, `0x61762A`):
+    // - Self-click (`maker: true`) on launch-5 weapon arts returns `Toward` (self-pick dropped to 0);
+    //   clicking another creature (living or dead) returns `Itself`.
+    // - Launch-0 `Style::Dash` (`1028`/`1029`) preserves creature target (`At`) and returns
+    //   `Ground` on empty ground or self-click.
+    // - Launch-2 `forms(art)` bypasses friend check only for Daemon (`kind == 9`) over a living
+    //   creature, refusing corpses (`creature: true`, `alive: None`) and non-Daemon kinds.
+    let empty = || Under::<u32> {
+        maker: false,
+        hostile: None,
+        dead: None,
+        alive: None,
+        friend: None,
+        creature: false,
+    };
+    // Type-5 weapon art self-click vs empty vs living vs dead-only.
+    for art in [1018, 1019, 1044, 1047, 1082, 1089, 1094] {
+        assert_eq!(
+            aim(
+                art,
+                Some(5),
+                2,
+                false,
+                Under {
+                    maker: true,
+                    ..empty()
+                }
+            ),
+            Aim::Toward,
+            "{art} self-click"
+        );
+        assert_eq!(aim(art, Some(5), 2, false, empty()), Aim::Toward);
+        assert_eq!(
+            aim(
+                art,
+                Some(5),
+                2,
+                false,
+                Under {
+                    creature: true,
+                    ..empty()
+                }
+            ),
+            Aim::Itself
+        );
+        assert_eq!(
+            aim(
+                art,
+                Some(5),
+                2,
+                false,
+                Under {
+                    dead: Some(7),
+                    ..empty()
+                }
+            ),
+            Aim::Itself
+        );
+    }
+    // Type-5 spell always returns `Toward` even over a creature.
+    assert_eq!(
+        aim(
+            36,
+            Some(5),
+            5,
+            false,
+            Under {
+                creature: true,
+                ..empty()
+            }
+        ),
+        Aim::Toward
+    );
+    // Launch-0 `Style::Dash` (`1028`/`1029`) keeps living and dead creature targets.
+    for dash in [1028, 1029] {
+        assert_eq!(
+            aim(
+                dash,
+                Some(0),
+                6,
+                false,
+                Under {
+                    alive: Some(11),
+                    creature: true,
+                    ..empty()
+                }
+            ),
+            Aim::At(11)
+        );
+        assert_eq!(
+            aim(
+                dash,
+                Some(0),
+                7,
+                false,
+                Under {
+                    dead: Some(12),
+                    creature: true,
+                    ..empty()
+                }
+            ),
+            Aim::At(12)
+        );
+        assert_eq!(aim(dash, Some(0), 6, false, empty()), Aim::Ground);
+    }
+    // Launch-2 forms bypass restricted to `kind == 9` over living creatures alone.
+    for form in [1097, 1098, 1099, 1100] {
+        assert_eq!(
+            aim(
+                form,
+                Some(2),
+                9,
+                false,
+                Under {
+                    alive: Some(5),
+                    creature: true,
+                    ..empty()
+                }
+            ),
+            Aim::At(5)
+        );
+        assert_eq!(
+            aim(
+                form,
+                Some(2),
+                2,
+                false,
+                Under {
+                    alive: Some(5),
+                    creature: true,
+                    ..empty()
+                }
+            ),
+            Aim::WantsFriend
+        );
+        assert_eq!(
+            aim(
+                form,
+                Some(2),
+                9,
+                false,
+                Under {
+                    dead: Some(5),
+                    creature: true,
+                    ..empty()
+                }
+            ),
+            Aim::WantsFriend
+        );
+    }
+    // Launch-2 on self, friend, non-friend, empty ground.
+    assert_eq!(
+        aim(
+            1015,
+            Some(2),
+            2,
+            false,
+            Under {
+                maker: true,
+                ..empty()
+            }
+        ),
+        Aim::Itself
+    );
+    assert_eq!(
+        aim(
+            1015,
+            Some(2),
+            2,
+            false,
+            Under {
+                alive: Some(3),
+                friend: Some(3),
+                creature: true,
+                ..empty()
+            }
+        ),
+        Aim::At(3)
+    );
+    assert_eq!(aim(1015, Some(2), 2, false, empty()), Aim::Itself);
+    // Launch 1, 3, 4 and skipped.
+    assert_eq!(
+        aim(
+            1059,
+            Some(1),
+            2,
+            false,
+            Under {
+                hostile: Some(9),
+                ..empty()
+            }
+        ),
+        Aim::At(9)
+    );
+    assert_eq!(aim(1059, Some(1), 2, true, empty()), Aim::Ground);
+    assert_eq!(aim(1059, Some(1), 2, false, empty()), Aim::Nothing);
+    assert_eq!(
+        aim(
+            1043,
+            Some(3),
+            4,
+            false,
+            Under {
+                alive: Some(8),
+                ..empty()
+            }
+        ),
+        Aim::At(8)
+    );
+    assert_eq!(
+        aim(
+            1043,
+            Some(3),
+            4,
+            false,
+            Under {
+                dead: Some(8),
+                ..empty()
+            }
+        ),
+        Aim::At(8)
+    );
+    assert_eq!(aim(1043, Some(3), 4, false, empty()), Aim::Ground);
+    assert_eq!(
+        aim(
+            1034,
+            Some(4),
+            7,
+            false,
+            Under {
+                dead: Some(4),
+                ..empty()
+            }
+        ),
+        Aim::At(4)
+    );
+    assert_eq!(aim(1034, Some(4), 7, false, empty()), Aim::WantsDead);
+}

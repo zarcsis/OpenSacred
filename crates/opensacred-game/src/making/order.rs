@@ -280,7 +280,10 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     if raises {
         let level = body.level();
         let Some((at, _)) = corpses.get(making.target).ok().filter(|(_, corpse)| {
-            arts::raises(corpse.class, corpse.creature, corpse.dialogue, false)
+            let follower = followers.contains(making.target)
+                || corpse.flags & opensacred_rules::minds::FOLLOWS != 0;
+            corpse.level == level
+                && arts::raises(corpse.class, corpse.creature, corpse.dialogue, follower)
         }) else {
             info!("making: {} finds no dead creature to raise", making.art);
             refuse(commands);
@@ -307,10 +310,19 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     // regeneration, the hero standing (`0x51D840`).
     if arts::style(making.art) == Some(Style::Mortar) {
         let level = body.level();
-        let aimed = creatures.get(making.target).ok().map(|(_, at, ..)| {
-            let on = ways.get(making.target).map_or(level, |way| way.level);
-            (at.translation(), on)
-        });
+        let aimed = creatures
+            .get(making.target)
+            .ok()
+            .map(|(_, at, ..)| {
+                let on = ways.get(making.target).map_or(level, |way| way.level);
+                (at.translation(), on)
+            })
+            .or_else(|| {
+                corpses
+                    .get(making.target)
+                    .ok()
+                    .map(|(at, corpse)| (at.translation(), corpse.level))
+            });
         let point = aimed.or_else(|| {
             making
                 .point
@@ -569,7 +581,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             making.point
         };
         if let Some(toward) = toward
-            && let Some(turn) = arts::mount_turn(arts.kind, making.art, false)
+            && let Some(turn) = arts::mount_turn(arts.kind, making.art, direct_target.is_some())
             && let Some(facing) =
                 crate::riding::mount_facing(toward - here, turn, (arts.kind, mount))
         {
@@ -581,13 +593,14 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         // point (docs/re/arts.md, "The maker's turn"); one made on himself, of no point,
         // keeps his facing (docs/decisions/arts.md, "Self-made arts keep the maker's
         // facing"). The changeling, made where she stands, turns her to its creature
-        // first, else to its point (`0x5131C7` to `0x513299`, #4124).
+        // first, else to its point (`0x5131C7` to `0x513299`, #4124); Daemon forms `1097`–`1100`
+        // turn on foot to `making.point` even over a creature (`0x51BE8D`–`0x51C586`).
         let toward = if raises {
             corpses
                 .get(making.target)
                 .ok()
                 .map(|(at, _)| at.translation())
-        } else if arts::style(making.art) == Some(Style::Breath) {
+        } else if arts::style(making.art) == Some(Style::Breath) || daemon_form {
             making.point
         } else if changeling || direct_art {
             direct_target.or(making.point)

@@ -158,14 +158,14 @@ pub(crate) fn aim(
     let Ok(ray) = camera.viewport_to_world(view, cursor) else {
         return;
     };
-    // Redirect a mounted non-hero's horse (or its Alt label) to its rider (`0x611E70`;
-    // docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)"), leaving a hero-ridden
-    // horse unredirected.
+    // Redirect any ridden horse (or its Alt label) to its rider (`0x611E70`, `0x61762A`;
+    // docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)"): a mounted foe's horse
+    // redirects to the foe, and the hero's own ridden horse redirects to the hero so self-pick is
+    // dropped like clicking the hero directly.
     let under = under.0.map(|entity| {
         ridden
             .get(entity)
             .ok()
-            .filter(|ridden| !heroes.contains(ridden.rider))
             .map_or(entity, |ridden| ridden.rider)
     });
     let picked = under.and_then(|entity| {
@@ -241,6 +241,7 @@ pub(crate) fn aim(
         let aimed = arts::aim(
             art,
             launch,
+            arts.kind,
             skips,
             arts::Under {
                 maker: on_hero,
@@ -248,17 +249,25 @@ pub(crate) fn aim(
                 dead,
                 alive,
                 friend,
-                creature: other.is_some_and(|entity| creatures.contains(entity)),
+                creature: other
+                    .is_some_and(|entity| creatures.contains(entity) || corpses.contains(entity)),
             },
         );
         // The order's target, the place the hero walks to where the art is not ready, its point,
-        // and any launch-type refusal (`WantsDead`/`WantsFriend` go through `arts::click` so an
-        // unready click still walks without Ctrl or does nothing under Ctrl, and a ready click
-        // stops via `stand_refused`; `0x51D840`).
+        // and any launch-type refusal (`WantsDead`, `WantsFriend`, and `Nothing` go through
+        // `arts::click` so an unready click still walks without Ctrl or does nothing under Ctrl,
+        // and a ready click stops via `stand_refused`; `0x51D840`). Daemon `1094` and forms
+        // `1097`–`1100` keep `Some(ground)` on `Aim::Itself` because their own cases turn her to
+        // the cursor point (`0x51BC5E`, `0x51BE8D`–`0x51C586`).
         let (target, place, point, aim_refusal) = match aimed {
             Aim::Ground => (hero, ground, Some(ground), None),
             Aim::Toward => (hero, at.translation(), Some(ground), None),
-            Aim::Itself => (hero, at.translation(), None, None),
+            Aim::Itself => (
+                hero,
+                at.translation(),
+                (arts.kind == 9 && (art == 1094 || arts::forms(art))).then_some(ground),
+                None,
+            ),
             Aim::At((entity, place)) => (entity, place, Some(ground), None),
             Aim::WantsDead => (
                 other.unwrap_or(hero),
@@ -272,7 +281,12 @@ pub(crate) fn aim(
                 Some(ground),
                 Some("wants a friend, or the hero himself, under the cursor"),
             ),
-            Aim::Nothing => continue,
+            Aim::Nothing => (
+                other.unwrap_or(hero),
+                alive.or(dead).map_or(ground, |(_, place)| place),
+                Some(ground),
+                Some("wants an enemy under the cursor"),
+            ),
         };
         // The class of what the hero holds, which the launch test asks (`0x546F80(0)`).
         let class = holding.map_or(0, |holding| holding.class);
@@ -306,6 +320,55 @@ pub(crate) fn aim(
                 opensacred_rules::arts::launch_refused(launch, body.level(), target_level)
             }) {
                 break 'refusal Some("on another level");
+            }
+            // Case 4 (`0x51DF69`): refuses dead followers, dialogue NPCs, class 10, and creature 55.
+            if launch == Some(4)
+                && let Ok((_, _, corpse)) = corpses.get(target)
+            {
+                let follower = followers.contains(target)
+                    || corpse.flags & opensacred_rules::minds::FOLLOWS != 0;
+                if !arts::raises(corpse.class, corpse.creature, corpse.dialogue, follower) {
+                    break 'refusal Some("corpse cannot be raised");
+                }
+            }
+            // Mortar 1086 (`0x51D840`): wants its living/corpse target or picked ground point on
+            // the hero's floor, and in a dungeon a straight flight way to it.
+            if arts::style(art) == Some(Style::Mortar) {
+                let level = body.level();
+                let mortar_point = (target != hero)
+                    .then(|| {
+                        creatures
+                            .get(target)
+                            .ok()
+                            .map(|(_, at, ..)| {
+                                let on = ways.get(target).map_or(level, |way| way.level);
+                                (at.translation(), on)
+                            })
+                            .or_else(|| {
+                                corpses
+                                    .get(target)
+                                    .ok()
+                                    .map(|(_, at, corpse)| (at.translation(), corpse.level))
+                            })
+                    })
+                    .flatten()
+                    .unwrap_or((ground, ground_level));
+                let reaches = heights
+                    .as_deref()
+                    .map_or(mortar_point.1 == level, |heights| {
+                        let here = at.translation();
+                        let dungeon = dungeons
+                            .as_deref()
+                            .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
+                        mortar_reaches((here, level), mortar_point, dungeon, |cell| {
+                            heights
+                                .straight_level(cell, level)
+                                .is_some_and(|at| heights.flown_onto(cell, at, dungeon))
+                        })
+                    });
+                if !reaches {
+                    break 'refusal Some("mortar point off floor or blocked");
+                }
             }
             // An art on an enemy wants a line of sight or a way to it (`0x51DD7B`, `0x51DDC5`,
             // #3361); refused, the hero's own play blends his stance in (`hero::run`;
@@ -389,22 +452,6 @@ pub(crate) fn aim(
                     standing,
                 ) {
                     Ok(()) => {
-                        // A self-boon's target is its maker (launch type 5, `0x51D840`; launch
-                        // type 2 arts such as 1015/1016 may also target a follower).
-                        let target = if matches!(
-                            arts::style(art),
-                            Some(
-                                Style::Boon
-                                    | Style::Frenzy
-                                    | Style::Bolts
-                                    | Style::Glance
-                                    | Style::Dash
-                            )
-                        ) {
-                            hero
-                        } else {
-                            target
-                        };
                         info!("making: the hero makes {art} on {target}");
                         let mut ordered = commands.entity(hero);
                         ordered
@@ -420,7 +467,10 @@ pub(crate) fn aim(
                             ordered.insert(PointLevel(ground_level));
                         }
                     }
-                    Err(why) => info!("making: {why}"),
+                    Err(why) => {
+                        info!("making: {why}");
+                        stand_refused(&mut commands, hero, &mut body, spell);
+                    }
                 }
             }
         }

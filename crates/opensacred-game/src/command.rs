@@ -1311,9 +1311,15 @@ fn make_art(
         .next()
         .map(|(hero, transform)| (hero, transform.translation))
         .ok_or("the hero is not in the world yet")?;
-    // An art under way keeps its order, as the right button leaves it (`making::aim`).
-    if world.get::<crate::making::Playing>(hero).is_some() {
+    // An art under way or ordered keeps its order, as the right button leaves it (`making::aim`),
+    // and a deaf hero (`+0x200` bit `0x10` or held) drops the order (`0x52FDFE`).
+    if world.get::<crate::making::Playing>(hero).is_some()
+        || world.get::<crate::making::Making>(hero).is_some()
+    {
         return Err("the hero is still making an art".into());
+    }
+    if world.get::<crate::hero::Deaf>(hero).is_some() {
+        return Err("the hero is deaf to arts right now".into());
     }
     if let Some(cell) = at_cell {
         let (x, y) = cell_at(world, Some(cell))?;
@@ -4237,5 +4243,30 @@ mod tests {
                 )
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn make_art_refuses_while_hero_has_making_or_is_deaf() {
+        // #7528 (d) (`0x52FDFE`): `make_art` refuses while an order (`Making`) is pending or
+        // while the hero is `hero::Deaf`.
+        let mut world = World::new();
+        let hero = world.spawn((Transform::default(), Body::standing())).id();
+        world.insert_resource(crate::arts::HeroArts::default());
+        world.entity_mut(hero).insert(crate::making::Making {
+            art: 1059,
+            target: hero,
+            point: None,
+            level: None,
+        });
+        assert!(make_art(&mut world, 1059, Some(ArtTarget::SelfHero), None).is_err());
+
+        world
+            .entity_mut(hero)
+            .remove::<crate::making::Making>()
+            .insert(crate::hero::Deaf);
+        assert!(make_art(&mut world, 1059, Some(ArtTarget::SelfHero), None).is_err());
+
+        world.entity_mut(hero).remove::<crate::hero::Deaf>();
+        assert!(make_art(&mut world, 1059, Some(ArtTarget::SelfHero), None).is_ok());
     }
 }
