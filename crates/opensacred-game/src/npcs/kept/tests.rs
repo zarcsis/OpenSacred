@@ -507,3 +507,96 @@ fn away_npc_goto_and_resumed_teleport_update_kept_went_and_refile_by_sector() {
     assert_eq!(npcs.by_sector.get(&(4, 5)), Some(&vec![0]));
     assert!(npcs.by_sector.get(&(2, 3)).is_none_or(Vec::is_empty));
 }
+
+#[test]
+fn switched_kept_archer_reloads_with_mind_ranged_matching_rebuilt_bow_arms() {
+    use crate::names::{Id, Named, NamesPlugin};
+    let mut app = App::new();
+    app.add_plugins(NamesPlugin);
+    let world = app.world_mut();
+    let mut npcs = bare_npcs();
+    npcs.placements = vec![Placement::default()];
+    world.insert_resource(npcs);
+    world.add_observer(keep);
+
+    let foe = world.spawn(Named(Id::Born(9))).id();
+    // Archer 308 starts with a bow, then switches to melee (`ranged == false, takes_bow == true`).
+    let mut mind = ai::Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (true, false),
+        None,
+        [70.0, 180.0],
+        (308, 2),
+    );
+    mind.ranged = true;
+    mind.armed = true;
+    assert!(mind.send_at(foe));
+    let mut rng = opensacred_rules::spawning::Script::new(vec![1, 0, 1]);
+    let sight = opensacred_rules::minds::Pursuit {
+        here: opensacred_rules::minds::Spot::new(0.0, 0.0),
+        hero: opensacred_rules::minds::Spot::new(100.0, 0.0),
+        walk: None,
+        striking: false,
+        health: Some((100, 100)),
+        target_makes: false,
+        listed: None,
+        targeted: true,
+        hero_size: opensacred_rules::minds::SIZE,
+        outdoors: true,
+        fly_slot: false,
+        ghost: false,
+        ground: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: true,
+        held: None,
+        hired: false,
+        boss: false,
+        target_level: 1,
+        heading: opensacred_rules::minds::Spot::new(1.0, 0.0),
+        time: 1.0,
+        intruder: false,
+    };
+    assert!(matches!(
+        mind.thinks.pursue(&sight, || true, &mut rng),
+        Some(opensacred_rules::minds::Pursues::ToMelee(Some(_)))
+    ));
+    assert!(!mind.ranged && mind.takes_bow());
+
+    let archer = world
+        .spawn((
+            Named(Id::Placed(0)),
+            Placed {
+                at: (0, 0),
+                source: Source::Kept(0),
+            },
+            Transform::from_xyz(400.0, 0.0, 400.0),
+            crowd::InTheWay::of(0, 0x1, None),
+            fight::Health {
+                current: 72,
+                most: 72,
+                level: 3,
+            },
+            mind,
+            Strikes::at(foe, 0),
+        ))
+        .id();
+    leave(world, &[archer]);
+    world.despawn(archer);
+
+    // Reloading the sector rebuilds original bow `Arms` and applies `TakesUp` (`#7303`).
+    let left = world.resource::<Npcs>().left[&0].clone();
+    let reloaded = world
+        .spawn((Named(Id::Placed(0)), Arms::holding_bow(3000), TakesUp(left)))
+        .id();
+    take_up(world);
+    let arms = world.get::<Arms>(reloaded).unwrap();
+    let mind = world.get::<ai::Mind>(reloaded).unwrap();
+    assert_eq!(mind.ranged, arms.ranged());
+    assert!(mind.ranged && mind.armed && !mind.takes_bow());
+    assert!(
+        world.get::<Strikes>(reloaded).is_none(),
+        "stale melee strike must be cleared when bow arms are restored"
+    );
+}

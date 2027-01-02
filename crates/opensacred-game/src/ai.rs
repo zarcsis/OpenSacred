@@ -1426,11 +1426,12 @@ fn line_passes(
         .is_some_and(|at| test(cell, at))
 }
 
-/// Each creature that went for a door in its way, once it stands, opens it within 300 of it on
-/// its layer or the ground and the first floor either way (`opensacred_rules::minds::opens`):
-/// the event `0x21` of a creature that is no hero (`Swing::to`), which opens the closed door
-/// that a hero marked; then it takes the AI's state 0 again, whose choice looks for the hero
-/// anew (`0x53A170`).
+/// Each creature that went for a door in its way (`0x53A170` sub-state 2, `0x53BD9D`): on a layer
+/// that does not meet the door's (`0x53BDD4`–`0x53BDF4`, `opensacred_rules::minds::meets`), it
+/// stops immediately whether walking or standing (`0x54E6D0(1, 0)`); while walking on a meeting
+/// layer it waits (`0x53BE0F`); once standing, it opens the door within 300 of it
+/// (`opensacred_rules::minds::opens`), sending the non-hero event `0x21` (`Swing::to`), and takes
+/// AI state 0 again (`0x53A170`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -1439,18 +1440,38 @@ fn open(
     mut commands: Commands,
     doors: Query<(&Object, &Layered), With<Door>>,
     mut creatures: Query<
-        (Entity, &Transform, &Layered, &mut Mind),
-        (Without<Walk>, Without<crate::sectors::OffTimer>),
+        (Entity, &Transform, &Layered, &mut Mind, Has<Walk>),
+        Without<crate::sectors::OffTimer>,
     >,
 ) {
-    for (entity, transform, layered, mut mind) in &mut creatures {
-        let Some(door) = mind.opening.take() else {
+    for (entity, transform, layered, mut mind, walking) in &mut creatures {
+        let Some(door) = mind.opening else {
             continue;
         };
-        mind.left_door();
         let Ok((at, door_layer)) = doors.get(door) else {
+            if walking {
+                mind.stop();
+                commands.entity(entity).remove::<Walk>();
+            } else {
+                mind.opening = None;
+                mind.left_door();
+            }
             continue;
         };
+        if !opensacred_rules::minds::meets(layered.layer, door_layer.layer) {
+            debug!(
+                "ai: {entity} on layer {} stops short of {door} on layer {}",
+                layered.layer, door_layer.layer
+            );
+            mind.stop();
+            commands.entity(entity).remove::<Walk>();
+            continue;
+        }
+        if walking {
+            continue;
+        }
+        mind.opening = None;
+        mind.left_door();
         let here = transform.translation;
         if opens(spot(here), layered.layer, spot(at.at), door_layer.layer) {
             debug!("ai: {entity} opens {door} in its way");

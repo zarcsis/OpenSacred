@@ -3675,6 +3675,60 @@ fn mark_8_magician_redirected_to_hero_on_another_floor_and_pseudo_spells_are_ref
     );
 }
 
+#[test]
+fn walking_npc_opening_door_stops_immediately_on_floor_mismatch() {
+    // #7305 (`0x53BDD4`–`0x53BDF4`): `ai::open` stops a walking NPC immediately when its floor
+    // no longer meets the door's, and lets it walk on while layers meet.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins).add_systems(Update, open);
+    let door_at = at_cell(10.0, 10.0);
+    let door = app
+        .world_mut()
+        .spawn((
+            Door::for_test(false),
+            Object {
+                at: door_at,
+                level: None,
+            },
+            crate::buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+        ))
+        .id();
+    let spawn_walker = |app: &mut App, layer: i32| {
+        let mut mind = Mind::new(door_at, 0x1, (true, false), None, [70.0, 180.0], (76, 2));
+        mind.opening = Some(door);
+        app.world_mut()
+            .spawn((
+                Transform::from_translation(door_at + Vec3::X * 50.0),
+                crate::buildings::Layered {
+                    building: (layer > 0).then_some((0, 0)),
+                    layer,
+                    open: false,
+                },
+                mind,
+                Walk::to(door_at, None, 70.0),
+            ))
+            .id()
+    };
+    let floor_two = spawn_walker(&mut app, 2);
+    let floor_one = spawn_walker(&mut app, 1);
+    app.update();
+
+    assert!(app.world().get::<Walk>(floor_two).is_none());
+    assert_eq!(app.world().get::<Mind>(floor_two).unwrap().opening, None);
+    assert!(app.world().get::<Swing>(door).is_none());
+
+    // Floor 1 meets ground 0: walking NPC keeps walking and keeps `mind.opening`.
+    assert!(app.world().get::<Walk>(floor_one).is_some());
+    assert_eq!(
+        app.world().get::<Mind>(floor_one).unwrap().opening,
+        Some(door)
+    );
+}
+
 mod disarm;
 
 mod combat;
