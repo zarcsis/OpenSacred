@@ -209,6 +209,10 @@ pub struct Doing {
     /// A dryad ghost's dummy's ghost (#3768).
     #[entities]
     ghost: Option<crate::dryad_ghosts::SavedGhost>,
+    /// Active effect-62 burns owned by this creature (`burns::Burns`, #7542).
+    #[serde(default)]
+    #[entities]
+    burns: Option<crate::burns::SavedBurns>,
     /// Its effects, their sources by their names.
     #[entities]
     effects: Option<Effects>,
@@ -291,6 +295,7 @@ impl Doing {
                 .and_then(|_| world.get_resource::<crate::combos::ComboRun>())
                 .copied()
                 .filter(|run| *run != crate::combos::ComboRun::default()),
+            burns: saved::<crate::burns::Burns>(world, entity, &at),
             // The hero's effects and knock-downs' marks live in `saves::Hero` alone so `resume`
             // resolves and cleans them once without `doings::give` overwriting them.
             effects: (!is_hero)
@@ -406,6 +411,7 @@ impl Doing {
             }
             None => None,
         };
+        put::<crate::burns::Burns>(&mut creature, self.burns, &at);
         if !hero {
             put::<Effects>(&mut creature, self.effects, &at);
             put::<KnockMarks>(&mut creature, self.marks, &at);
@@ -632,7 +638,7 @@ pub static DERIVED: std::sync::LazyLock<[&'static str; 58]> = std::sync::LazyLoc
 });
 
 /// The components that a creature's [`Doing`] keeps, by their types' paths.
-pub static SAVED: std::sync::LazyLock<[&'static str; 60]> = std::sync::LazyLock::new(|| {
+pub static SAVED: std::sync::LazyLock<[&'static str; 61]> = std::sync::LazyLock::new(|| {
     [
         std::any::type_name::<crate::ai::Mind>(),
         std::any::type_name::<crate::ai::Woken>(),
@@ -690,6 +696,7 @@ pub static SAVED: std::sync::LazyLock<[&'static str; 60]> = std::sync::LazyLock:
         std::any::type_name::<crate::fight::Unfought>(),
         std::any::type_name::<crate::followers::Follower>(),
         std::any::type_name::<crate::dryad_ghosts::Ghost>(),
+        std::any::type_name::<crate::burns::Burns>(),
         std::any::type_name::<crate::effects::Effects>(),
         std::any::type_name::<crate::fight::KnockMarks>(),
         std::any::type_name::<crate::health_rings::Ring>(),

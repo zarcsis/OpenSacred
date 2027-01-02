@@ -975,6 +975,7 @@ fn a_slide_goes_from_its_kickers_place_and_ends_where_its_kicker_is_gone_or_itse
             .id();
         world.entity_mut(entity).insert(Knocked {
             by: by.unwrap_or(entity),
+            origin: None,
             left: 1_000.0,
             held: 0.0,
             throw: None,
@@ -1028,6 +1029,7 @@ fn a_thrown_creature_knocks_another_within_the_sum_of_their_sizes_on_the_same_fl
             crate::arrows::Size(30.0),
             Knocked {
                 by: thrower,
+                origin: None,
                 left: 0.0,
                 held: 2.0,
                 throw: Some(arts::Flight::new([10.0, 0.0], arts::THROW_RISE)),
@@ -1849,6 +1851,7 @@ fn the_roar_knocks_back_the_hostiles_about_its_friend_at_its_first_tick_past_its
         world.get::<Knocked>(near),
         Some(&Knocked {
             by: stage.hero,
+            origin: None,
             left: to_f32(arts::roar_knockback(&record, level)),
             held: arts::roar_hold(&record, level),
             throw: None,
@@ -2671,15 +2674,20 @@ fn the_daemons_ring_of_poison_burns_the_hostiles_within_its_reach_once_at_her_ac
     };
     let record = weapon_art(1101, [10.0, 10.0], [0.0; 2], ([3, 0], [1, 0]));
     let level = 2;
+    let cell_centre = crate::paths::centre(crate::paths::cell_of(0.0, 0.0));
+    let centre = Vec3::new(cell_centre.x, 0.0, cell_centre.y);
     let mut stage = Stage::new(9, record.clone());
+    stage
+        .app
+        .add_systems(Update, crate::burns::ring_burns.after(make));
     stage.app.insert_resource(ring_data(350));
     let reach = 350.0 + crate::arrows::size(0);
-    let near = stage.creature(Vec3::X * (reach - 10.0), true, 40);
+    let near = stage.creature(centre + Vec3::X * (reach - 10.0), true, 40);
     // Beyond its reach, peaceful, dead, or on another floor: none burns (#5391).
-    stage.creature(Vec3::Z * (reach + 10.0), true, 40);
-    stage.creature(Vec3::X * 100.0, false, 40);
-    stage.creature(Vec3::Z * 100.0, true, 0);
-    let other_floor = stage.creature(Vec3::X * 100.0, true, 40);
+    stage.creature(centre + Vec3::Z * (reach + 10.0), true, 40);
+    stage.creature(centre + Vec3::X * 100.0, false, 40);
+    stage.creature(centre + Vec3::Z * 100.0, true, 0);
+    let other_floor = stage.creature(centre + Vec3::X * 100.0, true, 40);
     stage
         .app
         .world_mut()
@@ -2711,6 +2719,7 @@ fn the_daemons_ring_of_poison_burns_the_hostiles_within_its_reach_once_at_her_ac
     assert_eq!(burns(&stage), Some(vec![(near, poison, 3, seconds)]));
     let rings = stage.drain::<crate::poison_rings::Made>();
     assert_eq!(rings.len(), 1);
+    assert_eq!(rings[0].at, centre, "1008 spawns at cast cell's centre");
     assert!(stage.regenerating());
     // Once.
     stage.run(0.9, true);
@@ -2718,10 +2727,13 @@ fn the_daemons_ring_of_poison_burns_the_hostiles_within_its_reach_once_at_her_ac
 
     // Custom item 1008 size (420) in `tables/items.ron` expands the ring's reach (#6769).
     let mut modded = Stage::new(9, record.clone());
+    modded
+        .app
+        .add_systems(Update, crate::burns::ring_burns.after(make));
     modded.app.insert_resource(ring_data(420));
     let modded_reach = 420.0 + crate::arrows::size(0);
-    let reached = modded.creature(Vec3::X * (modded_reach - 10.0), true, 40);
-    modded.creature(Vec3::Z * (modded_reach + 10.0), true, 40);
+    let reached = modded.creature(centre + Vec3::X * (modded_reach - 10.0), true, 40);
+    modded.creature(centre + Vec3::Z * (modded_reach + 10.0), true, 40);
     modded.play(Playing {
         style: Style::Ring,
         level,
@@ -2732,14 +2744,17 @@ fn the_daemons_ring_of_poison_burns_the_hostiles_within_its_reach_once_at_her_ac
 
     // Absent item 1008 falls back to `arrows::size(0)` (50.0) rather than hardcoded 350.0.
     let mut fallback = Stage::new(9, record);
-    let beyond_fallback = fallback.creature(Vec3::X * 200.0, true, 40);
+    fallback
+        .app
+        .add_systems(Update, crate::burns::ring_burns.after(make));
+    let beyond_fallback = fallback.creature(centre + Vec3::X * 200.0, true, 40);
     fallback.play(Playing {
         style: Style::Ring,
         level,
         ..Playing::stand_in(beyond_fallback)
     });
     fallback.run(1.05 - arts::DAEMON_ACTS, true);
-    assert_eq!(burns(&fallback), Some(vec![]));
+    assert_eq!(burns(&fallback), None);
 }
 
 /// The right button's world ([`aim`]): the Gladiator at `here` with his `Attacke` 1059, of the
@@ -4530,6 +4545,7 @@ fn hurled_1013_and_kicks_1060_1072_use_group_zero_and_short_kick_clears_knocked(
     stage.app.world_mut().get_mut::<Mind>(foe).unwrap().level = 1;
     stage.app.world_mut().entity_mut(foe).insert(Knocked {
         by: stage.hero,
+        origin: None,
         left: 80.0,
         held: 0.0,
         throw: None,

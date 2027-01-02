@@ -300,6 +300,7 @@ pub(super) fn roar(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 if knocks_back(&mut dice.0, playing.level, mind, is_boss(ranks, entity)) {
                     commands.entity(entity).queue(stop).insert(Knocked {
                         by: hero,
+                        origin: None,
                         left,
                         held,
                         throw: None,
@@ -405,6 +406,7 @@ pub(super) fn hurl(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         target_commands.insert((
             Knocked {
                 by: hero,
+                origin: None,
                 left: 0.0,
                 held: hold,
                 throw: Some(arts::Flight::new(along.into(), arts::THROW_RISE)),
@@ -569,6 +571,7 @@ pub(super) fn kick(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     hit_clip(commands, playing.target, to_f32(left));
                     commands.entity(playing.target).queue(stop).insert(Knocked {
                         by: hero,
+                        origin: None,
                         left: to_f32(left),
                         held: 0.0,
                         throw: None,

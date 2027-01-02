@@ -133,9 +133,13 @@ pub(crate) fn leap(
 /// striking what it meets, and is held as a stunned creature is.
 #[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Knocked {
-    /// Its kicker, from whose place it slides.
+    /// Its kicker, from whose place it slides unless `origin` pins a fixed FX object point.
     #[serde(with = "crate::names::required")]
     pub by: Entity,
+    /// Fixed knock origin for FX objects (`0x5B1F91`, blast `1168`), overriding `by`'s live
+    /// transform when present.
+    #[serde(default)]
+    pub origin: Option<Vec3>,
     /// How far it has still to slide, in world units.
     pub left: f32,
     /// How long it is held at least beyond the event's own 3 s (the roar's,
@@ -203,11 +207,11 @@ pub(crate) fn hit_clip(commands: &mut Commands, entity: Entity, strength: f32) {
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
 )]
-pub(super) fn knock(
+pub(crate) fn knock(
     mut commands: Commands,
     time: Res<Time>,
     heights: Res<crate::terrain::Heights>,
-    places: Query<&GlobalTransform>,
+    (places, playings): (Query<&GlobalTransform>, Query<&Playing>),
     mut knocked: Query<(
         Entity,
         &mut Transform,
@@ -280,7 +284,9 @@ pub(super) fn knock(
                     target: other,
                     share: 1.0,
                     ranged: false,
-                    art: None,
+                    // `0x56B130`: flung hit takes the arts' roll while the thrower is still
+                    // playing an art, and lands without a roll once no art plays.
+                    art: playings.get(knock.by).ok().map(|playing| playing.level),
                     fixed: None,
                     kind: fight::Kind::Flung,
                     word: fight::Word::None,
@@ -292,6 +298,7 @@ pub(super) fn knock(
                 commands.entity(other).queue(stop).insert((
                     Knocked {
                         by: knock.by,
+                        origin: None,
                         left: 0.0,
                         held: arts::BOWL_HOLD,
                         throw: Some(arts::bowled(flight.velocity, to_it)),
@@ -322,11 +329,14 @@ pub(super) fn knock(
             continue;
         }
         // Its count run out, its kicker gone or itself, the slide ends (`0x594D12`–`0x594F12`).
-        let from = places
-            .get(knock.by)
-            .ok()
-            .filter(|_| knock.left > 0.0 && knock.by != entity);
-        let Some(from) = from.map(GlobalTransform::translation) else {
+        let from = if knock.left > 0.0 && knock.by != entity {
+            knock
+                .origin
+                .or_else(|| places.get(knock.by).ok().map(GlobalTransform::translation))
+        } else {
+            None
+        };
+        let Some(from) = from else {
             commands.entity(entity).remove::<Knocked>();
             continue;
         };

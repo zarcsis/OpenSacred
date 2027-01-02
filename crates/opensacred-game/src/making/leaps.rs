@@ -59,6 +59,7 @@ pub(super) fn charge(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         animations,
         factors,
         creatures,
+        dying,
         hits,
         blows,
         leaps,
@@ -109,12 +110,22 @@ pub(super) fn charge(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             return;
         }
         playing.struck = 1;
+        // Flies toward the order's creature whether alive or dead (`0x519C09`), else the point.
         let target = creatures
             .get(playing.target)
             .ok()
-            .filter(|(.., health)| health.current > 0);
-        let to = target.map_or(playing.point, |(_, at, ..)| at.translation());
-        let within = target.map(|(_, _, mind, _)| reach(mind));
+            .map(|(_, at, mind, _)| (at.translation(), mind))
+            .or_else(|| {
+                dying
+                    .get(playing.target)
+                    .ok()
+                    .and_then(|(_, at, mind, stashed)| {
+                        let mind = mind.or(stashed.map(|stashed| &stashed.mind))?;
+                        Some((at.translation(), mind))
+                    })
+            });
+        let to = target.map_or(playing.point, |(at, _)| at);
+        let within = target.map(|(_, mind)| reach(mind));
         let [x, z] = arts::jump_landing(here.xz().into(), to.xz().into(), within);
         let (time, peak) = arts::charge_flight((to - here).xz().length());
         commands.entity(hero).insert(Leap {
@@ -197,6 +208,7 @@ pub(super) fn charge(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     playing.length = length;
     playing.seconds = length / played.max(f32::EPSILON);
     playing.clip = Some(clip);
+    playing.stance = None;
     playing.struck = 2;
     playing.act();
 }

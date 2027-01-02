@@ -221,14 +221,17 @@ fn spread(
                 blasting.art_level,
                 mind,
                 crate::making::is_boss(&ranks, target),
-            ) {
-                // Its hit clip `0xAF` at three times the rate (#3141).
+            ) && opensacred_rules::arts::knock_plays_hit_clip(blasting.blast.strength)
+            {
+                // Its hit clip `0xAF` at three times the rate (#3141) and event 3 from the FX
+                // object's fixed point `blasting.at` (`0x5B1F91`), only when strength > 10.
                 crate::making::hit_clip(&mut commands, target, blasting.blast.strength);
                 commands
                     .entity(target)
                     .queue(crate::making::stop)
                     .insert(crate::making::Knocked {
                         by: blasting.caster,
+                        origin: Some(blasting.at),
                         left: blasting.blast.strength,
                         held: 0.0,
                         throw: None,
@@ -612,5 +615,78 @@ mod tests {
         let single = run(false);
         let dual = run(true);
         assert!((dual - single * 0.5).abs() < 1e-6, "{dual} vs {single}");
+    }
+
+    #[test]
+    fn blast_knocks_from_fixed_origin_and_gates_on_strength_above_10() {
+        // #7542 (b) (`0x5B1F91`): blast 1168 knocks away from fixed `blasting.at` (not the
+        // moved Daemon) and only inserts `Knocked` when `strength > 10`.
+        let mut weak = app();
+        let daemon = weak
+            .world_mut()
+            .spawn((
+                crate::hero::Body::standing(),
+                Transform::from_xyz(500.0, 0.0, 0.0),
+                GlobalTransform::from_xyz(500.0, 0.0, 0.0),
+            ))
+            .id();
+        let target = creature(&mut weak, (2, 10), Vec3::new(50.0, 0.0, 0.0), None, true);
+        let weak_blast = Blasting::new(
+            daemon,
+            Blast {
+                most: 200.0,
+                factor: 1.5,
+                strength: 10.0,
+            },
+            None,
+            2,
+            Vec3::ZERO,
+        );
+        weak.world_mut().spawn(weak_blast);
+        run_to(&mut weak, 0.5);
+        assert!(
+            weak.world().get::<crate::making::Knocked>(target).is_none(),
+            "strength == 10 must not insert Knocked"
+        );
+        assert!(
+            weak.world()
+                .get::<crate::hit_clips::HitClipAsked>(target)
+                .is_none(),
+            "strength == 10 must not ask hit clip"
+        );
+
+        let mut strong = app();
+        let daemon = strong
+            .world_mut()
+            .spawn((
+                crate::hero::Body::standing(),
+                Transform::from_xyz(500.0, 0.0, 0.0),
+                GlobalTransform::from_xyz(500.0, 0.0, 0.0),
+            ))
+            .id();
+        let target = creature(&mut strong, (2, 10), Vec3::new(50.0, 0.0, 0.0), None, true);
+        strong.world_mut().spawn(blast(daemon));
+        run_to(&mut strong, 0.5);
+        let knocked = strong
+            .world()
+            .get::<crate::making::Knocked>(target)
+            .unwrap();
+        assert_eq!(knocked.origin, Some(Vec3::ZERO));
+        // Even with Daemon far to the right (+500), sliding moves target away from origin (0 -> +X).
+        strong
+            .world_mut()
+            .insert_resource(crate::terrain::Heights::row(&[]));
+        strong.add_systems(Update, crate::making::knock_for_test);
+        strong.update();
+        let x = strong
+            .world()
+            .get::<Transform>(target)
+            .unwrap()
+            .translation
+            .x;
+        assert!(
+            x > 50.0,
+            "target must slide away from blasting.at (0) toward +X, not away from moved Daemon (+500); got x={x}"
+        );
     }
 }

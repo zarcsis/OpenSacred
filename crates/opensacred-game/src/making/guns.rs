@@ -54,7 +54,7 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         bones,
         worn,
         hits,
-        blows,
+        blows: _,
         ranks,
         sizes,
         ways,
@@ -125,27 +125,38 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             .map(|(entity, ..)| entity)
             .collect()
     };
+    let hero_level = body.level();
     let cannon_hostile_near = |from: Vec2, to: Vec2| -> Vec<(Entity, Vec3, &Mind, bool)> {
         let mut found: Vec<(Entity, Vec3, &Mind, bool)> = creatures
             .iter()
             .filter(|&(entity, at, mind, _)| {
+                let entity_level = ways.get(entity).ok().map(|way| way.level).unwrap_or(None);
                 let size = sizes.get(entity).map_or(crate::arrows::size(0), |s| s.0);
-                arts::line_strikes(
-                    (flat(at.translation().xz()), size),
-                    mind.hostile(),
-                    (flat(from), flat(to)),
-                )
+                heights.same_floor_number(entity_level, hero_level)
+                    && arts::line_strikes(
+                        (flat(at.translation().xz()), size),
+                        mind.hostile(),
+                        (flat(from), flat(to)),
+                    )
             })
             .map(|(entity, at, mind, health)| (entity, at.translation(), mind, health.current > 0))
             .collect();
         found.extend(dying.iter().filter_map(|(entity, at, mind, stashed)| {
             let mind = mind.or(stashed.map(|stashed| &stashed.mind))?;
+            let entity_level = corpses
+                .get(entity)
+                .ok()
+                .map(|(_, corpse)| corpse.level)
+                .or_else(|| stashed.map(|stashed| stashed.way.level))
+                .or_else(|| ways.get(entity).ok().map(|way| way.level))
+                .unwrap_or(None);
             let size = sizes.get(entity).map_or(crate::arrows::size(0), |s| s.0);
-            arts::line_strikes(
-                (flat(at.translation().xz()), size),
-                mind.hostile(),
-                (flat(from), flat(to)),
-            )
+            (heights.same_floor_number(entity_level, hero_level)
+                && arts::line_strikes(
+                    (flat(at.translation().xz()), size),
+                    mind.hostile(),
+                    (flat(from), flat(to)),
+                ))
             .then(|| (entity, at.translation(), mind, false))
         }));
         found
@@ -174,27 +185,29 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 end(commands);
                 return;
             }
+            if playing.struck != 1 {
+                return;
+            }
             match Flames::at(left, runs) {
                 Flames::Wait => {}
                 Flames::End => {
-                    if playing.struck == 1 {
-                        playing.struck = 2;
-                        playing.act();
-                    }
+                    playing.struck = 2;
+                    playing.act();
                 }
                 Flames::Burn => {
                     let fire =
                         arts::gun_damage(record.value_58, playing.level, multipliers[1], gun);
                     let seconds = to_f32(arts::flame_seconds(&record, playing.level));
                     let from = here.xz();
-                    // On his layer and reached by a straight way with the flyer's flag from him
-                    // (`0x517027`, `0x4FCC80` flag 1; #3143).
+                    // On his floor byte (`+0x24`, `0x5FFC70`) and reached by a straight way with
+                    // the flyer's flag from him (`0x517027`, `0x4FCC80` flag 1; #3143).
                     let level = body.level();
                     let dungeon = dungeons
                         .as_deref()
                         .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
                     let reached = |entity: Entity| {
-                        ways.get(entity).is_ok_and(|way| way.level == level)
+                        ways.get(entity)
+                            .is_ok_and(|way| heights.same_floor_number(way.level, level))
                             && creatures.get(entity).is_ok_and(|(_, at, ..)| {
                                 crate::paths::straight(from, at.translation().xz(), |cell| {
                                     heights
@@ -372,12 +385,7 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     gun,
                     entity == playing.target,
                 );
-                if alive {
-                    blows.write(crate::sfx::Blow::Swing {
-                        striker: hero,
-                        air: None,
-                    });
-                }
+                // `0x517814` sends event 5 directly, bypassing `0x4EA3F0` (no `Blow::Swing`).
                 hits.write(fight::Hit {
                     attacker: hero,
                     target: entity,
@@ -398,6 +406,7 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     hit_clip(commands, entity, arts::CANNON_KNOCK);
                     commands.entity(entity).queue(stop).insert(Knocked {
                         by: hero,
+                        origin: None,
                         left: arts::CANNON_KNOCK,
                         held: 0.0,
                         throw: None,

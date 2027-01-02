@@ -112,7 +112,7 @@ use crate::{arts, drops, making};
 /// save is a ZIP of RON parts read by field name, and a load refuses one only where a part does
 /// not read, never for its version alone (docs/decisions/saves.md, "A save of any version
 /// loaded").
-pub const VERSION: u32 = 177;
+pub const VERSION: u32 = 178;
 
 /// The first save version whose entity references use version-independent 1-based [`Refs`]
 /// indices rather than opaque Bevy 0.20 `Entity::to_bits()` values.
@@ -687,6 +687,8 @@ pub struct Things {
     pub bolts: Vec<crate::bolts::SavedBolt>,
     /// The blasts spreading (#3765).
     pub blasts: Vec<crate::blast::SavedBlasting>,
+    /// Active Daemon poison rings (object 1008) waiting to burn (#7542).
+    pub poison_rings: Vec<crate::burns::PoisonRing>,
     /// The things thrown and shot (#3769): the mortar's shells, the hero's hurled weapon, the
     /// spits, the creatures' daggers, the creatures' casts' objects, the summonings and the
     /// skulls.
@@ -713,6 +715,7 @@ impl MapEntities for Things {
         self.stuck.map_entities(mapper);
         self.bolts.map_entities(mapper);
         self.blasts.map_entities(mapper);
+        self.poison_rings.map_entities(mapper);
         self.shells.map_entities(mapper);
         self.hurled.map_entities(mapper);
         self.spits.map_entities(mapper);
@@ -741,6 +744,7 @@ fn things_of(world: &mut bevy::prelude::World, refs: &mut Refs) -> Things {
             stuck,
             bolts,
             blasts,
+            poison_rings: crate::burns::saved_rings(world),
             shells: crate::guns::saved(world),
             hurled: crate::hurled::saved(world),
             spits: crate::spits::saved(world),
@@ -2025,6 +2029,7 @@ pub(crate) fn resume(world: &mut bevy::prelude::World) {
     crate::arrows::again(world, (things.arrows, things.stuck));
     crate::bolts::again(world, things.bolts);
     crate::blast::again(world, things.blasts);
+    crate::burns::again_rings(world, things.poison_rings);
     crate::guns::again(world, things.shells);
     crate::hurled::again(world, things.hurled);
     crate::spits::again(world, things.spits);

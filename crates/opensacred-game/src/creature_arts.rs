@@ -1019,6 +1019,7 @@ fn kick(
                         .queue(crate::making::stop)
                         .insert(crate::making::Knocked {
                             by: entity,
+                            origin: None,
                             left,
                             held: 0.0,
                             throw: None,
@@ -2450,6 +2451,7 @@ mod tests {
             .queue(crate::making::stop)
             .insert(crate::making::Knocked {
                 by: target,
+                origin: None,
                 left: 200.0,
                 held: 0.0,
                 throw: None,
@@ -3570,6 +3572,7 @@ mod tests {
                 target_mind,
                 crate::making::Knocked {
                     by: Entity::PLACEHOLDER,
+                    origin: None,
                     left: 80.0,
                     held: 0.0,
                     throw: None,

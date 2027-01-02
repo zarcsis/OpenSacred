@@ -287,6 +287,7 @@ impl Effects {
     }
 
     /// The seconds the first effect of `id` still holds.
+    #[cfg(test)]
     pub fn left(&self, id: u32) -> Option<f32> {
         self.0
             .iter()

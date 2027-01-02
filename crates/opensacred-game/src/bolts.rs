@@ -1095,6 +1095,7 @@ fn fly(
                     commands.entity(target).queue(crate::making::stop).insert(
                         crate::making::Knocked {
                             by: bolt.shooter,
+                            origin: None,
                             left,
                             held: 0.0,
                             throw: None,

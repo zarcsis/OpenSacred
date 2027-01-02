@@ -243,6 +243,7 @@ fn the_dwarfs_hurl_throws_its_living_target_holds_and_strikes_it_and_ends_at_the
         world.get::<Knocked>(goblin),
         Some(&Knocked {
             by: stage.hero,
+            origin: None,
             left: 0.0,
             held: arts::hurl_hold(level, mind.level),
             throw: Some(arts::Flight::new(along.into(), arts::THROW_RISE)),
@@ -287,6 +288,7 @@ fn the_dwarfs_hurl_throws_its_living_target_holds_and_strikes_it_and_ends_at_the
         world.get::<Knocked>(corpse),
         Some(&Knocked {
             by: stage.hero,
+            origin: None,
             left: 0.0,
             held: 0.0,
             throw: Some(arts::Flight::new(along.into(), arts::THROW_RISE)),
@@ -360,6 +362,7 @@ fn the_dwarfs_cannon_strikes_each_hostile_near_its_line_and_knocks_it_back_unhel
             world.get::<Knocked>(knocked),
             Some(&Knocked {
                 by: stage.hero,
+                origin: None,
                 left: arts::CANNON_KNOCK,
                 held: 0.0,
                 throw: None,
@@ -634,18 +637,27 @@ fn the_dwarfs_gun_rundum_shoots_its_target_then_those_gathered_at_its_hit_points
     });
     stage.run(0.1, true);
     assert!(stage.drain::<crate::sfx::Gunfire>().is_empty());
-    // Its first two points passed at one tick: two shots.
+    // Two hit points passed at one tick: fires at most one shot per world tick (`0x515C21`).
     stage.run(0.4, true);
-    assert_eq!(stage.struck(), [target, gathered[0]]);
-    assert_eq!(stage.drain::<crate::sfx::Gunfire>().len(), 2);
+    assert_eq!(stage.struck(), [target]);
+    assert_eq!(stage.drain::<crate::sfx::Gunfire>().len(), 1);
     assert!(stage.regenerating());
+    stage.run(0.45, true);
+    assert_eq!(stage.struck(), [gathered[0]]);
+    assert_eq!(stage.drain::<crate::sfx::Gunfire>().len(), 1);
     // Between the ticks none.
     stage.run(0.62, false);
     assert!(stage.struck().is_empty());
-    // The rest, the last at no one, toward the order's point.
+    // Remaining shots one per world tick, the fifth at no one toward the order's point.
     stage.run(0.7, true);
-    assert_eq!(stage.struck(), gathered[1..]);
-    assert_eq!(stage.drain::<crate::sfx::Gunfire>().len(), 3);
+    assert_eq!(stage.struck(), [gathered[1]]);
+    assert_eq!(stage.drain::<crate::sfx::Gunfire>().len(), 1);
+    stage.run(0.75, true);
+    assert_eq!(stage.struck(), [gathered[2]]);
+    assert_eq!(stage.drain::<crate::sfx::Gunfire>().len(), 1);
+    stage.run(0.8, true);
+    assert!(stage.struck().is_empty());
+    assert_eq!(stage.drain::<crate::sfx::Gunfire>().len(), 1);
     let rotation = stage
         .app
         .world()
@@ -2003,6 +2015,7 @@ fn leap_and_thrown_knocked_keep_shadow_plane_on_ground_and_clear_on_landing() {
             crate::shadows::Casts,
             Knocked {
                 by: thrower,
+                origin: None,
                 left: 0.0,
                 held: 2.0,
                 throw: Some(arts::Flight::new([100.0, 0.0], arts::THROW_RISE)),
@@ -2382,4 +2395,319 @@ fn dwarf_gun_arts_1078_1079_1080_emit_ranged_hits_while_melee_1079_emits_melee()
         hits[0].ranged,
         "Dwarf gun Attacke (1080) must emit ranged hit"
     );
+}
+
+#[test]
+fn dwarf_cannon_flamer_gun_rundum_and_flung_hits_follow_original() {
+    // #7541 (a, b, c, d, e):
+    // (a) Cannon filters by floor and emits no `Blow::Swing` (`0x517814`).
+    let cannon_rec = weapon_art(1087, [9.0, 13.5], [9.0, 13.5], ([0; 2], [0; 2]));
+    let mut stage = Stage::new(8, cannon_rec);
+    stage.app.insert_resource(crate::terrain::Heights::row(&[]));
+    let same_floor = stage.creature(Vec3::X * 200.0, true, 40);
+    let other_floor = stage.creature(Vec3::X * 220.0, true, 40);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(other_floor)
+        .insert(crate::crowd::InTheWay::of(0, 0, Some((0, 0, 1))));
+    stage.play(Playing {
+        style: Style::Cannon,
+        points: vec![0.43],
+        level: 3,
+        ..Playing::stand_in(same_floor)
+    });
+    stage.run(0.5, true); // flash
+    stage.run(0.8, true); // shoot
+    let hits = stage.drain::<fight::Hit>();
+    assert_eq!(
+        hits.iter().map(|h| h.target).collect::<Vec<_>>(),
+        [same_floor]
+    );
+    assert!(
+        stage.drain::<crate::sfx::Blow>().is_empty(),
+        "cannon 1087 must emit no Blow::Swing"
+    );
+
+    // (b) Flamer matches same floor number across neighbouring buildings (`0x5FFC70`), and
+    // (c) Flamer does not burn before `struck == 1` (`0x516D45`).
+    use opensacred_data::world::{Building, Cell, Layer, LayerCell, SIDE, Sector};
+    let open = Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let layer_cell = LayerCell {
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let layer = |x: u32, y: u32| Layer {
+        x,
+        y,
+        width: 3,
+        height: 3,
+        cells: vec![layer_cell; 9],
+    };
+    let mut heights = crate::terrain::Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells: vec![open; SIDE * SIDE],
+        statics: Vec::new(),
+        layers: vec![layer(2, 4), layer(5, 4), layer(5, 4)],
+        buildings: vec![
+            Building {
+                cell: u16::try_from(4 * SIDE + 2).unwrap(),
+                floors: vec![1],
+                heights: vec![0],
+                open: false,
+            },
+            Building {
+                cell: u16::try_from(4 * SIDE + 5).unwrap(),
+                floors: vec![2, 3],
+                heights: vec![0, 1],
+                open: false,
+            },
+        ],
+    });
+    let flamer_rec = weapon_art(1085, [0.0; 2], [9.0, 13.5], ([3, 0], [1, 0]));
+    let mut stage = Stage::new(8, flamer_rec);
+    stage.app.insert_resource(heights);
+    let hero_pos = crate::paths::centre((3, 5));
+    let foe_pos = crate::paths::centre((6, 5));
+    {
+        let world = stage.app.world_mut();
+        world.get_mut::<Transform>(stage.hero).unwrap().translation =
+            Vec3::new(hero_pos.x, 0.0, hero_pos.y);
+        world
+            .get_mut::<Body>(stage.hero)
+            .unwrap()
+            .set_level(Some((0, 0, 1)));
+    }
+    let same_f1 = stage.creature(Vec3::new(foe_pos.x, 0.0, foe_pos.y), true, 40);
+    let other_f2 = stage.creature(Vec3::new(foe_pos.x, 0.0, foe_pos.y), true, 40);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(same_f1)
+        .insert(crate::crowd::InTheWay::of(0, 0, Some((0, 0, 2))));
+    stage
+        .app
+        .world_mut()
+        .entity_mut(other_f2)
+        .insert(crate::crowd::InTheWay::of(0, 0, Some((0, 0, 3))));
+    let hero = stage.hero;
+    stage.play(Playing {
+        style: Style::Flamer,
+        // First hit point at 0.55 (> 0.35): at done = 0.40 (`left = 0.60 < 0.65`), struck == 0
+        // so it must NOT burn before struck == 1!
+        points: vec![0.55],
+        level: 2,
+        ..Playing::stand_in(hero)
+    });
+    stage.run(0.40, true);
+    assert_eq!(stage.playing().map(|p| p.struck), Some(0));
+    assert!(
+        stage.app.world().get::<crate::burns::Burns>(hero).is_none(),
+        "flamer must not burn before struck == 1"
+    );
+    // Past first hit point (0.55): struck == 1, burns same_f1 across neighbouring building, skips other_f2.
+    stage.run(0.60, true);
+    let burned: Vec<Entity> = stage
+        .app
+        .world()
+        .get::<crate::burns::Burns>(hero)
+        .expect("flamer burns same floor number across neighbouring buildings")
+        .burning()
+        .iter()
+        .map(|&(e, _)| e)
+        .collect();
+    assert_eq!(burned, [same_f1]);
+
+    // (d) Gun `Rundum` fires at most 1 shot per world tick (`0x515C21`).
+    let rundum_rec = weapon_art(arts::DWARF_RUNDUM, [1.0, 0.1], [0.0; 2], ([0; 2], [0; 2]));
+    let mut stage = Stage::new(8, rundum_rec);
+    let holds = opensacred_rules::fight::Holds {
+        gun: true,
+        ..Default::default()
+    };
+    stage
+        .app
+        .world_mut()
+        .entity_mut(stage.hero)
+        .insert(fight::Holding(holds));
+    let target = stage.creature(Vec3::X * 150.0, true, 40);
+    stage.play(Playing {
+        style: Style::Rundum,
+        points: vec![0.2, 0.3, 0.4],
+        level: 1,
+        ..Playing::stand_in(target)
+    });
+    // Jump past all 3 hit points in one tick: fires only shot 0 on tick 1, shot 1 on tick 2.
+    stage.run(0.6, true);
+    assert_eq!(stage.playing().map(|p| p.fired), Some(1));
+    assert_eq!(stage.drain::<fight::Hit>().len(), 1);
+    stage.run(0.65, true);
+    assert_eq!(stage.playing().map(|p| p.fired), Some(2));
+
+    // (e) `1083` flung hit sets `art: Some(level)` while hero plays an art (`0x56B130`).
+    let run_flung = |with_playing: bool| -> Option<u32> {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(crate::terrain::Heights::row(&[]))
+            .add_message::<fight::Hit>()
+            .add_systems(Update, flights::knock);
+        let world = app.world_mut();
+        let thrower = world.spawn(GlobalTransform::default()).id();
+        if with_playing {
+            world.entity_mut(thrower).insert(Playing {
+                level: 7,
+                ..Playing::stand_in(Entity::PLACEHOLDER)
+            });
+        }
+        let flyer_mind = Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8));
+        world.spawn((
+            Transform::from_xyz(10.0, 0.0, 0.0),
+            crate::crowd::InTheWay::of(0, 0, None),
+            Knocked {
+                by: thrower,
+                origin: None,
+                left: 0.0,
+                held: 2.0,
+                throw: Some(arts::Flight::new([100.0, 0.0], arts::THROW_RISE)),
+                unheld: false,
+            },
+            flyer_mind.clone(),
+        ));
+        world.spawn((
+            Transform::from_xyz(20.0, 0.0, 0.0),
+            crate::crowd::InTheWay::of(0, 0, None),
+            flyer_mind,
+            Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+        ));
+        world
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_millis(50));
+        app.update();
+        let hits: Vec<fight::Hit> = app
+            .world_mut()
+            .resource_mut::<Messages<fight::Hit>>()
+            .drain()
+            .collect();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].kind, fight::Kind::Flung);
+        hits[0].art
+    };
+    assert_eq!(run_flung(true), Some(7));
+    assert_eq!(run_flung(false), None);
+}
+
+#[test]
+fn daemon_1091_resets_stale_stance_flies_to_dead_target_and_non_daemon_1101_uses_unit_mult() {
+    // #7542 (a): 1091 flies toward dead target (`Dies` + `Stashed`, `0x519C09`) and resets stale
+    // `playing.stance = Some(2)` to `None` upon landing (`0x519E87`).
+    let record = weapon_art(1091, [1.35, 0.15], [150.0, 2.0], ([400, 20], [0; 2]));
+    let mut stage = Stage::new(9, record.clone());
+    let corpse_at = Vec3::X * 260.0;
+    let corpse = stage.creature(corpse_at, true, 0);
+    {
+        let world = stage.app.world_mut();
+        let mind = world.entity_mut(corpse).take::<Mind>().unwrap();
+        world.entity_mut(corpse).insert((
+            Dies::unkilled(),
+            crate::npcs::Stashed {
+                mind,
+                way: crate::crowd::InTheWay::of(0, 0, None),
+                lain: 0.0,
+            },
+        ));
+    }
+    stage.play(Playing {
+        style: Style::Charge,
+        point: Vec3::Z * 500.0,
+        blend: 0.0,
+        ..Playing::stand_in(corpse)
+    });
+    stage.run(0.3, true);
+    let leap = stage
+        .app
+        .world()
+        .get::<Leap>(stage.hero)
+        .expect("1091 must fly toward dead target");
+    assert!(
+        leap.to.x > 100.0 && leap.to.z.abs() < 1e-3,
+        "flight must aim at corpse along +X, not fallback point along +Z: {leap:?}"
+    );
+
+    // Landing with stale `stance: Some(2)` from a long flight resets `stance = None` and plays
+    // fight stance rather than ending immediately.
+    let mut land_stage = Stage::new(9, record);
+    let mut clip = AnimationClip::default();
+    clip.set_duration(1.0);
+    let stance_clip = land_stage
+        .app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(clip);
+    let stance_node = AnimationNodeIndex::new(14);
+    let player = land_stage.player;
+    land_stage
+        .app
+        .world_mut()
+        .insert_resource(Clips::played_by(player).with_stance(stance_node, stance_clip));
+    land_stage.play(Playing {
+        style: Style::Charge,
+        struck: 1,
+        stance: Some(2),
+        blend: 0.0,
+        ..Playing::stand_in(Entity::PLACEHOLDER)
+    });
+    land_stage.run(0.4, true);
+    let playing = land_stage
+        .playing()
+        .expect("1091 must keep playing fight stance instead of ending on stale stance");
+    assert_eq!(playing.stance, None);
+    assert_eq!(playing.node, stance_node);
+
+    // #7542 (c): non-Daemon casting 1101–1103 uses multiplier 1.0 (`0x4D2250`–`0x4D22B0`).
+    let ring_rec = weapon_art(1101, [10.0, 10.0], [0.0; 2], ([3, 0], [1, 0]));
+    let poison_for = |kind: u32| -> f32 {
+        let mut s = Stage::new(kind, ring_rec.clone());
+        let mut combat = opensacred_rules::fight::combat(
+            &opensacred_rules::fight::Base::default(),
+            1,
+            opensacred_rules::fight::Holds::default(),
+            &[],
+            &opensacred_rules::fight::Rules::default(),
+        );
+        combat.multipliers = [3.0; 4];
+        s.app
+            .world_mut()
+            .entity_mut(s.hero)
+            .insert(fight::Combat(combat));
+        s.play(Playing {
+            style: Style::Ring,
+            level: 1,
+            ..Playing::stand_in(Entity::PLACEHOLDER)
+        });
+        s.run(1.05 - arts::DAEMON_ACTS, true);
+        let world = s.app.world_mut();
+        let mut rings = world.query::<&crate::burns::PoisonRing>();
+        rings.single(world).expect("PoisonRing spawned").poison
+    };
+    assert_eq!(poison_for(9), arts::ring_poison(&ring_rec, 1, 3.0));
+    assert_eq!(poison_for(2), arts::ring_poison(&ring_rec, 1, 1.0));
 }

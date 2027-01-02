@@ -2380,6 +2380,7 @@ fn a_dashs_strike_plays_its_targets_hit_clip_before_its_knock_holds_it() {
         mind.thinks.class = class;
         let knock = crate::making::Knocked {
             by: dasher,
+            origin: None,
             left: minds::DASH_KNOCKBACK,
             held: 0.0,
             throw: None,
